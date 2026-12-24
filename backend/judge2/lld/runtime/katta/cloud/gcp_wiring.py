@@ -180,8 +180,34 @@ def _account(client, kind, imports, methods):
         ACCOUNT[method] = (frozenset(imports.split()), client)
 
 
-def account_call(node, names):
-    """[(client, method)] of a call that names nothing, for a file that imports its library. `names`: local name ->
+# Why: the dataset in a table id or in SQL ("project.dataset.table"), which names the warehouse part
+_IN_SQL = re.compile(r"\b(?:from|join|into)\s+`?(?:[\w\x00-]+`?\.`?)?([\w-]+)`?\.`?\w+", re.I)
+_TABLE_ID = re.compile(r"^(?:[\w\x00-]+[.:])?([\w-]+)\.[\w\x00$-]+$")
+
+
+def _hint(node, client, consts):
+    """The name of what a nameless call reaches, when its text has it: a dataset, a model or an index."""
+    values = [*node.args, *(k.value for k in node.keywords)]
+    if client == "warehouse":
+        for text in (_text(v, consts) for v in values):
+            found = text and (_TABLE_ID.match(text) or _IN_SQL.search(text))
+            if found:
+                return _known(found[1])
+        return None
+    wanted = {"ml_model": ("model", "endpoint"), "vector": ("index", "index_endpoint")}.get(client, ())
+    named = [k.value for k in node.keywords if k.arg in wanted]
+    for value in values:
+        if isinstance(value, ast.Dict):
+            named += [v for k, v in zip(value.keys, value.values)
+                      if isinstance(k, ast.Constant) and k.value in wanted]
+    for text in (_text(v, consts) for v in named):
+        if text:
+            return _known(text.rsplit("/", 1)[-1])
+    return None
+
+
+def account_call(node, names, consts):
+    """[(client, method, the name its text has or None)] of a call that names nothing, for a file that imports its library. `names`: local name ->
     what it imports."""
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr not in ACCOUNT:
@@ -192,8 +218,8 @@ def account_call(node, names):
     if client in _ON_MODULE:
         on = func.value
         module = names.get(on.id) if isinstance(on, ast.Name) else on.attr if isinstance(on, ast.Attribute) else None
-        return [(client, func.attr)] if module in imports else []
-    return [(client, func.attr)] if imports & set(names.values()) else []
+        return [(client, func.attr, None)] if module in imports else []
+    return [(client, func.attr, _hint(node, client, consts))] if imports & set(names.values()) else []
 
 
 _account("warehouse", "data-warehouse", "bigquery",

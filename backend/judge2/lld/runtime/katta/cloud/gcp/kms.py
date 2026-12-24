@@ -150,7 +150,9 @@ def build(world):
         plaintext, aad = _bytes(args, "plaintext"), _bytes(args, "additional_authenticated_data", required=False)
         checks = _verified(args, "plaintext", plaintext), _verified(args, "additional_authenticated_data", aad)
         held = material(key, name, number)
-        vector = hashlib.sha256(f"{key}:{held['nonce']}".encode()).digest()[:12]
+        given = _bytes(args, "initialization_vector", required=False)
+        _verified(args, "initialization_vector", given)
+        vector = given or hashlib.sha256(f"{key}:{held['nonce']}".encode()).digest()[:12]
         blob = sealed(key, held, plaintext, aad + vector)
         return RawEncryptResponse(name=name, ciphertext=blob, initialization_vector=vector, tag_length=16,
                                   ciphertext_crc32c=managed.crc32c(blob),

@@ -280,7 +280,7 @@ def build(world, new_datetime, now_ms, sleep):
         except spannergraph.Refused as err:
             raise errors.InvalidArgument(str(err)) from None
         values = plain(bound(params, param_types) or {}, "ExecuteSql", "a parameter")
-        keys, records, _ = graph_call(found[0], "run", (text, values))
+        keys, records, _ = graph_call(found[0], "run", (text, values, True))
         if any(isinstance(v, Node) for row in records for v in row):
             raise errors.InvalidArgument("a query cannot return a node or an edge: return its properties, like a.id")
         # Why the last name: GQL calls the column of `a.id` "id"

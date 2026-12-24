@@ -84,6 +84,16 @@ _URL_CALLS = {**_BLOB_URLS, **_COPY_SOURCES, "from_table_url": (0, "table_url"),
 _URL_CLIENTS = ("BlobClient", "ContainerClient")
 # Why two marks instead of a name: an account call names nothing; a search asks every part, account facts the first
 _EVERY, _FIRST = object(), object()
+
+
+class _Unnamed:
+    """A Google call that names no part. Why not _FIRST: it reaches the part its text names, or the only one; with
+    several and no name in the text, which one is not known, and no arrow is asked for."""
+
+    def __init__(self, hint):
+        self.hint = hint
+
+
 # Why: method -> (the classes that have it -> client, which parts it reaches)
 _STORAGE = {"BlobServiceClient": "blob", "TableServiceClient": "kv", "QueueServiceClient": "queue"}
 _ACCOUNT_CALLS = {
@@ -340,8 +350,8 @@ def _sdk_calls(node, clouds, consts, bound, holds):
     for cloud, names in clouds.items():
         if cloud == "gcp":
             sdk = _gcp().call(node, names, consts)
-            found = [sdk] if sdk else [(client, _FIRST, how)
-                                       for client, how in _gcp().account_call(node, names)]
+            found = [sdk] if sdk else [(client, _Unnamed(hint), how)
+                                       for client, how, hint in _gcp().account_call(node, names, consts)]
         elif cloud == "aws":
             found = _aws().calls(node, names, consts, bound, holds(cloud, names))
         else:
@@ -572,6 +582,17 @@ def _check_calls(world, specs, sources, found):
         if not parts:
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
+            if isinstance(name, _Unnamed):
+                every = [(n, p) for n, p in world.parts_of_kind(_gcp().KINDS[client])
+                         if world.provider_of(n) in (None, "gcp")]
+                hint = name.hint
+                named = [n for n, p in every if hint is not None and
+                         (n in (hint, hint.replace("-", "_")) or hint in getattr(p, "collections", ()))]
+                reached = named or [n for n, _ in every]
+                if len(reached) == 1:
+                    for caller in parts:
+                        found.need(caller, reached[0], path, line, f"{how}() in {caller}", col)
+                continue
             if name in (_EVERY, _FIRST):
                 kind = _ACCOUNT_KINDS.get(client) or (_gcp().KINDS if provider == "gcp" else _azure().kinds())[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]

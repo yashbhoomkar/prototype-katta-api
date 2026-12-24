@@ -410,7 +410,11 @@ def translate_statement(text, params_given, schema_file):
             sig, locks = _strip_locking(sig)
         refuse_subset(sig)
         if first == "WITH":  # the verb after the CTE list decides read or write
-            verb = next((t.up for _, t in _depth_zero(sig) if t.kind == "word" and t.up in ("SELECT", "INSERT", "UPDATE", "DELETE")), "SELECT")
+            # Why REPLACE is looked for: SQLite runs `WITH ... REPLACE INTO`, which writes and would pass as a query
+            verb = next((t.up for _, t in _depth_zero(sig) if t.kind == "word"
+                         and t.up in ("SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE")), "SELECT")
+            if verb == "REPLACE":
+                raise Refused("REPLACE INTO is not PostgreSQL; write INSERT ... ON CONFLICT ... DO UPDATE")
             kind = verb.lower()
         top = {t.up for _, t in _depth_zero(sig) if t.kind == "word"}
         if kind == "update" and "FROM" in top:

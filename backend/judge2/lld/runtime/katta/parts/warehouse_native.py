@@ -5,6 +5,7 @@ started, watched and read afterwards. It runs as `query` does, and its result is
 Every op starts with `query_`, so the meter and the engine count each as a read request.
 """
 
+from ..errors import Error as SqlError
 from .managed import extends
 from .warehouse import WarehousePart
 
@@ -34,12 +35,38 @@ class WarehouseNative:
                 errors.append({"index": at, "errors": [{"reason": "invalid", "message": what}]})
             else:
                 good.append((at, row))
+        if good and not (errors and not skip):
+            try:
+                _LOAD(self, ctx, table, [row for _, row in good])
+                return {"rows": len(good), "errors": errors}
+            except SqlError:
+                pass   # a value the engine refuses: found row by row below, only on this path
+        if good:
+            good, refused = self._tried(table, good)
+            errors += refused
         if errors and not skip:
             errors += [{"index": at, "errors": [{"reason": "stopped", "message": ""}]} for at, _ in good]
             good = []
         if good:
             _LOAD(self, ctx, table, [row for _, row in good])
         return {"rows": len(good), "errors": sorted(errors, key=lambda e: e["index"])}
+
+    def _tried(self, table, rows):
+        """([rows the engine takes], [errors by index]). Why each row alone and then undone: BigQuery names the rows it
+        refuses, and the engine names none in a statement of many."""
+        good, errors, db = [], [], self._sql._db
+        for at, row in rows:
+            db.execute("SAVEPOINT katta_try")
+            try:
+                self._run(f'INSERT INTO {table} ({", ".join(row)}) VALUES ({", ".join(["%s"] * len(row))})',
+                          list(row.values()))
+                good.append((at, row))
+            except SqlError as err:
+                errors.append({"index": at, "errors": [{"reason": "invalid", "message": str(err)}]})
+            finally:
+                db.execute("ROLLBACK TO katta_try")
+                db.execute("RELEASE katta_try")
+        return good, errors
 
     def _do_query_start(self, ctx, query, params):
         call_us = ctx.latency_us
