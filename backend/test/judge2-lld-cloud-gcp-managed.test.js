@@ -121,3 +121,36 @@ def handle():
         return [[x["errors"][0]["reason"] for x in bad], [r.n for r in listed], e.code]`, [lake()])
   assert.deepStrictEqual(out.response, [['stopped', 'invalid'], [1], 404])
 })
+
+const sender = () => drawn(K.notificationPart('push'), 'gcp.firebase-cloud-messaging')
+const users = () => drawn(K.identityPart('people'), 'gcp.firebase-authentication')
+
+test('every listed Firebase operation exists or says where to set it', () => {
+  for (const [ids, part] of [[['gcp.firebase-cloud-messaging'], sender], [['gcp.firebase-authentication', 'gcp.identity-platform'], users]]) {
+    coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import messaging', parts: [part()], finished: ids, prelude: `
+MODULES = {"firebase_admin.messaging": names["messaging"], "firebase_admin.auth": names["firebase_admin"].auth}
+def find(service, cls):
+    return MODULES[cls]
+def make(service, cls):
+    return MODULES[cls]
+ERROR = names["firebase_admin"].exceptions.FirebaseError
+` })
+  }
+})
+
+test('messaging sends as notify() does, at the same cost; a token that cannot be reached is UnregisteredError', async () => {
+  await same(sender,
+    `from katta.gcp import messaging\ndef handle():\n    messaging.send(messaging.Message(token="t1", notification=messaging.Notification(title="a", body="b")))\n    r = messaging.send_each([messaging.Message(token="t2", notification=messaging.Notification(body="c"))])\n    return r.success_count`,
+    `from katta import notify\ndef handle():\n    c = notify("push")\n    c.send_push("t1", "b", title="a")\n    return len(c.send_batch([{"channel": "push", "to": "t2", "body": "c"}])["Successful"])`)
+  const code = `from katta.gcp import firebase_admin, messaging\ndef handle():\n    try:\n        messaging.send(messaging.Message(token="gone", data={"a": "1"}))\n    except messaging.UnregisteredError as e:\n        return [e.code, isinstance(e, firebase_admin.exceptions.NotFoundError)]`
+  const { traces } = await K.runWorld({ code, parts: [sender()], calls: [{ module: 'app', function: 'handle', actions: [{ part: 'push', action: 'unreachable', args: { to: 'gone' } }] }] })
+  assert.deepStrictEqual(traces[0].response, ['NOT_FOUND', true])
+})
+
+test('verify_id_token asks the pool once, as identity().get_user does; users are Firebase\'s', async () => {
+  const sign = `from katta import identity\ndef token():\n    p = identity("people")\n    p.sign_up("asha", "sample-password")\n    return p.initiate_auth("USER_PASSWORD_AUTH", {"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]["AccessToken"]\n`
+  const theirs = await run(`${sign}from katta.gcp.firebase_admin import auth\ndef handle():\n    t = token()\n    a = auth.verify_id_token(t)["uid"]\n    auth.revoke_refresh_tokens("asha")\n    still = auth.verify_id_token(t)["uid"]\n    try:\n        auth.verify_id_token(t, check_revoked=True)\n    except auth.RevokedIdTokenError:\n        return [a, still, "revoked"]`, [users()])
+  assert.deepStrictEqual(theirs.response, ['asha', 'asha', 'revoked'])
+  const out = await run(`from katta.gcp.firebase_admin import auth\ndef handle():\n    u = auth.create_user(uid="u1", email="a@b.co")\n    auth.set_custom_user_claims("u1", {"admin": True})\n    try:\n        auth.create_user(email="a@b.co")\n    except auth.EmailAlreadyExistsError:\n        taken = True\n    got = auth.update_user("u1", display_name="A")\n    auth.delete_user("u1")\n    try:\n        auth.get_user("u1")\n    except auth.UserNotFoundError:\n        return [u.uid, taken, got.display_name, got.custom_claims]`, [users()])
+  assert.deepStrictEqual(out.response, ['u1', true, 'A', { admin: true }])
+})

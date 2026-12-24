@@ -76,7 +76,7 @@ module.exports = {
   }
  },
  "katta.gcp": {
-  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1 bigquery",
+  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging",
   "methods": {
    "batch_v1": "BatchServiceClient",
    "batch_v1.BatchServiceClient": "cancel_job create_job delete_job get_job get_task list_jobs list_tasks",
@@ -123,6 +123,8 @@ module.exports = {
    "pubsub_v1.SubscriberClient": "acknowledge get_snapshot list_snapshots modify_ack_deadline pull seek streaming_pull subscribe",
    "eventarc_publishing_v1": "PublisherClient",
    "eventarc_publishing_v1.PublisherClient": "publish publish_channel_connection_events publish_events",
+   "messaging": "send send_each send_each_async send_each_for_multicast send_each_for_multicast_async",
+   "firebase_admin.auth": "create_custom_token create_session_cookie create_user delete_user delete_users generate_email_verification_link generate_password_reset_link generate_sign_in_with_email_link get_user get_user_by_email get_user_by_phone_number get_users import_users list_users revoke_refresh_tokens set_custom_user_claims update_user verify_id_token verify_session_cookie",
    "secretmanager": "SecretManagerServiceClient",
    "secretmanager.SecretManagerServiceClient": "access_secret_version add_secret_version create_secret delete_secret destroy_secret_version disable_secret_version enable_secret_version get_secret get_secret_version list_secret_versions list_secrets rotate_secret update_secret",
    "kms": "KeyManagementServiceClient",

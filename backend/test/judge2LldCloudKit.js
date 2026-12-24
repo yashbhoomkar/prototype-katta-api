@@ -27,7 +27,7 @@ ${prelude}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service, operations in services.items():
     for op in operations:
-        cls, method = op["name"].split(".")
+        cls, method = op["name"].rsplit(".", 1)
         counts[op["use"]] += 1
         fn = getattr(find(service, cls), method, None)
         if fn is None:

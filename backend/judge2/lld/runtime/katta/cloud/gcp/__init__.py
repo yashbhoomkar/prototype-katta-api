@@ -8,18 +8,19 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
-from . import (batch, bigquery, bigtable, common, discoveryengine, errors, eventarc, firestore, functions, functions_host, kms, pubsub, scheduler, secretmanager,
+from . import (batch, bigquery, bigtable, common, discoveryengine, errors, eventarc, firebase, firestore, functions, functions_host, kms, pubsub, scheduler, secretmanager,
                spanner, storage, tasks)
 
 # Why a list: each of these libraries of the managed services gives its own modules from the world
-_MANAGED = (secretmanager, kms, bigquery)
+_MANAGED = (secretmanager, kms, bigquery, firebase)
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
 FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler", "gcp.eventarc",
             "gcp.cloud-run-functions", "gcp.firestore", "gcp.bigtable", "gcp.spanner",
             "gcp.batch", "gcp.agent-search",
-            "gcp.secret-manager", "gcp.cloud-kms", "gcp.bigquery")
+            "gcp.secret-manager", "gcp.cloud-kms", "gcp.bigquery",
+            "gcp.firebase-cloud-messaging", "gcp.firebase-authentication", "gcp.identity-platform")
 
 
 def build(world):

@@ -167,6 +167,10 @@ ACCOUNT = {}
 KINDS = {}
 
 
+# Why: these are functions of a module, so the receiver must be that module (`send` is too common a word without it)
+_ON_MODULE = frozenset(("notify", "identity"))
+
+
 def _account(client, kind, imports, methods):
     """One service's nameless calls. Why one maker: each service names the same four things."""
     KINDS[client] = kind
@@ -174,19 +178,29 @@ def _account(client, kind, imports, methods):
         ACCOUNT[method] = (frozenset(imports.split()), client)
 
 
-def account_call(node, imported):
-    """[(client, method)] of a call that names nothing, for a file that imports its library."""
+def account_call(node, names):
+    """[(client, method)] of a call that names nothing, for a file that imports its library. `names`: local name ->
+    what it imports."""
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr not in ACCOUNT:
         return []
     if isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
         return []
     imports, client = ACCOUNT[func.attr]
-    return [(client, func.attr)] if imports & imported else []
+    if client in _ON_MODULE:
+        on = func.value
+        module = names.get(on.id) if isinstance(on, ast.Name) else on.attr if isinstance(on, ast.Attribute) else None
+        return [(client, func.attr)] if module in imports else []
+    return [(client, func.attr)] if imports & set(names.values()) else []
 
 
 _account("warehouse", "data-warehouse", "bigquery",
          "query query_and_wait insert_rows_json insert_rows load_table_from_json list_rows")
+_account("notify", "notification", "messaging",
+         "send send_each send_each_for_multicast send_each_async send_each_for_multicast_async")
+_account("identity", "identity", "auth",
+         "create_user get_user get_user_by_email get_user_by_phone_number update_user set_custom_user_claims "
+         "delete_user delete_users list_users get_users verify_id_token revoke_refresh_tokens")
 
 
 # ---- who holds a name -------------------------------------------------------------------------------------------------

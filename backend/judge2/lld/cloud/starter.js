@@ -867,6 +867,27 @@ const GOOGLE = Object.freeze({
     ...DOWN,
     settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
   }),
+  'gcp.firebase-cloud-messaging': gcp({
+    kind: 'Firebase Cloud Messaging sender',
+    uses: () => ['firebase_admin', 'messaging'],
+    open: (v) => `${v} = firebase_admin.initialize_app()`,
+    rows: () => [
+      [`sent = messaging.send(messaging.Message(token="device-token-1", notification=messaging.Notification(title="Order", body="Shipped")))`, 'the message id, a str'],
+      [`report = messaging.send_each_for_multicast(messaging.MulticastMessage(tokens=["device-token-1", "device-token-2"], data={"order": "1"}))`, 'report.success_count; each failure in report.responses'],
+    ],
+    down: ['firebase_admin.exceptions.UnavailableError'], slow: ['firebase_admin.exceptions.DeadlineExceededError'],
+  }),
+  ...Object.fromEntries([['gcp.firebase-authentication', 'Firebase Authentication users'], ['gcp.identity-platform', 'Identity Platform users']].map(([id_, kind]) => [id_, gcp({
+    kind,
+    module: 'katta.gcp.firebase_admin',
+    uses: () => ['auth', 'exceptions', 'initialize_app'],
+    open: (v) => `${v} = initialize_app()`,
+    rows: () => [
+      [`user = auth.create_user(email="asha@example.com", password="sample-password")`, 'a UserRecord: user.uid; an email in use raises auth.EmailAlreadyExistsError'],
+      [`same = auth.get_user_by_email("asha@example.com")`, 'auth.verify_id_token(token)["uid"] takes the AccessToken the pool gave at sign in'],
+    ],
+    down: ['exceptions.UnavailableError'], slow: ['exceptions.DeadlineExceededError'],
+  })])),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -879,6 +900,7 @@ const MODULES = Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
     'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery',
+    'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has
