@@ -1,0 +1,10 @@
+# fare_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: a flight is its own _id.
+  flights: {}
+  alerts:
+    indexes:
+      # Why: the alerts that a price reaches are one range.
+      - keys: {flight_id: 1, below: 1}
+      # Why: the messages of a person are read by the person.
+      - keys: {person_id: 1}

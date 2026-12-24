@@ -1,0 +1,2 @@
+Wrong: Looks for the other yes first and writes its own later.
+Otherwise as correct/wide-write-then-read.

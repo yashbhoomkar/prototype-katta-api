@@ -1,0 +1,6 @@
+# swipe_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  pairs:
+    indexes:
+      # Why: the matches of a person are the pairs with a match that name the person.
+      - keys: {matched: 1}

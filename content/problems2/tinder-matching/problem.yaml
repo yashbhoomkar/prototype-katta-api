@@ -1,0 +1,159 @@
+# Problem 64, tinder-matching, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 64 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: tinder-matching
+title: Design Tinder matching
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  On **Tinder** two people swipe on each other's pictures, hours apart or in the same second. When both say yes, it is a match.
+
+  Design the service behind swiping. It takes a swipe, says if it made a match, and lists a person's matches.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: Person's app
+    description: Swipes and looks at the matches.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Swipe on a person
+    method: POST
+    path: /swipes
+    called_by:
+      - person
+    traffic_share: 0.9
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          from:
+            type: string
+            description: The person who swipes
+          to:
+            type: string
+            description: The person on the picture
+          yes:
+            type: boolean
+            description: True for a like
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          match:
+            type: boolean
+            description: True if this person's yes made the match
+    errors:
+      - status: 400
+        code: same_person
+        when: from and to are the same person
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            from: ana
+            to: ben
+            yes: true
+        response:
+          status: 200
+          body:
+            match: false
+    safe_to_retry: true
+    rules:
+      - A match needs a yes from both. The swipe that gives the second yes answers match = true. The other swipe of the two answers match = false.
+      - Until there is a match, the last swipe of a person on the other counts.
+      - A match stays. A later swipe between the two changes nothing. It answers match = true only if it comes from the person whose yes made the match, so a repeat gets the first answer.
+      - A yes is never shown to the other person before the match.
+    work_per_request:
+      - Save the swipe so that it survives the loss of any one machine or zone.
+      - Notice the match also when both swipe in the same moment.
+  - title: List the matches
+    method: GET
+    path: /people/{person_id}/matches
+    called_by:
+      - person
+    traffic_share: 0.1
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          person_ids:
+            type: list
+            description: Everyone the person has a match with, sorted by id
+            items:
+              type: string
+              description: A person
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            person_ids:
+              - ben
+    safe_to_retry: true
+    rules:
+      - A person nobody has heard of has an empty list.
+      - A match shows as soon as the swipe that made it was answered.
+    work_per_request:
+      - One lookup of the person's matches.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 60000
+  note: Sunday evening. Nine of ten requests are swipes.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: pair
+      record_bytes: 100
+      initial_records: 20000000000
+      growth_per_day: 2000000000
+      note: Two people and what each of them said.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Some people are swiped on far more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 2456
+  replicas: 5
+  nodes: 48
+  shards: 1400
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A match needs a yes from both.
+  - Exactly one of the two swipes answers match = true.
+  - The last swipe counts until there is a match.
+  - A yes is never shown to the other person before the match.

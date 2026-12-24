@@ -1,0 +1,12 @@
+# fare_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  flights:
+    partition_key: {name: flight_id, type: S}
+  alerts:
+    # Why the flight and then the limit: a price reads only the alerts above it.
+    partition_key: {name: flight_id, type: S}
+    sort_key: {name: sort, type: S}
+  messages:
+    # Why the person: the list of messages is one query.
+    partition_key: {name: person_id, type: S}
+    sort_key: {name: alert_id, type: S}

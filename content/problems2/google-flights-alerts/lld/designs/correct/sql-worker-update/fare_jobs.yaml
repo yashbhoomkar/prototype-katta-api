@@ -1,0 +1,5 @@
+# fare_jobs.yaml -- the queue of new prices.
+queues:
+  fare_jobs:
+    # Why 20 s: a job takes a few seconds at the most, and one that failed must be done again within the 30 seconds.
+    visibility_timeout_seconds: 20

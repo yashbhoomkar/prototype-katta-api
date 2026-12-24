@@ -1,0 +1,1 @@
+Correct: a cache remembers the ranks written; a new one is put without a condition, and a count takes the highest.

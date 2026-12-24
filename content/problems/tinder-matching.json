@@ -1,0 +1,79 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/tinder-matching/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "tinder-matching",
+  "number": 64,
+  "title": "Design Tinder matching",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "transactions"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "On **Tinder** two people swipe on each other's pictures, hours apart or in the same second. When both say yes, it is a match."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind swiping. It takes a swipe, says if it made a match, and lists a person's matches."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A match needs a yes from both.",
+            "Exactly one of the two swipes answers match = true.",
+            "The last swipe counts until there is a match.",
+            "A yes is never shown to the other person before the match."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "60,000 requests a second",
+              "note": "Sunday evening. Nine of ten requests are swipes."
+            },
+            {
+              "label": "Swipe on a person",
+              "value": "90 % of the requests",
+              "note": "`POST /swipes`"
+            },
+            {
+              "label": "List the matches",
+              "value": "10 % of the requests",
+              "note": "`GET /people/{person_id}/matches`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

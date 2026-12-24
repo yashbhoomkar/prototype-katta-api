@@ -1,0 +1,76 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gfa-01
+  title: The message comes when the price is below the limit
+  why: At the limit is not below it.
+  kind: example
+  catches: [ wrong/all-alerts, wrong/at-limit-too, wrong/never-fires ]
+  steps:
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 10000 }, expect: { status: 201, body: { alert_id: $a } } }
+    - { send: PUT /flights/f-1/price, body: { cents: 10000, changed_at: 100 }, expect: { status: 200, body: { cents: 10000 } } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [] } } }
+    - { send: PUT /flights/f-1/price, body: { cents: 9999, changed_at: 200 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { alert_id: $a, cents: 9999 } ] } } }
+
+- id: L-S-gfa-02
+  title: An alert fires once
+  why: Also when the price goes up and down again.
+  kind: example
+  catches: [ wrong/fires-again, wrong/never-fires ]
+  steps:
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 10000 }, expect: { status: 201, body: { alert_id: $a } } }
+    - { send: PUT /flights/f-1/price, body: { cents: 9000, changed_at: 100 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: PUT /flights/f-1/price, body: { cents: 12000, changed_at: 200 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: PUT /flights/f-1/price, body: { cents: 8000, changed_at: 300 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { alert_id: $a, cents: 9000 } ] } } }
+
+- id: L-S-gfa-03
+  title: An older price that arrives late changes nothing
+  why: "The rules: an older changed_at never undoes a newer price."
+  kind: example
+  catches: [ wrong/last-arrival-wins ]
+  steps:
+    - { send: PUT /flights/f-1/price, body: { cents: 12000, changed_at: 200 }, expect: { status: 200, body: { cents: 12000 } } }
+    - { send: PUT /flights/f-1/price, body: { cents: 5000, changed_at: 100 }, expect: { status: 200, body: { cents: 12000 } } }
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 10000 }, expect: { status: 201 } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [] } } }
+
+- id: L-S-gfa-04
+  title: A new alert fires at once when the price is already low
+  why: Nobody should wait for the next change.
+  kind: example
+  catches: [ wrong/never-fires, wrong/waits-for-change ]
+  steps:
+    - { send: PUT /flights/f-1/price, body: { cents: 9000, changed_at: 100 }, expect: { status: 200 } }
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 10000 }, expect: { status: 201, body: { alert_id: $a } } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { alert_id: $a, cents: 9000 } ] } } }
+
+- id: L-S-gfa-05
+  title: Prices of zero are refused
+  why: Both endpoints list 400 invalid_price.
+  kind: example
+  catches: [ wrong/no-price-check ]
+  steps:
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 0 }, expect: { status: 400, body: { error: invalid_price } } }
+    - { send: PUT /flights/f-1/price, body: { cents: -1, changed_at: 100 }, expect: { status: 400, body: { error: invalid_price } } }
+
+- id: L-S-gfa-07
+  title: Two people wait for one flight
+  why: Each has their own limit and gets their own message.
+  kind: example
+  catches: [ wrong/all-alerts, wrong/first-alert-only, wrong/never-fires ]
+  steps:
+    - { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 40000 }, expect: { status: 201, body: { alert_id: $a } } }
+    - { send: POST /alerts, body: { person_id: ben, flight_id: f-1, below_cents: 40000 }, expect: { status: 201, body: { alert_id: $b } } }
+    - { send: POST /alerts, body: { person_id: eva, flight_id: f-1, below_cents: 20000 }, expect: { status: 201 } }
+    - { send: PUT /flights/f-1/price, body: { cents: 39000, changed_at: 100 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { alert_id: $a, cents: 39000 } ] } } }
+    - { send: GET /people/ben/messages, expect: { status: 200, body: { messages: [ { alert_id: $b, cents: 39000 } ] } } }
+    - { send: GET /people/eva/messages, expect: { status: 200, body: { messages: [] } } }

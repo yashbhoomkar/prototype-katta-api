@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: website
+      kind: client
+      caller: website
+    - id: owner
+      kind: client
+      caller: owner
+    - id: lb
+      kind: load-balancer
+    - id: visit_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - website
+      - lb
+    - - owner
+      - lb
+    - - lb
+      - visit_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: visit_server
+        target_groups:
+          visit_server: {}
+  optional:
+    - file: visit_db.sql
+      part:
+        id: visit_db
+        kind: sql-database
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_table.yaml
+      part:
+        id: visit_table
+        kind: key-value-store
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_docs.yaml
+      part:
+        id: visit_docs
+        kind: document-database
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_rows.cql
+      part:
+        id: visit_rows
+        kind: wide-column-database
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_cache.yaml
+      part:
+        id: visit_cache
+        kind: cache
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_jobs.yaml
+      part:
+        id: visit_jobs
+        kind: queue
+      from:
+        - visit_server
+        - visit_worker
+    - file: visit_worker.py
+      part:
+        id: visit_worker
+        kind: worker
+        settings:
+          source: visit_jobs
+      from:
+        - visit_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/adds-days: { verdict: "Wrong Answer", fails: [L-S-gav-02, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/all-pages: { verdict: "Wrong Answer", fails: [L-S-gav-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-gav-01, L-S-gav-02, L-S-gav-05, L-G04, L-G06, L-G12] }
+  wrong/counts-visits: { verdict: "Wrong Answer", fails: [L-S-gav-01, L-S-gav-02, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-gav-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gav-04, L-G04, L-G06, L-G08, L-G11, L-G12] }

@@ -1,0 +1,8 @@
+# mail_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  mails:
+    partition_key: {name: mail_id, type: S}
+  entries:
+    # Why the owner, and the day in the sort key: a search reads one person's mails, newest first.
+    partition_key: {name: owner, type: S}
+    sort_key: {name: sort, type: S}

@@ -58,6 +58,8 @@ designs: {sql-card-row: one line on how it works, ...}
 - A race takes exactly 2 requests: a test with more in one `at_once` is cut to 2 with `edit`, and what follows is counted again.
 - `advances: ["61s", "1d"]` with `advances_why`: clock moves past every time limit of the problem.
 - `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support; its steps are written in the `query:` form. Say why in the report.
+- `lld_skips` entries are `{test: L-G12, reason: at least 10 characters}`. A field or path value named `from` cannot be declared in a
+  sample (a Python word): rename it on the page, or read it from the whole body.
 - Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.
 
 ## Rules

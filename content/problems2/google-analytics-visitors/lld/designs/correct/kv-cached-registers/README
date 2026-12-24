@@ -1,0 +1,1 @@
+Correct: a register is raised by a conditional write; a cache remembers them, so most visits write nothing.

@@ -1,0 +1,1 @@
+Correct: the alerts of a flight are sorted by their limit; a worker writes a message once for each alert above the price.

@@ -1,0 +1,240 @@
+# Problem 83, gmail-search, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 83 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: gmail-search
+title: Design Gmail search
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "Someone wrote to me about a boat, last week, I think." You type two words in **Gmail** and find the mail.
+
+  Design the service behind the search. It takes mails that are new, changed or deleted, and finds a person's mails by words.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: mail
+    name: Mail service
+    description: Saves and deletes mails.
+  - id: reader
+    name: Reader's app
+    description: Searches.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save a new or changed mail
+    method: PUT
+    path: /mails/{mail_id}
+    called_by:
+      - mail
+    traffic_share: 0.6
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        mail_id:
+          type: string
+          description: The mail
+      body:
+        type: object
+        fields:
+          owner:
+            type: string
+            description: Whose mail it is
+          text:
+            type: string
+            description: The text of the mail
+          sent_on:
+            type: string
+            description: The day it was sent, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          mail_id:
+            type: string
+            description: The mail
+    errors:
+      - status: 400
+        code: invalid_day
+        when: sent_on is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            mail_id: m-1
+          body:
+            owner: ana
+            text: a boat on Friday
+            sent_on: 2026-12-01
+        response:
+          status: 200
+          body:
+            mail_id: m-1
+    safe_to_retry: true
+    rules:
+      - Saving a mail_id again replaces the whole mail.
+      - A mail saved again after it was deleted is there again.
+    work_per_request:
+      - Check the day.
+      - Save the mail so that it survives the loss of any one machine or zone.
+      - Make it findable by its words.
+  - title: Delete a mail
+    method: DELETE
+    path: /mails/{mail_id}
+    called_by:
+      - mail
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        mail_id:
+          type: string
+          description: The mail
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          deleted:
+            type: boolean
+            description: Always true, also for a mail_id that nobody saved
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            mail_id: m-1
+        response:
+          status: 200
+          body:
+            deleted: true
+    safe_to_retry: true
+    work_per_request:
+      - Remove the mail from what can be found.
+  - title: Find mails by words
+    method: POST
+    path: /search
+    called_by:
+      - reader
+    traffic_share: 0.39
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          owner:
+            type: string
+            description: Whose mails
+          words:
+            type: list
+            description: The words to find
+            items:
+              type: string
+              description: A word
+          from:
+            type: string
+            description: The first day, as YYYY-MM-DD
+          to:
+            type: string
+            description: The last day, as YYYY-MM-DD
+          after:
+            type: string
+            description: start or left out for the first page, afterwards the next of the page before
+            optional: true
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          mail_ids:
+            type: list
+            description: Newest first, at most 50
+            items:
+              type: string
+              description: A mail
+            max_items: 50
+          next:
+            type: string
+            description: The after of the next page, or end when there is none
+    errors:
+      - status: 400
+        code: no_words
+        when: words holds no letter and no digit
+      - status: 400
+        code: invalid_day
+        when: from or to is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            owner: ana
+            words:
+              - boat
+            from: 2026-12-01
+            to: 2026-12-31
+            after: start
+        response:
+          status: 200
+          body:
+            mail_ids:
+              - m-1
+            next: end
+    safe_to_retry: true
+    rules:
+      - A word is a run of letters and digits. A mail matches when each word that is asked for is one of the words of its text; capitals do not count.
+      - Only mails of the owner with sent_on from from to to are found, both days counted.
+      - Newest first means the latest sent_on first; mails of one day come in falling order of mail_id.
+      - next is end on the last page, also when that page is full.
+    work_per_request:
+      - Find the mails that hold the words.
+      - Read one page of them.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 5000
+  note: Monday morning. More than half of the requests save a mail.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: mail
+      record_bytes: 3000
+      initial_records: 1000000000
+      growth_per_day: 1400000
+      note: The mails of the last 2 years.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.2
+  note: Some mails are changed again and again while they are written.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 2012
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - People find only their own mails.
+  - All words must match, in any mail, capitals or not.
+  - Newest first.
+  - A new mail is found within 30 seconds.
+  - A deleted one is never shown after 30 seconds.
+  - A new or changed mail is found by its new text within 30 seconds. A deleted or replaced text does not find it any more after 30 seconds.
