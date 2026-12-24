@@ -97,7 +97,8 @@ def _shown_names(fields, taken):
     out = {}
     for f in fields:
         name = f.name
-        if not name.isidentifier() or keyword.iskeyword(name):
+        # Why taken too: a query value called "body" would be a second parameter of that name
+        if not name.isidentifier() or keyword.iskeyword(name) or name in taken:
             name = re.sub(r"\W", "_", name)
             name = name if name.isidentifier() else "field_" + name
             name += "_" if keyword.iskeyword(name) else ""
@@ -188,27 +189,24 @@ def build_frontdoor(endpoints, callers, caller_names=None):
         callers_note = ", ".join(c[1] for c in route.callers)
         route.line = len(lines) + 1
         lines.append(f"{decorator:<44} # called by: {callers_note}")
-        shown = _shown_names(route.path_fields + route.query_fields, {"body", "request"})
-        params, reads = [], []
-        for source, fields in (("path_params", route.path_fields), ("query_params", route.query_fields)):
+        shown = _shown_names(route.path_fields + route.query_fields, {"body"} if route.body_model else set())
+        params = []
+        for source, fields in (("Path", route.path_fields), ("Query", route.query_fields)):
             for f in fields:
                 # Why a path value is never optional: the path does not match without it
-                required = source == "path_params" or f.required
-                if shown[f.name] == f.name:
-                    params.append(f"{f.name}: {_hint(f, required)}" + ("" if required else " = None"))
-                else:
-                    # Why read in the body of the function: no parameter can be called by this name
-                    read = f"[{f.name!r}]" if required else f".get({f.name!r})"
-                    reads.append(f"    {shown[f.name]} = request.{source}{read}")
+                required = source == "Path" or f.required
+                name, default = shown[f.name], "" if required else " = None"
+                if name != f.name:
+                    # Why an alias: FastAPI's own way to take a value whose name Python cannot write. The type stays, so
+                    # the text still says what the route checks
+                    imports.add(f"from fastapi import {source}")
+                    default = f' = {source}({"" if required else "None, "}alias={f.name!r})'
+                params.append(f"{name}: {_hint(f, required)}{default}")
         if route.body_model:
             params.append(f"body: {route.body_model}")
-        if reads:
-            imports.add("from fastapi import Request")
-            params.insert(0, "request: Request")
         # Why sorted by default: Python refuses a parameter without one after a parameter with one
-        params.sort(key=lambda p: p.endswith(" = None"))
+        params.sort(key=lambda p: " = " in p)
         lines.append(f"def {route.function}({', '.join(params)}):")
-        lines.extend(reads)
         entry = route.callers[0][2]
         written = path
         for f in route.path_fields:

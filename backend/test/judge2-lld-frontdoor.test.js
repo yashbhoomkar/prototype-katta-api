@@ -477,6 +477,17 @@ test('the main.py shown for every problem is valid Python', async () => {
     shown[slug] = out.text
   }
   assert.match(shown['tinder-matching'], /from_: str = Field\(alias='from'\)/)
+  // Why made up: no problem has these yet. A value named as a parameter of the file's own must not appear twice, and a
+  // renamed value keeps its type, or the text would promise less than the route checks
+  const text = { type: 'string' }
+  const odd = {
+    title: 'Return', method: 'POST', path: '/x/{class}', called_by: ['c'],
+    request: { path_params: { class: text }, query: { from: { type: 'integer' }, request: text, body: text }, body: { type: 'object', fields: { from: text } } },
+  }
+  const made = runtime.mainPy({ endpoints: [odd], callers: { c: { enter: 'app_server' } }, caller_names: {} })
+  assert.strictEqual(made.ok, true, made.error && made.error.message)
+  assert.match(made.text, /from_: int = Query\(alias='from'\)/)
+  shown.odd = made.text
   // Why one Python process for all: starting one per problem would take most of the test's time
   const compile = 'import json,sys\nbad=[]\nfor slug,text in json.load(sys.stdin).items():\n    try: compile(text,slug,"exec")\n    except SyntaxError as e: bad.append(f"{slug}:{e.lineno}: {e.msg}: {e.text}")\nprint("\\n".join(bad))'
   const bad = require('node:child_process').execFileSync('python3', ['-I', '-c', compile], { input: JSON.stringify(shown), encoding: 'utf8' })
