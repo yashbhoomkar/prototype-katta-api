@@ -1,0 +1,47 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-spl-01
+  title: Add, move and remove
+  why: The place counts from 0.
+  kind: example
+  catches: [ wrong/move-copies, wrong/place-ignored ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $v0 } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v0, action: add, song_id: s-1, place: 0 }, expect: { status: 200, body: { version: $v1 } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v1, action: add, song_id: s-2, place: 0 }, expect: { status: 200, body: { version: $v2 } } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { version: $v2, song_ids: [ s-2, s-1 ] } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v2, action: add, song_id: s-3, place: 2 }, expect: { status: 200, body: { version: $v3 } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v3, action: move, song_id: s-3, place: 0 }, expect: { status: 200, body: { version: $v4 } } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { song_ids: [ s-3, s-2, s-1 ] } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v4, action: remove, song_id: s-2, place: 1 }, expect: { status: 200 } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { song_ids: [ s-3, s-1 ] } } }
+
+- id: L-S-spl-02
+  title: A change on an old version is refused
+  why: The endpoint lists 409 old_version; the list stays.
+  kind: example
+  catches: [ wrong/last-one-wins ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $v } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-1, place: 0 }, expect: { status: 200 } }
+    - { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-2, place: 0 }, expect: { status: 409, body: { error: old_version } } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { song_ids: [ s-1 ] } } }
+
+- id: L-S-spl-03
+  title: A place outside the list is refused
+  why: The endpoint lists 400 invalid_place.
+  kind: example
+  catches: [ wrong/no-place-check ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $v } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-1, place: 1 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-1, place: -1 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { version: $v, song_ids: [] } } }
+
+- id: L-S-spl-04
+  title: An unknown list gives 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /playlists/no-list/changes, body: { version: 1, action: add, song_id: s-1, place: 0 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /playlists/no-list, expect: { status: 404, body: { error: not_found } } }

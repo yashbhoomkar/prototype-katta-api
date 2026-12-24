@@ -1,0 +1,2 @@
+Wrong: Uses person and time as the key, so one is lost.
+Otherwise as correct/sql-due-rows.

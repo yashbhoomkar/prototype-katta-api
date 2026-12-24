@@ -1,0 +1,28 @@
+design: sql-trip-row
+title: One row for each trip, locked while a button is applied
+summary: >-
+  Keep the state of each trip in one row and allow only the listed moves. One transaction locks the row, checks the
+  move and saves it, so two buttons pressed at once take turns.
+how:
+  - >-
+    The trip id in `trip_server.py` is made from the rider and the trip_key, so an ask that is sent again finds the
+    same trip.
+  - >-
+    An ask locks the rider's row. If the rider has an open trip with another key it is refused; otherwise the trip is
+    inserted and written into the rider's row.
+  - >-
+    A button locks the trip's row. If the same person already pressed it, the first answer is given again. Otherwise
+    the table of moves decides whether it is possible.
+  - >-
+    A trip that is finished or cancelled frees the rider in the same transaction.
+why:
+  - >-
+    The lock on the trip means that of two drivers, or a start and a cancel at once, the second sees what the first did.
+  - >-
+    Both rows are saved together or not at all, so a machine that stops in the middle leaves no rider stuck with a trip
+    that does not exist.
+tradeoffs:
+  - >-
+    Every button takes a row lock. A trip gets only a few buttons, so nobody waits long.
+  - >-
+    A conditional update on the old state would need no lock, but the code must then read again when it fails.

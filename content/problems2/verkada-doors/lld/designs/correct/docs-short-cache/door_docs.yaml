@@ -1,0 +1,9 @@
+# door_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why nothing but _id: each is read by its id.
+  rules: {}
+  cards: {}
+  tries:
+    indexes:
+      # Why: the security desk reads one door's day, earliest minute first.
+      - keys: {door_id: 1, day: 1, minute: 1, try_key: 1}

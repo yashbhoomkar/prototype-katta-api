@@ -1,0 +1,25 @@
+design: sql-locked-split
+title: A row for each split, locked while an answer or the finish is saved
+summary: >-
+  The split is a row with its owner, a count of yes answers and the fare, which is empty while the split is open. Each
+  friend has a row of their own. Answers and the finish lock the split's row, so they happen one after the other.
+how:
+  - >-
+    A new split is inserted with its friends in one transaction. A unique trip id makes the second split of a trip fail.
+  - >-
+    An answer locks the split, checks that the friend was asked and that no fare is set, then saves the answer and the
+    new count.
+  - >-
+    The finish locks the split, reads the friends who said yes and sets the fare if it is not set yet.
+  - >-
+    The parts are worked out in `split_server.py` from the saved fare and answers, which no longer change.
+why:
+  - >-
+    A yes and the finish at the same moment cannot cross: the yes is counted in the parts, or it is refused.
+  - >-
+    Saving only the fare is enough, because a later finish works out the same parts from the same rows.
+tradeoffs:
+  - >-
+    Answers to one split wait for each other. With at most 5 friends that wait is very short.
+  - >-
+    The count in the split's row is one more thing to keep right, but a look then reads a single row.

@@ -1,0 +1,12 @@
+# issue_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  issues:
+    indexes:
+      # Why unique: two writers cannot take one number; it also finds the highest number of a repository.
+      - keys: {repo: 1, number: 1}
+        unique: true
+      # Why unique: a key that is sent twice makes one item.
+      - keys: {repo: 1, item_key: 1}
+        unique: true
+      # Why: a page of open items is read in order, without the closed ones.
+      - keys: {repo: 1, open: 1, number: 1}

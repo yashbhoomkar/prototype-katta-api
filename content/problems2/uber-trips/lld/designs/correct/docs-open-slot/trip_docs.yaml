@@ -1,0 +1,7 @@
+# trip_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  trips:
+    indexes:
+      # Why unique: a rider has one document with slot "open", so two asks at once cannot both make a trip.
+      - keys: {rider_id: 1, slot: 1}
+        unique: true

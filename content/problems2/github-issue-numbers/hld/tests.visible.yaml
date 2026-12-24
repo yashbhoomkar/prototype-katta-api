@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-gin-01
+  title: An issue and a pull request at the same moment
+  why: One row of numbers, no number twice and none missing.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /repos/{repo}/items" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-gin-02
+  title: An item survives the loss of a zone
+  why: A link to number 7 must work for ever.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /repos/{repo}/items" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

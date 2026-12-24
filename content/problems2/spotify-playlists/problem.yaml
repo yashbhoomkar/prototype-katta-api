@@ -1,0 +1,227 @@
+# Problem 113, spotify-playlists, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 113 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: spotify-playlists
+title: Design Spotify shared playlists
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In the Spotify app a group of friends builds one playlist for a party.
+  They add, remove and drag songs, and two of them often do it at the same time.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: friend
+    name: A friend's app
+    description: Changes the playlist and reads it.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a playlist
+    method: POST
+    path: /playlists
+    called_by:
+      - friend
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          owner:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The person who starts it.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          playlist_id:
+            type: string
+            description: The new playlist.
+          version:
+            type: integer
+            description: The version of the empty list.
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            owner: ana
+        response:
+          status: 201
+          body:
+            playlist_id: p-7
+            version: 1
+    safe_to_retry: false
+    work_per_request:
+      - Save the new, empty list so that it survives the loss of any one machine or zone.
+  - title: Change the list
+    method: POST
+    path: /playlists/{playlist_id}/changes
+    called_by:
+      - friend
+    traffic_share: 0.08
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        playlist_id:
+          type: string
+          description: The playlist.
+      body:
+        type: object
+        fields:
+          version:
+            type: integer
+            description: The version the friend's app has read.
+          action:
+            type: string
+            enum:
+              - add
+              - remove
+              - move
+            description: What to do.
+          song_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The song.
+          place:
+            type: integer
+            description: A position in the list; the first place is 0.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          version:
+            type: integer
+            description: The version after the change.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no playlist with this playlist_id.
+      - status: 409
+        code: old_version
+        when: version is not the version of the list now.
+      - status: 400
+        code: invalid_place
+        when: place does not fit the action and the song_id, or an add to a list that already holds 10,000 songs.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            playlist_id: p-7
+          body:
+            version: 1
+            action: add
+            song_id: s-42
+            place: 0
+        response:
+          status: 200
+          body:
+            version: 2
+    safe_to_retry: false
+    work_per_request:
+      - Read the list and its version.
+      - Change it only if the version is still the same, and save it so that it survives the loss of any one machine or zone.
+  - title: Read the list
+    method: GET
+    path: /playlists/{playlist_id}
+    called_by:
+      - friend
+    traffic_share: 0.9
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        playlist_id:
+          type: string
+          description: The playlist.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          version:
+            type: integer
+            description: The version now.
+          song_ids:
+            type: list
+            description: The songs in order.
+            items:
+              type: string
+              description: A song.
+            max_items: 10000
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no playlist with this playlist_id.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            playlist_id: p-7
+        response:
+          status: 200
+          body:
+            version: 2
+            song_ids:
+              - s-42
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of one playlist.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 60000
+  note: On a Saturday night friends change and read their party lists.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: playlist
+      record_bytes: 5000
+      initial_records: 5000000000
+      growth_per_day: 2000000
+      note: Playlists are kept.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.9
+  note: Only the playlists of parties that are on now are read; most of the others rest.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1996
+  replicas: 5
+  nodes: 38
+  shards: 1400
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A new playlist is empty and has version 1. Each accepted change raises the version by 1. A refused request changes nothing.
+  - A change is accepted only if its version is the version of the list at the moment it is saved; otherwise it is refused with old_version and the app reads again.
+  - For add, place is where the new song goes, from 0 (the front) up to the number of songs (the end).
+  - For remove, place must be where the song with that song_id is now.
+  - For move, place is where the song stands after the move, from 0 up to the number of songs minus 1. A move takes the song from its old place, so no song is lost or doubled.
+  - The same song may be in the list more than once; a move then takes the one nearest the front.
+  - "Anything else is refused with invalid_place: a place outside these limits, a remove where another song stands, a move of a song that is not in the list, an unknown action."
+  - A list holds at most 10,000 songs; an add to a full list is refused with invalid_place.
+  - "A change is checked in this order: not_found, old_version, invalid_place."

@@ -1,0 +1,233 @@
+# Problem 99, netflix-top-10, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 99 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: netflix-top-10
+title: Design the Netflix top 10
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Netflix shows each country its ten most watched films of yesterday.
+  While people watch, their players report how many minutes of a film were watched, and the row is ready in the morning.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: player
+    name: Netflix player
+    description: Reports watched minutes.
+  - id: viewer
+    name: Home page
+    description: Shows the top 10 of a country.
+  - id: clock
+    name: Day job
+    description: Closes a day.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Report watched minutes
+    method: POST
+    path: /watches
+    called_by:
+      - player
+    traffic_share: 0.6
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          watch_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the player for one report. The same value is sent again if no answer came.
+          film_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The film.
+          country:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Where it was watched.
+          day:
+            type: string
+            min_length: 1
+            max_length: 10
+            description: The day of the watching, as YYYY-MM-DD.
+          minutes:
+            type: integer
+            min: 1
+            max: 1440
+            description: Minutes watched.
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: Always true.
+    errors:
+      - status: 400
+        code: invalid_minutes
+        when: minutes is below 1 or above 1440.
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            watch_key: k-1
+            film_id: f-1
+            country: nl
+            day: 2026-12-01
+            minutes: 30
+        response:
+          status: 202
+          body:
+            saved: true
+    safe_to_retry: true
+    work_per_request:
+      - Check that the report was not counted before.
+      - Save the report so that it survives the loss of any one machine or zone.
+  - title: See the top 10
+    method: GET
+    path: /countries/{country}/top/{day}
+    called_by:
+      - viewer
+    traffic_share: 0.39
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        country:
+          type: string
+          description: The country.
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          films:
+            type: list
+            description: At most ten films, most minutes first.
+            items:
+              type: object
+              fields:
+                film_id:
+                  type: string
+                  description: The film.
+                minutes:
+                  type: integer
+                  min: 0
+                  description: Minutes watched in the country that day.
+            max_items: 10
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            country: nl
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            films:
+              - film_id: f-1
+                minutes: 60
+    safe_to_retry: true
+    work_per_request:
+      - Look up the ten films of the country and day.
+  - title: Close a day
+    method: POST
+    path: /days/{day}/close
+    called_by:
+      - clock
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          day:
+            type: string
+            description: The closed day.
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            day: 2026-12-01
+    safe_to_retry: true
+    work_per_request:
+      - Note that the day is closed so that this survives the loss of any one machine or zone.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 120000
+  note: In the evening many people watch at the same time.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: watch
+      record_bytes: 80
+      initial_records: 5000000000
+      growth_per_day: 500000000
+      note: One key for each report, so that it counts once.
+    - name: total
+      record_bytes: 60
+      initial_records: 100000000
+      growth_per_day: 500000
+      note: One for each film watched in a country on a day.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Popular films and large countries get far more reports.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 5928
+  replicas: 5
+  nodes: 92
+  shards: 4406
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A film's minutes in a country and day are the sum of the reports for them. The list holds at most ten films, most minutes first; equal minutes are in text order of film_id. Without reports it is empty.
+  - A watch_key counts once. Sent again, it is answered 202 and adds nothing.
+  - A report answered before the close of its day counts. A report sent after the close is answered 202 and changes nothing. Closing a day again changes nothing.
+  - The day job calls the close 6 hours after the day has ended. This service closes a day when it is asked and does not check the time.
+  - A report shows in the list within 60 seconds. A closed day's list can therefore still change during the 60 seconds after the close, and never after that.

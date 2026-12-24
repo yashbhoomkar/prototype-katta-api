@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-spl-03
+  title: A famous playlist
+  why: One list takes 10 % of the reads at 3 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /playlists/{playlist_id}", share: 0.1, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
+
+- id: H-S-spl-04
+  title: Saturday night
+  why: Friends change their lists at 12 times the peak.
+  kind: burst
+  load: { endpoint: "POST /playlists/{playlist_id}/changes", multiplier: 12, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions ]

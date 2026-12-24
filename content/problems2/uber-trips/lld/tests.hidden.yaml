@@ -1,0 +1,30 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-utr-07
+  title: Two drivers accept at the same moment
+  why: Exactly one gets the trip.
+  kind: race
+  catches: [ wrong/last-driver-wins, wrong/not-saved, wrong/read-then-write ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { at_once: [ { send: POST /trips/$t/events, body: { event: accept, by: d-1 } }, { send: POST /trips/$t/events, body: { event: accept, by: d-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-utr-08
+  title: The driver starts while the rider cancels
+  why: Exactly one of the two may happen.
+  kind: race
+  catches: [ wrong/cancels-running, wrong/read-then-write ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /trips/$t/events, body: { event: start, by: d-1 } }, { send: POST /trips/$t/events, body: { event: cancel, by: r-1 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-utr-09
+  title: A rider asks on two phones
+  why: Exactly one trip is made.
+  kind: race
+  catches: [ wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 } }, { send: POST /trips, body: { rider_id: r-1, trip_key: k-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

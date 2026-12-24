@@ -1,0 +1,1 @@
+Correct: A transaction keeps the watch_key and adds the minutes to one total row; the list is read from an index and cached.

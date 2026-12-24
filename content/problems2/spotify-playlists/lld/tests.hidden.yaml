@@ -1,0 +1,37 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-spl-05
+  title: Two friends add a song at the same moment
+  why: Both had the same version; exactly one change goes in.
+  kind: race
+  catches: [ wrong/last-one-wins, wrong/read-then-write ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $v } } }
+    - { at_once: [ { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-1, place: 0 } }, { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-2, place: 0 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-spl-06
+  title: Two friends move songs at the same moment
+  why: No song is lost and none is there twice.
+  kind: race
+  catches: [ wrong/last-one-wins, wrong/move-copies, wrong/read-then-write ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $a } } }
+    - { send: POST /playlists/$p/changes, body: { version: $a, action: add, song_id: s-1, place: 0 }, expect: { status: 200, body: { version: $b } } }
+    - { send: POST /playlists/$p/changes, body: { version: $b, action: add, song_id: s-2, place: 1 }, expect: { status: 200, body: { version: $c } } }
+    - { at_once: [ { send: POST /playlists/$p/changes, body: { version: $c, action: move, song_id: s-2, place: 0 } }, { send: POST /playlists/$p/changes, body: { version: $c, action: move, song_id: s-1, place: 1 } } ] }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { song_ids: [ s-2, s-1 ] } } }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-spl-07
+  title: Remove and move look at the place too
+  why: Song and place must fit together, and the last place is one below the length.
+  kind: example
+  catches: [ wrong/no-place-check, wrong/place-ignored ]
+  steps:
+    - { send: POST /playlists, body: { owner: ana }, expect: { status: 201, body: { playlist_id: $p, version: $v } } }
+    - { send: POST /playlists/$p/changes, body: { version: $v, action: add, song_id: s-1, place: 0 }, expect: { status: 200, body: { version: $w } } }
+    - { send: POST /playlists/$p/changes, body: { version: $w, action: add, song_id: s-2, place: 1 }, expect: { status: 200, body: { version: $x } } }
+    - { send: POST /playlists/$p/changes, body: { version: $x, action: remove, song_id: s-1, place: 1 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: POST /playlists/$p/changes, body: { version: $x, action: remove, song_id: s-1, place: 2 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: POST /playlists/$p/changes, body: { version: $x, action: move, song_id: s-1, place: 2 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: GET /playlists/$p, expect: { status: 200, body: { version: $x, song_ids: [ s-1, s-2 ] } } }

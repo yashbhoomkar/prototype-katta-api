@@ -1,0 +1,82 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/netflix-top-10/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "netflix-top-10",
+  "number": 99,
+  "title": "Design the Netflix top 10",
+  "difficulty": "medium",
+  "topics": [
+    "queues",
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Netflix shows each country its ten most watched films of yesterday. While people watch, their players report how many minutes of a film were watched, and the row is ready in the morning."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A film's minutes in a country and day are the sum of the reports for them. The list holds at most ten films, most minutes first; equal minutes are in text order of film_id. Without reports it is empty.",
+            "A watch_key counts once. Sent again, it is answered 202 and adds nothing.",
+            "A report answered before the close of its day counts. A report sent after the close is answered 202 and changes nothing. Closing a day again changes nothing.",
+            "The day job calls the close 6 hours after the day has ended. This service closes a day when it is asked and does not check the time.",
+            "A report shows in the list within 60 seconds. A closed day's list can therefore still change during the 60 seconds after the close, and never after that."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "120,000 requests a second",
+              "note": "In the evening many people watch at the same time."
+            },
+            {
+              "label": "Report watched minutes",
+              "value": "60 % of the requests",
+              "note": "`POST /watches`"
+            },
+            {
+              "label": "See the top 10",
+              "value": "39 % of the requests",
+              "note": "`GET /countries/{country}/top/{day}`"
+            },
+            {
+              "label": "Close a day",
+              "value": "1 % of the requests",
+              "note": "`POST /days/{day}/close`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

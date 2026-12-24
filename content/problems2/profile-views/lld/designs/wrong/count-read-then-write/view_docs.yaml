@@ -1,0 +1,6 @@
+# view_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  view_days:
+    indexes:
+      # Why: a question reads the days of one profile.
+      - keys: {person_id: 1, day: 1}

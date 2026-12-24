@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/slack-reminders/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "slack-reminders",
+  "number": 117,
+  "title": "Design Slack reminders",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "time"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In Slack a person types \"/remind me to call Sam at 9:00\" and forgets about it. The reminder must show up then, and a great many people pick the same round times."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A reminder comes in_seconds after it was set: it is never in the messages before that time, and it is there at most 30 seconds after it.",
+            "Once it has come it is in the person's messages exactly once, and it stays there.",
+            "Messages are listed in the order they came, the oldest first; two that are due within 30 seconds of each other may stand in either order. Only the newest 100 are listed.",
+            "A person who has no messages, or is not known, gets an empty list.",
+            "A deleted reminder never comes. Deleting it again answers 200 with deleted true.",
+            "A reminder that has come cannot be deleted any more: the answer is 409 already_sent. A delete that answers 200 means it will never come, also when its time is only a moment away.",
+            "Every request to set a reminder makes a new one, even with the same person, text and time."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "8,000 requests a second",
+              "note": "At nine in the morning a great many reminders are due and people read their messages."
+            },
+            {
+              "label": "Set a reminder",
+              "value": "25 % of the requests",
+              "note": "`POST /reminders`"
+            },
+            {
+              "label": "Delete a reminder",
+              "value": "5 % of the requests",
+              "note": "`DELETE /reminders/{reminder_id}`"
+            },
+            {
+              "label": "Read the messages",
+              "value": "70 % of the requests",
+              "note": "`GET /people/{person_id}/messages`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

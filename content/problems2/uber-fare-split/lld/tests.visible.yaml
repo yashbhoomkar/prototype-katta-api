@@ -1,0 +1,58 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ufs-01
+  title: Only friends who said yes pay
+  why: 1,000 cents for the owner and two friends is 334, 333 and 333.
+  kind: example
+  catches: [ wrong/everyone-pays, wrong/silence-is-yes ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben, eva, zoe ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: true }, expect: { status: 200, body: { yes_count: 1 } } }
+    - { send: POST /splits/$s/answers, body: { friend: eva, yes: true }, expect: { status: 200, body: { yes_count: 2 } } }
+    - { send: POST /splits/$s/answers, body: { friend: zoe, yes: false }, expect: { status: 200, body: { yes_count: 2 } } }
+    - { send: POST /splits/$s/finish, body: { cents: 1000 }, expect: { status: 200, body: { parts: [ { person: ana, cents: 334 }, { person: ben, cents: 333 }, { person: eva, cents: 333 } ] } } }
+
+- id: L-S-ufs-02
+  title: Nobody answered
+  why: The owner pays it all.
+  kind: example
+  catches: [ wrong/everyone-pays, wrong/silence-is-yes ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { send: POST /splits/$s/finish, body: { cents: 1000 }, expect: { status: 200, body: { parts: [ { person: ana, cents: 1000 } ] } } }
+
+- id: L-S-ufs-03
+  title: After the finish nothing changes
+  why: The endpoint lists 409 closed; the parts stay, also for a repeat.
+  kind: example
+  catches: [ wrong/everyone-pays, wrong/late-yes-counts, wrong/silence-is-yes ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { send: POST /splits/$s/finish, body: { cents: 1000 }, expect: { status: 200 } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: true }, expect: { status: 409, body: { error: closed } } }
+    - { send: POST /splits/$s/finish, body: { cents: 5000 }, expect: { status: 200, body: { parts: [ { person: ana, cents: 1000 } ] } } }
+    - { send: GET /splits/$s, expect: { status: 200, body: { closed: true, yes_count: 0 } } }
+
+- id: L-S-ufs-04
+  title: A friend may answer again before the end
+  why: The last answer counts, and a yes counts once.
+  kind: example
+  catches: [ wrong/silence-is-yes, wrong/yes-twice ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben, eva ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: true }, expect: { status: 200, body: { yes_count: 1 } } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: true }, expect: { status: 200, body: { yes_count: 1 } } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: false }, expect: { status: 200, body: { yes_count: 0 } } }
+    - { send: GET /splits/$s, expect: { status: 200, body: { closed: false, yes_count: 0 } } }
+
+- id: L-S-ufs-05
+  title: Listed errors
+  why: A second split of one trip, a stranger and unknown splits.
+  kind: example
+  catches: [ wrong/strangers-answer ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ eva ] }, expect: { status: 409, body: { error: already_split } } }
+    - { send: POST /splits/$s/answers, body: { friend: zoe, yes: true }, expect: { status: 403, body: { error: not_invited } } }
+    - { send: POST /splits/no-split/answers, body: { friend: ben, yes: true }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /splits/no-split/finish, body: { cents: 5 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /splits/no-split, expect: { status: 404, body: { error: not_found } } }

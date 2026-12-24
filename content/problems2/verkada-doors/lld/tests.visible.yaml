@@ -1,0 +1,75 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-vkd-01
+  title: A door opens for its group in its hours
+  why: 8:00 to 18:00, the last minute is 17:59.
+  kind: example
+  catches: [ wrong/end-included ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 8, to_hour: 18 }, expect: { status: 200, body: { saved: true } } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-1, day: 0, minute: 480 }, expect: { status: 200, body: { open: true } } }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 1079 }, expect: { status: 200, body: { open: true } } }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-3, card_id: c-1, day: 0, minute: 1080 }, expect: { status: 200, body: { open: false } } }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-4, card_id: c-1, day: 0, minute: 479 }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-vkd-02
+  title: Another group stays outside
+  why: A guest at the staff door.
+  kind: example
+  catches: [ wrong/any-group, wrong/unknown-opens ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 8, to_hour: 18 }, expect: { status: 200 } }
+    - { send: PUT /cards/c-2, body: { group: guest, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-2, day: 0, minute: 600 }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-vkd-03
+  title: A blocked card opens nothing
+  why: 2 seconds later, also when it was used just before.
+  kind: example
+  catches: [ wrong/long-cache ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 0, to_hour: 24 }, expect: { status: 200 } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-1, day: 0, minute: 600 }, expect: { status: 200, body: { open: true } } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: true }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 601 }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-vkd-04
+  title: Unknown cards and doors stay shut
+  why: They get an answer and not an error.
+  kind: example
+  catches: [ wrong/unknown-opens ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 0, to_hour: 24 }, expect: { status: 200 } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: nobody, day: 0, minute: 600 }, expect: { status: 200, body: { open: false } } }
+    - { send: POST /doors/no-door/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 600 }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-vkd-05
+  title: Every try is written down, once
+  why: Refused ones too; the door sends again.
+  kind: example
+  catches: [ wrong/try-twice ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 8, to_hour: 18 }, expect: { status: 200 } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-1, day: 0, minute: 400 }, expect: { status: 200, body: { open: false } } }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 500 }, expect: { status: 200, body: { open: true } } }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 500 }, expect: { status: 200, body: { open: true } } }
+    - { send: GET /doors/d-1/tries/0, expect: { status: 200, body: { tries: [ { card_id: c-1, minute: 400, open: false }, { card_id: c-1, minute: 500, open: true } ] } } }
+    - { send: GET /doors/d-1/tries/1, expect: { status: 200, body: { tries: [] } } }
+
+- id: L-S-vkd-06
+  title: Listed errors
+  why: Hour 25, and a day that is no day.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 8, to_hour: 25 }, expect: { status: 400, body: { error: invalid_hours } } }
+    - { send: GET /doors/d-1/tries/someday, expect: { status: 400, body: { error: invalid_day } } }

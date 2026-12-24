@@ -1,0 +1,87 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/verkada-doors/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "verkada-doors",
+  "number": 137,
+  "title": "Design Verkada door access",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In an office with Verkada door access you hold a card to the reader beside a door. The door must open in a blink for the right people at the right hours, and stay shut for a card reported stolen."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A door opens only if the card is known, is not blocked, and the door has a rule for the card's group with from_hour times 60 at or before minute and minute before to_hour times 60. With 8 and 18 the first minute is 480 and the last is 1079.",
+            "Setting a rule or a card again replaces it. A change counts for every try made 2 seconds or more after it was answered, so a card blocked then opens nothing.",
+            "An unknown card or door stays shut: the answer is 200 with open false, not an error.",
+            "Every try is written down once, also a refused one and one with an unknown card or door.",
+            "A try_key counts once for one door and day. Sent again, it answers what it answered the first time and writes no second line.",
+            "The list of tries is in order of minute, and tries of the same minute are in order of try_key. A day without tries gives an empty list."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "30,000 requests a second",
+              "note": "At 9:00 everybody comes to work at the same time."
+            },
+            {
+              "label": "Set the hours of a group at a door",
+              "value": "1 % of the requests",
+              "note": "`PUT /doors/{door_id}/rules/{group}`"
+            },
+            {
+              "label": "Set a card",
+              "value": "2 % of the requests",
+              "note": "`PUT /cards/{card_id}`"
+            },
+            {
+              "label": "Hold a card to a door",
+              "value": "92 % of the requests",
+              "note": "`POST /doors/{door_id}/tries`"
+            },
+            {
+              "label": "See the tries of one day",
+              "value": "5 % of the requests",
+              "note": "`GET /doors/{door_id}/tries/{day}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

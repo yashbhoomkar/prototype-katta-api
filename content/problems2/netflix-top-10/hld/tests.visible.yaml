@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-nft-01
+  title: An accepted report survives the loss of a zone
+  why: A report that was accepted must count in the ranking.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /watches }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-nft-02
+  title: A closed day survives the loss of a zone
+  why: Then the list is final.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /days/{day}/close" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

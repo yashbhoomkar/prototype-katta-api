@@ -1,0 +1,297 @@
+# Problem 123, github-issue-numbers, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 123 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: github-issue-numbers
+title: Design GitHub issue numbers
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  On GitHub the issues and pull requests of a repository share one row of numbers: 1, 2, 3.
+  People open them, rename them, close them and follow links such as number 7 years later.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: developer
+    name: Developer
+    description: Opens, changes and reads issues and pull requests.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Open an issue or a pull request
+    method: POST
+    path: /repos/{repo}/items
+    called_by:
+      - developer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        repo:
+          type: string
+          description: The repository.
+      body:
+        type: object
+        fields:
+          item_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the sender for one new item. The same value is sent again if no answer came.
+          kind:
+            type: string
+            enum:
+              - issue
+              - pull
+            description: Issue or pull request.
+          title:
+            type: string
+            min_length: 1
+            max_length: 200
+            description: The title.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            min: 1
+            description: The item's number in this repository.
+    errors:
+      - status: 400
+        code: invalid_title
+        when: title is empty or longer than 200 characters.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            repo: r-1
+          body:
+            item_key: k-1
+            kind: issue
+            title: bug
+        response:
+          status: 201
+          body:
+            number: 7
+    safe_to_retry: true
+    work_per_request:
+      - Check the title.
+      - Look for an earlier item of this key.
+      - Save the item with the next number so that it survives the loss of any one machine or zone.
+  - title: Rename, close or open again
+    method: PATCH
+    path: /repos/{repo}/items/{number}
+    called_by:
+      - developer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        repo:
+          type: string
+          description: The repository.
+        number:
+          type: integer
+          min: 1
+          description: The item.
+      body:
+        type: object
+        fields:
+          title:
+            type: string
+            min_length: 1
+            max_length: 200
+            description: The new title.
+          is_open:
+            type: boolean
+            description: false closes the item.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            description: The item.
+          title:
+            type: string
+            description: The title now.
+          is_open:
+            type: boolean
+            description: Whether it is open now.
+    errors:
+      - status: 404
+        code: not_found
+        when: The repository has no item with this number.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            repo: r-1
+            number: 1
+          body:
+            title: big bug
+            is_open: false
+        response:
+          status: 200
+          body:
+            number: 1
+            title: big bug
+            is_open: false
+    safe_to_retry: true
+    work_per_request:
+      - Change one item and save it so that it survives the loss of any one machine or zone.
+  - title: Look at one item
+    method: GET
+    path: /repos/{repo}/items/{number}
+    called_by:
+      - developer
+    traffic_share: 0.7
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        repo:
+          type: string
+          description: The repository.
+        number:
+          type: integer
+          min: 1
+          description: The item.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          kind:
+            type: string
+            enum:
+              - issue
+              - pull
+            description: Issue or pull request.
+          title:
+            type: string
+            description: The title.
+          is_open:
+            type: boolean
+            description: Whether it is open.
+    errors:
+      - status: 404
+        code: not_found
+        when: The repository has no item with this number.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            repo: r-1
+            number: 7
+        response:
+          status: 200
+          body:
+            kind: issue
+            title: bug
+            is_open: true
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of one item.
+  - title: List the open items
+    method: GET
+    path: /repos/{repo}/open-items
+    called_by:
+      - developer
+    traffic_share: 0.2
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        repo:
+          type: string
+          description: The repository.
+      query:
+        after:
+          type: string
+          description: start for the first page, then the next of the page before.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          numbers:
+            type: list
+            description: Newest first.
+            items:
+              type: integer
+              description: An open item's number.
+            max_items: 25
+          next:
+            type: string
+            description: What to send as after for the following page, or end.
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            repo: r-1
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            numbers:
+              - 7
+              - 6
+            next: end
+    safe_to_retry: true
+    work_per_request:
+      - Read one page of the open items of one repository.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 25000
+  note: A release or a popular project brings many readers at once.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: item
+      record_bytes: 1000
+      initial_records: 3000000000
+      growth_per_day: 3000000
+      note: Issues and pull requests are kept.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: A few famous repositories are read far more often than the rest.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1388
+  replicas: 5
+  nodes: 28
+  shards: 180
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Issues and pull requests of one repository share one row of numbers. The first item gets number 1, and no number is given twice or left out. Each repository counts on its own.
+  - POST with an item_key that this repository has already used for an item answers 201 with that item's number. Nothing else changes.
+  - A refused POST uses no number, and its item_key is not remembered.
+  - A new item is open. A closed item keeps its number and can be opened again.
+  - PATCH sets both title and is_open. The sender's page only sends a title of 1 to 200 characters.
+  - The list holds the numbers of open items only, newest first (highest number first), at most 25 to a page. next is the last number of the page as text if more open items follow, otherwise end.
+  - A repository without items has an empty list with next end.

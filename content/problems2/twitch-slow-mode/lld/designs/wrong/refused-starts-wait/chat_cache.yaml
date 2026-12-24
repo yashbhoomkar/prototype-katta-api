@@ -1,0 +1,5 @@
+# chat_cache.yaml -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 4gb a node: a node has 6 GB, and the rest is for connections and copies.
+maxmemory: 4gb
+# Why allkeys-lru: every entry is a copy of the store, so the least recently used can always go.
+maxmemory-policy: allkeys-lru

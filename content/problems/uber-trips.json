@@ -1,0 +1,82 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/uber-trips/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "uber-trips",
+  "number": 101,
+  "title": "Design Uber trip states",
+  "difficulty": "medium",
+  "topics": [
+    "state machines",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In the Uber app a rider asks for a ride, and a driver accepts, starts and finishes it. Rider and driver press buttons at the same time, sometimes in a tunnel where the phone sends again."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A new trip is in the state asked. A trip is open while it is asked, accepted or started. A rider has one open trip.",
+            "accept moves asked to accepted, start moves accepted to started, finish moves started to finished, and cancel moves asked or accepted to cancelled. No other move is possible, and any other value of event is answered 409 not_possible.",
+            "An event sent again to the same trip by the same person (the same by) answers 200 with the state that event led to, even if the trip has moved on since.",
+            "Who may press which button is checked elsewhere. This service only records who pressed.",
+            "POST /trips with a rider_id and trip_key that already made a trip answers 201 with that trip_id and the trip's state now, also after the trip has ended. No second trip is made.",
+            "A refused request is not remembered."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "60,000 requests a second",
+              "note": "A concert or a match ends and many riders ask at once."
+            },
+            {
+              "label": "Ask for a ride",
+              "value": "10 % of the requests",
+              "note": "`POST /trips`"
+            },
+            {
+              "label": "Press a button",
+              "value": "30 % of the requests",
+              "note": "`POST /trips/{trip_id}/events`"
+            },
+            {
+              "label": "Look at a trip",
+              "value": "60 % of the requests",
+              "note": "`GET /trips/{trip_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

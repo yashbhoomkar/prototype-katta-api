@@ -1,0 +1,84 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "One cache node, and a store too small to carry the reads without it. Otherwise as correct/kv-cache-three-zones: Key-value table with 50 partitions, a cache of 1 nodes, 259 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-vkd-04]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: admin
+    kind: client
+    name: Office admin
+    caller: admin
+  - id: door
+    kind: client
+    name: Door reader
+    caller: door
+  - id: guard
+    kind: client
+    name: Security desk
+    caller: guard
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 16
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 259
+    serves:
+      - PUT /doors/{door_id}/rules/{group}
+      - PUT /cards/{card_id}
+      - POST /doors/{door_id}/tries
+      - GET /doors/{door_id}/tries/{day}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 259
+    serves:
+      - PUT /doors/{door_id}/rules/{group}
+      - PUT /cards/{card_id}
+      - POST /doors/{door_id}/tries
+      - GET /doors/{door_id}/tries/{day}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 259
+    serves:
+      - PUT /doors/{door_id}/rules/{group}
+      - PUT /cards/{card_id}
+      - POST /doors/{door_id}/tries
+      - GET /doors/{door_id}/tries/{day}
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 1
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 50
+arrows:
+  - { from: admin, to: lb }
+  - { from: door, to: lb }
+  - { from: guard, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

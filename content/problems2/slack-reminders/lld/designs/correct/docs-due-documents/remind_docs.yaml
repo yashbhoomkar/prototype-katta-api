@@ -1,0 +1,6 @@
+# remind_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  reminders:
+    indexes:
+      # Why: a person's messages are one range of this index, newest first.
+      - keys: {person_id: 1, due_at: 1}

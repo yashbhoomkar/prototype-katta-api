@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: rider
+      kind: client
+      caller: rider
+    - id: driver
+      kind: client
+      caller: driver
+    - id: lb
+      kind: load-balancer
+    - id: trip_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - rider
+      - lb
+    - - driver
+      - lb
+    - - lb
+      - trip_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: trip_server
+        target_groups:
+          trip_server: {}
+  optional:
+    - file: trip_db.sql
+      part:
+        id: trip_db
+        kind: sql-database
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_table.yaml
+      part:
+        id: trip_table
+        kind: key-value-store
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_docs.yaml
+      part:
+        id: trip_docs
+        kind: document-database
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_rows.cql
+      part:
+        id: trip_rows
+        kind: wide-column-database
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_cache.yaml
+      part:
+        id: trip_cache
+        kind: cache
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_jobs.yaml
+      part:
+        id: trip_jobs
+        kind: queue
+      from:
+        - trip_server
+        - trip_worker
+    - file: trip_worker.py
+      part:
+        id: trip_worker
+        kind: worker
+        settings:
+          source: trip_jobs
+      from:
+        - trip_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/cancels-running: { verdict: "Wrong Answer", fails: [L-S-utr-02, L-S-utr-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/last-driver-wins: { verdict: "Wrong Answer", fails: [L-S-utr-04, L-S-utr-07, L-G04, L-G06, L-G11, L-G12] }
+  wrong/never-free: { verdict: "Wrong Answer", fails: [L-S-utr-05, L-G04, L-G06, L-G12] }
+  wrong/not-saved: { verdict: "Wrong Answer", fails: [L-S-utr-01, L-S-utr-02, L-S-utr-04, L-S-utr-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-utr-07, L-S-utr-08, L-S-utr-09] }
+  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-utr-03, L-G04, L-G06, L-G11, L-G12, L-G14] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-utr-06, L-G04, L-G06, L-G08, L-G11, L-G12] }

@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-pvw-01
+  title: Who looked
+  why: Newest first.
+  kind: example
+  catches: [ wrong/counts-looks, wrong/oldest-first ]
+  steps:
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: false }, expect: { status: 202, body: { saved: true } } }
+    - { advance: 1s }
+    - { send: POST /people/ana/views, body: { viewer_id: eva, private: false }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /people/ana/views/7, expect: { status: 200, body: { people: 2, private_count: 0, viewers: [ { viewer_id: eva }, { viewer_id: ben } ] } } }
+
+- id: L-S-pvw-02
+  title: A private viewer is counted and never named
+  why: The rules.
+  kind: example
+  catches: [ wrong/counts-looks, wrong/names-private ]
+  steps:
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: true }, expect: { status: 202 } }
+    - { send: POST /people/ana/views, body: { viewer_id: eva, private: false }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /people/ana/views/7, expect: { status: 200, body: { people: 2, private_count: 1, viewers: [ { viewer_id: eva } ] } } }
+
+- id: L-S-pvw-03
+  title: One viewer counts once a day
+  why: Looking three times is one person.
+  kind: example
+  catches: [ wrong/counts-looks ]
+  steps:
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: false }, expect: { status: 202 } }
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: false }, expect: { status: 202 } }
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: false }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /people/ana/views/7, expect: { status: 200, body: { people: 1, viewers: [ { viewer_id: ben } ] } } }
+
+- id: L-S-pvw-04
+  title: Only the days asked for
+  why: 8 days ago is not in the last 7, but in the last 30.
+  kind: example
+  catches: [ wrong/counts-looks, wrong/days-ignored ]
+  steps:
+    - { send: POST /people/ana/views, body: { viewer_id: ben, private: false }, expect: { status: 202 } }
+    - { advance: 8d }
+    - { send: POST /people/ana/views, body: { viewer_id: eva, private: false }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /people/ana/views/7, expect: { status: 200, body: { people: 1, viewers: [ { viewer_id: eva } ] } } }
+    - { send: GET /people/ana/views/30, expect: { status: 200, body: { people: 2 } } }
+
+- id: L-S-pvw-05
+  title: Listed errors
+  why: Your own profile, 0 days and 91 days.
+  kind: example
+  catches: [ wrong/limit-off-by-one ]
+  steps:
+    - { send: POST /people/ana/views, body: { viewer_id: ana, private: false }, expect: { status: 400, body: { error: own_profile } } }
+    - { send: GET /people/ana/views/0, expect: { status: 400, body: { error: invalid_days } } }
+    - { send: GET /people/ana/views/91, expect: { status: 400, body: { error: invalid_days } } }
+    - { send: GET /people/ana/views/90, expect: { status: 200, body: { people: 0, viewers: [] } } }
+
+- id: L-S-pvw-08
+  title: Two profiles do not mix
+  why: One person looks at both.
+  kind: example
+  catches: [ wrong/counts-looks, wrong/one-list ]
+  steps:
+    - { send: POST /people/p-1/views, body: { viewer_id: v-1, private: false }, expect: { status: 202 } }
+    - { send: POST /people/p-2/views, body: { viewer_id: v-1, private: false }, expect: { status: 202 } }
+    - { send: POST /people/p-2/views, body: { viewer_id: v-2, private: false }, expect: { status: 202 } }
+    - { advance: 60s }
+    - { send: GET /people/p-1/views/7, expect: { status: 200, body: { people: 1, viewers: [ { viewer_id: v-1 } ] } } }
+    - { send: GET /people/p-2/views/7, expect: { status: 200, body: { people: 2 } } }

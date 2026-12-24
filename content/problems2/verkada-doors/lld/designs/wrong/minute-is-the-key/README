@@ -1,0 +1,2 @@
+Wrong: Uses door and minute as the key, so one is lost.
+Otherwise as correct/sql-try-row.

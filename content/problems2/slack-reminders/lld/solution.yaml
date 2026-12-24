@@ -1,0 +1,24 @@
+design: sql-due-rows
+title: A reminder is a row, and it has come once its time has passed
+summary: >-
+  Setting a reminder writes one row with the moment it is due. Nothing is sent at that moment. Reading the messages
+  asks for the person's rows whose time has passed.
+how:
+  - >-
+    A new reminder is a row with a random id, the person, the text and the due time.
+  - >-
+    A delete marks the row only if its time is still ahead. A reminder that was already marked answers the same again.
+  - >-
+    A read takes the person's newest 100 unmarked rows whose time has passed, from an index on person and time.
+why:
+  - >-
+    Any number of reminders can fall due in the same second without extra work, so none can be late, lost or sent
+    twice.
+  - >-
+    A reminder for next year costs the same as one for next minute.
+tradeoffs:
+  - >-
+    This only works because people ask for their messages. To push a message to a phone at its time, something would
+    have to look for due rows and send them.
+  - >-
+    The due time comes from the clock of the server that took the request, so the servers' clocks must agree well.

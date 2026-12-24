@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-slr-01
+  title: A reminder survives the loss of a zone
+  why: Nobody notices a lost reminder until it is too late.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /reminders }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-slr-02
+  title: A deleted reminder stays deleted after the loss of a zone
+  why: A deleted one never comes.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "DELETE /reminders/{reminder_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

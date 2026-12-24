@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-slr-06
+  title: Two reminders for the same second
+  why: Both come.
+  kind: race
+  catches: [ wrong/time-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /reminders, body: { person_id: ana, text: one, in_seconds: 60 } }, { send: POST /reminders, body: { person_id: ana, text: two, in_seconds: 60 } } ] }
+    - { advance: 2m }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $a }, { reminder_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

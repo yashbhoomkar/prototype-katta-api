@@ -1,0 +1,96 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: streamer
+      kind: client
+      caller: streamer
+    - id: writer
+      kind: client
+      caller: writer
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: lb
+      kind: load-balancer
+    - id: chat_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - streamer
+      - lb
+    - - writer
+      - lb
+    - - viewer
+      - lb
+    - - lb
+      - chat_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: chat_server
+        target_groups:
+          chat_server: {}
+  optional:
+    - file: chat_db.sql
+      part:
+        id: chat_db
+        kind: sql-database
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_table.yaml
+      part:
+        id: chat_table
+        kind: key-value-store
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_docs.yaml
+      part:
+        id: chat_docs
+        kind: document-database
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_rows.cql
+      part:
+        id: chat_rows
+        kind: wide-column-database
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_cache.yaml
+      part:
+        id: chat_cache
+        kind: cache
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_jobs.yaml
+      part:
+        id: chat_jobs
+        kind: queue
+      from:
+        - chat_server
+        - chat_worker
+    - file: chat_worker.py
+      part:
+        id: chat_worker
+        kind: worker
+        settings:
+          source: chat_jobs
+      from:
+        - chat_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/gives-all-again: { verdict: "Wrong Answer", fails: [L-S-tsm-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/never-slow: { verdict: "Wrong Response", fails: [L-G02, L-S-tsm-01, L-S-tsm-02, L-S-tsm-05, L-S-tsm-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
+  wrong/one-wait-for-all: { verdict: "Wrong Answer", fails: [L-S-tsm-03, L-S-tsm-05, L-S-tsm-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-tsm-06, L-G10] }
+  wrong/refused-starts-wait: { verdict: "Wrong Answer", fails: [L-S-tsm-01, L-S-tsm-02, L-G04, L-G06, L-G09, L-G12] }
+  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-tsm-07, L-G11] }
+  wrong/wait-saved-at-message: { verdict: "Wrong Response", fails: [L-G02, L-S-tsm-04, L-G04, L-G06, L-G08, L-G09] }

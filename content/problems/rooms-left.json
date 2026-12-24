@@ -1,0 +1,82 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/rooms-left/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "rooms-left",
+  "number": 104,
+  "title": "Design Booking.com \"only 2 rooms left\"",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "On Booking.com a hotel says how many rooms it has to sell for each night. People search for a night and see \"only 2 rooms left\" beside each hotel, and some of them book. Nobody may pay for a room that is not there."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Rooms left is the number of rooms set for the night minus the rooms booked, and never below 0.",
+            "A booking takes one room of one hotel and night. Bookings never pass the rooms set.",
+            "Setting the rooms again changes that number only. Bookings already made stay, also when the new number is smaller than the bookings.",
+            "A booking_key counts once for one hotel and night. Sent again, it answers 201 with the rooms left now, also when the night is full, and takes no room. A refused booking is not remembered.",
+            "The numbers on the search page may be at most 30 seconds old.",
+            "In the answer to POST /nights/{night}/left a hotel that never set rooms for that night has left 0. An empty list of hotels gives an empty list."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "100,000 requests a second",
+              "note": "Holiday offers or a big event: many search and book at the same time."
+            },
+            {
+              "label": "Set the rooms of a night",
+              "value": "2 % of the requests",
+              "note": "`PUT /hotels/{hotel_id}/nights/{night}`"
+            },
+            {
+              "label": "Book one room",
+              "value": "3 % of the requests",
+              "note": "`POST /hotels/{hotel_id}/nights/{night}/bookings`"
+            },
+            {
+              "label": "Rooms left, for a page of search results",
+              "value": "95 % of the requests",
+              "note": "`POST /nights/{night}/left`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

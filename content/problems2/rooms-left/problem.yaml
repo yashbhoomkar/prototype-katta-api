@@ -1,0 +1,245 @@
+# Problem 104, rooms-left, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 104 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: rooms-left
+title: Design Booking.com "only 2 rooms left"
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  On Booking.com a hotel says how many rooms it has to sell for each night.
+  People search for a night and see "only 2 rooms left" beside each hotel, and some of them book.
+  Nobody may pay for a room that is not there.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: hotel
+    name: Hotel's system
+    description: Says how many rooms a night has.
+  - id: guest
+    name: Guest's app
+    description: Searches and books.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set the rooms of a night
+    method: PUT
+    path: /hotels/{hotel_id}/nights/{night}
+    called_by:
+      - hotel
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        hotel_id:
+          type: string
+          description: The hotel.
+        night:
+          type: string
+          description: The night, as a date.
+      body:
+        type: object
+        fields:
+          rooms:
+            type: integer
+            min: 0
+            max: 2000
+            description: All rooms the hotel sells for this night, the booked ones included.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          rooms:
+            type: integer
+            min: 0
+            description: The number that was set.
+    errors:
+      - status: 400
+        code: invalid_rooms
+        when: rooms is below 0 or above 2000.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            hotel_id: h-1
+            night: 2026-12-24
+          body:
+            rooms: 5
+        response:
+          status: 200
+          body:
+            rooms: 5
+    safe_to_retry: true
+    work_per_request:
+      - Save the number so that it survives the loss of any one machine or zone.
+  - title: Book one room
+    method: POST
+    path: /hotels/{hotel_id}/nights/{night}/bookings
+    called_by:
+      - guest
+    traffic_share: 0.03
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        hotel_id:
+          type: string
+          description: The hotel.
+        night:
+          type: string
+          description: The night.
+      body:
+        type: object
+        fields:
+          booking_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the guest's app for one booking. The same value is sent again if no answer came.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          left:
+            type: integer
+            min: 0
+            description: Rooms left for this night now.
+    errors:
+      - status: 404
+        code: not_found
+        when: The hotel never set rooms for this night.
+      - status: 409
+        code: full
+        when: No room is left for this night.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            hotel_id: h-1
+            night: 2026-12-24
+          body:
+            booking_key: k-1
+        response:
+          status: 201
+          body:
+            left: 4
+    safe_to_retry: true
+    work_per_request:
+      - Check that a room is left.
+      - Take it and remember the booking_key so that both survive the loss of any one machine or zone.
+  - title: Rooms left, for a page of search results
+    method: POST
+    path: /nights/{night}/left
+    called_by:
+      - guest
+    traffic_share: 0.95
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        night:
+          type: string
+          description: The night.
+      body:
+        type: object
+        fields:
+          hotels:
+            type: list
+            description: The hotels on the page, at most 50.
+            items:
+              type: string
+              description: h-2
+            max_items: 50
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          hotels:
+            type: list
+            description: One entry for each hotel asked, in the same order.
+            items:
+              type: object
+              fields:
+                hotel_id:
+                  type: string
+                  description: The hotel.
+                left:
+                  type: integer
+                  min: 0
+                  description: Rooms left.
+    errors:
+      - status: 400
+        code: too_many_hotels
+        when: hotels has more than 50 entries.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            night: 2026-12-24
+          body:
+            hotels:
+              - h-1
+        response:
+          status: 200
+          body:
+            hotels:
+              - hotel_id: h-1
+                left: 4
+    safe_to_retry: true
+    work_per_request:
+      - Look up what is left for each hotel of the page.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 100000
+  note: "Holiday offers or a big event: many search and book at the same time."
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: night
+      record_bytes: 200
+      initial_records: 1500000000
+      growth_per_day: 3000000
+      note: 3 million hotels, 500 nights ahead.
+    - name: booking
+      record_bytes: 100
+      initial_records: 500000000
+      growth_per_day: 2000000
+      note: One for each booked room.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Hotels in famous cities are searched and booked more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 6126
+  replicas: 5
+  nodes: 80
+  shards: 370
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Rooms left is the number of rooms set for the night minus the rooms booked, and never below 0.
+  - A booking takes one room of one hotel and night. Bookings never pass the rooms set.
+  - Setting the rooms again changes that number only. Bookings already made stay, also when the new number is smaller than the bookings.
+  - A booking_key counts once for one hotel and night. Sent again, it answers 201 with the rooms left now, also when the night is full, and takes no room. A refused booking is not remembered.
+  - The numbers on the search page may be at most 30 seconds old.
+  - In the answer to POST /nights/{night}/left a hotel that never set rooms for that night has left 0. An empty list of hotels gives an empty list.

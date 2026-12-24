@@ -1,0 +1,73 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-slr-01
+  title: Never early, and at most 30 seconds late
+  why: Nothing at 59 seconds, there at 91.
+  kind: example
+  catches: [ wrong/comes-early ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: call Sam, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $r } } }
+    - { advance: 59s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [] } } }
+    - { advance: 32s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $r, text: call Sam } ] } } }
+
+- id: L-S-slr-02
+  title: It comes once
+  why: Also hours later.
+  kind: example
+  catches: [ wrong/forgets-after-an-hour ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: call Sam, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $r } } }
+    - { advance: 2m }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $r } ] } } }
+    - { advance: 3h }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $r } ] } } }
+
+- id: L-S-slr-03
+  title: A deleted one never comes
+  why: Deleting twice is fine.
+  kind: example
+  catches: [ wrong/delete-ignored ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: call Sam, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $r } } }
+    - { send: DELETE /reminders/$r, expect: { status: 200, body: { deleted: true } } }
+    - { send: DELETE /reminders/$r, expect: { status: 200, body: { deleted: true } } }
+    - { advance: 2m }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [] } } }
+
+- id: L-S-slr-04
+  title: Far away and close together
+  why: One in 30 days and one in a minute.
+  kind: example
+  catches: [ wrong/forgets-after-an-hour, wrong/only-short ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: rent, in_seconds: 2592000 }, expect: { status: 201, body: { reminder_id: $a } } }
+    - { send: POST /reminders, body: { person_id: ana, text: tea, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $b } } }
+    - { advance: 2m }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $b } ] } } }
+    - { advance: 30d }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $b }, { reminder_id: $a } ] } } }
+
+- id: L-S-slr-05
+  title: Listed errors
+  why: A time in the past, one that was sent and one that never was.
+  kind: example
+  catches: [ wrong/no-time-check ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: x, in_seconds: -5 }, expect: { status: 400, body: { error: invalid_time } } }
+    - { send: POST /reminders, body: { person_id: ana, text: x, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $r } } }
+    - { advance: 2m }
+    - { send: DELETE /reminders/$r, expect: { status: 409, body: { error: already_sent } } }
+    - { send: DELETE /reminders/no-reminder, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-slr-07
+  title: Two people do not mix
+  why: Each person gets their own reminders.
+  kind: example
+  catches: [ wrong/one-inbox ]
+  steps:
+    - { send: POST /reminders, body: { person_id: ana, text: call, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $a } } }
+    - { send: POST /reminders, body: { person_id: ben, text: eat, in_seconds: 60 }, expect: { status: 201, body: { reminder_id: $b } } }
+    - { advance: 91s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { reminder_id: $a, text: call } ] } } }
+    - { send: GET /people/ben/messages, expect: { status: 200, body: { messages: [ { reminder_id: $b, text: eat } ] } } }

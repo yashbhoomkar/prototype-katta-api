@@ -1,0 +1,23 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-tsm-06
+  title: One person on two devices
+  why: Exactly one message passes.
+  kind: race
+  catches: [ wrong/never-slow, wrong/read-then-write ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 30 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { at_once: [ { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one } }, { send: POST /channels/ch-1/messages, body: { person_id: ana, text: two } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-tsm-07
+  title: Two people at the same moment
+  why: Everybody sees the same order.
+  kind: race
+  catches: [ wrong/one-wait-for-all, wrong/time-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one } }, { send: POST /channels/ch-1/messages, body: { person_id: ben, text: two } } ] }
+    - { advance: 4s }
+    - { send: GET /channels/ch-1/messages, query: { after: start }, expect: { status: 200, body: { messages: [ { message_id: $a }, { message_id: $b } ] } } }
+    - { send: GET /channels/ch-1/messages, query: { after: start }, expect: { status: 200, body: { messages: [ { message_id: $a }, { message_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

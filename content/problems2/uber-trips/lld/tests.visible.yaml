@@ -1,0 +1,67 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-utr-01
+  title: From asked to finished
+  why: Every step in its order.
+  kind: example
+  catches: [ wrong/not-saved ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t, state: asked } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200, body: { state: accepted } } }
+    - { send: POST /trips/$t/events, body: { event: start, by: d-1 }, expect: { status: 200, body: { state: started } } }
+    - { send: POST /trips/$t/events, body: { event: finish, by: d-1 }, expect: { status: 200, body: { state: finished } } }
+    - { send: GET /trips/$t, expect: { status: 200, body: { state: finished } } }
+
+- id: L-S-utr-02
+  title: Moves that are not possible are refused
+  why: The endpoint lists 409 not_possible; the state stays.
+  kind: example
+  catches: [ wrong/cancels-running, wrong/not-saved ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips/$t/events, body: { event: start, by: d-1 }, expect: { status: 409, body: { error: not_possible } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200 } }
+    - { send: POST /trips/$t/events, body: { event: finish, by: d-1 }, expect: { status: 409, body: { error: not_possible } } }
+    - { send: POST /trips/$t/events, body: { event: start, by: d-1 }, expect: { status: 200 } }
+    - { send: POST /trips/$t/events, body: { event: cancel, by: r-1 }, expect: { status: 409, body: { error: not_possible } } }
+    - { send: GET /trips/$t, expect: { status: 200, body: { state: started } } }
+
+- id: L-S-utr-03
+  title: A repeated event gives the same answer
+  why: The phone was in a tunnel.
+  kind: example
+  catches: [ wrong/repeat-refused ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200, body: { state: accepted } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200, body: { state: accepted } } }
+
+- id: L-S-utr-04
+  title: Another driver is too late
+  why: Only the first one gets the trip.
+  kind: example
+  catches: [ wrong/last-driver-wins, wrong/not-saved ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-1 }, expect: { status: 200 } }
+    - { send: POST /trips/$t/events, body: { event: accept, by: d-2 }, expect: { status: 409, body: { error: not_possible } } }
+
+- id: L-S-utr-05
+  title: One open trip for each rider
+  why: After the end a new one may start; a repeat gets the first trip.
+  kind: example
+  catches: [ wrong/never-free ]
+  steps:
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-1 }, expect: { status: 201, body: { trip_id: $t } } }
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-2 }, expect: { status: 409, body: { error: already_riding } } }
+    - { send: POST /trips/$t/events, body: { event: cancel, by: r-1 }, expect: { status: 200, body: { state: cancelled } } }
+    - { send: POST /trips, body: { rider_id: r-1, trip_key: k-3 }, expect: { status: 201 } }
+
+- id: L-S-utr-06
+  title: An unknown trip gives 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /trips/no-trip/events, body: { event: accept, by: d-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /trips/no-trip, expect: { status: 404, body: { error: not_found } } }

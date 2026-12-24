@@ -1,0 +1,63 @@
+# The LLD judge's own settings for uber-fare-split. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: ufs
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /splits
+    body:
+      trip_id: t-{n}
+      owner: ana
+      friends:
+        - ben
+        - eva
+    keep:
+      - split_id
+  endpoints:
+    POST /splits:
+      - body:
+          trip_id: new-{n}
+          owner: ana
+          friends:
+            - ben
+    POST /splits/{split_id}/answers:
+      - before:
+          - send: POST /splits
+            body:
+              trip_id: a-{n}
+              owner: ana
+              friends:
+                - ben
+                - eva
+            keep:
+              - split_id
+        body:
+          friend: ben
+          yes: true
+    POST /splits/{split_id}/finish:
+      - body:
+          cents: 1000
+    GET /splits/{split_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []
