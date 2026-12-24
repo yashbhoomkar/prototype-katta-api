@@ -53,9 +53,30 @@ function absorbWaits(steps) {
   return owed && timed && sendsAfter(since) ? null : out
 }
 
+// The inserted waits (their places) that have a request between them and the test's next clock move (#216). Why they may
+// not be taken back from that move: what such a request makes may have a time limit that starts after the wait, so the
+// shorter move would leave it younger than the test expects, and a correct design would fail
+function waitsBeforeRequests(steps) {
+  const found = new Set()
+  let waits = []
+  let sent = []
+  for (const [i, s] of steps.entries()) {
+    if (isSend(s)) sent = waits.slice()
+    else if (s.type !== 'advance') continue
+    else if (s.origin === null) waits.push(i)
+    else {
+      // Why only with a request after the move: with none, nothing can see how old anything is
+      if (steps.slice(i + 1).some(isSend)) for (const w of sent) found.add(w)
+      waits = []
+      sent = []
+    }
+  }
+  return found
+}
+
 // The new test: the source's frame with other steps. Why `source`: a visible failure names the test it was made from
 function withSteps(test, steps) {
   return { ...test, source: test.id, steps, python: pythonSteps(steps) }
 }
 
-module.exports = { isRead, isSend, sourceSteps, faultStep, waitStep, tolerate, absorbWaits, withSteps }
+module.exports = { isRead, isSend, sourceSteps, faultStep, waitStep, tolerate, absorbWaits, waitsBeforeRequests, withSteps }
