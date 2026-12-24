@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# a new push to a pull request cancels the run of the older one: its result is of no use, and its 21 jobs would keep the new run waiting
+# (a push to main has its own group, so it is never cancelled)
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Test backend
@@ -48,11 +54,37 @@ jobs:
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
 
+  # decides whether the 20 jobs below are needed: they take about 45 minutes and can't be changed by, say, a route or a certificate
+  changes:
+    name: Does the LLD judge need its self-check?
+    runs-on: ubuntu-latest
+    outputs:
+      judge: ${{ steps.look.outputs.judge }}
+    steps:
+      # two commits: the merge of the pull request and the base it is compared with
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      # a list of what is safe to skip, not of what to check: a new folder, a failed comparison or a push to main all run the self-check
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          SAFE='^(ops/|docs/|README\.md$|content/articles/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|test)/)'
+          judge=true
+          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
+            printf '%s\n' "$files" | grep -qvE "$SAFE" || judge=false
+          fi
+          echo "judge=$judge" | tee -a "$GITHUB_OUTPUT"
+
   # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
   # test, through Pyodide in Node and through the runner's worker, which must agree.
   # Why its own jobs: the time grows with every problem (about 1.5 minutes each), so twenty machines share the designs
   lld-calibrate:
     name: Calibrate LLD judge (${{ matrix.part }}/20)
+    needs: changes
+    # not 'false' rather than 'true', and also after a failed look: in doubt it runs
+    if: ${{ !cancelled() && needs.changes.outputs.judge != 'false' }}
     runs-on: ubuntu-latest
     strategy:
       # all parts report, so one run shows every design that is judged wrongly
