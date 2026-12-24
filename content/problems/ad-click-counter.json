@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/ad-click-counter/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "ad-click-counter",
+  "number": 21,
+  "title": "Design Google Ads click counting",
+  "difficulty": "hard",
+  "topics": [
+    "queues",
+    "consistency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Companies pay **Google** for each click on their ad. The browser sends every click, and sends it again when the network is bad. A click that is counted twice is money taken twice; a click that is lost is money lost."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it: browsers send clicks, and advertisers read how many clicks an ad had."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One click counts once.",
+            "An accepted click is never lost.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "The evening. In the break of a big match it is about 3 times this."
+            },
+            {
+              "label": "Send a click",
+              "value": "90 % of the requests",
+              "note": "`POST /clicks`"
+            },
+            {
+              "label": "Read the clicks of an ad",
+              "value": "10 % of the requests",
+              "note": "`GET /ads/{ad_id}/clicks`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

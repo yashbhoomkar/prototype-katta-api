@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-td-02
+  title: Evening starts
+  why: Plays jump to 4 times the peak for a minute and must all be counted a minute later.
+  kind: burst
+  load: { endpoint: POST /plays, multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0, queue_drain_within_s: 60 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-workers ]
+
+- id: H-S-td-03
+  title: Half of the readers are in one city
+  why: At 3 times the peak one list is read about 7,000 times a second.
+  kind: hot_key
+  load: { endpoint: "GET /cities/{city_id}/trending", share: 0.5, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/no-cache ]

@@ -1,0 +1,57 @@
+# The HLD judge's own file for ad-click-counter: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /clicks:
+    - role: server
+      op: handle
+      count: 1
+    - role: stream
+      op: write
+      count: 1
+      bytes: 200
+      or:
+        - queue
+        - topic
+      note: keep the accepted click until it is counted
+    - role: worker
+      op: handle
+      count: 1
+      later: true
+      or:
+        - function
+      note: take one message
+    - role: db
+      op: write
+      count: 1
+      bytes: 100
+      note: one conditional insert by click_id
+      later: true
+    - role: db
+      op: write
+      count:
+        factor: count_writes_per_click
+      bytes: 100
+      note: add a group of clicks to the counts of the ad
+      later: true
+  GET /ads/{ad_id}/clicks:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: read
+      count: 1
+      bytes: 4096
+      note: the counts per minute of the last hour and the total
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  count_writes_per_click:
+    value: 0.1
+    unit: writes
+    why: A worker adds about ten clicks of one ad together before it writes the count.

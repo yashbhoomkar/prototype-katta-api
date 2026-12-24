@@ -30,9 +30,16 @@ def give_one():
     """Gives the oldest waiting ticket to the freest agent; False if there is no such pair.
     Why the agent is locked before the ticket: every caller locks in this order, so none wait for each other."""
     with db.transaction():
-        agent = db.execute("SELECT agent_id FROM agents WHERE free = TRUE ORDER BY held, agent_id LIMIT 1").fetchone()
+        # Why this order: the fewest open tickets, then the lowest agent_id, as the description says.
+        freest = "SELECT agent_id FROM agents WHERE free = TRUE ORDER BY held, agent_id LIMIT 1"
+        agent = db.execute(freest).fetchone()
         if agent is None:
             return False
+        # Why asked again: this may have waited for the lock while another gift changed who has the fewest.
+        # Then the lock is let go and the choice made anew.
+        now = db.execute(freest).fetchone()
+        if now is None or now[0] != agent[0]:
+            return True
         ticket = db.execute("SELECT seq FROM tickets WHERE waiting = TRUE ORDER BY seq LIMIT 1").fetchone()
         if ticket is None:
             return False

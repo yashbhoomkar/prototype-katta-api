@@ -87,6 +87,6 @@ expected:
   wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-zdt-02, L-S-zdt-04, L-G04, L-G06, L-G08, L-G12] }
   wrong/offline-too: { verdict: "Wrong Answer", fails: [L-S-zdt-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/over-full: { verdict: "Wrong Answer", fails: [L-S-zdt-02, L-S-zdt-04, L-S-zdt-06, L-G04, L-G06, L-G08, L-G12] }
-  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-zdt-06, L-G10] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-zdt-06] }
   wrong/ticket-twice: { verdict: "Wrong Answer", fails: [L-S-zdt-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-S-zdt-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

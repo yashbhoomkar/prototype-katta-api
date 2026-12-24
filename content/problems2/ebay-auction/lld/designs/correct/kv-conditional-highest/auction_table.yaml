@@ -1,0 +1,7 @@
+# auction_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  auctions:
+    partition_key: {name: auction_id, type: S}
+  bids:
+    # Why its own item for each bid: a busy auction takes more bids than one item can hold.
+    partition_key: {name: bid_id, type: S}

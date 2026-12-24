@@ -1,0 +1,58 @@
+# The HLD judge's own file for ebay-auction: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /auctions:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 200
+      note: keep the auction
+  POST /auctions/{auction_id}/bids:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 150
+      note: one conditional write of the highest bid and one row for the bid
+  GET /auctions/{auction_id}:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 200
+      note: the highest bid on a cache miss
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      note: keep it for the next read
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.95
+    unit: share of reads
+    why: A few auctions take most reads and a copy may be 1 second old.
+  cache_hot_set_gb:
+    value: 0.1
+    unit: GB
+    why: A few hundred thousand auctions of about 200 bytes.

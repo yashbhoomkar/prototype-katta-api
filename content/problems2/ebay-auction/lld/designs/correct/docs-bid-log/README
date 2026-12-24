@@ -1,0 +1,1 @@
+Correct: a short cache for watchers; nothing is changed, every accepted bid is a new document with the next number, and only one bid can get a number.

@@ -1,0 +1,5 @@
+# play_stream.yaml -- the event stream of accepted plays.
+topics:
+  plays:
+    # Why one day: plays are counted within seconds; a day leaves room to repair a stopped worker.
+    retention_hours: 24

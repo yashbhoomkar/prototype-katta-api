@@ -1,0 +1,75 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Wide-column database with 12 partitions, no cache, 76 workers in each zone, 90 servers in each of 2 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: browser
+    kind: client
+    name: Browser
+    caller: browser
+  - id: advertiser_app
+    kind: client
+    name: Advertiser app
+    caller: advertiser_app
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 90
+    serves:
+      - POST /clicks
+      - GET /ads/{ad_id}/clicks
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 90
+    serves:
+      - POST /clicks
+      - GET /ads/{ad_id}/clicks
+  - id: store
+    kind: wide-column-database
+    name: Wide-column database
+    zone: null
+    sizes:
+      shards: 12
+  - id: jobs
+    kind: event-stream
+    name: Event stream
+    zone: null
+    sizes:
+      shards: 12
+  - id: worker_a
+    kind: worker
+    name: Workers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 76
+  - id: worker_b
+    kind: worker
+    name: Workers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 76
+arrows:
+  - { from: browser, to: lb }
+  - { from: advertiser_app, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: store }
+  - { from: api_a, to: jobs }
+  - { from: api_b, to: store }
+  - { from: api_b, to: jobs }
+  - { from: jobs, to: worker_a }
+  - { from: worker_a, to: store }
+  - { from: jobs, to: worker_b }
+  - { from: worker_b, to: store }

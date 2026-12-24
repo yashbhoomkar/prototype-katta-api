@@ -1,0 +1,8 @@
+# auction_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: an auction is found by its _id.
+  auctions: {}
+  bids:
+    indexes:
+      # Why: the highest bid of an auction is its bid with the biggest number.
+      - keys: {auction_id: 1, n: -1}

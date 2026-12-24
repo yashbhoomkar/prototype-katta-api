@@ -1,0 +1,5 @@
+# click_stream.yaml -- the event stream of accepted clicks.
+topics:
+  clicks:
+    # Why one day: clicks are counted within seconds; a day leaves room to repair a stopped worker.
+    retention_hours: 24

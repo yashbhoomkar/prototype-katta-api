@@ -1,0 +1,22 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-au-06
+  title: Two equal bids at the same moment
+  why: Only one of them can be the first; exactly one may be taken.
+  kind: race
+  catches: [ wrong/equal-bid-wins, wrong/last-bid-wins, wrong/read-then-write ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 60 }, expect: { status: 201, body: { auction_id: $a } } }
+    - { at_once: [ { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1500 } }, { send: POST /auctions/$a/bids, body: { buyer_id: r-2, amount_cents: 1500 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-au-07
+  title: A low and a high bid at the same moment
+  why: Whichever comes first, the higher bid must win at the end.
+  kind: race
+  catches: [ wrong/last-bid-wins, wrong/read-then-write ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 60 }, expect: { status: 201, body: { auction_id: $a } } }
+    - { at_once: [ { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1500 } }, { send: POST /auctions/$a/bids, body: { buyer_id: r-2, amount_cents: 2000 }, expect: { status: 201 } } ] }
+    - { advance: 2s }
+    - { send: GET /auctions/$a, expect: { status: 200, body: { highest_cents: 2000, highest_by: r-2 } } }
+  check: { name: matches_model }

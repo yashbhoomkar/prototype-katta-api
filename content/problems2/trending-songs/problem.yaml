@@ -1,0 +1,172 @@
+# Problem 22, trending-songs, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 22 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: trending-songs
+title: Design Spotify trending songs
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  The **Spotify** home page shows the ten songs that were played most in your city in the last hour.
+
+  Design the service behind it: player apps send every song that was played, and the home page reads the list of a city.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: player_app
+    name: Player app
+    description: Sends every song that was played.
+  - id: customer_app
+    name: Customer app
+    description: Shows the list on the home page.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Send a played song
+    method: POST
+    path: /plays
+    called_by:
+      - player_app
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          play_id:
+            type: string
+            description: Made by the app for one play; it sends the same one when it sends again
+          city_id:
+            type: string
+            description: The city
+          song_id:
+            type: string
+            description: The song
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          play_id:
+            type: string
+            description: The play
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            play_id: o-1
+            city_id: berlin
+            song_id: aria
+        response:
+          status: 202
+          body:
+            play_id: o-1
+    safe_to_retry: true
+    rules:
+      - One play_id counts once, however often it is sent.
+      - A play is counted within 60 seconds.
+      - An accepted play is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Keep the play so that it survives the loss of any one machine or zone.
+      - Count it once for its song in its city.
+  - title: Read the list of a city
+    method: GET
+    path: /cities/{city_id}/trending
+    called_by:
+      - customer_app
+    traffic_share: 0.8
+    target:
+      p99_ms: 150
+    request:
+      path_params:
+        city_id:
+          type: string
+          description: The city
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          city_id:
+            type: string
+            description: The city
+          songs:
+            type: list
+            description: The songs with the most plays in the last 60 minutes, the most played first; equal counts in the order of song_id
+            items:
+              type: object
+              fields:
+                song_id:
+                  type: string
+                  description: The song
+                plays:
+                  type: integer
+                  min: 1
+                  description: Its plays of the last 60 minutes
+            max_items: 10
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            city_id: berlin
+        response:
+          status: 200
+          body:
+            city_id: berlin
+            songs:
+              - song_id: aria
+                plays: 2
+    safe_to_retry: true
+    rules:
+      - The list may be up to 60 seconds old.
+      - Plays older than 60 minutes no longer count. A play that is between 59 and 61 minutes old may or may not count.
+      - A city without plays has an empty list.
+    work_per_request:
+      - Read the ready list of the city.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 6000
+  note: Evening time. Rush is about 3 times this.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: song_count
+      record_bytes: 100
+      initial_records: 20000000
+      growth_per_day: 2000000
+      note: The plays of one song in one city.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.00001
+  top_share: 0.5
+  note: Half of the reads are for the biggest city.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+  queue_drain_within_s: 60
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 40
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Plays older than 60 minutes do not count.
+  - One play counts once.
+  - The design must keep working when any one part or a whole zone is lost.

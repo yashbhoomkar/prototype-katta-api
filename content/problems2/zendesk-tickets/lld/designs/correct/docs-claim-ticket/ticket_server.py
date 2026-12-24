@@ -2,6 +2,7 @@
 # Sample (correct): documents without locks; a ticket is marked for an agent, then put on that agent, by conditional writes.
 from katta import APIRouter, BaseModel, HTTPException, ReturnDocument, docs
 from katta import ConnectionFailure, DuplicateKeyError
+from uuid import uuid4
 
 router = APIRouter()
 agents = docs("agents")
@@ -46,34 +47,50 @@ def change(agent, held):
         "tickets": held, "held": len(held), "room": agent["most"] - len(held), "version": agent["version"] + 1}}).matched_count
 
 
-def take_off(agent_id, ticket_id):
-    """Removes a ticket from an agent, if it is there."""
+def freest():
+    """The online agent with room and the fewest open tickets, then the lowest _id, as the description says."""
+    return next(iter(agents.find({"online": True, "room": {"$gt": 0}}).sort([("held", 1), ("_id", 1)]).limit(1)), None)
+
+
+def take_off(agent_id, ticket_id, token=None):
+    """Removes a ticket from an agent (with a token: only the entry of that mark). Why it writes also when there is
+    nothing to remove: the new version stops a slower request from adding the ticket after this."""
     while True:
         agent = agents.find_one({"_id": agent_id})
-        held = [t for t in agent["tickets"] if t[1] != ticket_id]
-        if len(held) == len(agent["tickets"]) or change(agent, held):
+        held = [t for t in agent["tickets"] if not (t[1] == ticket_id and token in (None, t[2]))]
+        if change(agent, held):
             return
 
 
-def put_on(ticket, agent_id):
-    """Finishes the gift of a marked ticket. Why any request may do it: the one that marked it may have stopped."""
-    ticket_id = ticket["_id"]
-    while True:
-        agent = agents.find_one({"_id": agent_id})
-        if any(t[1] == ticket_id for t in agent["tickets"]):
-            break
-        if not agent["online"] or agent["room"] <= 0:
-            # Why the mark is taken back: the agent filled up or left before the ticket arrived.
-            tickets.update_one({"_id": ticket_id, "state": "waiting", "agent": agent_id}, {"$set": {"agent": None}})
+def unmark(ticket_id, agent_id, token):
+    """Takes one mark back. Why the token: an old request must not undo a newer mark of the same ticket."""
+    if tickets.update_one({"_id": ticket_id, "state": "waiting", "token": token},
+                          {"$set": {"agent": None, "token": None}}).matched_count:
+        take_off(agent_id, ticket_id, token)
+
+
+def put_on(ticket):
+    """Finishes the gift of a marked ticket. Why any request may do it: the one that marked it may have stopped.
+    Why one try only: if the agent changed, the choice of the agent is made again."""
+    ticket_id, agent_id, token = ticket["_id"], ticket["agent"], ticket["token"]
+    agent = agents.find_one({"_id": agent_id})
+    if not any(t[1] == ticket_id and t[2] == token for t in agent["tickets"]):
+        # Why the ticket is read after the agent: a mark taken back before this read is seen here, one taken
+        # back later changes the agent's version and so stops the write below.
+        now = tickets.find_one({"_id": ticket_id})
+        if now["state"] != "waiting" or now["token"] != token:
             return
-        if change(agent, agent["tickets"] + [[ticket["seq"], ticket_id]]):
-            break
-    if not tickets.update_one({"_id": ticket_id, "state": "waiting", "agent": agent_id},
+        best = freest()
+        others = [t for t in agent["tickets"] if t[1] != ticket_id]
+        if best is None or best["_id"] != agent_id or not change(agent, others + [[ticket["seq"], ticket_id, token]]):
+            unmark(ticket_id, agent_id, token)
+            return
+    if not tickets.update_one({"_id": ticket_id, "state": "waiting", "token": token},
                               {"$set": {"state": "given"}}).matched_count:
         now = tickets.find_one({"_id": ticket_id})
-        # Why: closed meanwhile, or given to another; then this agent must not keep it.
-        if not (now["state"] == "given" and now["agent"] == agent_id):
-            take_off(agent_id, ticket_id)
+        # Why: closed or unmarked meanwhile; then this agent must not keep it.
+        if not (now["state"] == "given" and now["token"] == token):
+            take_off(agent_id, ticket_id, token)
 
 
 def share():
@@ -84,16 +101,17 @@ def share():
         if ticket is None:
             return
         if ticket["agent"] is None:
-            agent = next(iter(agents.find({"online": True, "room": {"$gt": 0}}).sort([("held", 1), ("_id", 1)]).limit(1)), None)
+            agent = freest()
             if agent is None:
                 return
-            # Why the mark first: two requests cannot then give one ticket to two agents.
+            # Why the mark first: two requests cannot then give one ticket to two agents. Why a new token: it names
+            # this one try, so that a later step acts only on it.
+            token = uuid4().hex
             if not tickets.update_one({"_id": ticket["_id"], "state": "waiting", "agent": None},
-                                      {"$set": {"agent": agent["_id"]}}).matched_count:
+                                      {"$set": {"agent": agent["_id"], "token": token}}).matched_count:
                 continue
-            put_on(ticket, agent["_id"])
-        else:
-            put_on(ticket, ticket["agent"])
+            ticket.update(agent=agent["_id"], token=token)
+        put_on(ticket)
 
 
 def save_agent(agent_id, online, most):
@@ -132,7 +150,8 @@ def add_ticket(body: Ticket):
     try:
         if tickets.find_one({"_id": ticket_id}) is None:
             try:
-                tickets.insert_one({"_id": ticket_id, "seq": next_seq(), "text": body.text, "state": "waiting", "agent": None})
+                tickets.insert_one({"_id": ticket_id, "seq": next_seq(), "text": body.text, "state": "waiting", "agent": None,
+                                    "token": None})
             except DuplicateKeyError:
                 pass  # Why: the other send of the form made it
         # Why also for a repeat: the first send may have stopped before it could share.
@@ -179,4 +198,4 @@ def list_tickets(agent_id: str):
         fail(503, "unavailable")
     if agent is None:
         fail(404, "not_found")
-    return {"ticket_ids": [t for _, t in sorted(agent["tickets"])]}
+    return {"ticket_ids": [t for _, t, _ in sorted(agent["tickets"])]}

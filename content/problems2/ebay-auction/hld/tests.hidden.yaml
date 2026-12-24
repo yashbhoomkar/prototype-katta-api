@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-au-03
+  title: The last minute
+  why: Bids jump to 5 times the peak for a minute, all of them writes.
+  kind: burst
+  load: { endpoint: "POST /auctions/{auction_id}/bids", multiplier: 5, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]
+
+- id: H-S-au-04
+  title: Everybody watches one auction
+  why: Nine reads in ten are for one auction at 3 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /auctions/{auction_id}", share: 0.9, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/no-cache ]

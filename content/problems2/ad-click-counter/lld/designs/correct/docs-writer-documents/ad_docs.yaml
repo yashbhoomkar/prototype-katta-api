@@ -1,0 +1,8 @@
+# ad_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: a claim is found by its _id, which is the click_id.
+  claims: {}
+  counts:
+    indexes:
+      # Why: the count documents of one ad are read together.
+      - keys: {ad_id: 1}

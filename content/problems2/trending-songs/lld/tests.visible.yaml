@@ -1,0 +1,58 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-td-01
+  title: Most played first
+  why: Two plays beat one, whatever order they came in.
+  kind: example
+  catches: [ wrong/fewest-first ]
+  steps:
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: jazz }, expect: { status: 202, body: { play_id: o-1 } } }
+    - { send: POST /plays, body: { play_id: o-2, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { send: POST /plays, body: { play_id: o-3, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /cities/berlin/trending, expect: { status: 200, body: { city_id: berlin, songs: [ { song_id: aria, plays: 2 }, { song_id: jazz, plays: 1 } ] } } }
+
+- id: L-S-td-02
+  title: Equal counts are sorted by song_id
+  why: The description fixes the order of equal counts, so every reload shows the same list.
+  kind: example
+  catches: [ wrong/ties-any-play ]
+  steps:
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: wave }, expect: { status: 202 } }
+    - { send: POST /plays, body: { play_id: o-2, city_id: berlin, song_id: jazz }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /cities/berlin/trending, expect: { status: 200, body: { songs: [ { song_id: jazz, plays: 1 }, { song_id: wave, plays: 1 } ] } } }
+
+- id: L-S-td-03
+  title: Each city has its own list
+  why: A play in one city must not show in another.
+  kind: example
+  catches: [ wrong/all-cities ]
+  steps:
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /cities/london/trending, expect: { status: 200, body: { city_id: london, songs: [] } } }
+
+- id: L-S-td-04
+  title: A play sent again counts once
+  why: The player app sends again when an answer is lost.
+  kind: example
+  catches: [ wrong/counts-twice ]
+  steps:
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /cities/berlin/trending, expect: { status: 200, body: { songs: [ { song_id: aria, plays: 1 } ] } } }
+
+- id: L-S-td-05
+  title: The hour moves
+  why: A play leaves the list 60 minutes later, one by one and not all at the full hour.
+  kind: example
+  catches: [ wrong/never-forgets ]
+  steps:
+    - { send: POST /plays, body: { play_id: o-1, city_id: berlin, song_id: aria }, expect: { status: 202 } }
+    - { advance: 30m }
+    - { send: POST /plays, body: { play_id: o-2, city_id: berlin, song_id: jazz }, expect: { status: 202 } }
+    - { advance: 32m }
+    - { send: GET /cities/berlin/trending, expect: { status: 200, body: { songs: [ { song_id: jazz, plays: 1 } ] } } }
+    - { advance: 31m }
+    - { send: GET /cities/berlin/trending, expect: { status: 200, body: { songs: [] } } }

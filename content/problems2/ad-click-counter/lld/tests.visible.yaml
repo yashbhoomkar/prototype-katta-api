@@ -1,0 +1,40 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ac-01
+  title: Clicks are counted for each ad
+  why: Two ads must not share a count; the count may be 60 seconds old.
+  kind: example
+  catches: [ wrong/one-count-for-all ]
+  steps:
+    - { send: POST /clicks, body: { click_id: x-1, ad_id: ad-1 }, expect: { status: 202, body: { click_id: x-1 } } }
+    - { send: POST /clicks, body: { click_id: x-2, ad_id: ad-1 }, expect: { status: 202 } }
+    - { send: POST /clicks, body: { click_id: x-3, ad_id: ad-2 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /ads/ad-1/clicks, expect: { status: 200, body: { ad_id: ad-1, total: 2, last_hour: 2 } } }
+    - { send: GET /ads/ad-2/clicks, expect: { status: 200, body: { total: 1, last_hour: 1 } } }
+
+- id: L-S-ac-02
+  title: A click sent again counts once
+  why: The browser sends the click again on a bad network; the advertiser must not pay twice.
+  kind: example
+  catches: [ wrong/counts-twice, wrong/retry-refused ]
+  steps:
+    - { send: POST /clicks, body: { click_id: x-1, ad_id: ad-1 }, expect: { status: 202 } }
+    - { send: POST /clicks, body: { click_id: x-1, ad_id: ad-1 }, expect: { status: 202, body: { click_id: x-1 } } }
+    - { advance: 61s }
+    - { send: POST /clicks, body: { click_id: x-1, ad_id: ad-1 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /ads/ad-1/clicks, expect: { status: 200, body: { total: 1, last_hour: 1 } } }
+
+- id: L-S-ac-03
+  title: The last hour forgets, the total does not
+  why: Clicks older than 60 minutes leave last_hour and stay in total.
+  kind: example
+  catches: [ wrong/hour-never-ends ]
+  steps:
+    - { send: POST /clicks, body: { click_id: x-1, ad_id: ad-1 }, expect: { status: 202 } }
+    - { advance: 40m }
+    - { send: POST /clicks, body: { click_id: x-2, ad_id: ad-1 }, expect: { status: 202 } }
+    - { advance: 22m }
+    - { send: GET /ads/ad-1/clicks, expect: { status: 200, body: { total: 2, last_hour: 1 } } }
+    - { advance: 1h }
+    - { send: GET /ads/ad-1/clicks, expect: { status: 200, body: { total: 2, last_hour: 0 } } }
