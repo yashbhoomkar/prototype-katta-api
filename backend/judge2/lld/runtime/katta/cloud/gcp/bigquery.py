@@ -8,6 +8,7 @@ work, and anything else of BigQuery's own dialect is refused by the engine. Sign
 """
 
 import inspect
+import itertools
 import re
 
 from ...errors import ClientError, Error as SqlError, OperationalError as SqlDown, UndefinedTable
@@ -16,6 +17,8 @@ from .. import common as shared
 from . import common, errors, managed
 
 _WHERE = "tables are CREATE TABLE statements in the warehouse's file (.sql)"
+# Why a cap: every job keeps its result rows, and a long run makes one a request; get_job is for the recent ones
+_JOBS_KEPT = 100
 _TEXT = re.compile(r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")")
 _TICKED = re.compile(r"`([^`]*)`")
 _FROM = re.compile(r"\b(from|join)\s+((?:[\w-]+\.){1,2})(\w+)", re.I)
@@ -36,14 +39,29 @@ class ArrayQueryParameter:
         self.name, self.array_type, self.values = name, array_type, list(values)
 
 
+def _query_settings(dry_run, destination, write_disposition):
+    """Refuse what a query job here cannot do. Why one function: the config is checked when made and again when used,
+    since code sets these as attributes after the constructor."""
+    if dry_run or destination is not None:
+        raise errors.BadRequest("dry_run and destination tables are not simulated")
+    if write_disposition not in (None, "WRITE_APPEND"):
+        raise errors.BadRequest("write_disposition needs a destination table, which is not simulated")
+
+
+def _load_settings(write_disposition):
+    """As _query_settings, for a load."""
+    if write_disposition not in (None, "WRITE_APPEND"):
+        raise errors.BadRequest("only WRITE_APPEND is simulated: a load adds rows")
+
+
 class QueryJobConfig:
     """bigquery.QueryJobConfig: the parameters are used; settings that change no rows are accepted."""
 
     def __init__(self, query_parameters=None, default_dataset=None, dry_run=False, use_query_cache=None,
                  use_legacy_sql=False, maximum_bytes_billed=None, labels=None, priority=None, destination=None,
                  write_disposition=None):
-        if dry_run or destination is not None:
-            raise errors.BadRequest("dry_run and destination tables are not simulated")
+        _query_settings(dry_run, destination, write_disposition)
+        self.destination, self.dry_run = destination, dry_run
         self.query_parameters = list(query_parameters or [])
         self.default_dataset, self.use_query_cache, self.use_legacy_sql = default_dataset, use_query_cache, use_legacy_sql
         self.maximum_bytes_billed, self.labels, self.priority = maximum_bytes_billed, labels, priority
@@ -55,8 +73,7 @@ class LoadJobConfig:
 
     def __init__(self, schema=None, write_disposition=None, source_format=None, autodetect=None,
                  ignore_unknown_values=False):
-        if write_disposition not in (None, "WRITE_APPEND"):
-            raise errors.BadRequest("only WRITE_APPEND is simulated: a load adds rows")
+        _load_settings(write_disposition)
         self.schema, self.write_disposition, self.source_format = schema, write_disposition, source_format
         self.autodetect, self.ignore_unknown_values = autodetect, ignore_unknown_values
 
@@ -234,7 +251,8 @@ def statement(sql, parameters):
             if not isinstance(given, ArrayQueryParameter):
                 raise errors.BadRequest("UNNEST needs an ArrayQueryParameter")
             values.extend(given.values)
-            return f"IN ({', '.join(['%s'] * len(given.values)) or 'NULL'})"
+            # Why a query of no rows for an empty array: `IN (NULL)` is unknown, so `NOT IN` would drop every row
+            return f"IN ({', '.join(['%s'] * len(given.values)) or 'SELECT 1 WHERE 1 = 0'})"
         if isinstance(given, ArrayQueryParameter):
             raise errors.BadRequest("an array parameter is read with IN UNNEST(...)")
         values.append(given.value)
@@ -257,7 +275,7 @@ def statement(sql, parameters):
 def build(world):
     """{"bigquery": module} for this world."""
     find, parts, call = managed.road(world, "data-warehouse", "warehouse", "warehouse")
-    jobs = {}
+    jobs, numbers = {}, itertools.count(1)
 
     def part_for(dataset):
         part = find(dataset) if dataset else None
@@ -293,13 +311,18 @@ def build(world):
         return part_for(pieces[-2]), pieces[-1]
 
     def keep(job):
+        jobs.pop(job.job_id, None)
         jobs[job.job_id] = job
+        if len(jobs) > _JOBS_KEPT:
+            del jobs[next(iter(jobs))]
         return job
 
     def new_id(job_id, prefix):
-        return job_id or f"{prefix or 'job_'}{len(jobs) + 1}"
+        return job_id or f"{prefix or 'job_'}{next(numbers)}"
 
     def run(query, job_config, page_size=None):
+        if job_config is not None:
+            _query_settings(job_config.dry_run, job_config.destination, job_config.write_disposition)
         sql, params, dataset = statement(query, job_config.query_parameters if job_config else [])
         if dataset is None and job_config is not None and job_config.default_dataset is not None:
             dataset = str(getattr(job_config.default_dataset, "dataset_id", job_config.default_dataset)).split(".")[-1]
@@ -307,6 +330,8 @@ def build(world):
         return RowIterator(reply["columns"], reply["rows"], page_size), reply["total_bytes_processed"]
 
     def load(destination, rows, config):
+        if config is not None:
+            _load_settings(config.write_disposition)
         part, table = target(destination)
         rows = [dict(r) for r in rows]
         if config is not None and config.ignore_unknown_values:

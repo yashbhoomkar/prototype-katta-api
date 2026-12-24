@@ -46,9 +46,37 @@ _REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")
 
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
-# Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "start_query_execution": "warehouse", "execute_statement": "warehouse", "send_email": "notify", "send_text_message": "notify", "get_metric_data": "monitoring", "list_metrics": "monitoring", "describe_alarms": "monitoring", "describe_log_groups": "monitoring", "put_trace_segments": "monitoring", "put_telemetry_records": "monitoring", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
-          "list_secrets": "secrets_manager", "batch_get_secret_value": "secrets_manager"}
+# method -> (client, the boto3 services that have it). Why: these may name nothing, so they reach every part of the
+# kind, but only on a client of that service: `repo.delete_user(id)` is the reader's own, and DynamoDB has its own
+# `execute_statement`
+def _by_service(client, services, methods):
+    return {m: (client, frozenset(services.split())) for m in methods.split()}
+
+
+_LISTS = {**_by_service("queue", "sqs", "list_queues"), **_by_service("topic", "sns", "list_topics list_subscriptions"),
+          **_by_service("scheduler", "scheduler", "list_schedules"), **_by_service("stream", "kinesis", "list_streams"),
+          **_by_service("warehouse", "athena", "start_query_execution"),
+          **_by_service("warehouse", "redshift-data", "execute_statement"),
+          **_by_service("notify", "ses sesv2", "send_email"),
+          **_by_service("notify", "pinpoint-sms-voice-v2", "send_text_message"),
+          **_by_service("monitoring", "cloudwatch", "get_metric_data list_metrics describe_alarms"),
+          **_by_service("monitoring", "logs", "describe_log_groups"),
+          **_by_service("monitoring", "xray", "put_trace_segments put_telemetry_records"),
+          **_by_service("identity", "cognito-idp", "global_sign_out change_password delete_user update_user_attributes"),
+          **_by_service("secrets_manager", "secretsmanager", "list_secrets batch_get_secret_value")}
+
+
+def client_made(consts):
+    """For receivers.Holds: the service of `boto3.client("x")` or `.resource("x")`, however boto3 or a session is
+    held."""
+    def make(node, holds):
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr in ("client", "resource")):
+            return None
+        arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "service_name"), None)
+        return None if arg is None else _text(arg, consts)
+
+    return make
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
@@ -116,9 +144,9 @@ def _resource_transfer(node, bound):
     return bool(values) and all(isinstance(v, ast.Dict) for v in values)
 
 
-def calls(node, names, consts, bound):
+def calls(node, names, consts, bound, holds):
     """[(client, the name as text or None, the call as written)] of one call. `names`: local name -> what it imports
-    from katta.aws."""
+    from katta.aws; `holds`: which names hold a client of which service."""
     func = node.func
     how = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
     if how is None:
@@ -137,9 +165,12 @@ def calls(node, names, consts, bound):
         if name is not None:
             out.append(("scheduler", name, how))
     # Why every queue: the URLs of a listing can be any of them
-    if how in _LISTS and "boto3" in names.values():
-        from ..wiring import _EVERY
-        out.append((_LISTS[how], _EVERY, how))
+    listed = _LISTS.get(how)
+    if listed and isinstance(func, ast.Attribute) and listed[1] & holds.of(func.value):
+        # Why not every part when a keyword named one (a sender, a workgroup): that one is the part the call reaches
+        if not any(client == listed[0] and name is not None for client, name, _ in out):
+            from ..wiring import _EVERY
+            out.append((listed[0], _EVERY, how))
     # Why: presigned URLs name theirs inside Params
     for where in (keywords.get("Params"), keywords.get("CopySource"),
                   node.args[0] if how == "copy" and len(node.args) >= 3 else None):

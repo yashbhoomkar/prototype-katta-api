@@ -21,6 +21,10 @@ class FileStorageNative:
             raise builtins.IsADirectoryError(errno.EISDIR, "Is a directory", path)
         return found
 
+    def forget(self, handle):
+        """Drop a handle without a request. Why not an op: a whole-file upload or download is one request in Azure."""
+        self._open_files.pop(handle, None)
+
     def _do_put_create(self, path, size):
         """A new file of `size` zero bytes, over an older one, as Create File does."""
         self._do_open(path, "w")

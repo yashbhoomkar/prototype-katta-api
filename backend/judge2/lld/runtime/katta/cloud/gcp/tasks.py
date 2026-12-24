@@ -244,19 +244,18 @@ class CloudTasksClient:
         return task
 
     # ---- operations --------------------------------------------------------------------------------------------------------
-    def create_task(self, request=None, *, parent=None, task=None, response_view=None, retry=None, timeout=None,
+    def create_task(self, request=None, *, parent=None, task=None, retry=None, timeout=None,
                     metadata=()):
         asked = common.request(request, "parent task response_view", parent=parent, task=task)
         part, queue = self._queue(asked.get("parent"))
         item = self._item(asked.get("task") or {}, asked["parent"], part)
         made = self._send(part, queue, "create", {"parent": asked["parent"], "tasks": [item]})
-        return self._task(made[0], asked.get("response_view") or response_view)
+        return self._task(made[0], asked.get("response_view"))
 
-    def batch_create_tasks(self, request=None, *, parent=None, requests=None, request_id=None, retry=None,
+    def batch_create_tasks(self, request=None, *, parent=None, requests=None, retry=None,
                            timeout=None, metadata=()):
         """Several tasks in one request: all are added or none."""
-        asked = common.request(request, "parent requests request_id", parent=parent, requests=requests,
-                               request_id=request_id)
+        asked = common.request(request, "parent requests request_id", parent=parent, requests=requests)
         part, queue = self._queue(asked.get("parent"))
         items = [self._item((r.task if isinstance(r, CreateTaskRequest) else r.get("task")) or {}, asked["parent"],
                             part) for r in asked.get("requests") or ()]
@@ -264,16 +263,14 @@ class CloudTasksClient:
         return Operation(BatchCreateTasksResponse(tasks=[self._task(f) for f in made]))
 
     # Why: reads one task, with its payload only in the FULL view
-    def get_task(self, request=None, *, name=None, response_view=None, retry=None, timeout=None, metadata=()):
-        asked = common.request(request, "name response_view", name=name, response_view=response_view)
+    def get_task(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
+        asked = common.request(request, "name response_view", name=name)
         part, queue = self._task_queue(asked.get("name"))
         return self._task(self._send(part, queue, "get", {"name": asked["name"]}), asked.get("response_view"))
 
     # Why: what is waiting in the queue
-    def list_tasks(self, request=None, *, parent=None, response_view=None, page_size=None, page_token=None,
-                   retry=None, timeout=None, metadata=()):
-        asked = common.request(request, "parent response_view page_size page_token", parent=parent,
-                               response_view=response_view, page_size=page_size, page_token=page_token)
+    def list_tasks(self, request=None, *, parent=None, retry=None, timeout=None, metadata=()):
+        asked = common.request(request, "parent response_view page_size page_token", parent=parent)
         part, queue = self._queue(asked.get("parent"))
 
         # Why: one page of tasks, as the part lists them
@@ -291,20 +288,20 @@ class CloudTasksClient:
         self._send(part, queue, "delete", {"names": [asked["name"]]})
 
     # Why: the same for many at once
-    def batch_delete_tasks(self, request=None, *, parent=None, names=None, request_id=None, retry=None, timeout=None,
+    def batch_delete_tasks(self, request=None, *, parent=None, names=None, retry=None, timeout=None,
                            metadata=()):
-        asked = common.request(request, "parent names request_id", parent=parent, names=names, request_id=request_id)
+        asked = common.request(request, "parent names request_id", parent=parent, names=names)
         part, queue = self._queue(asked.get("parent"))
         if asked.get("names"):
             self._send(part, queue, "delete", {"names": list(asked["names"])})
         return Operation(None)
 
     # Why: forces a task now, for testing
-    def run_task(self, request=None, *, name=None, response_view=None, retry=None, timeout=None, metadata=()):
+    def run_task(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "name response_view", name=name)
         part, queue = self._task_queue(asked.get("name"))
         return self._task(self._send(part, queue, "run", {"name": asked["name"]}),
-                          asked.get("response_view") or response_view)
+                          asked.get("response_view"))
 
 
 common.management(CloudTasksClient, "create_queue delete_queue get_cmek_config get_iam_policy get_location "

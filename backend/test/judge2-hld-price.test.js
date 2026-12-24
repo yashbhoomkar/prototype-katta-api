@@ -240,7 +240,7 @@ test('data on a table that is billed once does not grow with the number of units
 // Intent: a part that cannot be priced is listed as unpriced and not counted as free; the total then says it is not complete
 test('a part with no price, an external service and a kind with no row are unpriced, never free', () => {
   const spec = tinySpec()
-  const d = walkthrough([part('q', 'queue', {}), { id: 'pay', kind: 'external-service', name: 'pay', zone: null, sizes: {} }, part('g', 'data-pipeline', {})])
+  const d = walkthrough([part('q', 'queue', {}), { id: 'pay', kind: 'external-service', name: 'pay', zone: null, sizes: {} }, part('g', 'blockchain', {})])
   const r = priceOf(spec, d)
   const p = byId(r)
   assert.deepEqual([p.q.usd, p.q.status, p.q.lines[0].status], [null, 'unpriced', 'not_read'])

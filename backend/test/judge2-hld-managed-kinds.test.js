@@ -66,3 +66,26 @@ test('a coordination service serves only with a majority of its members', () => 
   // one election of about a second, not the tens of seconds of a database failover
   assert.ok(seen('failover') && seen('failover').atS - seen('units_lost').atS <= 2, JSON.stringify(events))
 })
+
+// Why: the last six kinds take load and are listed in every price table, priced or said not to be
+const LAST = { identity: 'identity', secrets: 'secrets', ml_model: 'model', monitoring: 'monitoring', data_warehouse: 'warehouse', data_pipeline: 'pipeline' }
+
+test('each of the last managed kinds has a role and a limit for each operation, and a row in every cloud', () => {
+  for (const [kind, role] of Object.entries(LAST)) {
+    assert.equal(capacity.kinds[kind].role, role)
+    assert.ok(JSON.stringify(schema).includes(`"${role}"`), role)
+    for (const op of Object.values(KIND_OPS[kind].ops)) assert.ok(capacityOf(capacity, kind, op.limit, {}).total > 0, `${kind} ${op.limit}`)
+  }
+  for (const cloud of ['aws', 'azure', 'gcp']) {
+    const { kinds } = YAML.parse(fs.readFileSync(path.join(__dirname, `../judge2/hld/prices/${cloud}.yaml`), 'utf8'))
+    for (const kind of Object.keys(LAST)) assert.ok(kinds[kind] && (kinds[kind].lines.length > 0 || kinds[kind].service === null), `${cloud} ${kind}`)
+  }
+})
+
+// Why: a pipeline reads a stream on its own; if it did not count as a reader, later work behind the stream would be nobody's
+test('a data pipeline reads the stream that points at it', () => {
+  const { hasReader } = require('../judge2/hld/shape/graph')
+  const stream = { id: 's', role: 'stream' }
+  const design = { parts: [stream, { id: 'p', role: 'pipeline' }], arrows: [{ from: 's', to: 'p' }] }
+  assert.equal(hasReader(design, stream), true)
+})

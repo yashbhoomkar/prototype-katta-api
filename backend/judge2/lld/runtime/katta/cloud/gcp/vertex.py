@@ -308,9 +308,8 @@ def build(world):
                                      f"projects/{project}/locations/{location}/endpoints/{endpoint}")
 
     managed.methods(PredictionServiceClient, {
-        "predict": ("endpoint instances parameters labels", predict),
-        "generate_content": ("model contents system_instruction cached_content tools tool_config labels safety_settings "
-                             "model_armor_config generation_config", generate_content)})
+        "predict": ("endpoint instances parameters ~labels", predict),
+        "generate_content": ("model contents ~system_instruction ~cached_content ~tools ~tool_config ~labels ~safety_settings ~model_armor_config ~generation_config", generate_content)})
 
     def unsimulated(why):
         def run(self, args):
@@ -318,20 +317,20 @@ def build(world):
 
         return run
 
-    stream = "model contents system_instruction cached_content tools tool_config labels safety_settings " \
-             "model_armor_config generation_config"
+    stream = "model contents ~system_instruction ~cached_content ~tools ~tool_config ~labels ~safety_settings " \
+             "~model_armor_config ~generation_config"
     raw = "only predict and generate_content are simulated"
     managed.methods(PredictionServiceClient, {
         "stream_generate_content": (stream, unsimulated(_NO_STREAM)),
-        "embed_content": ("model content title task_type output_dimensionality auto_truncate embed_content_config",
+        "embed_content": ("model content ~title ~task_type ~output_dimensionality ~auto_truncate ~embed_content_config",
                           unsimulated(_NO_EMBEDDINGS)),
-        "explain": ("endpoint instances parameters explanation_spec_override deployed_model_id",
+        "explain": ("endpoint instances parameters ~explanation_spec_override deployed_model_id",
                     unsimulated("explanations are not simulated")),
-        "direct_predict": ("endpoint inputs parameters", unsimulated(raw)),
-        "direct_raw_predict": ("endpoint method_name input", unsimulated(raw)),
+        "direct_predict": ("~endpoint ~inputs ~parameters", unsimulated(raw)),
+        "direct_raw_predict": ("~endpoint ~method_name ~input", unsimulated(raw)),
         "raw_predict": ("endpoint http_body", unsimulated(raw)),
         "stream_raw_predict": ("endpoint http_body", unsimulated(_NO_STREAM)),
-        "server_streaming_predict": ("endpoint inputs parameters", unsimulated(_NO_STREAM)),
+        "server_streaming_predict": ("~endpoint ~inputs ~parameters", unsimulated(_NO_STREAM)),
         "stream_direct_predict": ("requests", unsimulated(_NO_STREAM)),
         "stream_direct_raw_predict": ("requests", unsimulated(_NO_STREAM)),
         "streaming_predict": ("requests", unsimulated(_NO_STREAM)),

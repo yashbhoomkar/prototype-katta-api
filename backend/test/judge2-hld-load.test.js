@@ -26,7 +26,7 @@ const has = (lines, ...parts) => lines.some((l) => parts.every((p) => l.includes
 // Intent: a kind or pool missing from the lookup would make a whole component invisible to the engine
 test('capacity.yaml builds into a frozen lookup with every kind, canvas kind and pool', () => {
   // Why: a kind missing from the lookup would make a whole component invisible to the judge
-  assert.strictEqual(Object.keys(capacity.kinds).length, 27)
+  assert.strictEqual(Object.keys(capacity.kinds).length, 33)
   assert.strictEqual(capacity.byCanvasKind['sql-database'], 'sql_database')
   assert.strictEqual(capacity.byCanvasKind['search-engine'], 'search')
   assert.ok(Object.isFrozen(capacity) && Object.isFrozen(capacity.kinds.cache.limits.ops_per_second))
@@ -326,7 +326,7 @@ test('DesignGraph: warnings for what the judge ignores, never errors', () => {
       client('u', 'user'),
       { id: 'lb', kind: 'load-balancer', name: 'lb', sizes: { copies: 4 } },
       server('s', 2, ['GET /items/{id}', 'GET /gone']),
-      { id: 'mon', kind: 'monitoring' },
+      { id: 'mon', kind: 'blockchain' },
     ],
     [{ from: 'u', to: 'lb' }, { from: 'u', to: 'lb' }, { from: 'lb', to: 's' }],
     { endpointKeys: ['GET /items/{id}'] },

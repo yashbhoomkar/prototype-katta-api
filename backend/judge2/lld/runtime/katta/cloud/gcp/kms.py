@@ -150,7 +150,9 @@ def build(world):
         plaintext, aad = _bytes(args, "plaintext"), _bytes(args, "additional_authenticated_data", required=False)
         checks = _verified(args, "plaintext", plaintext), _verified(args, "additional_authenticated_data", aad)
         held = material(key, name, number)
-        vector = hashlib.sha256(f"{key}:{held['nonce']}".encode()).digest()[:12]
+        given = _bytes(args, "initialization_vector", required=False)
+        _verified(args, "initialization_vector", given)
+        vector = given or hashlib.sha256(f"{key}:{held['nonce']}".encode()).digest()[:12]
         blob = sealed(key, held, plaintext, aad + vector)
         return RawEncryptResponse(name=name, ciphertext=blob, initialization_vector=vector, tag_length=16,
                                   ciphertext_crc32c=managed.crc32c(blob),
@@ -224,23 +226,19 @@ def build(world):
                                                f"/cryptoKeys/{crypto_key}/cryptoKeyVersions/{crypto_key_version}")
 
     managed.methods(KeyManagementServiceClient, {
-        "encrypt": ("name plaintext additional_authenticated_data plaintext_crc32c "
-                    "additional_authenticated_data_crc32c", encrypt),
-        "decrypt": ("name ciphertext additional_authenticated_data ciphertext_crc32c "
-                    "additional_authenticated_data_crc32c", decrypt),
-        "raw_encrypt": ("name plaintext additional_authenticated_data plaintext_crc32c "
-                        "additional_authenticated_data_crc32c initialization_vector initialization_vector_crc32c",
+        "encrypt": ("name plaintext ~additional_authenticated_data ~plaintext_crc32c ~additional_authenticated_data_crc32c", encrypt),
+        "decrypt": ("name ciphertext ~additional_authenticated_data ~ciphertext_crc32c ~additional_authenticated_data_crc32c", decrypt),
+        "raw_encrypt": ("~name ~plaintext ~additional_authenticated_data ~plaintext_crc32c ~additional_authenticated_data_crc32c ~initialization_vector ~initialization_vector_crc32c",
                         raw_encrypt),
-        "raw_decrypt": ("name ciphertext additional_authenticated_data initialization_vector tag_length "
-                        "ciphertext_crc32c additional_authenticated_data_crc32c initialization_vector_crc32c",
+        "raw_decrypt": ("~name ~ciphertext ~additional_authenticated_data ~initialization_vector ~tag_length ~ciphertext_crc32c ~additional_authenticated_data_crc32c ~initialization_vector_crc32c",
                         raw_decrypt),
-        "mac_sign": ("name data data_crc32c", mac_sign),
-        "mac_verify": ("name data data_crc32c mac mac_crc32c", mac_verify),
-        "asymmetric_sign": ("name digest digest_crc32c data data_crc32c", asymmetric_sign),
+        "mac_sign": ("name data ~data_crc32c", mac_sign),
+        "mac_verify": ("name data ~data_crc32c mac ~mac_crc32c", mac_verify),
+        "asymmetric_sign": ("name digest ~digest_crc32c ~data ~data_crc32c", asymmetric_sign),
         "generate_random_bytes": ("location length_bytes protection_level", random_bytes),
-        "asymmetric_decrypt": ("name ciphertext ciphertext_crc32c", no_pairs),
-        "decapsulate": ("name ciphertext ciphertext_crc32c", no_pairs),
-        "get_public_key": ("name public_key_format", no_pairs)})
+        "asymmetric_decrypt": ("name ciphertext ~ciphertext_crc32c", no_pairs),
+        "decapsulate": ("~name ~ciphertext ~ciphertext_crc32c", no_pairs),
+        "get_public_key": ("name ~public_key_format", no_pairs)})
     listed = ("create_crypto_key create_crypto_key_version create_import_job create_key_ring delete_crypto_key "
               "delete_crypto_key_version destroy_crypto_key_version export_trusted_key_wrapped_crypto_key_version "
               "get_crypto_key get_crypto_key_version get_iam_policy get_import_job get_key_ring get_location "

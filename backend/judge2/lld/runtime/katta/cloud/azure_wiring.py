@@ -81,7 +81,28 @@ def _text(node, consts):
     return consts.get(node.id) if isinstance(node, ast.Name) else None
 
 
-def call(node, names, consts):
+# A method that hands out another client -> its class. Why: account calls are made on these too
+_HANDED_OUT = {"get_database_client": "DatabaseProxy", "create_database": "DatabaseProxy",
+               "create_database_if_not_exists": "DatabaseProxy", "get_container_client": "ContainerClient",
+               "get_blob_client": "BlobClient"}
+
+
+def client_made(names):
+    """For receivers.Holds: the class of the client a call makes, `X(...)`, `X.from_...(...)` or handed out."""
+    def make(node, holds):
+        func = node.func
+        if isinstance(func, ast.Name):
+            return names.get(func.id)
+        if not isinstance(func, ast.Attribute):
+            return None
+        if func.attr.startswith("from_") and isinstance(func.value, ast.Name):
+            return names.get(func.value.id)
+        return _HANDED_OUT.get(func.attr)
+
+    return make
+
+
+def call(node, names, consts, holds):
     """(client, the name or None, the call as written) of one call to these libraries, or None."""
     func = node.func
     keywords = {k.arg: k.value for k in node.keywords}
@@ -124,9 +145,8 @@ def call(node, names, consts):
         text = _text(arg, consts)
         return "workflow", None if text is None else label(text), how
     found = NAMED.get(how)
-    # Why never on the reader's own objects: `self.get_secret(...)` is their wrapper
-    own = isinstance(made, ast.Name) and made.id in ("self", "cls")
-    if found is not None and not own and found[0] & imported:
+    # Why only on such a client: `repo.get_secret(...)` or `self.get_secret(...)` is the reader's own wrapper
+    if found is not None and made is not None and found[0] & holds.of(made):
         _, client, at, keyword = found
         arg = node.args[at] if len(node.args) > at else keywords.get(keyword)
         if arg is None:
@@ -136,13 +156,13 @@ def call(node, names, consts):
     return None
 
 
-def account_call(node, imported):
+def account_call(node, holds):
     """[(client, every, method)] of a call that names nothing."""
     how = node.func.attr if isinstance(node.func, ast.Attribute) else None
     if how not in ACCOUNT:
         return []
     classes, every = ACCOUNT[how]
-    return [(client, every, how) for client in sorted({c for cls, c in classes.items() if cls in imported})]
+    return [(client, every, how) for client in sorted({classes[c] for c in holds.of(node.func.value) if c in classes})]
 
 
 _add("secrets_manager", "secrets", "secret", attr="_secrets",

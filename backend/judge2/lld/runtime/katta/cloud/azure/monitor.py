@@ -103,6 +103,16 @@ def build(world):
     def date(epoch_ms):
         return datetime_cls.fromtimestamp(epoch_ms / 1000, _dt.timezone.utc)
 
+    def epoch(value):
+        """A `TimeGenerated` value in epoch milliseconds, or None when it is not a time. A time with no zone is UTC."""
+        if not isinstance(value, str):
+            return None
+        try:
+            when = datetime_cls.fromisoformat(value)
+        except ValueError:
+            return None
+        return int((when if when.tzinfo else when.replace(tzinfo=_dt.timezone.utc)).timestamp() * 1000)
+
     def rule_part(address):
         return managed.pick(find, "monitoring", address)
 
@@ -115,7 +125,10 @@ def build(world):
         if last is not None:
             start = clock.epoch_ms - last
         columns, rows = ["TimeGenerated"], []
-        for at, row in held:
+        for uploaded, row in held:
+            # Why the row's own time first: a row says when it happened; the upload time only fills a row without one
+            own = epoch(row.get("TimeGenerated"))
+            at = uploaded if own is None else own
             if (start is None or at >= start) and (end is None or at <= end):
                 made = {**row, "TimeGenerated": date(at)}
                 columns += [c for c in made if c not in columns]

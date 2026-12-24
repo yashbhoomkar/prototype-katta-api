@@ -154,10 +154,9 @@ class CloudSchedulerClient:
         self._named(common.request(request, "name", name=name).get("name"), "delete")
 
     # Why: one call per scheduler part, then paged
-    def list_jobs(self, request=None, *, parent=None, page_size=None, page_token=None, retry=None, timeout=None,
+    def list_jobs(self, request=None, *, parent=None, retry=None, timeout=None,
                   metadata=()):
-        asked = common.request(request, "parent page_size page_token", parent=parent, page_size=page_size,
-                               page_token=page_token)
+        asked = common.request(request, "parent page_size page_token", parent=parent)
         parent = str(asked.get("parent"))
         found = [f for part in self._io[1]() for f in self._io[2](part, "gcp.job.list", (), {})]
 

@@ -129,7 +129,7 @@ def handle():
     bus.publish_events(request={"channel": channel, "text_events": [paid, other]})
     for bad in ("not json", json.dumps({"id": "1"})):
         try:
-            bus.publish_events(channel=channel, text_events=[bad])
+            bus.publish_events(request={"channel": channel, "text_events": [bad]})
         except exceptions.InvalidArgument:
             continue
         raise AssertionError("accepted")

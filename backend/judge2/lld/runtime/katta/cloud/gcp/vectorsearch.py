@@ -202,11 +202,11 @@ def build(world):
                                            f"projects/{project}/locations/{location}/indexEndpoints/{index_endpoint}")
 
     MatchServiceClient.index_endpoint_path = IndexEndpointServiceClient.__dict__["index_endpoint_path"]
-    managed.methods(IndexServiceClient, {"upsert_datapoints": ("index datapoints update_mask", upsert),
-                                         "remove_datapoints": ("index datapoint_ids", remove)})
+    managed.methods(IndexServiceClient, {"upsert_datapoints": ("~index ~datapoints ~update_mask", upsert),
+                                         "remove_datapoints": ("~index ~datapoint_ids", remove)})
     managed.methods(MatchServiceClient, {
-        "find_neighbors": ("index_endpoint deployed_index_id queries return_full_datapoint", find_neighbors),
-        "read_index_datapoints": ("index_endpoint deployed_index_id ids", read)})
+        "find_neighbors": ("~index_endpoint ~deployed_index_id ~queries ~return_full_datapoint", find_neighbors),
+        "read_index_datapoints": ("~index_endpoint ~deployed_index_id ~ids", read)})
     common_ops = "cancel_operation delete_operation get_iam_policy get_location get_operation list_locations " \
                  "list_operations set_iam_policy test_iam_permissions wait_operation"
     shared.management(IndexServiceClient, common_ops + " create_index delete_index get_index list_indexes update_index",

@@ -65,6 +65,7 @@ const RUNTIME_FILES = [
   // Cloud libraries (plan section 13): loaded only by a design that imports one
   'katta/cloud/__init__.py',
   // AWS: loaded only when a design imports katta.aws
+  'katta/cloud/receivers.py',
   'katta/cloud/aws_wiring.py',
   'katta/cloud/aws/__init__.py',
   'katta/cloud/aws/shapes.py',

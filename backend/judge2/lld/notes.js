@@ -737,6 +737,12 @@ const MANAGED = Object.freeze({
     },
     words: { start_execution: 'start a run', describe_execution: 'read a run', get_execution_history: 'read the history of a run', stop_execution: 'stop a run' },
   },
+  identity: { start: fromFiles('identity'), words: { sign_up: 'sign a user up', initiate_auth: 'sign in', get_user: 'read the signed-in user', revoke_token: 'revoke a token', global_sign_out: 'sign out everywhere' } },
+  secrets: { start: fromFiles('secrets'), words: { get_secret_value: 'read a secret', put_secret_value: 'store a new secret version', rotate_secret: 'rotate a secret' } },
+  'ml-model': { start: fromFiles('ml-model'), words: { generate: 'ask the model for text', predict: 'ask the model for a prediction', converse: 'chat with the model', count_tokens: 'count tokens' } },
+  monitoring: { start: fromFiles('monitoring'), words: { put_metric: 'send a metric', log: 'write a log line', alarm_state: 'ask about an alarm' } },
+  // Why no word for `query`: the words are by operation name alone, and the vector and time-series kinds already use that one
+  'data-warehouse': { start: fromFiles('data-warehouse'), words: { load_rows: 'load rows' } },
   // Why these rows: the page has no table of its own for the data kinds either, so their file, client line and words come from here
   'vector-database': {
     start: fromFiles('vector-database'),
@@ -828,7 +834,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       if (EXT[self.block] === 'py') {
         const clients = Object.fromEntries(to.filter((p) => rowOf(p)?.open).map((p) => [p.stem, { module: rowOf(p).module, names: rowOf(p).uses(options(p)), line: rowOf(p).open(p.stem, p.name, options(p)) }]))
         // Why also here: the page has no client table for these kinds
-        for (const p of to.filter((t) => MANAGED[t.block] && !clients[t.stem])) {
+        for (const p of to.filter((t) => MANAGED[t.block] && CLIENTS[t.block] && !clients[t.stem])) {
           const { call } = CLIENTS[p.block]
           clients[p.stem] = { module: 'katta', names: [call], line: `${p.stem} = ${call}("${p.name}")` }
         }

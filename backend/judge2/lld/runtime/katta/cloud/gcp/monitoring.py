@@ -284,7 +284,7 @@ def build(world):
 
     managed.methods(MetricServiceClient, {
         "create_time_series": ("name time_series", write), "create_service_time_series": ("name time_series", write),
-        "list_time_series": ("name filter interval aggregation secondary_aggregation order_by view page_size page_token",
+        "list_time_series": ("name filter interval ~aggregation ~secondary_aggregation ~order_by view ~page_size ~page_token",
                              list_series)})
     shared.management(MetricServiceClient, "create_metric_descriptor delete_metric_descriptor get_metric_descriptor "
                       "get_monitored_resource_descriptor list_metric_descriptors list_monitored_resource_descriptors",
@@ -298,7 +298,7 @@ def build(world):
     def query(self, args):
         raise errors.InvalidArgument("Monitoring Query Language is not simulated: use list_time_series")
 
-    managed.methods(QueryServiceClient, {"query_time_series": ("name query page_size page_token", query)})
+    managed.methods(QueryServiceClient, {"query_time_series": ("~name ~query ~page_size ~page_token", query)})
     # Why one table: the settings clients of Monitoring differ only in what they manage
     settings_clients = {}
     for name, operations in (
@@ -335,7 +335,7 @@ def build(world):
     TraceServiceClient = type("TraceServiceClient", (managed.Client,), {"__slots__": ()})
     managed.methods(TraceServiceClient, {
         "patch_traces": ("project_id traces", patch), "get_trace": ("project_id trace_id", no_reads),
-        "list_traces": ("project_id view page_size page_token start_time end_time filter order_by", no_reads)})
+        "list_traces": ("project_id ~view ~page_size ~page_token ~start_time ~end_time ~filter ~order_by", no_reads)})
     TraceWriter = type("TraceServiceClient", (managed.Client,), {"__slots__": ()})
     managed.methods(TraceWriter, {"batch_write_spans": ("name spans", write_spans)})
 

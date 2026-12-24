@@ -142,8 +142,8 @@ found.append(ids(query="hat"))
 docs.update_document(document=discoveryengine.Document(name=name, json_data='{"title": "cap"}'))
 found.append(docs.get_document(name=name).struct_data)
 found.append(error(exceptions.NotFound, lambda: docs.update_document(document={"name": name + "x", "struct_data": {}})))
-docs.update_document(document={"name": name + "x", "struct_data": {"title": "new"}}, allow_missing=True)
-found.append([d.id for d in docs.list_documents(parent=BRANCH, page_size=1)])
+docs.update_document(request={"document": {"name": name + "x", "struct_data": {"title": "new"}}, "allow_missing": True})
+found.append([d.id for d in docs.list_documents(request={"parent": BRANCH, "page_size": 1})])
 docs.delete_document(name=name)
 found.append(error(exceptions.NotFound, lambda: docs.get_document(name=name)))
 load(wait=False)
@@ -159,16 +159,16 @@ return found`)
 test('completion from titles, from searches and from user events', async () => {
   const out = await respond(`load()
 def complete(query, model=None):
-    return [s.suggestion for s in completion.complete_query(data_store=STORE, query=query, query_model=model).query_suggestions]
+    return [s.suggestion for s in completion.complete_query(request={"data_store": STORE, "query": query, "query_model": model}).query_suggestions]
 found = [complete("red"), complete("red", "search-history"), complete("sho", "user-event")]
 for i in range(8):
     list(find(query="red dress", user_pseudo_id=f"u{i % 3}"))
-    events.write_user_event(parent=STORE, user_event=discoveryengine.UserEvent(
-        event_type="search", user_pseudo_id=f"u{i % 3}", search_info=discoveryengine.SearchInfo(search_query="shoe rack")))
-events.collect_user_event(parent=STORE, user_event='{"eventType": "view-item", "userPseudoId": "u1"}')
-found.append(error(exceptions.InvalidArgument, lambda: events.write_user_event(parent=STORE, user_event={"event_type": "click", "user_pseudo_id": "u"})))
+    events.write_user_event(request={"parent": STORE, "user_event": discoveryengine.UserEvent(
+        event_type="search", user_pseudo_id=f"u{i % 3}", search_info=discoveryengine.SearchInfo(search_query="shoe rack"))})
+events.collect_user_event(request={"parent": STORE, "user_event": '{"eventType": "view-item", "userPseudoId": "u1"}'})
+found.append(error(exceptions.InvalidArgument, lambda: events.write_user_event(request={"parent": STORE, "user_event": {"event_type": "click", "user_pseudo_id": "u"}})))
 found += [complete("red", "search-history"), complete("sho", "user-event")]
-found.append(events.purge_user_events(parent=STORE, filter="*", force=True).result().purge_count)
+found.append(events.purge_user_events(request={"parent": STORE, "filter": "*", "force": True}).result().purge_count)
 found.append(complete("sho", "user-event"))
 return found`)
   assert.deepStrictEqual(out, [['red running shoe', 'red scarf'], [], [], 'InvalidArgument', ['red dress'], ['shoe rack'], 9, []])

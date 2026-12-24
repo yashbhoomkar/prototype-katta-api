@@ -293,7 +293,14 @@ def build(world):
         batch = [("push", push(m)[1]) for m in messages]
         out = []
         for at in range(0, len(batch), 50):
-            reply = post("send_batch", batch[at:at + 50])
+            chunk = batch[at:at + 50]
+            # Why caught: the SDK sends one request a message and reports each failure in its response, so a chunk
+            # that fails here must not raise, and what was sent before stays reported
+            try:
+                reply = post("send_batch", chunk)
+            except FirebaseError as err:
+                out += [SendResponse(None, err) for _ in chunk]
+                continue
             done = {e["Id"]: SendResponse({"name": named(e)}, None) for e in reply["Successful"]}
             done.update({e["Id"]: SendResponse(None, failure(e["Code"], e["Message"])) for e in reply["Failed"]})
             out += [done[str(i)] for i in range(len(done))]

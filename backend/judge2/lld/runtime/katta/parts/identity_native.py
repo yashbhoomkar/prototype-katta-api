@@ -26,15 +26,20 @@ class IdentityNative:
         if not firebase:
             return _SIGN_UP(self, username, password, attributes)
         self._unique(username, attributes, "SignUp")
-        if password is not None:
-            return _SIGN_UP(self, username, password, attributes)
         if username in self._users:
             self._refuse("UsernameExistsException", "User already exists", "SignUp")
-        self._users[username] = (_NO_PASSWORD, attributes)
+        # Why not the pool's own length check: Firebase's minimum is 6, which the Admin SDK's client has checked
+        self._users[username] = (_NO_PASSWORD if password is None else password, attributes)
         return {"UserConfirmed": True, "UserSub": self._hex(32)}
 
     def _do_initiate_auth(self, flow, params):
-        user = self._users.get(params.get("USERNAME")) if flow == "USER_PASSWORD_AUTH" else None
+        if flow == "USER_PASSWORD_AUTH":
+            name = params.get("USERNAME")
+        else:
+            # Why the token's holder too: a disabled user must not get new access tokens with an old refresh token
+            held = self._refresh.get(params.get("REFRESH_TOKEN"))
+            name = held and held[0]
+        user = self._users.get(name)
         if user is not None and user[1].get("disabled") == "true":
             self._refuse("NotAuthorizedException", "User is disabled.", "InitiateAuth")
         return _AUTH(self, flow, params)
@@ -118,7 +123,8 @@ class IdentityNative:
         if firebase:
             self._unique(username, attributes, "AdminUpdateUserAttributes")
         if password is not None:
-            self._password(password, "AdminUpdateUserAttributes")
+            if not firebase:
+                self._password(password, "AdminUpdateUserAttributes")
             self._users[username] = (password, held)
         held.update(attributes)
         return {"Username": username, "UserAttributes": self._attributes(username)} if firebase else {}

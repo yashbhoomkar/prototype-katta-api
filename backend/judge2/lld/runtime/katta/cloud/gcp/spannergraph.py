@@ -8,7 +8,8 @@ where GQL would use one edge twice and openCypher would not, so no path can sile
 import re
 
 # Why one pattern: text inside quotes must not be read as GQL
-_TOKEN = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`|@\w+|\w+|!=|\s+|.""", re.S)
+# Comments too: a bracket or a comma inside one must not change what the pattern checks below see
+_TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`|@\w+|\w+|!=|\s+|.""", re.S)
 QUERY = re.compile(r"\s*GRAPH\s+(?:`[^`]+`|\w+)\s+", re.I)
 _OTHER = frozenset("CREATE MERGE SET DELETE DETACH INSERT UPDATE WITH OPTIONAL NEXT LET FILTER FOR UNION CALL".split())
 _CLAUSE = frozenset("MATCH WHERE RETURN ORDER LIMIT".split())
@@ -23,6 +24,9 @@ def to_cypher(gql):
     out, depth, clause, previous = [], 0, "", ""
     edges, paths, link = [], 1, ""
     for token in _TOKEN.findall(gql[QUERY.match(gql).end():]):
+        if token.startswith(("//", "/*")):
+            out.append(" ")
+            continue
         word = token.upper()
         # Why the word before: `n.set` and `:Filter` are names, not clauses
         if token[0].isalpha() and previous not in (".", ":") and depth == 0:

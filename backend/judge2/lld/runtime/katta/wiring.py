@@ -84,6 +84,16 @@ _URL_CALLS = {**_BLOB_URLS, **_COPY_SOURCES, "from_table_url": (0, "table_url"),
 _URL_CLIENTS = ("BlobClient", "ContainerClient")
 # Why two marks instead of a name: an account call names nothing; a search asks every part, account facts the first
 _EVERY, _FIRST = object(), object()
+
+
+class _Unnamed:
+    """A Google call that names no part. Why not _FIRST: it reaches the part its text names, or the only one; with
+    several and no name in the text, which one is not known, and no arrow is asked for."""
+
+    def __init__(self, hint):
+        self.hint = hint
+
+
 # Why: method -> (the classes that have it -> client, which parts it reaches)
 _STORAGE = {"BlobServiceClient": "blob", "TableServiceClient": "kv", "QueueServiceClient": "queue"}
 _ACCOUNT_CALLS = {
@@ -244,15 +254,15 @@ _ACCOUNT_KINDS = {"blob": "object-storage", "cosmos": "document-database", "kv":
                   "topic": "pubsub", "warehouse": "data-warehouse", "notify": "notification", "monitoring": "monitoring", "identity": "identity", "secrets_manager": "secrets"}
 
 
-def _account_calls(node, names):
+def _account_calls(node, holds):
     """[(client, _EVERY or _FIRST, method)] for a call that names no container or table: it reaches the account's
     parts, chosen by the runtime."""
     how = node.func.attr if isinstance(node.func, ast.Attribute) else None
     if how not in _ACCOUNT_CALLS:
         return []
     classes, reach = _ACCOUNT_CALLS[how]
-    imported = set(names.values())
-    return [(client, reach, how) for client in sorted({c for cls, c in classes.items() if cls in imported})]
+    held = holds.of(node.func.value)
+    return [(client, reach, how) for client in sorted({classes[c] for c in held if c in classes})]
 
 
 def _cloud_call(node, names, consts, bound):
@@ -334,27 +344,28 @@ def _imports(tree, local_modules):
     return aliases, clouds, stars, imports
 
 
-def _sdk_calls(node, clouds, consts, bound):
+def _sdk_calls(node, clouds, consts, bound, holds):
     """[(client, name or None, the call as written, cloud)] of one call to a cloud library. Why the first cloud that
     knows the call: a file may use two libraries, and a call belongs to one."""
     for cloud, names in clouds.items():
         if cloud == "gcp":
             sdk = _gcp().call(node, names, consts)
-            found = [sdk] if sdk else [(client, _FIRST, how)
-                                       for client, how in _gcp().account_call(node, names)]
+            found = [sdk] if sdk else [(client, _Unnamed(hint), how)
+                                       for client, how, hint in _gcp().account_call(node, names, consts)]
         elif cloud == "aws":
-            found = _aws().calls(node, names, consts, bound)
+            found = _aws().calls(node, names, consts, bound, holds(cloud, names))
         else:
-            sdk = _azure().call(node, names, consts) or _cloud_call(node, names, consts, bound)
-            found = [sdk] if sdk else _account_calls(node, names) or [
+            held = holds(cloud, names)
+            sdk = _azure().call(node, names, consts, held) or _cloud_call(node, names, consts, bound)
+            found = [sdk] if sdk else _account_calls(node, held) or [
                 (client, _EVERY if every else _FIRST, how)
-                for client, every, how in _azure().account_call(node, set(names.values()))]
+                for client, every, how in _azure().account_call(node, held)]
         if found:
             return [(*c, cloud) for c in found]
     return []
 
 
-def _calls(tree, aliases, clouds, stars):
+def _calls(tree, aliases, clouds, stars, helpers):
     """[(client, name or None, line, column, cloud or None, the call as written)] of one module's tree."""
     consts = _module_constants(tree)
     bound = _bindings(tree)
@@ -364,7 +375,17 @@ def _calls(tree, aliases, clouds, stars):
         for module in stars:
             cloud = module.split(".")[1]
             clouds = {**clouds, cloud: {**{n: n for n in CLOUD_MODULES[module] & used}, **clouds.get(cloud, {})}}
-    calls = []
+    made, calls = {}, []
+
+    def holds(cloud, names):
+        """Read once per cloud, over this file and the helpers it imports. Why helpers: a client is often made there."""
+        if cloud not in made:
+            # Why imported here: as `_aws()`, a design that names no cloud library loads nothing of any
+            from .cloud.receivers import Holds
+            make = _aws().client_made(consts) if cloud == "aws" else _azure().client_made(names)
+            made[cloud] = Holds([tree, *helpers], make)
+        return made[cloud]
+
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -373,7 +394,7 @@ def _calls(tree, aliases, clouds, stars):
             arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
             found = [(client, None if arg is None else _text(arg, consts), client, None)]
         else:
-            found = _sdk_calls(node, clouds, consts, bound)
+            found = _sdk_calls(node, clouds, consts, bound, holds)
         calls.extend((client, name, node.lineno, node.col_offset, provider, how)
                      for client, name, how, provider in found)
     if "gcp" in clouds:
@@ -396,7 +417,7 @@ def scan_modules(sources):
         except SyntaxError:   # Why skipped: stage 1 has already refused the file
             continue
         own[module_name_for(path)] = _imports(trees[path], local)
-    out = {}
+    out, by_module = {}, {module_name_for(p): t for p, t in trees.items()}
     for path, tree in trees.items():
         aliases, clouds, stars, imports = own[module_name_for(path)]
         clouds, stars = dict(clouds), set(stars)
@@ -411,7 +432,8 @@ def scan_modules(sources):
                 clouds[cloud] = {**names, **clouds.get(cloud, {})}
             stars |= their_stars
             todo.extend(more)
-        out[path] = (_calls(tree, aliases, clouds, stars), imports)
+        helpers = [by_module[m] for m in sorted(seen) if m in by_module and m != module_name_for(path)]
+        out[path] = (_calls(tree, aliases, clouds, stars, helpers), imports)
     return out
 
 
@@ -560,6 +582,17 @@ def _check_calls(world, specs, sources, found):
         if not parts:
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
+            if isinstance(name, _Unnamed):
+                every = [(n, p) for n, p in world.parts_of_kind(_gcp().KINDS[client])
+                         if world.provider_of(n) in (None, "gcp")]
+                hint = name.hint
+                named = [n for n, p in every if hint is not None and
+                         (n in (hint, hint.replace("-", "_")) or hint in getattr(p, "collections", ()))]
+                reached = named or [n for n, _ in every]
+                if len(reached) == 1:
+                    for caller in parts:
+                        found.need(caller, reached[0], path, line, f"{how}() in {caller}", col)
+                continue
             if name in (_EVERY, _FIRST):
                 kind = _ACCOUNT_KINDS.get(client) or (_gcp().KINDS if provider == "gcp" else _azure().kinds())[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]

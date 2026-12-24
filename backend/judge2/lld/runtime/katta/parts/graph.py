@@ -114,9 +114,13 @@ class GraphPart(ManagedPart):
 
     # ---- one statement ----------------------------------------------------------------------------------------
     def handle(self, request, ctx):
-        query, params = request.args
+        # Why a third argument: a client that only reads (Spanner Graph's GQL) says so, and the statement is judged by
+        # this part's own parse, the one that runs it, so nothing written another way slips through
+        query, params, *read_only = request.args
         clauses = parse(query)
         writes = [c[0] for c in clauses if c[0] in ("create", "merge", "set", "delete")]
+        if writes and read_only and read_only[0]:
+            raise fail(f"{writes[0].upper()} writes, and this query may only read")
         ctx.operation = writes[0].upper() if writes else clauses[0][0].upper()
         self._open(ctx)
         if writes:

@@ -162,9 +162,20 @@ def logs(world):
     def get_log_events(client, params):
         rows = [{"timestamp": t, "message": m, "ingestionTime": ingested}
                 for stream, t, m, ingested in events_of(params, "GetLogEvents") if stream == params["logStreamName"]]
-        limit = params.get("limit") or 10_000
-        rows = rows[:limit] if params.get("startFromHead") else rows[-limit:]
-        return {"events": rows, "nextForwardToken": "f/end", "nextBackwardToken": "b/start"}
+        limit, token = params.get("limit") or 10_000, params.get("nextToken")
+        # Why a token is a place in the stream: `f/<n>` reads on from n, `b/<n>` reads what is before n. At the end the
+        # reply hands back the token it was given, which is how the standard loop knows to stop
+        if token is None:
+            start = 0 if params.get("startFromHead") else max(0, len(rows) - limit)
+            end = min(len(rows), start + limit)
+        else:
+            way, slash, place = str(token).partition("/")
+            if way not in ("f", "b") or not slash or not place.isdecimal():
+                raise managed.error("InvalidParameterException", "The specified nextToken is invalid.",
+                                    "GetLogEvents")
+            at = int(place)
+            start, end = (at, max(at, min(len(rows), at + limit))) if way == "f" else (max(0, at - limit), at)
+        return {"events": rows[start:end], "nextForwardToken": f"f/{end}", "nextBackwardToken": f"b/{start}"}
 
     def filter_log_events(client, params):
         # Why words only: the pattern language has its own syntax; a plain term or quoted text is what code uses

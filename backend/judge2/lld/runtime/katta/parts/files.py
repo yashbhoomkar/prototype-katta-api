@@ -105,9 +105,10 @@ class FileStoragePart(ManagedPart):
             raise _error(builtins.FileNotFoundError, errno.ENOENT, "No such file or directory", path)
         return folder, name, found
 
-    def _unleased(self, file):
-        """A leased file is written, removed or moved only by the holder of its lease (Azure Files)."""
-        if file.lease is not None and self._given.get("lease") != file.lease:
+    def _unleased(self, file, given="lease"):
+        """A leased file is written, removed or moved only by the holder of its lease (Azure Files). `given`: which of
+        the ids that came with the request is this file's."""
+        if file.lease is not None and self._given.get(given) != file.lease:
             raise PermissionError(errno.EACCES, "there is a lease on the file and no matching lease id was given")
 
     # ---- the calls ------------------------------------------------------------------------------------------------
@@ -220,9 +221,9 @@ class FileStoragePart(ManagedPart):
             return
         if there is not None and self._given.get("replace") is False:
             raise _error(builtins.FileExistsError, errno.EEXIST, "File exists", target)
-        for file in (moved, there):
+        for file, given in ((moved, "lease"), (there, "target_lease")):
             if isinstance(file, _File):
-                self._unleased(file)
+                self._unleased(file, given)
         if isinstance(moved, dict):
             if (self._names(target))[:len(self._names(source))] == self._names(source):
                 raise _error(OSError, errno.EINVAL, "a folder cannot be moved into itself", target)
