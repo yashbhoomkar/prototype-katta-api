@@ -8,10 +8,18 @@ lines, so a long run does not grow without end.
 from .managed import extends
 from .monitoring import MonitoringPart
 
+_LOG = MonitoringPart._do_log
+
 
 @extends(MonitoringPart)
 class MonitoringNative:
     """Added to MonitoringPart. `_history`: metric -> deque of (sim ms, value); `_lines`: deque of log events."""
+
+    def _do_log(self, level, message, stream=None):
+        """`log`; with `stream`, the line keeps the name of the log it was written to (Cloud Logging)."""
+        _LOG(self, level, message)
+        if stream is not None:
+            self._lines[-1] = (stream, *self._lines[-1][1:])
 
     def _do_put_batch(self, data):
         """One PutMetricData request with several values."""

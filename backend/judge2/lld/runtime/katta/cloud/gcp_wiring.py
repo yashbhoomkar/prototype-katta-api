@@ -202,6 +202,8 @@ _account("notify", "notification", "messaging",
          "send send_each send_each_for_multicast send_each_async send_each_for_multicast_async")
 _account("ml_model", "ml-model", "genai aiplatform_v1",
          "generate_content send_message count_tokens predict")
+_account("monitoring", "monitoring", "logging monitoring_v3 trace_v1 trace_v2",
+         "logger log_text log_struct create_time_series list_time_series patch_traces batch_write_spans create_span")
 _account("identity", "identity", "auth",
          "create_user get_user get_user_by_email get_user_by_phone_number update_user set_custom_user_claims "
          "delete_user delete_users list_users get_users verify_id_token revoke_refresh_tokens")

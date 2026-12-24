@@ -908,6 +908,34 @@ const GOOGLE = Object.freeze({
     ],
     down: ['genai.errors.ServerError'], slow: ['genai.errors.ServerError'],
   }),
+  'gcp.cloud-logging': gcp({
+    kind: 'Cloud Logging',
+    uses: () => ['logging', 'exceptions'],
+    open: (v) => `${v} = logging.Client()`,
+    rows: (v) => [
+      [`${v}.logger("app").log_text("order placed", severity="INFO")`, 'one line'],
+      [`${v}.logger("app").log_struct({"order": 1}, severity="ERROR")`, 'a line of JSON'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.cloud-monitoring': gcp({
+    kind: 'Cloud Monitoring',
+    uses: () => ['monitoring_v3', 'exceptions'],
+    open: (v) => `${v} = monitoring_v3.MetricServiceClient()`,
+    rows: (v) => [
+      [`${v}.create_time_series(name="projects/p", time_series=[{"metric": {"type": "custom.googleapis.com/orders"}, "points": [{"value": {"int64_value": 1}}]}])`, 'the metric "orders"; an alarm in the .yaml can read it'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.cloud-trace': gcp({
+    kind: 'Cloud Trace',
+    uses: () => ['trace_v1', 'exceptions'],
+    open: (v) => `${v} = trace_v1.TraceServiceClient()`,
+    rows: (v) => [
+      [`${v}.patch_traces(project_id="p", traces={"traces": [{"trace_id": "a1", "spans": [{"span_id": 1, "name": "order"}]}]})`, 'spans are counted, not read back'],
+    ],
+    ...DOWN,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -920,6 +948,7 @@ const MODULES = Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
     'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1', 'gcp.gemini-enterprise-agent-platform': 'genai',
+    'gcp.cloud-logging': 'logging', 'gcp.cloud-monitoring': 'monitoring_v3', 'gcp.cloud-trace': 'trace_v1',
     'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),

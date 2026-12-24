@@ -205,3 +205,38 @@ def handle():
         return [cut.text, cut.candidates[0].finish_reason == "MAX_TOKENS", len(chat.get_history()), scored, e.code]`, [brain('answers:\n  - {contains: refund, text: Five days it takes.}\nrequests_per_minute: 4\ndefault_prediction: 0.5\n')])
   assert.deepStrictEqual(out.response, ['Five day', true, 2, [0.5], 429])
 })
+
+const ops = () => drawn(K.monitoringPart('obs', 'alarms:\n  many: {metric: orders, above: 1}\n'), 'gcp.cloud-monitoring')
+
+test('every listed Logging, Monitoring and Trace operation exists or says where to set it', () => {
+  listed(['gcp.cloud-logging'], [ops()], 'EXTRA["Client"] = names["logging"].Client\nEXTRA["Logger"] = names["logging"].Logger\ndef make(service, cls):\n    return names["logging"].Logger("a") if cls == "Logger" else find(service, cls)()')
+  listed(['gcp.cloud-monitoring'], [ops()])
+  listed(['gcp.cloud-trace'], [ops()], 'class _Both:\n    pass\nfor _n in ("batch_write_spans", "create_span"):\n    setattr(_Both, _n, getattr(names["trace_v2"].TraceServiceClient, _n))\nfor _n in ("get_trace", "list_traces", "patch_traces"):\n    setattr(_Both, _n, getattr(names["trace_v1"].TraceServiceClient, _n))\nEXTRA["TraceServiceClient"] = _Both')
+})
+
+test('a log line and a time series cost what monitoring() writes do, and are read back', async () => {
+  await same(ops,
+    `from katta.gcp import logging, monitoring_v3\ndef handle():\n    logging.Client().logger("app").log_text("x", severity="INFO")\n    monitoring_v3.MetricServiceClient().create_time_series(name="projects/p", time_series=[{"metric": {"type": "custom.googleapis.com/orders"}, "points": [{"value": {"int64_value": 2}}]}])`,
+    `from katta import monitoring\ndef handle():\n    m = monitoring("obs")\n    m.log("x")\n    m.gauge("orders", 2)`)
+  const out = await run(`import time
+from katta.gcp import logging, monitoring_v3, exceptions
+def handle():
+    log = logging.Client().logger("app")
+    with log.batch() as b:
+        b.log_text("a", severity="ERROR")
+        b.log_struct({"k": 1})
+    log.log_text("c", severity="CRITICAL")
+    client = monitoring_v3.MetricServiceClient()
+    series = monitoring_v3.TimeSeries()
+    series.metric.type = "custom.googleapis.com/orders"
+    series.points = [monitoring_v3.Point({"value": {"double_value": 5}})]
+    client.create_time_series(name="projects/p", time_series=[series])
+    now = int(time.time())
+    got = client.list_time_series(name="projects/p", filter='metric.type = "custom.googleapis.com/orders"', interval={"start_time": {"seconds": now - 60}, "end_time": {"seconds": now + 1}})
+    values = [p.value.double_value for s in got for p in s.points]
+    try:
+        client.create_time_series(name="projects/p", time_series=[])
+    except exceptions.InvalidArgument as e:
+        return [[x.payload for x in log.list_entries(filter_="severity>=ERROR")], values, e.code]`, [ops()])
+  assert.deepStrictEqual(out.response, [['a', 'c'], [5], 400])
+})
