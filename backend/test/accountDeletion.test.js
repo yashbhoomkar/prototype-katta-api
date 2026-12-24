@@ -8,6 +8,8 @@ const User = require('../models/User')
 const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
+const Mark = require('../models/Mark')
+const Note = require('../models/Note')
 const Submission = require('../models/Submission')
 const UserActivity = require('../models/UserActivity')
 const PendingDeletion = require('../models/PendingDeletion')
@@ -25,6 +27,9 @@ const seed = async (googleSub) => {
   await Session.create({ tokenHash: `hash-${googleSub}`, userId: user._id, expiresAt: new Date(now.getTime() + 60000) })
   await Workspace.create({ userId: user._id, problem: 'restaurant-search', updatedAt: now })
   await Progress.create({ userId: user._id, kind: 'article', slug: 'caching', status: 'read', at: now })
+  // bookmarks and notes are the reader's own too
+  await Mark.create({ userId: user._id, slug: 'restaurant-search', at: now })
+  await Note.create({ userId: user._id, slug: 'restaurant-search', text: 'mine', updatedAt: now })
   // a queued submission (code and canvas of the reader) is personal data like the rest (JUDGE.md 9.2)
   await Submission.create({ userId: user._id, problem: 'restaurant-search', clientId: `00000000-0000-4000-8000-${String(user._id).slice(-12)}`, status: 'queued', pending: true, canvas: '{}', files: '{}', createdAt: now })
   // the heat map's counters are the reader's activity history, so they are personal data too
@@ -33,7 +38,8 @@ const seed = async (googleSub) => {
 }
 const rowsOf = async (userId) =>
   (await User.countDocuments({ _id: userId })) + (await Session.countDocuments({ userId })) +
-  (await Workspace.countDocuments({ userId })) + (await Progress.countDocuments({ userId })) + (await Submission.countDocuments({ userId })) + (await UserActivity.countDocuments({ userId }))
+  (await Workspace.countDocuments({ userId })) + (await Progress.countDocuments({ userId })) +
+  (await Mark.countDocuments({ userId })) + (await Note.countDocuments({ userId })) + (await Submission.countDocuments({ userId })) + (await UserActivity.countDocuments({ userId }))
 const rejection = (message) => Promise.reject(Object.assign(new Error(message), { name: 'MongoServerError' }))
 
 // Intent: a completed deletion removes every row, and its note stays through the grace period so a late save can still be swept
@@ -113,7 +119,7 @@ test('a note for an existing user younger than the minimum age is untouched', as
   await PendingDeletion.create({ userId: id, at: new Date() })
   assert.deepStrictEqual(await retryPendingDeletions(), { swept: 0, finished: 0, abandoned: 0 })
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
-  assert.strictEqual(await rowsOf(id), 6)
+  assert.strictEqual(await rowsOf(id), 8)
 })
 
 // Intent: the retry is batched and handles a mix at once: gone users swept, live users' notes dropped, a bystander untouched
@@ -124,8 +130,8 @@ test('retryPendingDeletions settles a mix of gone and live users in one run', as
   await PendingDeletion.create({ userId: live, at: new Date() })
   assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 2, finished: 0, abandoned: 1 })
   assert.strictEqual(await rowsOf(gone1) + await rowsOf(gone2), 0)
-  assert.strictEqual(await rowsOf(live), 6)
-  assert.strictEqual(await rowsOf(bystander), 6)
+  assert.strictEqual(await rowsOf(live), 8)
+  assert.strictEqual(await rowsOf(bystander), 8)
 })
 
 // Intent: with no FRONTEND_ORIGIN the API would start but refuse every sign-in and write, so the server must exit at startup naming the variable

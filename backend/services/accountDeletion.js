@@ -3,6 +3,8 @@ const User = require('../models/User')
 const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
+const Mark = require('../models/Mark')
+const Note = require('../models/Note')
 const Submission = require('../models/Submission')
 const UserActivity = require('../models/UserActivity')
 const PendingDeletion = require('../models/PendingDeletion')
@@ -24,6 +26,9 @@ const deleters = [
   // the reader's saved work and ticks are personal data, so they go with the account
   { commit: false, deleteFor: (ids) => Workspace.deleteMany({ userId: { $in: ids } }) },
   { commit: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
+  // bookmarks show what the reader cares about and notes are their own writing, so both go too
+  { commit: false, deleteFor: (ids) => Mark.deleteMany({ userId: { $in: ids } }) },
+  { commit: false, deleteFor: (ids) => Note.deleteMany({ userId: { $in: ids } }) },
   // the submissions hold the reader's code and canvas, so they go too (JUDGE.md 9.2)
   { commit: false, deleteFor: (ids) => Submission.deleteMany({ userId: { $in: ids } }) },
   // the heat map's per-slot counters are the reader's activity history, so they go too; the per-problem totals (ProblemStat) are anonymous sums with no user in them and stay

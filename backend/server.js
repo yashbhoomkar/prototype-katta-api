@@ -14,6 +14,8 @@ const User = require('./models/User')
 const Session = require('./models/Session')
 const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
+const Mark = require('./models/Mark')
+const Note = require('./models/Note')
 const PendingDeletion = require('./models/PendingDeletion')
 const Submission = require('./models/Submission')
 const ProblemStat = require('./models/ProblemStat')
@@ -87,7 +89,7 @@ const start = async () => {
   // the 409 on a double first save, the one-tick-per-slug rule, one note per deletion, one user per Google account (googleSub) and one session per
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init(), LldSubmission.init(), LldPassed.init()])
+  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), Mark.init(), Note.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init(), LldSubmission.init(), LldPassed.init()])
 
   // after the indexes (the unique googleSub index backs the upsert); once here, not per request, and only on the deployment that asked for it
   const testUser = authDisabled ? await ensureTestUser() : null
