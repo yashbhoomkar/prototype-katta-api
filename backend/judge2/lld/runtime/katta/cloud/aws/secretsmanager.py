@@ -7,6 +7,7 @@ AWS Secrets Manager API Reference (docs.aws.amazon.com/secretsmanager/latest/api
 
 import string
 
+from ...parts import secrets_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _ARN = f"arn:aws:secretsmanager:{managed.ACCOUNT}:secret:"

@@ -5,9 +5,13 @@ Why apart from monitoring.py: `monitoring("name")` has none of it. The histories
 lines, so a long run does not grow without end.
 """
 
+from .managed import extends
+from .monitoring import MonitoringPart
 
+
+@extends(MonitoringPart)
 class MonitoringNative:
-    """Mixed into MonitoringPart. `_history`: metric -> deque of (sim ms, value); `_lines`: deque of log events."""
+    """Added to MonitoringPart. `_history`: metric -> deque of (sim ms, value); `_lines`: deque of log events."""
 
     def _do_put_batch(self, data):
         """One PutMetricData request with several values."""

@@ -17,7 +17,6 @@ from .managed import ManagedPart, refusal
 from .registry import register
 from .sql import SqlPart
 from .sql_tx import ALONE
-from .warehouse_native import WarehouseNative
 
 # Why refused: a real warehouse would take the duplicate, so enforcing the key would pass a design that breaks at work
 _KEYS = re.compile(r"\b(PRIMARY\s+KEY|UNIQUE)\b", re.I)
@@ -41,7 +40,7 @@ def _size(value):
 
 
 @register("data-warehouse")
-class WarehousePart(WarehouseNative, ManagedPart):
+class WarehousePart(ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = lat = env.latency
         super().__init__(name, env, lat["query_ms"])

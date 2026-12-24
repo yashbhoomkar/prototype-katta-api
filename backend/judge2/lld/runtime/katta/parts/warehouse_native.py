@@ -4,9 +4,13 @@ started, watched and read afterwards. It runs as `query` does, and its result is
 Every op starts with `query_`, so the meter and the engine count each as a read request.
 """
 
+from .managed import extends
+from .warehouse import WarehousePart
 
+
+@extends(WarehousePart)
 class WarehouseNative:
-    """Mixed into WarehousePart; uses its `_do_query`."""
+    """Added to WarehousePart; uses its `_do_query`."""
 
     def _do_query_start(self, ctx, query, params):
         call_us = ctx.latency_us

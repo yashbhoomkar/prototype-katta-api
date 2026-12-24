@@ -11,7 +11,6 @@ Not modelled: confirmation codes (a new user can sign in at once), MFA, password
 
 from .base import PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
-from .identity_native import IdentityNative
 from .registry import register
 
 # Why these: Cognito's own default lifetimes and its bounds for an access token
@@ -19,7 +18,7 @@ _DEFAULTS = {"access_token_seconds": (3600, 300, 86400), "refresh_token_days": (
 
 
 @register("identity")
-class IdentityPart(IdentityNative, ManagedPart):
+class IdentityPart(ManagedPart):
     def __init__(self, name, spec, env):
         super().__init__(name, env, env.latency["call_ms"])
         config = settings(spec, set(_DEFAULTS))

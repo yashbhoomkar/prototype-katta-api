@@ -5,9 +5,13 @@ Why apart from secrets.py: `secrets_manager("name")` needs none of it, and its b
 starts with `get_`, so the meter and the engine count it as a read.
 """
 
+from .managed import extends
+from .secrets import SecretsPart
 
+
+@extends(SecretsPart)
 class SecretsNative:
-    """Mixed into SecretsPart; uses its versions, limit and counters."""
+    """Added to SecretsPart; uses its versions, limit and counters."""
 
     def _read(self, op):
         """One request against the reads a second. Why the same counter as GetSecretValue: one quota for the store."""

@@ -9,6 +9,7 @@ API Reference (docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReferen
 
 import re
 
+from ...parts import identity_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")

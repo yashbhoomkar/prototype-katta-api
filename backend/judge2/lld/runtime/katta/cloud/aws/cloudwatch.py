@@ -11,6 +11,7 @@ import json
 import math
 
 from .. import common as shared
+from ...parts import monitoring_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _STATS = {"Sum": sum, "Average": lambda v: sum(v) / len(v), "Minimum": min, "Maximum": max, "SampleCount": len}

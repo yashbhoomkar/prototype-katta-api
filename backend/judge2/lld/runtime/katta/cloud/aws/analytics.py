@@ -8,6 +8,7 @@ Athena and Redshift Data API References (docs.aws.amazon.com), read 2026-12-24.
 
 import re
 
+from ...parts import warehouse_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _DECLARED = "a warehouse is the warehouse part and its tables are its file (.sql)"

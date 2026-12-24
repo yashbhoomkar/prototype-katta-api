@@ -2,9 +2,13 @@
 Why apart from notification.py: `notify("name")` sends each message to one address.
 """
 
+from .managed import extends
+from .notification import NotificationPart
 
+
+@extends(NotificationPart)
 class NotificationNative:
-    """Mixed into NotificationPart; uses its send and its ids."""
+    """Added to NotificationPart; uses its send and its ids."""
 
     def _send_mail(self, addresses, message):
         """One message, one id, to every address. Why every address is checked first: a refused request sends nothing."""

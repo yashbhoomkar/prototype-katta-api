@@ -2,9 +2,13 @@
 executions. Why apart from workflow.py: `workflow("name")` has no listing.
 """
 
+from .managed import extends
+from .workflow import WorkflowPart
 
+
+@extends(WorkflowPart)
 class WorkflowNative:
-    """Mixed into WorkflowPart."""
+    """Added to WorkflowPart."""
 
     def _list_executions(self, ctx, status):
         """Newest first, as the service lists them."""

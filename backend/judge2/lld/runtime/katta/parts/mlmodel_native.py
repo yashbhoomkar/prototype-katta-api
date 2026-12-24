@@ -3,9 +3,13 @@ chosen by its last message and whose tokens are counted over all of it. Why apar
 prompt.
 """
 
+from .managed import extends
+from .mlmodel import MlModelPart
 
+
+@extends(MlModelPart)
 class MlModelNative:
-    """Mixed into MlModelPart; uses its answers and quota."""
+    """Added to MlModelPart; uses its answers and quota."""
 
     def _do_converse(self, ctx, context, last, max_tokens):
         """`context`: every earlier text (the system prompt and turns); `last`: the newest message."""

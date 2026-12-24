@@ -2,9 +2,13 @@
 and the admin calls. Why apart from identity.py: `identity("name")` has none of these.
 """
 
+from .managed import extends
+from .identity import IdentityPart
 
+
+@extends(IdentityPart)
 class IdentityNative:
-    """Mixed into IdentityPart; uses its users and tokens."""
+    """Added to IdentityPart; uses its users and tokens."""
 
     def _user(self, username, op):
         found = self._users.get(username)

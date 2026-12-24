@@ -32,6 +32,17 @@ def settings(spec, allowed):
     return config
 
 
+def extends(part_class):
+    """Adds the methods of a `*_native.py` class to its part. Why on import and not as a base class: a design without a
+    cloud library must load none of that code, so only the cloud library that needs it imports it."""
+    def add(native):
+        for key, value in vars(native).items():
+            if not key.startswith("__"):
+                setattr(part_class, key, value)
+        return native
+    return add
+
+
 class ManagedPart(Part, Failable, Stateful):
     """A service reached over HTTPS: down is a refused connection, too slow is the client's read timeout."""
 

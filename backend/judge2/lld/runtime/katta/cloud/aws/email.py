@@ -6,6 +6,7 @@ One email or text to one address is the call `notify("name")` makes (parts/notif
 Amazon SES API v2 Reference and the AWS End User Messaging SMS API Reference (docs.aws.amazon.com), read 2026-12-24.
 """
 
+from ...parts import notification_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _DECLARED = "the sending service is the notification part and its limits are in its file (.yaml)"

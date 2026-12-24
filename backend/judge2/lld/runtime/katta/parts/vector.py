@@ -17,7 +17,6 @@ from ..errors import PineconeNotFoundException, PineconeApiException, ServiceExc
 from .base import PartConfigError, approx_bytes, config_line
 from .managed import ManagedPart, settings
 from .registry import register
-from .vector_native import VectorNative
 
 METRICS = ("cosine", "dot", "euclidean")
 # Why a set: the filter operators of the client's library that are modelled; another one is refused by name
@@ -67,7 +66,7 @@ def _matches(meta, flt):
 
 
 @register("vector-database")
-class VectorPart(VectorNative, ManagedPart):
+class VectorPart(ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = env.latency
         super().__init__(name, env, self._lat["write_ms"])

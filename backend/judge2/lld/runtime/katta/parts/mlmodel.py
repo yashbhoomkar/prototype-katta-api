@@ -19,7 +19,6 @@ import json
 from ..errors import ReadTimeoutError
 from .base import PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
-from .mlmodel_native import MlModelNative
 from .registry import register
 
 _KEYS = {"answers", "default_answer", "predictions", "default_prediction", "tokens_per_minute", "requests_per_minute"}
@@ -32,7 +31,7 @@ def _tokens(text, per_token):
 
 
 @register("ml-model")
-class MlModelPart(MlModelNative, ManagedPart):
+class MlModelPart(ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = lat = env.latency
         super().__init__(name, env, lat["first_token_ms"])

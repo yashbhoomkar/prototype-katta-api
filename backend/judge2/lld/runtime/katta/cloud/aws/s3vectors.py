@@ -6,6 +6,7 @@ used. Behaviour follows the Amazon S3 Vectors API Reference (docs.aws.amazon.com
 """
 
 from ...errors import PineconeApiException, PineconeNotFoundException, ServiceException
+from ...parts import vector_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 from .errors import EndpointConnectionError, ReadTimeoutError
 

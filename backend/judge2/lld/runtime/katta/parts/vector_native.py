@@ -2,9 +2,13 @@
 vectors. Why apart from vector.py: `vector("name")` has no listing.
 """
 
+from .managed import extends
+from .vector import VectorPart
 
+
+@extends(VectorPart)
 class VectorNative:
-    """Mixed into VectorPart; uses its collections and records."""
+    """Added to VectorPart; uses its collections and records."""
 
     def _list(self, ctx, spaces, namespace, with_values, with_metadata):
         out = []

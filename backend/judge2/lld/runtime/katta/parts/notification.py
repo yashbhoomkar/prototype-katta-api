@@ -13,7 +13,6 @@ import re
 
 from .base import Delivering, PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
-from .notification_native import NotificationNative
 from .registry import register
 
 CHANNELS = ("push", "email", "sms")
@@ -23,7 +22,7 @@ _SHAPES = {"email": re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+"), "sms": re.compile(r
 
 
 @register("notification")
-class NotificationPart(NotificationNative, ManagedPart, Delivering):
+class NotificationPart(ManagedPart, Delivering):
     def __init__(self, name, spec, env):
         lat = env.latency
         super().__init__(name, env, lat["send_ms"])

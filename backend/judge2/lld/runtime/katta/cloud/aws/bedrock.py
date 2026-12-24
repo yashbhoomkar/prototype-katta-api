@@ -10,6 +10,7 @@ Bedrock API Reference and User Guide (docs.aws.amazon.com/bedrock/), read 2026-1
 import io
 import json
 
+from ...parts import mlmodel_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _STREAM = "streaming is not simulated: the answer is made in one piece; use converse or invoke_model"

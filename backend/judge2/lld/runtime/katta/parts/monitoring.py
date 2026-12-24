@@ -14,14 +14,13 @@ import collections
 
 from .base import PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
-from .monitoring_native import MonitoringNative
 from .registry import register
 
 _STATS = {"sum": sum, "average": lambda v: sum(v) / len(v), "max": max, "min": min, "count": len}
 
 
 @register("monitoring")
-class MonitoringPart(MonitoringNative, ManagedPart):
+class MonitoringPart(ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = env.latency
         super().__init__(name, env, self._lat["call_ms"])

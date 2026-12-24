@@ -5,6 +5,7 @@ Starting, describing, the history and stopping are the calls `workflow("name")` 
 follows the AWS Step Functions API Reference (docs.aws.amazon.com/step-functions/latest/apireference/), read 2026-12-24.
 """
 
+from ...parts import workflow_native  # noqa: F401  (adds what only boto3 calls to the part)
 from . import managed
 
 _MACHINE = f"arn:aws:states:{managed.ACCOUNT}:stateMachine:"
