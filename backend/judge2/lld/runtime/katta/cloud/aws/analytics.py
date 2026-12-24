@@ -70,7 +70,8 @@ def athena(world):
         part = part_for((params.get("WorkGroup"), database), "StartQueryExecution")
         query, values = params["QueryString"], params.get("ExecutionParameters")
         if values:
-            query = _outside_text(query, lambda s: s.replace("?", "%s"))
+            # Why `%` doubled first, text in quotes too: with parameters the whole statement is a format string
+            query = _outside_text(query.replace("%", "%%"), lambda s: s.replace("?", "%s"))
             values = [_literal(v) for v in values]
         return {"QueryExecutionId": call(part, "query_start", (query, values or None))["id"]}
 
@@ -146,7 +147,8 @@ def redshift_data(world):
         part = part_for(names, "ExecuteStatement")
         sql, values = params["Sql"], params.get("Parameters")
         if values:
-            sql = _outside_text(sql, lambda s: _NAMED.sub(r"%(\1)s", s))
+            # Why `%` doubled first, as for Athena: `LIKE 'a%'` and `a % b` are not placeholders
+            sql = _outside_text(sql.replace("%", "%%"), lambda s: _NAMED.sub(r"%(\1)s", s))
             values = {p["name"]: _literal(p["value"]) for p in values}
         query_id = call(part, "query_start", (sql, values or None))["id"]
         return {"Id": query_id, "Database": params.get("Database") or part}

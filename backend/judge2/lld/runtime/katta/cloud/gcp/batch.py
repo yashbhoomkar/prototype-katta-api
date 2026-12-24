@@ -94,7 +94,7 @@ def build(world):
         def common_location_path(project, location):
             return f"projects/{project}/locations/{location}"
 
-        def create_job(self, request=None, *, parent=None, job=None, job_id=None, request_id=None, retry=None,
+        def create_job(self, request=None, *, parent=None, job=None, job_id=None, retry=None,
                        timeout=None, metadata=()):
             raise errors.MethodNotImplemented(_NO_JOBS)
 
@@ -104,19 +104,18 @@ def build(world):
         def get_task(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
             raise missing("Task", field(request, "name", name))
 
-        def delete_job(self, request=None, *, name=None, reason=None, request_id=None, retry=None, timeout=None,
+        def delete_job(self, request=None, *, name=None, retry=None, timeout=None,
                        metadata=()):
             raise missing("Job", field(request, "name", name))
 
-        def cancel_job(self, request=None, *, name=None, request_id=None, retry=None, timeout=None, metadata=()):
+        def cancel_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
             raise missing("Job", field(request, "name", name))
 
         # Why empty and not refused: a project with no jobs lists none, which is what is true here
-        def list_jobs(self, request=None, *, parent=None, filter=None, order_by=None, page_size=None, page_token=None,
-                      retry=None, timeout=None, metadata=()):
+        def list_jobs(self, request=None, *, parent=None, retry=None, timeout=None, metadata=()):
             return common.Pager(lambda token: common.paged([], token, None, "jobs"), "jobs")
 
-        def list_tasks(self, request=None, *, parent=None, filter=None, page_size=None, page_token=None, retry=None,
+        def list_tasks(self, request=None, *, parent=None, retry=None,
                        timeout=None, metadata=()):
             return common.Pager(lambda token: common.paged([], token, None, "tasks"), "tasks")
 

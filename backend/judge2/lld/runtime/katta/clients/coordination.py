@@ -172,30 +172,31 @@ class Lock:
         self._lease, self._token = None, None
 
     def acquire(self, timeout=10):
+        if self._try():
+            return True
+        if not timeout:
+            return False
+        meta = self._client.get(self.key)[1]
+        left = self._client._call("lease_info", meta.lease_id)[1] if meta and meta.lease_id else None
+        # Why this wait: only the holder's lease running out can free the lock while this call runs
+        free = left is not None and left < timeout
+        try:
+            self._client._call("watch_once", self.key, False, None, left + 1 if free else timeout)
+        except WatchTimedOut:
+            pass
+        return free and self._try()
+
+    def _try(self):
+        """Take the lock now, on a lease granted now. Why not one granted before a wait: it could run out while
+        waiting, and the lock would be taken on a lease that is already gone."""
         lease = self._client.lease(self.ttl)
         token = f"{self.key}#{lease.id}".encode("utf-8")
         won = self._client.put_if_not_exists(self.key, token, lease)
-        if not won and timeout:
-            meta = self._client.get(self.key)[1]
-            left = self._client._call("lease_info", meta.lease_id)[1] if meta and meta.lease_id else None
-            # Why this wait: only the holder's lease running out can free the lock while this call runs
-            if left is not None and left < timeout:
-                won = self._wait(lease, token, left + 1)
-            else:
-                self._wait(None, token, timeout)
         if won:
             self._lease, self._token = lease, token
         else:
             lease.revoke()
         return won
-
-    def _wait(self, lease, token, seconds):
-        """Let `seconds` pass (a watch nobody will answer), then try once more if there is a lease to try with."""
-        try:
-            self._client._call("watch_once", self.key, False, None, seconds)
-        except WatchTimedOut:
-            pass
-        return lease is not None and self._client.put_if_not_exists(self.key, token, lease)
 
     def release(self):
         """True if this holder still had the lock; never takes it from a new holder."""

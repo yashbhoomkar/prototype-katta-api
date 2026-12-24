@@ -129,6 +129,11 @@ def build(world):
             """A path under this client's, as the part takes it. Why ".": the share's root."""
             return "/".join(p for p in (self._path, *names) if p) or "."
 
+        def _drop(self, handle):
+            """Forget a handle of this client's own. Why not a `close` call: the real request has no such step, so it
+            must cost nothing."""
+            world.part(managed.pick(find, "file share", self.share_name)).forget(handle)
+
         def _exists(self):
             try:
                 self._call("stat", (self._at(),))
@@ -314,7 +319,10 @@ def build(world):
             data = _data(data, length)
             lease = kwargs.get("lease")
             handle = self._call("create", (self._at(), "w"), lease)
-            self._call("write", (handle, 0, data), lease)
+            try:
+                self._call("write", (handle, 0, data), lease)
+            finally:
+                self._drop(handle)
             if kwargs.get("metadata"):
                 self._call("put_meta", (self._at(), dict(kwargs["metadata"])), lease)
             return {}
@@ -324,7 +332,10 @@ def build(world):
             if length is not None and offset is None:
                 raise ValueError("Offset value must not be None if length is set.")
             handle = self._call("open", (self._at(), "r"))
-            data = self._call("read", (handle, offset or 0, -1 if length is None else length))
+            try:
+                data = self._call("read", (handle, offset or 0, -1 if length is None else length))
+            finally:
+                self._drop(handle)
             if kwargs.get("encoding"):
                 data = data.decode(kwargs["encoding"])
             return StorageStreamDownloader(data, FileProperties(name=self.file_name, size=len(data)))
@@ -364,8 +375,10 @@ def build(world):
                  "file_permission file_permission_key file_permission_format file_attributes "
                  "file_creation_time file_last_write_time file_change_time")
         def rename_file(self, new_name, **kwargs):
-            lease = kwargs.get("source_lease") or kwargs.get("destination_lease")
-            self._call("rename", (self._at(), str(new_name).strip("/")), lease, replace=bool(kwargs.get("overwrite")))
+            # Why apart: each file has its own lease, and one's id does not open the other
+            target = kwargs.get("destination_lease")
+            self._call("rename", (self._at(), str(new_name).strip("/")), kwargs.get("source_lease"),
+                       target_lease=None if target is None else _lease_id(target), replace=bool(kwargs.get("overwrite")))
             return ShareFileClient(self.account_url, self.share_name, new_name)
 
         @options()

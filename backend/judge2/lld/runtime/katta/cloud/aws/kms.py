@@ -52,6 +52,9 @@ def _xor(data, key):
 
 def service(world):
     """The KMS service of one world."""
+    # Why one stream per world, its own: two clients must not draw the same bytes, and the reader's random numbers
+    # must not shift
+    rand = world.rand.stream("kms:random")
     find, _, call = managed.road(world, "secrets", "key", "secrets_manager", secretsmanager.holders,
                                  code="NotFoundException")
 
@@ -149,6 +152,24 @@ def service(world):
         del reply["Plaintext"]
         return reply
 
+    # Why the version's length first: a version is any text (a put's ClientRequestToken names one, dashes and dots
+    # included) and the digest may hold any byte, so no separator would do
+    def versioned(version, digest):
+        text = version.encode()
+        return len(text).to_bytes(2, "big") + text + digest
+
+    def checked(params, op, field, algorithm, wrong):
+        """The key name, when `params[field]` is the message's digest under the version written in it."""
+        data = _bytes(params[field])
+        end = 2 + int.from_bytes(data[:2], "big")
+        # Why 32: the digest is sha256's; other lengths are not one of ours
+        if len(data) != end + 32 or end == 2:
+            raise wrong
+        name, _, want = mac(params, op, params[algorithm], data[2:end].decode("utf-8", "replace"))
+        if not hmac.compare_digest(data[end:], want):
+            raise wrong
+        return name
+
     def mac(params, op, algorithm, version=None):
         """(key name, key version, HMAC of the message under the key)."""
         name = key_name(params["KeyId"])
@@ -160,31 +181,21 @@ def service(world):
 
     def sign(client, params):
         name, version, digest = mac(params, "Sign", params["SigningAlgorithm"])
-        return {"KeyId": arn(name), "Signature": version.encode() + b"." + digest,
+        return {"KeyId": arn(name), "Signature": versioned(version, digest),
                 "SigningAlgorithm": params["SigningAlgorithm"]}
 
     def verify(client, params):
-        version, _, digest = _bytes(params["Signature"]).partition(b".")
         wrong = managed.error("KMSInvalidSignatureException", "the signature does not match the message", "Verify")
-        if not version.isalnum():
-            raise wrong
-        name, _, want = mac(params, "Verify", params["SigningAlgorithm"], version.decode())
-        if not hmac.compare_digest(digest, want):
-            raise wrong
+        name = checked(params, "Verify", "Signature", "SigningAlgorithm", wrong)
         return {"KeyId": arn(name), "SignatureValid": True, "SigningAlgorithm": params["SigningAlgorithm"]}
 
     def generate_mac(client, params):
         name, version, digest = mac(params, "GenerateMac", params["MacAlgorithm"])
-        return {"Mac": version.encode() + b"." + digest, "MacAlgorithm": params["MacAlgorithm"], "KeyId": arn(name)}
+        return {"Mac": versioned(version, digest), "MacAlgorithm": params["MacAlgorithm"], "KeyId": arn(name)}
 
     def verify_mac(client, params):
-        version, _, digest = _bytes(params["Mac"]).partition(b".")
         wrong = managed.error("KMSInvalidMacException", "the MAC does not match the message", "VerifyMac")
-        if not version.isalnum():
-            raise wrong
-        name, _, want = mac(params, "VerifyMac", params["MacAlgorithm"], version.decode())
-        if not hmac.compare_digest(digest, want):
-            raise wrong
+        name = checked(params, "VerifyMac", "Mac", "MacAlgorithm", wrong)
         return {"KeyId": arn(name), "MacValid": True, "MacAlgorithm": params["MacAlgorithm"]}
 
     def describe_key(client, params):
@@ -202,8 +213,7 @@ def service(world):
         size = params.get("NumberOfBytes")
         if not size or size > _RANDOM_MAX:
             raise managed.error("ValidationException", f"NumberOfBytes is 1 to {_RANDOM_MAX}", "GenerateRandom")
-        client._random = getattr(client, "_random", 0) + 1
-        return {"Plaintext": _stream(f"random:{client._random}".encode(), size)}
+        return {"Plaintext": rand.getrandbits(size * 8).to_bytes(size, "big")}
 
     handlers["generate_random"] = generate_random
     return managed.service("kms", handlers, "in the secret store's file (.yaml)", why=_NO_PAIRS)

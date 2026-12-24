@@ -127,7 +127,9 @@ class PipelinePart(WorkerPart):
     def _tick_bucket(self):
         """One micro-batch a window: list, read what is new, transform, write. Why one copy: a listing has no
         partitions to share out."""
-        copy = next((c for c in self.copies if not c.down), None)
+        live = [c for c in self.copies if not c.down]
+        # Why the holder first: its keys are not yet remembered, so a new batch by another copy would write them twice
+        copy = next((c for c in live if "pending" in c.memory), live[0] if live else None)
         if copy is None or self._transform is None:
             return
         pending = copy.memory.get("pending")

@@ -152,13 +152,13 @@ def build(world):
         "access_secret_version": ("name", access), "add_secret_version": ("parent payload", add),
         "rotate_secret": ("parent", rotate), "get_secret": ("name", get_secret),
         "get_secret_version": ("name", get_version),
-        "list_secret_versions": ("parent page_size page_token filter", list_versions),
-        "list_secrets": ("parent page_size page_token filter", list_secrets),
+        "list_secret_versions": ("parent ~page_size ~page_token ~filter", list_versions),
+        "list_secrets": ("parent ~page_size ~page_token ~filter", list_secrets),
         "create_secret": ("parent secret_id secret", create),
-        "delete_secret": ("name etag", unsupported("deleting a secret")),
-        "destroy_secret_version": ("name etag", unsupported("destroying a version")),
-        "disable_secret_version": ("name etag", unsupported("disabling a version")),
-        "enable_secret_version": ("name etag", unsupported("enabling a version")),
+        "delete_secret": ("name ~etag", unsupported("deleting a secret")),
+        "destroy_secret_version": ("name ~etag", unsupported("destroying a version")),
+        "disable_secret_version": ("name ~etag", unsupported("disabling a version")),
+        "enable_secret_version": ("name ~etag", unsupported("enabling a version")),
         "update_secret": ("secret update_mask", unsupported("changing a secret's labels or settings"))})
     shared.management(SecretManagerServiceClient, "cancel_operation enable_managed_rotation get_iam_policy get_location "
                       "get_operation list_locations list_operations set_iam_policy test_iam_permissions", _WHERE)

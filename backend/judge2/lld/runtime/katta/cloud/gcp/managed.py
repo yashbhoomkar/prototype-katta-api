@@ -94,22 +94,25 @@ class Client:
 
 def methods(cls, table):
     """Gapic methods from `name -> (fields, function(self, arguments))`. Why built: every one takes `request=` or the
-    flattened fields plus retry, timeout and metadata, and their signatures must say so."""
+    flattened fields plus retry, timeout and metadata, and their signatures must say so. A field written `~name` is
+    taken only inside `request=`: the real method has no keyword for it, so code that passes one fails here too."""
     empty = inspect.Parameter.empty
     for name, (fields, run) in table.items():
-        names = fields.split()
+        flattened = tuple(f for f in fields.split() if not f.startswith("~"))
+        every = fields.replace("~", "")
 
         # Why bound per name: each method needs its own fields and function
-        def method(self, request=None, *, _names=fields, _run=run, retry=None, timeout=None, metadata=(), **flat):
+        def method(self, request=None, *, _every=every, _flat=flattened, _run=run, _name=name, retry=None, timeout=None,
+                   metadata=(), **flat):
             for key in flat:
-                if key not in _names.split():
-                    raise TypeError(f"unexpected keyword argument {key!r}")
-            return _run(self, common.request(request, _names, **flat))
+                if key not in _flat:
+                    raise TypeError(f"{type(self).__name__}.{_name}() got an unexpected keyword argument {key!r}")
+            return _run(self, common.request(request, _every, **flat))
 
         params = [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD),
                   inspect.Parameter("request", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None)]
         params += [inspect.Parameter(n, inspect.Parameter.KEYWORD_ONLY, default=None if n != "metadata" else ())
-                   for n in [*names, "retry", "timeout", "metadata"] if n != "request"]
+                   for n in [*flattened, "retry", "timeout", "metadata"] if n != "request"]
         method.__signature__ = inspect.Signature([p.replace(annotation=empty) for p in params])
         method.__name__ = method.__qualname__ = name
         setattr(cls, name, method)

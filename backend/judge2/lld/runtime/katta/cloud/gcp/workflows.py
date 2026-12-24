@@ -84,15 +84,15 @@ def build(world):
                                             f"/executions/{execution}")}
     ExecutionsClient = type("ExecutionsClient", (managed.Client,), {"__slots__": (), **paths})
     managed.methods(ExecutionsClient, {
-        "create_execution": ("parent execution", create), "get_execution": ("name view", get),
+        "create_execution": ("parent execution", create), "get_execution": ("name ~view", get),
         "cancel_execution": ("name", cancel),
-        "list_executions": ("parent page_size page_token view filter order_by", listed)})
+        "list_executions": ("parent ~page_size ~page_token ~view ~filter ~order_by", listed)})
     WorkflowsClient = type("WorkflowsClient", (managed.Client,), {"__slots__": (), **paths})
 
     def revisions(self, args):
         raise errors.FailedPrecondition(f"revisions are not simulated: {_WHERE}")
 
-    managed.methods(WorkflowsClient, {"list_workflow_revisions": ("name page_size page_token", revisions)})
+    managed.methods(WorkflowsClient, {"list_workflow_revisions": ("~name ~page_size ~page_token", revisions)})
     shared.management(WorkflowsClient, "create_workflow delete_operation delete_workflow get_location get_operation "
                       "get_workflow list_locations list_operations list_workflows update_workflow", _WHERE)
     return {"executions_v1": common.namespace("executions_v1", {"ExecutionsClient": ExecutionsClient,
