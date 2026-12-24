@@ -9,10 +9,10 @@ from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
 from . import (batch, bigquery, bigtable, common, discoveryengine, errors, eventarc, firebase, firestore, functions, functions_host, kms, pubsub, scheduler, secretmanager,
-               spanner, storage, tasks, workflows)
+               spanner, storage, tasks, vertex, workflows)
 
 # Why a list: each of these libraries of the managed services gives its own modules from the world
-_MANAGED = (secretmanager, kms, bigquery, firebase, workflows)
+_MANAGED = (secretmanager, kms, bigquery, firebase, workflows, vertex)
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
@@ -20,7 +20,8 @@ FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-sch
             "gcp.cloud-run-functions", "gcp.firestore", "gcp.bigtable", "gcp.spanner",
             "gcp.batch", "gcp.agent-search",
             "gcp.secret-manager", "gcp.cloud-kms", "gcp.bigquery",
-            "gcp.firebase-cloud-messaging", "gcp.firebase-authentication", "gcp.identity-platform", "gcp.workflows")
+            "gcp.firebase-cloud-messaging", "gcp.firebase-authentication", "gcp.identity-platform", "gcp.workflows",
+            "gcp.gemini-enterprise-agent-platform")
 
 
 def build(world):
@@ -50,7 +51,12 @@ def build(world):
     names.update(batch.build(world))
     names.update(discoveryengine.build(world, new_datetime, now_ms))
     for service in _MANAGED:
-        names.update(service.build(world))
+        for name, module in service.build(world).items():
+            # Why merged: two services of Google share one module (`aiplatform_v1`)
+            if name in names:
+                names[name].__dict__.update({k: v for k, v in module.__dict__.items() if not k.startswith("__")})
+            else:
+                names[name] = module
     # Why here: a function part whose file marks a function is run by this host; Azure's, built before, stays in line
     world.function_host = functions_host.Host(world, names["CloudEvent"], to_datetime, world.function_host)
     # Why: the docs' functions write their messages with `logging`

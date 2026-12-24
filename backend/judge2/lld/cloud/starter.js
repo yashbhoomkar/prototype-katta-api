@@ -898,6 +898,16 @@ const GOOGLE = Object.freeze({
     ],
     ...DOWN,
   }),
+  'gcp.gemini-enterprise-agent-platform': gcp({
+    kind: 'Gemini model on Vertex AI',
+    uses: () => ['genai'],
+    open: (v) => `${v} = genai.Client(vertexai=True, project="p", location="us-central1")`,
+    rows: (v, name) => [
+      [`reply = ${v}.models.generate_content(model="${name}", contents="I want a refund")`, 'reply.text; the answer is the one the model\'s file gives'],
+      [`text = ${v}.chats.create(model="${name}").send_message("hello").text`, 'a chat keeps its history'],
+    ],
+    down: ['genai.errors.ServerError'], slow: ['genai.errors.ServerError'],
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -909,7 +919,7 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
-    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1',
+    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1', 'gcp.gemini-enterprise-agent-platform': 'genai',
     'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),

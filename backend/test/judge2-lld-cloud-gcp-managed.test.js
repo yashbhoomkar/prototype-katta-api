@@ -169,3 +169,39 @@ test('an execution is the run workflow() starts, read back with its result; an u
   const out = await run(`from katta.gcp import executions_v1, exceptions\ndef handle():\n    c = executions_v1.ExecutionsClient()\n    base = c.workflow_path("p", "l", "orders")\n    made = c.create_execution(parent=base, execution=executions_v1.Execution())\n    states = [c.cancel_execution(name=made.name).state.name, len(list(c.list_executions(parent=base)))]\n    try:\n        c.get_execution(name=base + "/executions/nope")\n    except exceptions.NotFound as e:\n        return [states, e.code]`, [flow()])
   assert.deepStrictEqual(out.response, [['SUCCEEDED', 1], 404])
 })
+
+const brain = (file = 'answers:\n  - {contains: refund, text: Five days.}\ndefault_answer: I do not know.\n') => drawn(K.mlPart('brain', file), 'gcp.gemini-enterprise-agent-platform')
+
+test('every listed Gemini and prediction operation exists or says where to set it', () => {
+  coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import genai', parts: [brain()], finished: ['gcp.gemini-enterprise-agent-platform'], prelude: `
+client = names["genai"].Client(vertexai=True)
+chat = client.chats.create(model="brain")
+OBJECTS = {"Models": client.models, "Chats": client.chats, "Chat": chat, "Batches": client.batches, "Caches": client.caches,
+           "Files": client.files, "Tunings": client.tunings}
+def find(service, cls):
+    return type(OBJECTS[cls]) if cls in OBJECTS else names["aiplatform_v1"].PredictionServiceClient
+def make(service, cls):
+    return OBJECTS.get(cls) or find(service, cls)()
+ERROR = (names["genai"].errors.APIError, names["exceptions"].GoogleAPICallError)
+` })
+})
+
+test('generate_content answers as ml_model().generate does, at the same cost; over the quota is a 429', async () => {
+  await same(brain,
+    `from katta.gcp import genai\ndef handle():\n    r = genai.Client(vertexai=True, project="p", location="l").models.generate_content(model="gemini", contents="a refund please")\n    return [r.text, r.usage_metadata.total_token_count]`,
+    `from katta import ml_model\ndef handle():\n    r = ml_model("brain").generate("a refund please")\n    return [r["text"], r["usage"]["totalTokens"]]`)
+  const out = await run(`from katta.gcp import genai, aiplatform_v1
+from katta.gcp.genai import types, errors
+def handle():
+    c = genai.Client(vertexai=True)
+    chat = c.chats.create(model="gemini", config=types.GenerateContentConfig(system_instruction="Be short.", max_output_tokens=2))
+    cut = chat.send_message("refund?")
+    p = aiplatform_v1.PredictionServiceClient()
+    scored = p.predict(endpoint=p.endpoint_path("p", "l", "brain"), instances=[{"age": 1}]).predictions
+    try:
+        for i in range(5):
+            c.models.generate_content(model="gemini", contents="hello")
+    except errors.ClientError as e:
+        return [cut.text, cut.candidates[0].finish_reason == "MAX_TOKENS", len(chat.get_history()), scored, e.code]`, [brain('answers:\n  - {contains: refund, text: Five days it takes.}\nrequests_per_minute: 4\ndefault_prediction: 0.5\n')])
+  assert.deepStrictEqual(out.response, ['Five day', true, 2, [0.5], 429])
+})
