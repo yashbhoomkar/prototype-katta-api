@@ -148,6 +148,7 @@ const RUNTIME_FILES = [
   'katta/cloud/azure/managed.py',
   'katta/cloud/azure/keyvault.py',
   'katta/cloud/azure/foundry.py',
+  'katta/cloud/azure/communication.py',
   'katta/cloud/azure/webpubsub.py',
   'katta/parts/blob_native.py',
   'katta/parts/kv_native.py',

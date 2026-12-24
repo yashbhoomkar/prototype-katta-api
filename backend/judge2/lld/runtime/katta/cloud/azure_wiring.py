@@ -147,3 +147,6 @@ _add("ml_model", "ml-model", "model",
 
 
 _add("realtime", "realtime-gateway", "realtime gateway", classes=[("WebPubSubServiceClient", 0, "endpoint")])
+
+
+_add("notify", "notification", "sender", classes=[("EmailClient SmsClient", 0, "endpoint")])

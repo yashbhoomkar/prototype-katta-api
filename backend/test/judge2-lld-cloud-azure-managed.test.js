@@ -116,3 +116,17 @@ test('WebPubSubServiceClient sends as realtime() does, at the same cost, and a c
   const out = await run(`from katta.azure import WebPubSubServiceClient, ResourceNotFoundError\ndef handle():\n    c = WebPubSubServiceClient.from_connection_string("Endpoint=https://live.webpubsub.azure.com;AccessKey=k", hub="h")\n    c.add_user_to_group("g", "u")\n    c.close_all_connections()\n    try:\n        c.add_connection_to_group("g", "gone")\n    except ResourceNotFoundError as e:\n        return [c.group_exists("g"), e.status_code]`, [gateway()])
   assert.deepStrictEqual(out.response, [false, 404])
 })
+
+const sender = () => drawn(K.notificationPart('mail'), 'azure.communication-services')
+
+test('every listed Communication Services operation exists or says where to set it', () => {
+  listed(['azure.communication-services'], [sender()])
+})
+
+test('EmailClient and SmsClient send as notify() does, at the same cost; a bad number is reported, not raised', async () => {
+  await same(sender,
+    `from katta.azure import EmailClient, SmsClient\ndef handle():\n    EmailClient("https://mail.communication.azure.com", None).begin_send({"senderAddress": "a@b.co", "recipients": {"to": [{"address": "c@d.co"}]}, "content": {"subject": "s", "plainText": "t"}}).result()\n    SmsClient.from_connection_string("endpoint=https://mail.communication.azure.com;accesskey=k").send("+14155550100", "+14155550101", "x")\n    return 1`,
+    `from katta import notify\ndef handle():\n    c = notify("mail")\n    c.send_email("c@d.co", "s", "t")\n    c.send_sms("+14155550101", "x")\n    return 1`)
+  const out = await run(`from katta.azure import SmsClient\ndef handle():\n    r = SmsClient("https://mail.communication.azure.com", None).send("+14155550100", ["+14155550101", "nope"], "x")\n    one = SmsClient("https://mail.communication.azure.com", None).send("+14155550100", "bad", "x")\n    return [r[0].successful, r[1].successful, one[0].http_status_code]`, [sender()])
+  assert.deepStrictEqual(out.response, [true, false, 400])
+})

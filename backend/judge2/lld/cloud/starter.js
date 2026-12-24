@@ -521,6 +521,16 @@ const AZURE_ROWS = Object.freeze({
     ],
     down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
   }),
+  // Why email first: the docs' quickstart sends one; SmsClient of the same part sends texts
+  'azure.communication-services': azure({
+    kind: 'Communication Services resource',
+    uses: () => ['EmailClient', 'SmsClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = EmailClient("https://${id(name)}.unitedstates.communication.azure.com", ${CREDENTIAL})`,
+    rows: (v) => [
+      [`status = ${v}.begin_send({"senderAddress": "no-reply@example.com", "recipients": {"to": [{"address": "asha@example.com"}]}, "content": {"subject": "Hi", "plainText": "hello"}}).result()["status"]`, '"Succeeded" once accepted; a bad address raises HttpResponseError'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -800,6 +810,7 @@ const NO_CLIENT = Object.freeze({
   // Azure ML's scoring is an HTTPS call with the endpoint's key; azure-ai-ml sets endpoints up and reads requests from files
   'azure.machine-learning': 'No Azure ML client here: a handler posts to the scoring URL, so code uses ml_model("name") of katta.',
   'azure.signalr-service': 'No SignalR client here: Azure has no Python one for sending (handlers use its REST API), so code uses realtime("name") of katta.',
+  'azure.notification-hubs': 'No Notification Hubs client here: Azure has no Python one for sending (handlers use its REST API), so code uses notify("name") of katta.',
   'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
   'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
   'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
