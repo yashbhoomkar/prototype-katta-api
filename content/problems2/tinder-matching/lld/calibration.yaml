@@ -1,0 +1,87 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: lb
+      kind: load-balancer
+    - id: swipe_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - lb
+      - swipe_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: swipe_server
+        target_groups:
+          swipe_server: {}
+  optional:
+    - file: swipe_db.sql
+      part:
+        id: swipe_db
+        kind: sql-database
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_table.yaml
+      part:
+        id: swipe_table
+        kind: key-value-store
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_docs.yaml
+      part:
+        id: swipe_docs
+        kind: document-database
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_rows.cql
+      part:
+        id: swipe_rows
+        kind: wide-column-database
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_cache.yaml
+      part:
+        id: swipe_cache
+        kind: cache
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_jobs.yaml
+      part:
+        id: swipe_jobs
+        kind: queue
+      from:
+        - swipe_server
+        - swipe_worker
+    - file: swipe_worker.py
+      part:
+        id: swipe_worker
+        kind: worker
+        settings:
+          source: swipe_jobs
+      from:
+        - swipe_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/everyone-matches: { verdict: "Wrong Answer", fails: [L-S-tdm-02, L-S-tdm-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/first-swipe-stays: { verdict: "Wrong Answer", fails: [L-S-tdm-03, L-S-tdm-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/likes-self: { verdict: "Wrong Response", fails: [L-G02, L-S-tdm-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/match-on-first: { verdict: "Wrong Answer", fails: [L-S-tdm-01, L-S-tdm-02, L-S-tdm-04, L-S-tdm-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/no-after-match: { verdict: "Wrong Answer", fails: [L-S-tdm-04, L-G04, L-G06, L-G12] }
+  wrong/one-sided-list: { verdict: "Wrong Answer", fails: [L-S-tdm-01, L-S-tdm-07, L-S-tdm-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-tdm-01, L-S-tdm-03, L-S-tdm-04, L-S-tdm-07, L-S-tdm-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/shows-likes: { verdict: "Wrong Answer", fails: [L-S-tdm-02, L-S-tdm-07, L-G04, L-G06, L-G08, L-G11, L-G12] }

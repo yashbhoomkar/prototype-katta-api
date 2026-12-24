@@ -1,0 +1,1 @@
+Correct: one row for each entry with its folder; a move locks the entry and every folder above the target, so no other move can change that line.

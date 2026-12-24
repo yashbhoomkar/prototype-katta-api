@@ -1,0 +1,32 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-cached-registers
+title: Count with small registers instead of keeping every person
+summary: >-
+  Keep for each page and day 16384 small numbers, packed into 64 items. Each visitor raises at most one of them,
+  and the count is worked out from them.
+how:
+  - >-
+    A hash of the person gives a register and a rank. If the cache already knows a rank that high, nothing is written.
+    Otherwise the item that holds the register is read and written again with the higher rank, if no one changed it.
+  - >-
+    A count reads the items of the days asked for, keeps the highest rank of each register and estimates the number
+    of people.
+  - >-
+    With few people most registers are empty, and the number of empty ones gives an almost exact count.
+  - >-
+    The answer is kept in the cache for 30 seconds.
+why:
+  - >-
+    A day takes 64 items for a page at the most, about 16 KB, however many millions come.
+  - >-
+    The same person gives the same register and rank, so a second visit and a second day change nothing.
+  - >-
+    Two visits at once cannot lose each other: a write fails if the item changed, and is tried again.
+tradeoffs:
+  - >-
+    The count is an estimate, a little off, and it cannot say who came.
+  - >-
+    A range is at most 31 days, as every day of it is read. Longer ones would need sums of weeks or months kept ready.
+  - >-
+    In the first minutes of a busy day many visitors write the same items and must try again.

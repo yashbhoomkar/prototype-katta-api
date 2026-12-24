@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-gms-03
+  title: Monday morning
+  why: "Everybody looks for something: 5 times the peak."
+  kind: burst
+  load: { endpoint: POST /search, multiplier: 5, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database ]
+
+- id: H-S-gms-04
+  title: A store node is lost
+  why: People are searching; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database ]

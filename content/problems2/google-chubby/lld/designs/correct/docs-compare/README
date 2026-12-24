@@ -1,0 +1,1 @@
+Correct: one document for each name; the server reads it and writes only if it is still as it was read.

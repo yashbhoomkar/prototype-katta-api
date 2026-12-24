@@ -1,0 +1,1 @@
+Correct: the price and a new alert lock the flight's row; a worker fires the alerts of a price with one update.

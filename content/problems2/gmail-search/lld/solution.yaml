@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-word-rows
+title: A row for each word of each mail, changed with the mail
+summary: >-
+  Keep next to the mails one row for every word of every mail, under the owner and the word. A search reads those
+  rows and keeps the mails that have them all.
+how:
+  - >-
+    Saving a mail writes the mail, removes the word rows of the old text and adds those of the new one, all in one
+    transaction.
+  - >-
+    A delete marks the mail and removes its word rows.
+  - >-
+    A search reads the rows of the owner for the words and the days, and keeps the mails with one row for each word.
+  - >-
+    The page is the newest 50, and `next` says where the following page starts.
+why:
+  - >-
+    A search only touches one person's rows for the words asked for, however many mails there are.
+  - >-
+    The mail and its words change together, so a search never sees an old text or a deleted mail.
+  - >-
+    Two changes of one mail take turns on its row.
+tradeoffs:
+  - >-
+    A long mail writes hundreds of rows. A queue and a worker could do this after the answer, within the 30 seconds.
+  - >-
+    The index takes much room, next to the mails themselves.

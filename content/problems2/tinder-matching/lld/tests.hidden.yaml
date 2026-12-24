@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-tdm-06
+  title: Both say yes at the same moment
+  why: There must be a match, and both must see it.
+  kind: race
+  catches: [ wrong/first-swipe-stays, wrong/one-sided-list, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /swipes, body: { from: ana, to: ben, yes: true } }, { send: POST /swipes, body: { from: ben, to: ana, yes: true } } ] }
+    - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: $a } } }
+    - { send: GET /people/ben/matches, expect: { status: 200, body: { person_ids: $b } } }
+  check: { name: equals, params: { values: [ [ $a, $b ], [ [ ben ], [ ana ] ] ] } }

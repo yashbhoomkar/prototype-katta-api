@@ -1,0 +1,8 @@
+# import_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: each is found by its _id.
+  imports: {}
+  chunks: {}
+  products: {}
+  # Why: one document holds the number of the last import.
+  counters: {}

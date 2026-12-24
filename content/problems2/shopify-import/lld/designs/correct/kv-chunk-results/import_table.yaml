@@ -1,0 +1,16 @@
+# import_table.yaml -- key-value tables. Sizes (partitions, replicas) are set on the canvas.
+tables:
+  imports:
+    partition_key: {name: import_id, type: S}
+  # Why the upload as partition: the chunks and results of one list are read together.
+  chunks:
+    partition_key: {name: upload, type: S}
+    sort_key: {name: n, type: N}
+  results:
+    partition_key: {name: upload, type: S}
+    sort_key: {name: n, type: N}
+  products:
+    partition_key: {name: product_id, type: S}
+  # Why: one item holds the number of the last import.
+  counters:
+    partition_key: {name: name_of, type: S}

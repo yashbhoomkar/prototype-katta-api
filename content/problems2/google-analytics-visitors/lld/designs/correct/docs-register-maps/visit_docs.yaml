@@ -1,0 +1,6 @@
+# visit_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  parts:
+    indexes:
+      # Why: the documents of a range of days of one page are one range.
+      - keys: {page: 1, day: 1}

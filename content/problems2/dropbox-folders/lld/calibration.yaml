@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: member
+      kind: client
+      caller: member
+    - id: lb
+      kind: load-balancer
+    - id: folder_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - member
+      - lb
+    - - lb
+      - folder_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: folder_server
+        target_groups:
+          folder_server: {}
+  optional:
+    - file: folder_db.sql
+      part:
+        id: folder_db
+        kind: sql-database
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_table.yaml
+      part:
+        id: folder_table
+        kind: key-value-store
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_docs.yaml
+      part:
+        id: folder_docs
+        kind: document-database
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_rows.cql
+      part:
+        id: folder_rows
+        kind: wide-column-database
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_cache.yaml
+      part:
+        id: folder_cache
+        kind: cache
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_jobs.yaml
+      part:
+        id: folder_jobs
+        kind: queue
+      from:
+        - folder_server
+        - folder_worker
+    - file: folder_worker.py
+      part:
+        id: folder_worker
+        kind: worker
+        settings:
+          source: folder_jobs
+      from:
+        - folder_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/check-then-move: { verdict: "Wrong Answer", fails: [L-S-dbf-07] }
+  wrong/check-then-write: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-03, L-S-dbf-08, L-G04, L-G06, L-G10, L-G12] }
+  wrong/direct-only: { verdict: "Wrong Answer", fails: [L-S-dbf-04, L-S-dbf-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/name-once-everywhere: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-03, L-G04, L-G06, L-G08, L-G10, L-G12, L-G14] }
+  wrong/name-only: { verdict: "Wrong Response", fails: [L-G01, L-S-dbf-01, L-S-dbf-02, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/orphans-stay: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-dbf-05, L-S-dbf-06, L-G04, L-G06, L-G08, L-G11, L-G12] }

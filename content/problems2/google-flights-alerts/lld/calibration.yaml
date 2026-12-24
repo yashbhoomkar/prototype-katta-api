@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: traveller
+      kind: client
+      caller: traveller
+    - id: feed
+      kind: client
+      caller: feed
+    - id: lb
+      kind: load-balancer
+    - id: fare_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - traveller
+      - lb
+    - - feed
+      - lb
+    - - lb
+      - fare_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: fare_server
+        target_groups:
+          fare_server: {}
+  optional:
+    - file: fare_db.sql
+      part:
+        id: fare_db
+        kind: sql-database
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_table.yaml
+      part:
+        id: fare_table
+        kind: key-value-store
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_docs.yaml
+      part:
+        id: fare_docs
+        kind: document-database
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_rows.cql
+      part:
+        id: fare_rows
+        kind: wide-column-database
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_cache.yaml
+      part:
+        id: fare_cache
+        kind: cache
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_jobs.yaml
+      part:
+        id: fare_jobs
+        kind: queue
+      from:
+        - fare_server
+        - fare_worker
+    - file: fare_worker.py
+      part:
+        id: fare_worker
+        kind: worker
+        settings:
+          source: fare_jobs
+      from:
+        - fare_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/all-alerts: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/at-limit-too: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/fires-again: { verdict: "Wrong Answer", fails: [L-S-gfa-02, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }
+  wrong/first-alert-only: { verdict: "Wrong Answer", fails: [L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-gfa-03, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/misses-between: { verdict: "Wrong Answer", fails: [L-S-gfa-06, L-G10] }
+  wrong/never-fires: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-02, L-S-gfa-04, L-S-gfa-07, L-S-gfa-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/no-price-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gfa-05, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/waits-for-change: { verdict: "Wrong Answer", fails: [L-S-gfa-04, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }

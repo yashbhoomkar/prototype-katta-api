@@ -1,0 +1,220 @@
+# Problem 79, google-flights-alerts, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 79 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-flights-alerts
+title: Design Google Flights price alerts
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "Tell me when Paris is under 400 dollars." **Google Flights** sees prices change all day; each person wants one message.
+
+  Design the service behind the price alerts. It takes alerts, takes price changes, and shows a person the messages.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: traveller
+    name: Traveller's app
+    description: Makes alerts and reads the messages.
+  - id: feed
+    name: Price feed
+    description: Sends each change of a price.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Ask to be told about a low price
+    method: POST
+    path: /alerts
+    called_by:
+      - traveller
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: Who is told
+          flight_id:
+            type: string
+            description: The flight
+          below_cents:
+            type: integer
+            description: Tell when the price is below this, 1 or more
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          alert_id:
+            type: string
+            description: The alert
+    errors:
+      - status: 400
+        code: invalid_price
+        when: below_cents is below 1
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            person_id: ana
+            flight_id: f-1
+            below_cents: 40000
+        response:
+          status: 201
+          body:
+            alert_id: a1
+    safe_to_retry: false
+    rules:
+      - If the price of the flight is already below the limit, the alert fires at once.
+    work_per_request:
+      - Check the limit.
+      - Save the alert so that it survives the loss of any one machine or zone.
+      - Compare it with the price that counts now.
+  - title: A price has changed
+    method: PUT
+    path: /flights/{flight_id}/price
+    called_by:
+      - feed
+    traffic_share: 0.4
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        flight_id:
+          type: string
+          description: The flight
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            description: The new price, 1 or more
+          changed_at:
+            type: integer
+            description: When it changed; a higher number is newer
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            description: The price that counts now
+    errors:
+      - status: 400
+        code: invalid_price
+        when: cents is below 1
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            flight_id: f-1
+          body:
+            cents: 39000
+            changed_at: 100
+        response:
+          status: 200
+          body:
+            cents: 39000
+    safe_to_retry: true
+    rules:
+      - A change whose changed_at is not higher than that of the stored price changes nothing. The answer still has the price that counts now.
+    work_per_request:
+      - Check the price.
+      - Keep the newer of the two prices so that it survives the loss of any one machine or zone.
+      - Find the alerts that now fire.
+  - title: Show a person's messages
+    method: GET
+    path: /people/{person_id}/messages
+    called_by:
+      - traveller
+    traffic_share: 0.5
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          messages:
+            type: list
+            description: One for each alert that fired, sorted by alert_id
+            items:
+              type: object
+              fields:
+                alert_id:
+                  type: string
+                  description: The alert that fired
+                cents:
+                  type: integer
+                  description: The price it fired at
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            messages:
+              - alert_id: a1
+                cents: 39000
+    safe_to_retry: true
+    rules:
+      - A person nobody has heard of has an empty list.
+    work_per_request:
+      - One lookup of the person's messages.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 4000
+  note: A sale starts. One flight has 200000 alerts.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: alert
+      record_bytes: 100
+      initial_records: 50000000
+      growth_per_day: 500000
+      note: Who waits for which flight and price.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.3
+  note: A few flights are wanted by very many people.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 80
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - An alert fires once, at the first price below its limit, within 30 seconds.
+  - An older changed_at never undoes a newer price.
+  - A new alert fires at once if the price is already low.
+  - The answer to a price change has the price that counts now.
+  - An alert fires once, at the first price below its limit that counts after it was made; a price equal to the limit does not fire it. Its message is in the list within 30 seconds and stays.

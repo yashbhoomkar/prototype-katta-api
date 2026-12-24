@@ -1,0 +1,12 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-shi-06
+  title: Two imports at the same moment
+  why: Each one counts its own rows.
+  kind: race
+  catches: [ wrong/first-row-only, wrong/import-twice, wrong/one-counter ]
+  steps:
+    - { at_once: [ { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 }, { product_id: p-2, name: mug, cents: 700 } ] } }, { send: POST /imports, body: { import_key: k-2, rows: [ { product_id: p-3, name: pot, cents: 500 } ] } } ] }
+    - { advance: 61s }
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 }, { product_id: p-2, name: mug, cents: 700 } ] }, expect: { status: 202, body: { import_id: $i } } }
+    - { send: GET /imports/$i, expect: { status: 200, body: { done: $d, total: $t } } }
+  check: { name: equals, params: { values: [ $d, $t, 2 ] } }

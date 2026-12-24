@@ -1,0 +1,235 @@
+# Problem 80, google-chubby, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 80 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-chubby
+title: Design Google's Chubby lock service
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Two copies of a program must not both be the leader. Each asks **Chubby**, Google's lock service, for a lock
+  before it acts, and a program may crash while it holds the lock.
+
+  Design the lock service. A program takes a lock by its name, holds it for a while, keeps it longer or gives it back.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: program
+    name: Program's server
+    description: Takes a lock, keeps it longer and gives it back.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Take a lock
+    method: POST
+    path: /locks/{name}
+    called_by:
+      - program
+    traffic_share: 0.5
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name of the lock
+      body:
+        type: object
+        fields:
+          owner:
+            type: string
+            description: Who asks
+          seconds:
+            type: integer
+            min: 1
+            max: 300
+            description: How long the lock holds, 1 to 300 seconds
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            description: The number of this holding
+          until:
+            type: integer
+            description: When the lock ends by itself, in seconds since 1970
+    errors:
+      - status: 400
+        code: invalid_seconds
+        when: seconds is below 1 or above 300; nothing changes
+      - status: 409
+        code: held
+        when: somebody holds the lock now, also if it is the same owner
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: leader
+          body:
+            owner: server-a
+            seconds: 30
+        response:
+          status: 201
+          body:
+            number: 1
+            until: 1767225630
+    safe_to_retry: false
+    rules:
+      - A name that was never used is free.
+    work_per_request:
+      - Check seconds.
+      - Give the lock only if nobody holds it.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Keep a lock longer
+    method: PUT
+    path: /locks/{name}
+    called_by:
+      - program
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name of the lock
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            description: The number that taking the lock answered
+          seconds:
+            type: integer
+            min: 1
+            max: 300
+            description: The lock now ends this many seconds from now, 1 to 300
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          until:
+            type: integer
+            description: The new end, in seconds since 1970
+    errors:
+      - status: 400
+        code: invalid_seconds
+        when: seconds is below 1 or above 300; nothing changes
+      - status: 409
+        code: lost
+        when: number is not the number of the lock that is held now, because it ended, was given back or was never given
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: leader
+          body:
+            number: 1
+            seconds: 30
+        response:
+          status: 200
+          body:
+            until: 1767225660
+    safe_to_retry: true
+    rules:
+      - The new end replaces the old one.
+    work_per_request:
+      - Check seconds and the number.
+      - Save the new end.
+  - title: Give a lock back
+    method: DELETE
+    path: /locks/{name}
+    called_by:
+      - program
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name of the lock
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            description: The number that taking the lock answered
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          released:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 409
+        code: lost
+        when: number is not the number of the lock that is held now, because it ended, was given back or was never given
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: leader
+          body:
+            number: 1
+        response:
+          status: 200
+          body:
+            released: true
+    safe_to_retry: false
+    rules:
+      - The lock is free at once for the next owner.
+    work_per_request:
+      - Check the number.
+      - Free the lock.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 5000
+  note: Many programs start again at once and every one asks for its lock.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: lock
+      record_bytes: 100
+      initial_records: 100000
+      growth_per_day: 100
+      note: One name with its owner, its number and its end.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: The locks of the busiest programs are asked for far more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 100
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One owner at a time.
+  - The lock ends by itself.
+  - Every new owner gets a higher number.
+  - An old owner cannot extend or release the lock of a new one.
+  - A lock taken or kept for N seconds is held until N seconds have passed, and free after that.
+  - The number of a new holding of a name is higher than every number that this name had before.

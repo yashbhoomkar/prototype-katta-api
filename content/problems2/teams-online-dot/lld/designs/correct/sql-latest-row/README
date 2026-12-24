@@ -1,0 +1,1 @@
+Correct: one row for each person; a report writes a time only if it is newer, and a question reads all asked rows at once.

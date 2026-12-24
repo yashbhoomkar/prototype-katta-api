@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-dbf-07
+  title: Two moves that would make a ring
+  why: At most one may happen.
+  kind: race
+  catches: [ wrong/check-then-move, wrong/direct-only ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: a, kind: folder }, expect: { status: 201, body: { entry_id: $a } } }
+    - { send: POST /folders/root/entries, body: { name: b, kind: folder }, expect: { status: 201, body: { entry_id: $b } } }
+    - { at_once: [ { send: PATCH /entries/$a, body: { name: a, folder_id: $b } }, { send: PATCH /entries/$b, body: { name: b, folder_id: $a } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-dbf-08
+  title: Two entries with one name at the same moment
+  why: Exactly one is made.
+  kind: race
+  catches: [ wrong/check-then-write ]
+  steps:
+    - { at_once: [ { send: POST /folders/root/entries, body: { name: a, kind: file } }, { send: POST /folders/root/entries, body: { name: a, kind: folder } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

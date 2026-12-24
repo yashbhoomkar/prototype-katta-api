@@ -1,0 +1,86 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-chubby/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-chubby",
+  "number": 80,
+  "title": "Design Google's Chubby lock service",
+  "difficulty": "hard",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two copies of a program must not both be the leader. Each asks **Chubby**, Google's lock service, for a lock before it acts, and a program may crash while it holds the lock."
+        },
+        {
+          "t": "p",
+          "x": "Design the lock service. A program takes a lock by its name, holds it for a while, keeps it longer or gives it back."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One owner at a time.",
+            "The lock ends by itself.",
+            "Every new owner gets a higher number.",
+            "An old owner cannot extend or release the lock of a new one.",
+            "A lock taken or kept for N seconds is held until N seconds have passed, and free after that.",
+            "The number of a new holding of a name is higher than every number that this name had before."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "5,000 requests a second",
+              "note": "Many programs start again at once and every one asks for its lock."
+            },
+            {
+              "label": "Take a lock",
+              "value": "50 % of the requests",
+              "note": "`POST /locks/{name}`"
+            },
+            {
+              "label": "Keep a lock longer",
+              "value": "30 % of the requests",
+              "note": "`PUT /locks/{name}`"
+            },
+            {
+              "label": "Give a lock back",
+              "value": "20 % of the requests",
+              "note": "`DELETE /locks/{name}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

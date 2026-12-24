@@ -100,6 +100,20 @@ const table = (text) => text.split('\n').filter((l) => /^\| (\*\*|`)/.test(l)).m
 // Why these three: their designs are described in words, so hld.js grows a start of ours that differs in store and zones
 const STARTS = [{ store: 'kv', zones: 3 }, { store: 'sql', zones: 3 }, { store: 'wide', zones: 2 }]
 
+// "**Numbers:** ... Horizon 365 days. ... Targets: at most 0.01 errors, recover in 30 s, queue empty in 60 s. Caps: copies 64, ...".
+// Why read: these are the limits the problem was designed against; without them a page gets the generator's defaults.
+function readLimits(numbers) {
+  const n = (re) => { const m = re.exec(numbers); return m ? number(m[1]) : undefined }
+  // Why dropped when absent: a key set to undefined would still replace the default it is spread over
+  const given = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
+  const caps = /Caps: ([^\n]+)/.exec(numbers)
+  return {
+    horizon: n(/Horizon ([\d,]+) days/),
+    targets: given({ max_error_rate: n(/at most ([\d.]+) errors/), recover_within_s: n(/recover in (\d+) s/), queue_drain_within_s: n(/queue empty in (\d+) s/) }),
+    caps: given(Object.fromEntries(['copies', 'replicas', 'nodes', 'shards', 'parts'].map((k) => [k, caps ? n(new RegExp(`Caps:.*\\b${k} ([\\d,]+)`)) : undefined]))),
+  }
+}
+
 function readFirst(text, no) {
   const s = text.split(/^(?=## \d+\. Design )/m).find((x) => x.startsWith(`## ${no - FIRST.no + 1}. Design `))
   const [, title, slug] = /^## \d+\. (.+) \(`([a-z0-9-]+)`, tests/.exec(s)
@@ -108,17 +122,20 @@ function readFirst(text, no) {
   const block = (part, file) => { const m = new RegExp(`^\`${file}\`:\\n\\n\`\`\`yaml\\n([\\s\\S]*?)\`\`\``, 'm').exec(part); return m ? YAML.parse(m[1]) : [] }
   const hld = block(hldText, 'hld/hld.yaml')
   const flaws = (part, judge) => table(part).map(([name, flaw, tests]) => ({ judge, name: name.replace(/`/g, ''), flaw, tests: tests.split(', ') }))
-  const endpoints = table(page).map(([name, body, success, errors, share]) => {
+  const endpoints = table(page).map(([name, body, success, errors, share, p99]) => {
     const [, method, urlPath] = /`([A-Z]+) ([^`]+)`/.exec(name)
     return {
       key: `${method} ${urlPath}`, method, path: urlPath, body, success, status: Number(/\d{3}/.exec(success)[0]),
       errors: [...errors.matchAll(/(\d{3}) `([a-z0-9_]+)`/g)].map((m) => ({ status: Number(m[1]), code: m[2] })), share: Number(share),
+      // Why: each endpoint of this file has its own latency target ("300 ms")
+      p99: number(/[\d,]+/.exec(p99)[0]),
     }
   })
   const hit = (hld.hidden || {}).cache_hit_ratio, later = Object.values(hld.costs).flat().some((r) => r.role === 'worker'), peak = number(/peak ([\d,]+) requests/.exec(page)[1])
   return {
     no, title, slug, difficulty: /\*\*Level:\*\* (\w+)/.exec(page)[1], teaches: /\*\*Teaches:\*\* (.+)$/m.exec(page)[1], endpoints,
     rules: [...page.matchAll(/^- Whole service: (.+)$/gm)].map((m) => m[1]).join(' '), numbers: /^\*\*Numbers:\*\* (.+)$/m.exec(page)[1],
+    ...readLimits(/^\*\*Numbers:\*\* (.+)$/m.exec(page)[1]),
     hld: { visible: block(hldText, 'hld/tests.visible.yaml'), hidden: block(hldText, 'hld/tests.hidden.yaml') },
     lld: { visible: block(lldText, 'lld/tests.visible.yaml'), hidden: block(lldText, 'lld/tests.hidden.yaml') },
     flaws: [...flaws(hldText, 'hld'), ...flaws(lldText, 'lld')], peak, hitRatio: null, hidden: hld.hidden || {},

@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-dbf-03
+  title: A team tidies up
+  why: Folders are moved at 15 times the peak for a minute.
+  kind: burst
+  load: { endpoint: "PATCH /entries/{entry_id}", multiplier: 15, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database ]
+
+- id: H-S-dbf-04
+  title: One folder of a whole company
+  why: It takes 5 % of the reads at 4 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /folders/{folder_id}/entries", share: 0.05, multiplier: 4, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

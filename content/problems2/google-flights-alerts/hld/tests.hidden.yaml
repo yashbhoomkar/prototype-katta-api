@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-gfa-04
+  title: Many prices change at once
+  why: Prices come at 5 times the peak for 30 seconds. None is refused, and work that waits is done two minutes later.
+  kind: burst
+  load: { endpoint: "PUT /flights/{flight_id}/price", multiplier: 5, duration_s: 30 }
+  expect: { max_error_rate: 0.01, queue_drain_within_s: 120 }
+  on_fail: doesnt_scale
+  catches: [ wrong/small-store-behind-cache, wrong/far-too-few-partitions ]

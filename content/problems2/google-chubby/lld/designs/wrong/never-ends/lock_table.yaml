@@ -1,0 +1,5 @@
+# lock_table.yaml -- key-value tables. Sizes (partitions, replicas) are set on the canvas.
+tables:
+  locks:
+    # Why no expiry attribute: the item remembers the last number of the name, so it must never be removed.
+    partition_key: {name: name, type: S}

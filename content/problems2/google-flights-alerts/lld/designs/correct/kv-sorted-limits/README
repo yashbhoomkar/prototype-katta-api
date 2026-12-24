@@ -1,0 +1,1 @@
+Correct: the waiting alerts of a flight are sorted by their limit; a worker takes them in blocks and removes those it fired.

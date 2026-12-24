@@ -1,0 +1,1 @@
+Correct: one row for each pair; a transaction writes the swipe, which locks the row, and records the match for both.

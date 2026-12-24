@@ -1,0 +1,31 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-one-write
+title: One item for each lock name, changed by one conditional write
+summary: >-
+  Keep one item for each name with the owner, the number and the end. Every request is a single write that carries
+  its own condition.
+how:
+  - >-
+    Taking a lock writes the item only if it has no end yet or the end has passed. The same write adds 1 to the number.
+  - >-
+    Keeping a lock longer writes a new end only if the number is the one that is held and the end has not passed.
+  - >-
+    Giving a lock back sets the end to 0. The item stays, so the next holding gets a higher number.
+  - >-
+    `lock_server.py` turns a refused condition into `held` or `lost`, and a store that cannot answer into an error
+    that says try again.
+why:
+  - >-
+    The store checks the condition and writes in one step, so two programs that ask at the same moment cannot both win.
+  - >-
+    A crashed owner needs no cleaner: its end passes and the next request may take the lock.
+  - >-
+    An old owner that was only slow holds an old number, and its writes are refused.
+tradeoffs:
+  - >-
+    The end is compared with the clock of the server that handles the request, so server clocks must be kept close
+    together.
+  - >-
+    The number protects the lock itself. A program that only was paused can still act late, unless what it writes to
+    also refuses lower numbers.

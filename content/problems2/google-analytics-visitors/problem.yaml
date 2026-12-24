@@ -1,0 +1,204 @@
+# Problem 81, google-analytics-visitors, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 81 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-analytics-visitors
+title: Design Google Analytics visitors
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "How many different people visited today?" **Google Analytics** must answer, although one person comes thirty times.
+
+  Design the service behind it. It takes visits and counts the different people of a page, for a day or for several days.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: website
+    name: Website
+    description: Reports each visit.
+  - id: owner
+    name: Site owner's screen
+    description: Asks for the numbers.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Report a visit
+    method: POST
+    path: /visits
+    called_by:
+      - website
+    traffic_share: 0.99
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: Who visited
+          page:
+            type: string
+            description: The page
+          day:
+            type: string
+            description: The day, as YYYY-MM-DD
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: "Always true: the visit will be counted"
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            person_id: ana
+            page: home
+            day: 2026-12-01
+        response:
+          status: 202
+          body:
+            saved: true
+    safe_to_retry: true
+    work_per_request:
+      - Check the day.
+      - Keep what is needed to count the person so that it survives the loss of any one machine or zone.
+  - title: Count the visitors of one day
+    method: GET
+    path: /pages/{page}/visitors/{day}
+    called_by:
+      - owner
+    traffic_share: 0.005
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        page:
+          type: string
+          description: The page
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          visitors:
+            type: integer
+            description: How many different people visited
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            page: home
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            visitors: 2
+    safe_to_retry: true
+    work_per_request:
+      - Look up what is kept for the page and the day.
+  - title: Count the visitors of several days
+    method: GET
+    path: /pages/{page}/visitors/{from}/{to}
+    called_by:
+      - owner
+    traffic_share: 0.005
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        page:
+          type: string
+          description: The page
+        from:
+          type: string
+          description: The first day, as YYYY-MM-DD
+        to:
+          type: string
+          description: The last day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          visitors:
+            type: integer
+            description: How many different people visited on any of these days
+    errors:
+      - status: 400
+        code: invalid_range
+        when: from or to is not a real date written as YYYY-MM-DD, to is before from, or there are more than 31 days from from to to
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            page: home
+            from: 2026-12-01
+            to: 2026-12-02
+        response:
+          status: 200
+          body:
+            visitors: 3
+    safe_to_retry: true
+    rules:
+      - Both days are counted.
+    work_per_request:
+      - Look up what is kept for the page and each of the days.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 100000
+  note: A page is on the news. Almost every request is a visit.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: page_day
+      record_bytes: 16000
+      initial_records: 200000
+      growth_per_day: 500
+      note: What is kept to count the visitors of one page on one day.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: A few pages get most visits.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 5468
+  replicas: 5
+  nodes: 102
+  shards: 2200
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A person counts once for each page and day, and once in a range of days.
+  - The number may be 2 % off and one minute old.
+  - A range is at most 31 days.
+  - A page or a day without visits has 0 visitors.

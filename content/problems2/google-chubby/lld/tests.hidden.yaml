@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gch-07
+  title: Three servers ask at the same moment
+  why: Exactly one gets it.
+  kind: race
+  catches: [ wrong/read-then-write, wrong/two-owners ]
+  steps:
+    - { at_once: [ { send: POST /locks/l-1, body: { owner: a, seconds: 30 } }, { send: POST /locks/l-1, body: { owner: b, seconds: 30 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-gch-08
+  title: The lock has just ended and two want it
+  why: Exactly one gets it.
+  kind: race
+  catches: [ wrong/never-ends, wrong/read-then-write, wrong/two-owners ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 10 }, expect: { status: 201 } }
+    - { advance: 11s }
+    - { at_once: [ { send: POST /locks/l-1, body: { owner: b, seconds: 30 } }, { send: POST /locks/l-1, body: { owner: c, seconds: 30 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

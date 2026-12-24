@@ -1,0 +1,1 @@
+Correct: a day is 64 small items of registers, rewritten with a version check; a cache remembers them, so most visits write nothing.

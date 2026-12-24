@@ -1,0 +1,114 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: SQL database with 16 partitions and 1 read copies, a cache of 2 nodes, 8 workers in each zone, 6 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: owner
+    kind: client
+    name: Shop owner's browser
+    caller: owner
+  - id: buyer
+    kind: client
+    name: Buyer's browser
+    caller: buyer
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 6
+    serves:
+      - POST /imports
+      - GET /imports/{import_id}
+      - GET /imports/{import_id}/errors
+      - GET /products/{product_id}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 6
+    serves:
+      - POST /imports
+      - GET /imports/{import_id}
+      - GET /imports/{import_id}/errors
+      - GET /products/{product_id}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 6
+    serves:
+      - POST /imports
+      - GET /imports/{import_id}
+      - GET /imports/{import_id}/errors
+      - GET /products/{product_id}
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 2
+  - id: store
+    kind: sql-database
+    name: SQL database
+    zone: null
+    sizes:
+      shards: 16
+      replicas: 1
+  - id: jobs
+    kind: event-stream
+    name: Event stream
+    zone: null
+    sizes:
+      shards: 16
+  - id: worker_a
+    kind: worker
+    name: Workers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 8
+  - id: worker_b
+    kind: worker
+    name: Workers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 8
+  - id: worker_c
+    kind: worker
+    name: Workers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 8
+arrows:
+  - { from: owner, to: lb }
+  - { from: buyer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_a, to: jobs }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_b, to: jobs }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }
+  - { from: api_c, to: jobs }
+  - { from: jobs, to: worker_a }
+  - { from: worker_a, to: cache }
+  - { from: worker_a, to: store }
+  - { from: jobs, to: worker_b }
+  - { from: worker_b, to: cache }
+  - { from: worker_b, to: store }
+  - { from: jobs, to: worker_c }
+  - { from: worker_c, to: cache }
+  - { from: worker_c, to: store }

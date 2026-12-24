@@ -1,0 +1,47 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gav-01
+  title: A person counts once for a page and day
+  why: At most a minute old.
+  kind: example
+  catches: [ wrong/counts-visits ]
+  steps:
+    - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202, body: { saved: true } } }
+    - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202 } }
+    - { send: POST /visits, body: { person_id: ben, page: home, day: 2026-12-01 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /pages/home/visitors/2026-12-01, expect: { status: 200, body: { visitors: 2 } } }
+
+- id: L-S-gav-02
+  title: And once in a range of days
+  why: Ana comes on both days, so 3 and not 4.
+  kind: example
+  catches: [ wrong/adds-days, wrong/count-read-then-write, wrong/counts-visits ]
+  steps:
+    - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202 } }
+    - { send: POST /visits, body: { person_id: ben, page: home, day: 2026-12-01 }, expect: { status: 202 } }
+    - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-02 }, expect: { status: 202 } }
+    - { send: POST /visits, body: { person_id: eva, page: home, day: 2026-12-02 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /pages/home/visitors/2026-12-01/2026-12-02, expect: { status: 200, body: { visitors: 3 } } }
+
+- id: L-S-gav-03
+  title: Each page counts by itself
+  why: A page nobody saw has 0.
+  kind: example
+  catches: [ wrong/all-pages, wrong/empty-crash ]
+  steps:
+    - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202 } }
+    - { send: POST /visits, body: { person_id: ben, page: shop, day: 2026-12-01 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /pages/shop/visitors/2026-12-01, expect: { status: 200, body: { visitors: 1 } } }
+    - { send: GET /pages/empty/visitors/2026-12-01, expect: { status: 200, body: { visitors: 0 } } }
+
+- id: L-S-gav-04
+  title: Listed errors
+  why: Days that are no days, and a range that ends before it starts.
+  kind: example
+  catches: [ wrong/no-day-check ]
+  steps:
+    - { send: POST /visits, body: { person_id: ana, page: home, day: someday }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: GET /pages/home/visitors/2026-13-45, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: GET /pages/home/visitors/2026-12-02/2026-12-01, expect: { status: 400, body: { error: invalid_range } } }

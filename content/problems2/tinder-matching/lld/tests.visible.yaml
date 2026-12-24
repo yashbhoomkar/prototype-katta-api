@@ -1,0 +1,65 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-tdm-01
+  title: A yes from both is a match
+  why: Only the second swipe says so, and both see it.
+  kind: example
+  catches: [ wrong/match-on-first, wrong/one-sided-list, wrong/read-then-write ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200, body: { match: false } } }
+    - { send: POST /swipes, body: { from: ben, to: ana, yes: true }, expect: { status: 200, body: { match: true } } }
+    - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: [ ben ] } } }
+    - { send: GET /people/ben/matches, expect: { status: 200, body: { person_ids: [ ana ] } } }
+
+- id: L-S-tdm-02
+  title: One yes shows nothing
+  why: "The rules: a yes is never shown to the other person before the match."
+  kind: example
+  catches: [ wrong/everyone-matches, wrong/match-on-first, wrong/shows-likes ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200, body: { match: false } } }
+    - { send: GET /people/ben/matches, expect: { status: 200, body: { person_ids: [] } } }
+    - { send: POST /swipes, body: { from: ben, to: ana, yes: false }, expect: { status: 200, body: { match: false } } }
+    - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: [] } } }
+
+- id: L-S-tdm-03
+  title: The last swipe counts until there is a match
+  why: Ana changes her mind before Ben answers.
+  kind: example
+  catches: [ wrong/first-swipe-stays, wrong/read-then-write ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200 } }
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: false }, expect: { status: 200 } }
+    - { send: POST /swipes, body: { from: ben, to: ana, yes: true }, expect: { status: 200, body: { match: false } } }
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200, body: { match: true } } }
+
+- id: L-S-tdm-04
+  title: A match stays
+  why: A later "no" does not take it away.
+  kind: example
+  catches: [ wrong/match-on-first, wrong/no-after-match, wrong/read-then-write ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200 } }
+    - { send: POST /swipes, body: { from: ben, to: ana, yes: true }, expect: { status: 200, body: { match: true } } }
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: false }, expect: { status: 200 } }
+    - { send: GET /people/ben/matches, expect: { status: 200, body: { person_ids: [ ana ] } } }
+
+- id: L-S-tdm-05
+  title: Nobody swipes themselves
+  why: The endpoint lists 400 same_person.
+  kind: example
+  catches: [ wrong/likes-self ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ana, yes: true }, expect: { status: 400, body: { error: same_person } } }
+    - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: [] } } }
+
+- id: L-S-tdm-07
+  title: A match belongs to two people
+  why: A third person said yes to one of them.
+  kind: example
+  catches: [ wrong/everyone-matches, wrong/match-on-first, wrong/one-sided-list, wrong/read-then-write, wrong/shows-likes ]
+  steps:
+    - { send: POST /swipes, body: { from: ana, to: ben, yes: true }, expect: { status: 200 } }
+    - { send: POST /swipes, body: { from: ben, to: ana, yes: true }, expect: { status: 200, body: { match: true } } }
+    - { send: POST /swipes, body: { from: eva, to: ana, yes: true }, expect: { status: 200, body: { match: false } } }
+    - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: [ ben ] } } }
+    - { send: GET /people/eva/matches, expect: { status: 200, body: { person_ids: [] } } }

@@ -1,0 +1,59 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-shi-01
+  title: A list is imported
+  why: Finished within 60 seconds in the test.
+  kind: example
+  catches: [ wrong/first-row-only ]
+  steps:
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 }, { product_id: p-2, name: mug, cents: 700 } ] }, expect: { status: 202, body: { import_id: $i } } }
+    - { advance: 61s }
+    - { send: GET /imports/$i, expect: { status: 200, body: { status: finished, done: 2, failed: 0, total: 2 } } }
+    - { send: GET /products/p-1, expect: { status: 200, body: { name: cup, cents: 500 } } }
+    - { send: GET /products/p-2, expect: { status: 200, body: { name: mug, cents: 700 } } }
+
+- id: L-S-shi-02
+  title: A bad row does not stop the others
+  why: It is in the list of errors with its number.
+  kind: example
+  catches: [ wrong/bad-row-saved, wrong/first-row-only, wrong/stops-at-bad ]
+  steps:
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 }, { product_id: p-2, name: mug, cents: -1 }, { product_id: p-3, name: pot, cents: 900 } ] }, expect: { status: 202, body: { import_id: $i } } }
+    - { advance: 61s }
+    - { send: GET /imports/$i, expect: { status: 200, body: { status: finished, done: 2, failed: 1, total: 3 } } }
+    - { send: GET /imports/$i/errors, expect: { status: 200, body: { errors: [ { row: 2, reason: invalid_cents } ] } } }
+    - { send: GET /products/p-2, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /products/p-3, expect: { status: 200, body: { name: pot } } }
+
+- id: L-S-shi-03
+  title: One key is one import
+  why: The browser sends again.
+  kind: example
+  catches: [ wrong/import-twice ]
+  steps:
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 } ] }, expect: { status: 202, body: { import_id: $i } } }
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 } ] }, expect: { status: 202, body: { import_id: $i } } }
+    - { advance: 61s }
+    - { send: GET /imports/$i, expect: { status: 200, body: { done: 1, total: 1 } } }
+
+- id: L-S-shi-04
+  title: A later import changes a product
+  why: It is not there twice, and the new price counts.
+  kind: example
+  catches: [ wrong/old-price-stays ]
+  steps:
+    - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 } ] }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: POST /imports, body: { import_key: k-2, rows: [ { product_id: p-1, name: cup, cents: 600 } ] }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /products/p-1, expect: { status: 200, body: { cents: 600 } } }
+
+- id: L-S-shi-05
+  title: Listed errors
+  why: An empty list and unknown names.
+  kind: example
+  catches: [ wrong/empty-allowed, wrong/unknown-crash ]
+  steps:
+    - { send: POST /imports, body: { import_key: k-1, rows: [] }, expect: { status: 400, body: { error: empty_list } } }
+    - { send: GET /imports/no-import, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /imports/no-import/errors, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /products/no-product, expect: { status: 404, body: { error: not_found } } }

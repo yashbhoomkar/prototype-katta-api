@@ -1,0 +1,86 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/gmail-search/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "gmail-search",
+  "number": 83,
+  "title": "Design Gmail search",
+  "difficulty": "hard",
+  "topics": [
+    "databases",
+    "consistency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"Someone wrote to me about a boat, last week, I think.\" You type two words in **Gmail** and find the mail."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the search. It takes mails that are new, changed or deleted, and finds a person's mails by words."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "People find only their own mails.",
+            "All words must match, in any mail, capitals or not.",
+            "Newest first.",
+            "A new mail is found within 30 seconds.",
+            "A deleted one is never shown after 30 seconds.",
+            "A new or changed mail is found by its new text within 30 seconds. A deleted or replaced text does not find it any more after 30 seconds."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "5,000 requests a second",
+              "note": "Monday morning. More than half of the requests save a mail."
+            },
+            {
+              "label": "Save a new or changed mail",
+              "value": "60 % of the requests",
+              "note": "`PUT /mails/{mail_id}`"
+            },
+            {
+              "label": "Delete a mail",
+              "value": "1 % of the requests",
+              "note": "`DELETE /mails/{mail_id}`"
+            },
+            {
+              "label": "Find mails by words",
+              "value": "39 % of the requests",
+              "note": "`POST /search`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

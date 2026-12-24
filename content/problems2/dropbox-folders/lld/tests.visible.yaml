@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-dbf-01
+  title: A path has all its folders
+  why: The folder "root" is always there.
+  kind: example
+  catches: [ wrong/name-only ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: work, kind: folder }, expect: { status: 201, body: { entry_id: $w } } }
+    - { send: POST /folders/$w/entries, body: { name: plan, kind: file }, expect: { status: 201, body: { entry_id: $p } } }
+    - { send: PATCH /entries/$p, body: { name: plan2, folder_id: $w }, expect: { status: 200, body: { path: /work/plan2 } } }
+    - { send: GET /folders/$w/entries, query: { after: start }, expect: { status: 200, body: { entries: [ { entry_id: $p, name: plan2 } ], next: end } } }
+
+- id: L-S-dbf-02
+  title: Moving a folder moves all below it
+  why: The path of a file deep inside changes with it.
+  kind: example
+  catches: [ wrong/name-only ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: a, kind: folder }, expect: { status: 201, body: { entry_id: $a } } }
+    - { send: POST /folders/root/entries, body: { name: b, kind: folder }, expect: { status: 201, body: { entry_id: $b } } }
+    - { send: POST /folders/$a/entries, body: { name: f, kind: file }, expect: { status: 201, body: { entry_id: $f } } }
+    - { send: PATCH /entries/$a, body: { name: a, folder_id: $b }, expect: { status: 200, body: { path: /b/a } } }
+    - { send: PATCH /entries/$f, body: { name: f, folder_id: $a }, expect: { status: 200, body: { path: /b/a/f } } }
+
+- id: L-S-dbf-03
+  title: No name twice in a folder
+  why: The same name in another folder is fine.
+  kind: example
+  catches: [ wrong/check-then-write, wrong/name-once-everywhere ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: a, kind: folder }, expect: { status: 201, body: { entry_id: $a } } }
+    - { send: POST /folders/root/entries, body: { name: a, kind: file }, expect: { status: 409, body: { error: name_taken } } }
+    - { send: POST /folders/$a/entries, body: { name: a, kind: file }, expect: { status: 201 } }
+    - { send: POST /folders/root/entries, body: { name: b, kind: folder }, expect: { status: 201, body: { entry_id: $b } } }
+    - { send: PATCH /entries/$b, body: { name: a, folder_id: root }, expect: { status: 409, body: { error: name_taken } } }
+
+- id: L-S-dbf-04
+  title: A folder never moves into itself or below
+  why: The endpoint lists 409 into_itself.
+  kind: example
+  catches: [ wrong/direct-only ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: a, kind: folder }, expect: { status: 201, body: { entry_id: $a } } }
+    - { send: POST /folders/$a/entries, body: { name: b, kind: folder }, expect: { status: 201, body: { entry_id: $b } } }
+    - { send: POST /folders/$b/entries, body: { name: c, kind: folder }, expect: { status: 201, body: { entry_id: $c } } }
+    - { send: PATCH /entries/$a, body: { name: a, folder_id: $a }, expect: { status: 409, body: { error: into_itself } } }
+    - { send: PATCH /entries/$a, body: { name: a, folder_id: $c }, expect: { status: 409, body: { error: into_itself } } }
+
+- id: L-S-dbf-05
+  title: Deleting a folder deletes all below
+  why: The count has the folder and everything in it.
+  kind: example
+  catches: [ wrong/orphans-stay, wrong/unknown-crash ]
+  steps:
+    - { send: POST /folders/root/entries, body: { name: a, kind: folder }, expect: { status: 201, body: { entry_id: $a } } }
+    - { send: POST /folders/$a/entries, body: { name: b, kind: folder }, expect: { status: 201, body: { entry_id: $b } } }
+    - { send: POST /folders/$b/entries, body: { name: f, kind: file }, expect: { status: 201, body: { entry_id: $f } } }
+    - { send: DELETE /entries/$a, expect: { status: 200, body: { deleted_count: 3 } } }
+    - { send: GET /folders/root/entries, query: { after: start }, expect: { status: 200, body: { entries: [] } } }
+    - { send: DELETE /entries/$f, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /folders/$b/entries, query: { after: start }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-dbf-06
+  title: Unknown folders and entries give 404
+  why: Four endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /folders/no-folder/entries, body: { name: a, kind: file }, expect: { status: 404, body: { error: not_found } } }
+    - { send: PATCH /entries/no-entry, body: { name: a, folder_id: root }, expect: { status: 404, body: { error: not_found } } }
+    - { send: DELETE /entries/no-entry, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /folders/no-folder/entries, query: { after: start }, expect: { status: 404, body: { error: not_found } } }

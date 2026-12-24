@@ -1,0 +1,56 @@
+# The LLD judge's own settings for google-flights-alerts. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gfa
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /alerts
+    body:
+      person_id: p-{n}
+      flight_id: f-{n}
+      below_cents: 40000
+    keep:
+      - alert_id
+  endpoints:
+    POST /alerts:
+      - body:
+          person_id: q-{n}
+          flight_id: g-{n}
+          below_cents: 40000
+    PUT /flights/{flight_id}/price:
+      - body:
+          cents: 39000
+          changed_at: 100
+        paths:
+          flight_id: h-{n}
+        before:
+          - send: POST /alerts
+            body:
+              person_id: r-{n}
+              flight_id: h-{n}
+              below_cents: 40000
+    GET /people/{person_id}/messages:
+      - paths:
+          person_id: p-{n}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

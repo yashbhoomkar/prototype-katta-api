@@ -1,0 +1,13 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gms-07
+  title: A change and a delete at the same moment
+  why: After one more delete the mail is gone for good.
+  kind: race
+  catches: [ wrong/deleted-found, wrong/late-index ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: blue car, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /mails/m-1, body: { owner: ana, text: red car, sent_on: 2026-12-01 } }, { send: DELETE /mails/m-1 } ] }
+    - { send: DELETE /mails/m-1, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ car ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: $l } } }
+  check: { name: equals, params: { values: [ $l, [] ] } }

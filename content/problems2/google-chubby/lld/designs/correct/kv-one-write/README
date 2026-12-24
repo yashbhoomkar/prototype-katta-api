@@ -1,0 +1,1 @@
+Correct: one item for each name; every request is one write with a condition, and nothing is read first.

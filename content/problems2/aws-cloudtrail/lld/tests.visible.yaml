@@ -1,0 +1,116 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-act-01
+  title: The changes of an item, oldest first
+  why: Found within 30 seconds.
+  kind: example
+  catches: [ wrong/newest-first ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: 100 }, expect: { status: 201, body: { change_id: $a } } }
+    - { send: POST /changes, body: { change_key: k-2, who: ben, what: opened, item_id: i-1, at: 200 }, expect: { status: 201, body: { change_id: $b } } }
+    - { advance: 31s }
+    - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { changes: [ { change_id: $a, who: ana, what: made }, { change_id: $b, who: ben, what: opened } ], next: end } } }
+
+- id: L-S-act-02
+  title: The changes of a person on a day
+  why: Second 86,400 is day 1.
+  kind: example
+  catches: [ wrong/wrong-day ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: 86399 }, expect: { status: 201, body: { change_id: $a } } }
+    - { send: POST /changes, body: { change_key: k-2, who: ana, what: opened, item_id: i-2, at: 86400 }, expect: { status: 201, body: { change_id: $b } } }
+    - { send: POST /changes, body: { change_key: k-3, who: ben, what: opened, item_id: i-2, at: 86401 }, expect: { status: 201 } }
+    - { advance: 31s }
+    - { send: GET /people/ana/changes, query: { day: "0" }, expect: { status: 200, body: { changes: [ { change_id: $a } ] } } }
+    - { send: GET /people/ana/changes, query: { day: "1" }, expect: { status: 200, body: { changes: [ { change_id: $b } ] } } }
+
+- id: L-S-act-03
+  title: One change_key is written once and never altered
+  why: A repeat with another text changes nothing.
+  kind: example
+  catches: [ wrong/change-twice ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: 100 }, expect: { status: 201, body: { change_id: $a } } }
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: deleted, item_id: i-1, at: 100 }, expect: { status: 201, body: { change_id: $a } } }
+    - { advance: 31s }
+    - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { changes: [ { change_id: $a, what: made } ] } } }
+
+- id: L-S-act-04
+  title: A change that arrives late stands in its place
+  why: The order is by the time of the change.
+  kind: example
+  catches: [ wrong/by-arrival, wrong/newest-first ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-2, who: ana, what: opened, item_id: i-1, at: 200 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: 100 }, expect: { status: 201 } }
+    - { advance: 31s }
+    - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { changes: [ { what: made }, { what: opened } ] } } }
+
+- id: L-S-act-05
+  title: Listed errors
+  why: A time below zero and a day that is no day.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: -1 }, expect: { status: 400, body: { error: invalid_time } } }
+    - { send: GET /people/ana/changes, query: { day: someday }, expect: { status: 400, body: { error: invalid_day } } }
+
+- id: L-S-act-07
+  title: The 51st change is on the second page
+  why: A page has 50 changes.
+  kind: example
+  catches: [ wrong/newest-first, wrong/page-twice ]
+  steps:
+    - { send: POST /changes, body: { change_key: k-1, who: ana, what: edit, item_id: i-1, at: 11 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-2, who: ana, what: edit, item_id: i-1, at: 12 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-3, who: ana, what: edit, item_id: i-1, at: 13 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-4, who: ana, what: edit, item_id: i-1, at: 14 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-5, who: ana, what: edit, item_id: i-1, at: 15 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-6, who: ana, what: edit, item_id: i-1, at: 16 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-7, who: ana, what: edit, item_id: i-1, at: 17 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-8, who: ana, what: edit, item_id: i-1, at: 18 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-9, who: ana, what: edit, item_id: i-1, at: 19 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-10, who: ana, what: edit, item_id: i-1, at: 110 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-11, who: ana, what: edit, item_id: i-1, at: 111 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-12, who: ana, what: edit, item_id: i-1, at: 112 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-13, who: ana, what: edit, item_id: i-1, at: 113 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-14, who: ana, what: edit, item_id: i-1, at: 114 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-15, who: ana, what: edit, item_id: i-1, at: 115 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-16, who: ana, what: edit, item_id: i-1, at: 116 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-17, who: ana, what: edit, item_id: i-1, at: 117 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-18, who: ana, what: edit, item_id: i-1, at: 118 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-19, who: ana, what: edit, item_id: i-1, at: 119 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-20, who: ana, what: edit, item_id: i-1, at: 120 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-21, who: ana, what: edit, item_id: i-1, at: 121 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-22, who: ana, what: edit, item_id: i-1, at: 122 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-23, who: ana, what: edit, item_id: i-1, at: 123 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-24, who: ana, what: edit, item_id: i-1, at: 124 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-25, who: ana, what: edit, item_id: i-1, at: 125 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-26, who: ana, what: edit, item_id: i-1, at: 126 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-27, who: ana, what: edit, item_id: i-1, at: 127 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-28, who: ana, what: edit, item_id: i-1, at: 128 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-29, who: ana, what: edit, item_id: i-1, at: 129 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-30, who: ana, what: edit, item_id: i-1, at: 130 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-31, who: ana, what: edit, item_id: i-1, at: 131 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-32, who: ana, what: edit, item_id: i-1, at: 132 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-33, who: ana, what: edit, item_id: i-1, at: 133 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-34, who: ana, what: edit, item_id: i-1, at: 134 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-35, who: ana, what: edit, item_id: i-1, at: 135 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-36, who: ana, what: edit, item_id: i-1, at: 136 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-37, who: ana, what: edit, item_id: i-1, at: 137 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-38, who: ana, what: edit, item_id: i-1, at: 138 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-39, who: ana, what: edit, item_id: i-1, at: 139 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-40, who: ana, what: edit, item_id: i-1, at: 140 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-41, who: ana, what: edit, item_id: i-1, at: 141 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-42, who: ana, what: edit, item_id: i-1, at: 142 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-43, who: ana, what: edit, item_id: i-1, at: 143 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-44, who: ana, what: edit, item_id: i-1, at: 144 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-45, who: ana, what: edit, item_id: i-1, at: 145 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-46, who: ana, what: edit, item_id: i-1, at: 146 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-47, who: ana, what: edit, item_id: i-1, at: 147 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-48, who: ana, what: edit, item_id: i-1, at: 148 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-49, who: ana, what: edit, item_id: i-1, at: 149 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-50, who: ana, what: edit, item_id: i-1, at: 150 }, expect: { status: 201 } }
+    - { send: POST /changes, body: { change_key: k-51, who: ana, what: edit, item_id: i-1, at: 151 }, expect: { status: 201 } }
+    - { advance: 31s }
+    - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: GET /items/i-1/changes, query: { after: $n }, expect: { status: 200, body: { changes: [ { who: ana } ], next: end } } }
