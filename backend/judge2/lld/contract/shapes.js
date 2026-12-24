@@ -35,13 +35,27 @@ const literal = (v) => { const s = encodeURIComponent(String(v)); return s.start
 // Why by the success status: an example with an error response is an error case (L-G02), not the shape of success
 const successExamples = (ep) => (ep.examples || []).filter((ex) => mapOf(ex.response).status === mapOf(ep.response).status)
 
-// The endpoint whose success response names `param`, and a success example of it.
+// An example value without the fields its shape marks optional, at any depth. Why: a set-up runs on an empty store, where an
+// optional field may name something that is not there yet (parent_id of a comment) and turn a right design's 201 into a 404.
+function requiredOnly(shape, value) {
+  const s = mapOf(shape)
+  if (Array.isArray(value)) return value.map((v) => requiredOnly(s.items, v))
+  if (!value || typeof value !== 'object') return value
+  const fields = mapOf(s.fields)
+  return Object.fromEntries(Object.entries(value).filter(([k]) => !mapOf(fields[k]).optional).map(([k, v]) => [k, requiredOnly(fields[k], v)]))
+}
+
+// The endpoint whose success response always names `param`, and a success example of it. Why never an optional field: a right
+// design may leave it out (no agent online), and the set-up would then have no value to take.
 // Why one without path parameters first: its own example then needs nothing stored, so one step makes the value. Else a
 // create under another thing (POST /shows/{show_id}/bookings makes a booking_id) is sent with its example's own path
 // values; never a GET, which needs its thing stored first, and never one that needs `param` itself.
 function producerFor(ep, param, endpoints) {
   const made = endpoints
-    .filter((other) => other !== ep && mapOf(mapOf(mapOf(other.response).body).fields)[param])
+    .filter((other) => {
+      const field = mapOf(mapOf(mapOf(other.response).body).fields)[param]
+      return other !== ep && field && !field.optional
+    })
     .map((other) => ({ ep: other, ex: successExamples(other)[0] }))
     .filter((p) => p.ex)
   return made.find((p) => !pathParams(p.ep).length) ||
@@ -69,8 +83,10 @@ function requestOf(ep, ex, endpoints, values = {}) {
         const own = mapOf(preq.path)
         const to = pathParams(producer.ep).reduce((at, q) => at.replace(`{${q}}`, literal(own[q])), producer.ep.path)
         step = { send: `${producer.ep.method} ${to}`, expect: { status: producer.ep.response.status, body: {} } }
-        if (preq.body !== undefined) step.body = preq.body
-        if (preq.query !== undefined) step.query = preq.query
+        // Why only here: the request under test keeps its optional fields, the step that only makes a record drops them
+        const shape = mapOf(producer.ep.request)
+        if (preq.body !== undefined) step.body = requiredOnly(shape.body, preq.body)
+        if (preq.query !== undefined) step.query = requiredOnly({ fields: shape.query }, preq.query)
         byProducer.set(producer.ep, step)
         setup.push(step)
       }
