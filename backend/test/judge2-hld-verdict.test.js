@@ -29,9 +29,9 @@ test('verdictFor: the first failing stage decides, and a skip or a pass never do
   assert.deepStrictEqual(STAGE_OF_VERDICT, { design_error: 'shape', doesnt_scale: 'headroom', not_fault_tolerant: 'chaos' })
 })
 
-// Intent: the busy bands a hidden summary may name are three coarse ones, with the edges at 70 % and 100 % ("equal to the limit" is not over)
-test('busyBand: three coarse bands with the edges in the right place', () => {
-  assert.deepStrictEqual([0, 0.69, 0.7, 1, 1.01].map(busyBand), ['under 70 %', 'under 70 %', '70-100 %', '70-100 %', 'over 100 %'])
+// Intent: the busy bands a hidden summary may name are four coarse ones, with the edges at 4 %, 70 % and 100 % ("equal to the limit" is not over)
+test('busyBand: four coarse bands with the edges in the right place', () => {
+  assert.deepStrictEqual([0, 0.0399, 0.04, 0.69, 0.7, 1, 1.01].map(busyBand), ['under 4 %', 'under 4 %', 'under 70 %', 'under 70 %', '70-100 %', '70-100 %', 'over 100 %'])
 })
 
 // Intent: the result has the fields a screen and a saved record need, and Run is marked incomplete
@@ -93,7 +93,7 @@ test('hidden tests never carry details, and a failing summary has no number but 
       const names = [...d.parts.map((p) => p.id), ...prepared.spec.endpoints.map((e) => e.key), 'zone-a', 'zone-b', 'H-G\\d+'].sort((a, b) => b.length - a.length)
       let s = t.summary
       for (const n of names) s = s.split(n).join(' ')
-      s = s.replace(/H-G\d+/g, ' ').replace(/over 100 %|under 70 %|70-100 %/g, ' ')
+      s = s.replace(/H-G\d+/g, ' ').replace(/over 100 %|under 4 %|under 70 %|70-100 %/g, ' ')
       assert.ok(!/\d/.test(s), `${t.id} leaks a number: ${t.summary}`)
       assert.ok(!/%/.test(s), `${t.id} leaks a percentage: ${t.summary}`)
     }
