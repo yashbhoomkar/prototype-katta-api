@@ -154,3 +154,18 @@ test('verify_id_token asks the pool once, as identity().get_user does; users are
   const out = await run(`from katta.gcp.firebase_admin import auth\ndef handle():\n    u = auth.create_user(uid="u1", email="a@b.co")\n    auth.set_custom_user_claims("u1", {"admin": True})\n    try:\n        auth.create_user(email="a@b.co")\n    except auth.EmailAlreadyExistsError:\n        taken = True\n    got = auth.update_user("u1", display_name="A")\n    auth.delete_user("u1")\n    try:\n        auth.get_user("u1")\n    except auth.UserNotFoundError:\n        return [u.uid, taken, got.display_name, got.custom_claims]`, [users()])
   assert.deepStrictEqual(out.response, ['u1', true, 'A', { admin: true }])
 })
+
+const flow = () => drawn(K.workflowPart('orders', 'StartAt: Done\nStates:\n  Done: {Type: Pass, End: true}\n'), 'gcp.workflows')
+
+test('every listed Workflows operation exists or says where to set it', () => {
+  listed(['gcp.workflows'], [flow()])
+})
+
+test('an execution is the run workflow() starts, read back with its result; an unknown one is NotFound', async () => {
+  const theirs = await run(`from katta.gcp import executions_v1\ndef handle():\n    c = executions_v1.ExecutionsClient()\n    made = c.create_execution(parent=c.workflow_path("p", "l", "orders"), execution={"argument": '{"a":1}'})\n    got = c.get_execution(name=made.name)\n    return [got.state.name, got.result]`, [flow()])
+  const ours = await run(`from katta import workflow\ndef handle():\n    w = workflow("orders")\n    got = w.describe_execution(executionArn=w.start_execution(input='{"a":1}')["executionArn"])\n    return [got["status"], got["output"]]`, [flow()])
+  assert.deepStrictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+  const out = await run(`from katta.gcp import executions_v1, exceptions\ndef handle():\n    c = executions_v1.ExecutionsClient()\n    base = c.workflow_path("p", "l", "orders")\n    made = c.create_execution(parent=base, execution=executions_v1.Execution())\n    states = [c.cancel_execution(name=made.name).state.name, len(list(c.list_executions(parent=base)))]\n    try:\n        c.get_execution(name=base + "/executions/nope")\n    except exceptions.NotFound as e:\n        return [states, e.code]`, [flow()])
+  assert.deepStrictEqual(out.response, [['SUCCEEDED', 1], 404])
+})

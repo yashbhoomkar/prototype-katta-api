@@ -888,6 +888,16 @@ const GOOGLE = Object.freeze({
     ],
     down: ['exceptions.UnavailableError'], slow: ['exceptions.DeadlineExceededError'],
   })])),
+  'gcp.workflows': gcp({
+    kind: 'Workflows workflow',
+    uses: () => ['executions_v1', 'exceptions'],
+    open: (v) => `${v} = executions_v1.ExecutionsClient()`,
+    rows: (v, name) => [
+      [`started = ${v}.create_execution(parent=${v}.workflow_path("p", "us-central1", "${name}"), execution=executions_v1.Execution(argument='{"id": 1}'))`, 'its tasks run when time passes, not inside this call'],
+      [`states = [e.state.name for e in ${v}.list_executions(parent=${v}.workflow_path("p", "us-central1", "${name}"))]`, '"ACTIVE", "SUCCEEDED" or "FAILED"; get_execution(name=started.name).result is a JSON str'],
+    ],
+    ...DOWN,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -899,7 +909,7 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
-    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery',
+    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1',
     'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),

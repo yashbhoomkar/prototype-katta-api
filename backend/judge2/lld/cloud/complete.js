@@ -76,12 +76,15 @@ module.exports = {
   }
  },
  "katta.gcp": {
-  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging",
+  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging executions_v1 workflows_v1",
   "methods": {
    "batch_v1": "BatchServiceClient",
    "batch_v1.BatchServiceClient": "cancel_job create_job delete_job get_job get_task list_jobs list_tasks",
    "scheduler_v1": "CloudSchedulerClient",
    "scheduler_v1.CloudSchedulerClient": "create_job delete_job get_job list_jobs pause_job resume_job run_job update_job",
+   "executions_v1": "ExecutionsClient WorkflowsClient",
+   "executions_v1.ExecutionsClient": "cancel_execution create_execution get_execution list_executions",
+   "executions_v1.WorkflowsClient": "list_workflow_revisions",
    "spanner": "Batch Database Snapshot Transaction",
    "spanner.Batch": "ack commit delete insert insert_or_update replace send update",
    "spanner.Database": "batch batch_snapshot execute_partitioned_dml is_optimized is_ready metadata_and_request_id metadata_with_request_id mutation_groups run_in_transaction session snapshot table with_error_augmentation",
@@ -149,6 +152,8 @@ module.exports = {
    "spanner.Instance.database": "spanner.Database",
    "batch_v1.BatchServiceClient": "batch_v1.BatchServiceClient",
    "scheduler_v1.CloudSchedulerClient": "scheduler_v1.CloudSchedulerClient",
+   "executions_v1.ExecutionsClient": "executions_v1.ExecutionsClient",
+   "executions_v1.WorkflowsClient": "executions_v1.WorkflowsClient",
    "spanner.Batch": "spanner.Batch",
    "spanner.Database": "spanner.Database",
    "spanner.Snapshot": "spanner.Snapshot",
