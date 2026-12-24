@@ -53,6 +53,24 @@ test('a PUT makes what a GET on the same path reads; a POST elsewhere with no id
   assert.deepStrictEqual(sends('PATCH'), ['GET'])
 })
 
+// Why: a set-up runs on an empty store, so an optional field may name what is not there, and a right design may leave an
+// optional response field out; the request under test still sends what its example sends
+test('a set-up leaves optional fields out and takes a path value only from a field that is always there', () => {
+  const text = { type: 'string' }
+  const problem = (optionalId) => ({
+    endpoints: [
+      { method: 'POST', path: '/tickets', request: { query: { from: { ...text, optional: true } }, body: { type: 'object', fields: { title: text, parent_id: { ...text, optional: true }, tags: { type: 'list', items: { type: 'object', fields: { name: text, colour: { ...text, optional: true } } } } } } }, response: { status: 201, body: { type: 'object', fields: { agent_id: { ...text, optional: optionalId } } } }, errors: [], examples: [{ request: { query: { from: 'web' }, body: { title: 't', parent_id: 'c1', tags: [{ name: 'a', colour: 'red' }] } }, response: { status: 201, body: { agent_id: 'a1' } } }] },
+      { method: 'GET', path: '/agents/{agent_id}', request: { path_params: { agent_id: text } }, response: { status: 200 }, errors: [], examples: [{ request: { path: { agent_id: 'a9' } }, response: { status: 200 } }] },
+    ],
+  })
+  const steps = (optionalId, id) => shapeRows(problem(optionalId), [], endpointIndex(problem(optionalId).endpoints)).find((r) => r.row.case === `${id} example 1`).row.steps
+  const [made] = steps(false, 'GET /agents/{agent_id}')
+  assert.deepStrictEqual([made.body, made.query], [{ title: 't', tags: [{ name: 'a' }] }, {}])
+  assert.strictEqual(steps(false, 'POST /tickets')[0].body.parent_id, 'c1')
+  // weak maker: the id may be missing from a right answer, so the example's own value is sent and nothing is made
+  assert.deepStrictEqual(steps(true, 'GET /agents/{agent_id}').map((s) => s.send), ['GET /agents/a9'])
+})
+
 // Why: capacity.yaml says a copy holds 10 messages at once; the engine counted 1, ten times too little for calls that
 // wait, and must still hold each copy to its processor
 test('a worker copy holds its messages in flight, up to what its processor handles', () => {

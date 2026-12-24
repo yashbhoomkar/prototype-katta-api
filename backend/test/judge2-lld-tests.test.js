@@ -212,7 +212,8 @@ test('L-G01 and L-G02 for another problem: names come only from its description'
   const summary = rows.map(({ row, skip }) => [row.id, row.case, skip || row.steps.map((s) => `${s.send} ${JSON.stringify(s.body || {})}`).join(' | ')])
   assert.deepStrictEqual(summary, [
     ['L-G01', 'POST /orders example 1', 'POST /orders {"items":2,"note":"gift"}'],
-    ['L-G01', 'GET /orders/{orderId} example 1', 'POST /orders {"items":2,"note":"gift"} | GET /orders/$p_orderid {}'],
+    // Why no note: the step that only makes the order leaves the optional field out
+    ['L-G01', 'GET /orders/{orderId} example 1', 'POST /orders {"items":2} | GET /orders/$p_orderid {}'],
     ['L-G02', 'POST /orders 400 too_many', 'POST /orders {"items":0,"note":"gift"}'],
     ['L-G02', 'POST /orders 400 bad_note', 'POST /orders {"items":2,"note":"xgiftplain"}'],
     ['L-G02', 'GET /orders/{orderId} 404 no_order', 'GET /orders/nope {}'],

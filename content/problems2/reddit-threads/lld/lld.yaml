@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: rdt
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -41,6 +41,4 @@ generic:
       advances:
         - 61s
         - 1d
-  skips:
-    - test: L-G01
-      reason: To make the comment for DELETE the generic test sends the example of POST with its optional parent_id, and no comment has that id in an empty store (404). The visible tests check the same answers.
+  skips: []
