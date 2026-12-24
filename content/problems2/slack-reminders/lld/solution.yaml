@@ -9,7 +9,8 @@ how:
   - >-
     A delete marks the row only if its time is still ahead. A reminder that was already marked answers the same again.
   - >-
-    A read takes the person's newest 100 unmarked rows whose time has passed, from an index on person and time.
+    A read takes the person's newest 100 unmarked rows whose time passed at least 2 seconds ago, from an index on
+    person and time. A delete that came just in time is saved by then.
 why:
   - >-
     Any number of reminders can fall due in the same second without extra work, so none can be late, lost or sent

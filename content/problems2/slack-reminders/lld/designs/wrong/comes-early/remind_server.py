@@ -14,6 +14,8 @@ SOONEST = 1
 FARTHEST = 31536000
 # Why 100: the list must stay small however long a person has used it.
 NEWEST = 100
+# Why 2: a delete that came just in time is saved before anybody can read the reminder. The page allows 30.
+SETTLE_S = 2
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.

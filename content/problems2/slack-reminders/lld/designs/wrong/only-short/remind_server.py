@@ -14,6 +14,8 @@ SOONEST = 1
 FARTHEST = 31536000
 # Why 100: the list must stay small however long a person has used it.
 NEWEST = 100
+# Why 2: a delete that came just in time is saved before anybody can read the reminder. The page allows 30.
+SETTLE_S = 2
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -78,7 +80,7 @@ def delete_reminder(reminder_id: str):
 def list_messages(person_id: str):
     """Why no sending step: a reminder has come once its time has passed, so nothing can be late, lost or sent twice."""
     try:
-        rows = due(person_id, time.time())
+        rows = due(person_id, time.time() - SETTLE_S)
     except STORE_ERRORS:
         fail(503, "unavailable")
     return {"messages": [{"reminder_id": i, "text": t} for i, t in rows]}

@@ -22,6 +22,8 @@ SETTLE_US = 1500000
 PAGE_S, SETTING_S = 1, 3
 # Why this form: the time first, so that ids sort by age; the random end keeps two of the same moment apart.
 MARK = re.compile(r"[0-9]{16}-[0-9a-f]{8}")
+# Why: later than any moment, so that every earlier message is old enough.
+FAR = 2 ** 62
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -95,10 +97,12 @@ def save(channel_id, body, seconds):
     """The new id, or None while the person must wait. Why the check is in the write: two devices cannot both pass."""
     now = int(time.time() * 1000000)
     message_id = new_id(now)
+    # Why far ahead when slow mode is off: two servers' clocks differ a little, and nobody may be refused then.
+    latest = now - seconds * 1000000 if seconds else FAR
     with db.transaction():
         old = db.execute("SELECT last_at FROM waits WHERE channel_id = %s AND person_id = %s",
                          (channel_id, body.person_id)).fetchone()
-        if old and old[0] > now - seconds * 1000000:
+        if old and old[0] > latest:
             return None
         db.execute("INSERT INTO waits (channel_id, person_id, last_at) VALUES (%s, %s, %s) "
                    "ON CONFLICT (channel_id, person_id) DO UPDATE SET last_at = EXCLUDED.last_at",

@@ -24,6 +24,8 @@ SETTLE_US = 1500000
 PAGE_S, SETTING_S = 1, 3
 # Why this form: the time first, so that ids sort by age; the random end keeps two of the same moment apart.
 MARK = re.compile(r"[0-9]{16}-[0-9a-f]{8}")
+# Why: later than any moment, so that every earlier message is old enough.
+FAR = 2 ** 62
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -96,13 +98,18 @@ def save(channel_id, body, seconds):
     """The new id, or None while the person must wait."""
     now = int(time.time() * 1000000)
     message_id = new_id(now)
+    # Why far ahead when slow mode is off: two servers' clocks differ a little, and nobody may be refused then.
+    latest = now - seconds * 1000000 if seconds else FAR
     key = channel_id.encode().hex() + "." + body.person_id.encode().hex()
     # Why the old time is in the filter: the store lets one of two writes at the same moment move it.
     try:
-        old = waits.find_one_and_update({"_id": key, "last_at": {"$lte": now - seconds * 1000000}},
+        old = waits.find_one_and_update({"_id": key, "last_at": {"$lte": latest}},
                                         {"$set": {"last_at": now}}, upsert=True)
     except DuplicateKeyError:
-        return None
+        # Why not without slow mode: two first messages at the same moment may both pass.
+        if seconds:
+            return None
+        old = None
     try:
         messages.insert_one({"_id": message_id, "room": room(channel_id, body.person_id), "body": body.text})
     except ConnectionFailure:

@@ -89,7 +89,7 @@ drawing:
 expected:
   wrong/gives-all-again: { verdict: "Wrong Answer", fails: [L-S-tsm-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
   wrong/never-slow: { verdict: "Wrong Response", fails: [L-G02, L-S-tsm-01, L-S-tsm-02, L-S-tsm-05, L-S-tsm-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
-  wrong/one-wait-for-all: { verdict: "Wrong Answer", fails: [L-S-tsm-03, L-S-tsm-05, L-S-tsm-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
+  wrong/one-wait-for-all: { verdict: "Wrong Answer", fails: [L-S-tsm-03, L-S-tsm-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-tsm-06, L-G10] }
   wrong/refused-starts-wait: { verdict: "Wrong Answer", fails: [L-S-tsm-01, L-S-tsm-02, L-G04, L-G06, L-G09, L-G12] }
   wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-tsm-07, L-G11] }

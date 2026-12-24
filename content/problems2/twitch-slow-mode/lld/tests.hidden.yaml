@@ -14,7 +14,7 @@
   title: Two people at the same moment
   why: Everybody sees the same order.
   kind: race
-  catches: [ wrong/one-wait-for-all, wrong/time-is-the-key ]
+  catches: [ wrong/time-is-the-key ]
   steps:
     - { at_once: [ { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one } }, { send: POST /channels/ch-1/messages, body: { person_id: ben, text: two } } ] }
     - { advance: 4s }

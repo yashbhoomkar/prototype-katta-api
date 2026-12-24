@@ -66,6 +66,8 @@ class Model:
         self.sums = {}
         self.seen = set()
         self.closed = set()
+        # Why every list with its time: a report may take 60 seconds to show.
+        self.lists = {}
 
     def real_day(self, day):
         import datetime
@@ -82,13 +84,18 @@ class Model:
             if body["day"] not in self.closed:
                 films = self.sums.setdefault((body["country"], body["day"]), {})
                 films[body["film_id"]] = films.get(body["film_id"], 0) + body["minutes"]
+                best = sorted(films.items(), key=lambda f: (-f[1], f[0]))[:10]
+                self.lists.setdefault((body["country"], body["day"]), [(0, [])]).append((self.done, best))
         return 202, {"saved": True}
 
     def top(self, got, body, country, day):
         if not self.real_day(day):
             return error(400, "invalid_day")
-        best = sorted(self.sums.get((country, day), {}).items(), key=lambda f: (-f[1], f[0]))[:10]
-        return 200, {"films": [{"film_id": f, "minutes": m} for f, m in best]}
+        past = self.lists.get((country, day), [(0, [])])
+        # Why the list before the window too: it was still the newest when the window began.
+        fits = [[{"film_id": f, "minutes": m} for f, m in best] for n, (_, best) in enumerate(past)
+                if n + 1 == len(past) or past[n + 1][0] >= self.sent - 60000]
+        return 200, {"films": got.get("films") if got.get("films") in fits else fits[-1]}
 
     def close(self, got, body, day):
         if not self.real_day(day):

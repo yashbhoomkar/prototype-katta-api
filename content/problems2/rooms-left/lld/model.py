@@ -65,15 +65,26 @@ class Model:
         # Why: rooms set for each (hotel, night), and the booking keys that took a room there.
         self.rooms = {}
         self.keys = {}
+        # Why every change with its time: the search page may be up to 30 seconds old.
+        self.changes = {}
 
     def free(self, at):
         # Why max: the hotel may set fewer rooms than are booked.
         return max(0, self.rooms.get(at, 0) - len(self.keys.get(at, ())))
 
+    def changed(self, at):
+        self.changes.setdefault(at, [(0, 0)]).append((self.done, self.free(at)))
+
+    def shown(self, at):
+        # Why the change before the window too: its number was still the newest when the window began.
+        past = self.changes.get(at, [(0, 0)])
+        return [left for n, (_, left) in enumerate(past) if n + 1 == len(past) or past[n + 1][0] >= self.sent - 30000]
+
     def set_rooms(self, got, body, hotel_id, night):
         if not 0 <= body["rooms"] <= 2000:
             return error(400, "invalid_rooms")
         self.rooms[(hotel_id, night)] = body["rooms"]
+        self.changed((hotel_id, night))
         return 200, {"rooms": body["rooms"]}
 
     def book(self, got, body, hotel_id, night):
@@ -85,9 +96,18 @@ class Model:
             if self.free(at) == 0:
                 return error(409, "full")
             taken.add(body["booking_key"])
+            self.changed(at)
         return 201, {"left": self.free(at)}
 
     def ask_left(self, got, body, night):
         if len(body["hotels"]) > 50:
             return error(400, "too_many_hotels")
-        return 200, {"hotels": [{"hotel_id": h, "left": self.free((h, night))} for h in body["hotels"]]}
+        # Why each hotel for itself: a design may keep a copy for each of them.
+        given = got.get("hotels")
+        given = given if isinstance(given, list) and len(given) == len(body["hotels"]) else [{}] * len(body["hotels"])
+        want = []
+        for h, g in zip(body["hotels"], given):
+            fits = self.shown((h, night))
+            left = g.get("left") if isinstance(g, dict) else None
+            want.append({"hotel_id": h, "left": left if left in fits else fits[-1]})
+        return 200, {"hotels": want}

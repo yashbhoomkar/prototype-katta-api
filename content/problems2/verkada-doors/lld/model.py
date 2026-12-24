@@ -63,7 +63,8 @@ class Model:
     # ---- the rules of this problem: each method gets the answer (for ids the service picks), the body, the path and the query ----
 
     def start(self):
-        # Why: the rule of each (door, group), the cards, and the tries of each (door, day) by try_key.
+        # Why every version with its time: a change counts for tries made 2 seconds or more after it was answered.
+        # The rule of each (door, group), the cards, and the tries of each (door, day) by try_key.
         self.rules = {}
         self.cards = {}
         self.tries = {}
@@ -71,25 +72,35 @@ class Model:
     def set_rule(self, got, body, door_id, group):
         if not (0 <= body["from_hour"] < body["to_hour"] <= 24):
             return error(400, "invalid_hours")
-        self.rules[(door_id, group)] = (body["from_hour"], body["to_hour"])
+        self.rules.setdefault((door_id, group), [(0, None)]).append((self.done, (body["from_hour"], body["to_hour"])))
         return 200, {"saved": True}
 
     def set_card(self, got, body, card_id):
-        self.cards[card_id] = (body["group"], body["blocked"])
+        self.cards.setdefault(card_id, [(0, None)]).append((self.done, (body["group"], body["blocked"])))
         return 200, {"saved": True}
 
     def may(self, door_id, card_id, minute):
-        card = self.cards.get(card_id)
-        if card is None or card[1]:
-            return False
-        hours = self.rules.get((door_id, card[0]))
-        return hours is not None and hours[0] * 60 <= minute < hours[1] * 60
+        # Why a list: the newest answer last, and before it those of a card or rule that changed under 2 seconds ago.
+        answers = []
+        for card in self.recent(self.cards.get(card_id, [(0, None)])):
+            if card is None or card[1]:
+                answers.append(False)
+                continue
+            for hours in self.recent(self.rules.get((door_id, card[0]), [(0, None)])):
+                answers.append(hours is not None and hours[0] * 60 <= minute < hours[1] * 60)
+        return answers
+
+    def recent(self, past):
+        # Why the version before the window too: it was still the newest when the window began.
+        return [v for n, (_, v) in enumerate(past) if n + 1 == len(past) or past[n + 1][0] > self.sent - 2000]
 
     def try_card(self, got, body, door_id):
         day = self.tries.setdefault((door_id, body["day"]), {})
         key = body["try_key"]
         if key not in day:
-            day[key] = (body["minute"], body["card_id"], self.may(door_id, body["card_id"], body["minute"]))
+            answers = self.may(door_id, body["card_id"], body["minute"])
+            opened = got.get("open") if got.get("open") in answers else answers[-1]
+            day[key] = (body["minute"], body["card_id"], opened)
         return 200, {"open": day[key][2]}
 
     def list_tries(self, got, body, door_id, day):

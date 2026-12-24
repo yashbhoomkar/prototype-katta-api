@@ -22,6 +22,8 @@ SETTLE_US = 1500000
 PAGE_S, SETTING_S = 1, 3
 # Why this form: the time first, so that ids sort by age; the random end keeps two of the same moment apart.
 MARK = re.compile(r"[0-9]{16}-[0-9a-f]{8}")
+# Why: later than any moment, so that every earlier message is old enough.
+FAR = 2 ** 62
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -102,9 +104,12 @@ def claim(channel_id, person_id, now, seconds):
     if first.was_applied:
         return True, 0
     old = first.one().last_at
+    # Why far ahead when slow mode is off: two servers' clocks differ a little, and nobody may be refused then.
+    latest = now - seconds * 1000000 if seconds else FAR
     moved = run("UPDATE waits SET last_at = %s WHERE channel_id = %s AND person_id = %s IF last_at = %s AND last_at <= %s",
-                (now, channel_id, person_id, old, now - seconds * 1000000))
-    return moved.was_applied, old
+                (now, channel_id, person_id, old, latest))
+    # Why also without slow mode: another message at the same moment moved the time, and both may pass.
+    return moved.was_applied or seconds == 0, old
 
 
 def save(channel_id, body, seconds):
