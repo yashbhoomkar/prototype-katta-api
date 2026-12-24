@@ -48,7 +48,7 @@
       "additionalProperties": false,
       "required": ["role", "op", "count"],
       "properties": {
-        "role": { "enum": ["server", "cache", "db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external", "cdn", "realtime", "notification", "workflow"] },
+        "role": { "enum": ["server", "cache", "db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external", "cdn", "realtime", "notification", "workflow", "graph", "timeseries", "vector", "file_store", "coordination"] },
         "op": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "count": {
           "oneOf": [
@@ -71,7 +71,7 @@
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "enum": ["db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external", "realtime", "notification", "workflow"] }
+          "items": { "enum": ["db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external", "realtime", "notification", "workflow", "graph", "timeseries", "vector", "file_store", "coordination"] }
         }
       }
     },

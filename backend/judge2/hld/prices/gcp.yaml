@@ -271,3 +271,47 @@ kinds:
     lines:
       - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 internal steps (one for each run started)", usd: 0.01 }
       - { id: more_steps, bill: not_counted, unit: "1,000 external steps", usd: 0.025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: null
+    source: https://cloud.google.com/spanner/pricing
+    read_on: "2026-12-23"
+    note: "Spanner Graph is billed by Spanner compute capacity, not by a primary and replicas of 2 vCPU, so it is not priced."
+    lines: []
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-23"
+    note: "Google Cloud sells no managed time-series database, so it is not priced."
+    lines: []
+
+  vector_database:
+    canvas_kind: vector-database
+    service: Vector Search
+    source: https://cloud.google.com/products/gemini-enterprise-agent-platform/pricing
+    read_on: "2026-12-23"
+    note: "One e2-standard-2 index node for each node on the canvas, Iowa."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.0938084 }
+      - { id: data, bill: not_counted, unit: "GiB of index built or updated", usd: null, why: "charged by the bytes processed, which the drawing does not say" }
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Filestore
+    source: https://cloud.google.com/filestore/pricing
+    read_on: "2026-12-23"
+    note: "Basic HDD, Iowa: $0.000219178 a GiB-hour times 730. The instance fee below 1 TiB and the 1 TiB minimum size are not counted."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month", usd: 0.16 }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Compute Engine)
+    source: https://cloud.google.com/products/compute/pricing/general-purpose
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one n2-standard-2, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.097118 }

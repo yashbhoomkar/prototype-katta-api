@@ -52,6 +52,8 @@ const realtimePart = (name, text = '') => yamlPart('realtime-gateway', name, tex
 const notificationPart = (name, text = '') => yamlPart('notification', name, text)
 const workflowPart = (name, text) => yamlPart('workflow', name, text)
 const vectorPart = (name, text = '') => yamlPart('vector-database', name, text)
+// Why: the coordination service takes no settings; its members are a canvas size the test sets
+const coordinationPart = (name, members, text = '') => ({ ...yamlPart('coordination-service', name, text), ...(members ? { sizes: { nodes: members } } : {}) })
 const timeseriesPart = (name, text = '') => yamlPart('time-series-database', name, text)
 const graphPart = (name, text = '') => yamlPart('graph-database', name, text)
 const filesPart = (name, text = '') => yamlPart('file-storage', name, text)
@@ -69,7 +71,7 @@ const streamPart = (name, text, partitions = 1) => ({ ...yamlPart('event-stream'
 // A wide-column part from the text of its `<name>.cql`, split like a .sql file (Decision 6: real CQL, CREATE TABLE only).
 const cqlPart = (name, text) => ({ name, kind: 'wide-column-database', file: `${name}.cql`, statements: splitStatements(text).statements })
 
-module.exports = { runOne, violationsOf, pipelinePart, warehousePart, monitoringPart, mlPart, secretsPart, identityPart, yamlPart, filesPart, graphPart, timeseriesPart, vectorPart, getPythonRuntime, runWorld, sqlPart, cachePart, kvPart, docsPart, cqlPart, blobPart, searchPart, realtimePart, notificationPart, workflowPart, queuePart, topicPart, streamPart, loadLatencyTable }
+module.exports = { runOne, violationsOf, pipelinePart, warehousePart, monitoringPart, mlPart, secretsPart, identityPart, yamlPart, filesPart, graphPart, timeseriesPart, vectorPart, getPythonRuntime, runWorld, sqlPart, cachePart, kvPart, docsPart, cqlPart, blobPart, searchPart, realtimePart, notificationPart, workflowPart, queuePart, topicPart, streamPart, loadLatencyTable, coordinationPart }
 
 // ---- L4d: the front parts, driven directly with a fake network ---------------------------------------------------
 // Why a trusted harness (evalTrusted) and a fake network: L4d builds the simulators and the interface they forward

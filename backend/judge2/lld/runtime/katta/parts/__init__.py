@@ -22,3 +22,4 @@ from . import mlmodel  # noqa: F401,E402
 from . import monitoring  # noqa: F401,E402
 from . import warehouse  # noqa: F401,E402
 from . import pipeline  # noqa: F401,E402
+from . import coordination  # noqa: F401,E402

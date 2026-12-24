@@ -1846,3 +1846,146 @@ kinds:
         sources:
           - { cloud: gcp, url: "https://cloud.google.com/workflows/quotas", read_on: "2026-12-23", says: "Execution API write requests (create and cancel, per minute per location): 6,000." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html", read_on: "2026-12-23", says: "StartExecution in US East (N. Virginia): bucket 1,300, refill 300 per second." }
+  graph_database:
+    # Why: questions such as friends of friends walk relationships; one primary takes the writes and read replicas add reads.
+    unit: "one instance of a managed graph database cluster (Amazon Neptune db.r6g.large, 2 vCPU): one primary plus the read replicas the canvas adds"
+    canvas_kind: graph-database
+    role: graph
+    route: callee
+    units_from: shards_with_replicas
+    services:
+      aws:   { name: "Amazon Neptune", docs: "https://docs.aws.amazon.com/neptune/latest/userguide/intro.html" }
+      azure: null
+      gcp:   { name: "Spanner Graph", docs: "https://cloud.google.com/spanner/docs/graph/overview" }
+    limits:
+      - name: reads_per_second
+        value: 400
+        unit: "read queries/s per instance"
+        scope: unit
+        estimate: true
+        basis: "No published rate: 4 query threads (2 per vCPU, as the page states) / 10 ms a query."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html", read_on: "2026-12-23", says: "db.r6g.large has 2 vCPUs; Neptune runs two query threads per vCPU." }
+      - name: writes_per_second
+        value: 200
+        unit: "write statements/s on the primary"
+        scope: shard
+        estimate: true
+        basis: "No published rate: 4 query threads / 20 ms a write."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html", read_on: "2026-12-23", says: "The primary instance takes all writes; two query threads per vCPU." }
+  time_series_database:
+    # Why: measurements stamped with a time arrive all the time and are read by time range.
+    unit: "one node of a managed time-series database (Amazon Timestream for InfluxDB db.influx.large, 2 vCPU)"
+    canvas_kind: time-series-database
+    role: timeseries
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon Timestream for InfluxDB", docs: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html" }
+      azure: { name: "Azure Data Explorer", docs: "https://learn.microsoft.com/en-us/azure/data-explorer/data-explorer-overview" }
+      gcp:   null
+    limits:
+      - name: points_per_second
+        value: 50000
+        unit: "points written/s per node"
+        scope: unit
+        estimate: false
+        basis: "The figure the LLD judge's study takes for this instance class."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html", read_on: "2026-12-23", says: "Instance classes of Timestream for InfluxDB and the write throughput they are sized for." }
+      - name: queries_per_second
+        value: 400
+        unit: "queries/s per node"
+        scope: unit
+        estimate: true
+        basis: "No published rate: 2 vCPU / 5 ms a query."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html", read_on: "2026-12-23", says: "db.influx.large has 2 vCPUs." }
+  vector_database:
+    # Why: finding the closest stored vectors is its own kind of search, with its own limits.
+    unit: "one vector index of a managed vector store (Amazon S3 Vectors), one for each node on the canvas"
+    canvas_kind: vector-database
+    role: vector
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon S3 Vectors", docs: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html" }
+      azure: null
+      gcp:   { name: "Vector Search", docs: "https://cloud.google.com/vertex-ai/docs/vector-search/overview" }
+    limits:
+      - name: queries_per_second
+        value: 100
+        unit: "queries/s per index"
+        scope: unit
+        estimate: false
+        basis: "The published query rate of one S3 Vectors index."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html", read_on: "2026-12-23", says: "Performance guidance for one vector index: query requests per second." }
+      - name: vectors_written_per_second
+        value: 2500
+        unit: "vectors written/s per index"
+        scope: unit
+        estimate: false
+        basis: "The published write rate of one S3 Vectors index."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html", read_on: "2026-12-23", says: "Combined PutVectors and DeleteVectors: up to 2,500 vectors per second per index." }
+  file_storage:
+    # Why: a shared folder that many servers mount; its rates are quotas of the file system.
+    unit: "one Regional managed file system (Amazon EFS with Elastic throughput); it has no size the reader sets"
+    canvas_kind: file-storage
+    role: file_store
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon EFS", docs: "https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html" }
+      azure: { name: "Azure Files", docs: "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-introduction" }
+      gcp:   { name: "Filestore", docs: "https://cloud.google.com/filestore/docs/overview" }
+    limits:
+      - name: reads_per_second
+        value: 250000
+        unit: "read operations/s per file system"
+        scope: part
+        estimate: false
+        basis: "The published default for reads of frequently accessed data."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-23", says: "Elastic throughput: up to 250,000 read IOPS for frequently accessed data." }
+      - name: writes_per_second
+        value: 50000
+        unit: "write operations/s per file system"
+        scope: part
+        estimate: false
+        basis: "The published default write rate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-23", says: "Elastic throughput: up to 50,000 write IOPS." }
+  coordination:
+    # Why: locks, leases and leader election need one small cluster whose members agree; no cloud sells it, so it runs on your own servers.
+    unit: "one etcd cluster of 3 or 5 members; the rates are the whole cluster's, as more members take no more writes"
+    canvas_kind: coordination-service
+    role: coordination
+    route: callee
+    units_from: nodes
+    # a majority of the members must live, and no write is taken for one election timeout after the leader dies
+    # (https://etcd.io/docs/v3.5/op-guide/failures/ and /tuning/, read 2026-12-23: the default timeout is 1,000 ms)
+    quorum: { failover_s: 1 }
+    services:
+      aws:   null
+      azure: null
+      gcp:   null
+    limits:
+      - name: reads_per_second
+        value: 141578
+        unit: "linearizable reads/s per cluster"
+        scope: part
+        estimate: false
+        basis: "etcd's benchmark: three members of 8 vCPU, 1,000 clients."
+        sources:
+          - { cloud: self-run, url: "https://etcd.io/docs/v3.5/op-guide/performance/", read_on: "2026-12-23", says: "Linearizable range requests, 1000 connections: 141,578 QPS." }
+      - name: writes_per_second
+        value: 44341
+        unit: "writes/s per cluster"
+        scope: part
+        estimate: false
+        basis: "etcd's benchmark: three members of 8 vCPU, writes to the leader, 1,000 clients."
+        sources:
+          - { cloud: self-run, url: "https://etcd.io/docs/v3.5/op-guide/performance/", read_on: "2026-12-23", says: "Put to leader only, 1000 clients: 44,341 QPS." }

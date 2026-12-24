@@ -2733,3 +2733,84 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Default quota of one application."
+  coordination-service:
+    chosen_cloud: "self-run"
+    unit:
+      definition: "One etcd cluster of 3 or 5 members, run on servers of your own; no cloud sells it. Its rates are the three-member cluster of etcd's own benchmark."
+      size:
+        member_vcpu:
+          value: 8
+          unit: "vCPU per member of the measured cluster"
+          source: https://etcd.io/docs/v3.5/op-guide/performance/
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one member in the benchmark the rates come from."
+    throughput:
+      writes_per_s:
+        value: 44341
+        unit: "writes/s per cluster"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Every write goes through the leader and a majority, so more members add none."
+      reads_per_s:
+        value: 141578
+        unit: "linearizable reads/s per cluster"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads that see the latest write, which a lock or an election needs."
+    latency:
+      read_ms:
+        value: 0.7
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Average time of one read with one client."
+      write_ms:
+        value: 1.6
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Average time of one write with one client."
+      read_loaded_ms:
+        value: 5.5
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: true
+        why: "The slow end of a read, used as the 99th percentile."
+        reasoning: "The page gives averages only; the average at 1,000 clients is taken for the slow end."
+      write_loaded_ms:
+        value: 22
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: true
+        why: "The slow end of a write, used as the 99th percentile."
+        reasoning: "The page gives averages only; the average at 1,000 clients is taken for the slow end."
+      failover_s:
+        value: 1
+        unit: "s"
+        source: https://etcd.io/docs/v3.5/op-guide/failures/
+        read: "2026-12-23"
+        estimate: true
+        why: "No writes while a new leader is chosen after the old one dies."
+        reasoning: "The page says about an election timeout; the default is 1,000 ms (etcd.io/docs/v3.5/tuning)."
+    limits:
+      request_max_mib:
+        value: 1.5
+        unit: "MiB per request"
+        source: https://etcd.io/docs/v3.5/dev-guide/limit/
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest request by default."
+      storage_max_gib:
+        value: 2
+        unit: "GiB per cluster"
+        source: https://etcd.io/docs/v3.5/dev-guide/limit/
+        read: "2026-12-23"
+        estimate: false
+        why: "Default storage quota; writes are refused above it."

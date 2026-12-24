@@ -20,6 +20,11 @@ const WORK_WORDS = Object.freeze({
   realtime: 'push to the users who are connected',
   notification: 'send the message to the user',
   workflow: 'run the steps of the workflow',
+  graph: 'keep or follow the relationships',
+  timeseries: 'keep or query the measurements',
+  vector: 'keep or search the vectors',
+  file_store: 'keep or read the shared files',
+  coordination: 'agree on a leader, a lock or a setting',
 })
 
 module.exports = {

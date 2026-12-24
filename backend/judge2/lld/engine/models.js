@@ -223,6 +223,15 @@ const MODELS = Object.freeze({
     typical: same(num('data-pipeline', 'per_record_cpu_ms')), p99: same(num('data-pipeline', 'per_record_cpu_ms')),
     failoverS: 0, replaceS: num('data-pipeline', 'replace_s'), nouns: same('records'),
   },
+  // Why its own shape: the members are one group that serves only while a majority lives (steady.js `serving`), and its rates are
+  // the whole cluster's, as more members take no more writes
+  'coordination-service': {
+    layout: (sizes) => ({ groups: 1, perGroup: size(sizes.nodes, 3) }), quorum: true, data: true, store: true, pool: readsAre(/^(get|watch|lease_info)/),
+    rate: split(num('coordination-service', 'reads_per_s'), num('coordination-service', 'writes_per_s')),
+    typical: split(num('coordination-service', 'read_ms'), num('coordination-service', 'write_ms')),
+    p99: split(num('coordination-service', 'read_loaded_ms'), num('coordination-service', 'write_loaded_ms')),
+    failoverS: num('coordination-service', 'failover_s'), nouns: split('reads', 'writes'),
+  },
 })
 
 module.exports = { MODELS, timeOf }

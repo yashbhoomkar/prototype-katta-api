@@ -256,6 +256,9 @@ MANAGED.monitoring = (data) => ({ call_ms: leaf(data, 'monitoring', 'latency', '
 MANAGED['data-warehouse'] = (data) => ({ query_ms: leaf(data, 'data-warehouse', 'latency', 'query_ms'), load_ms: leaf(data, 'data-warehouse', 'latency', 'load_ms'), scan_bytes_per_s: leaf(data, 'data-warehouse', 'latency', 'scan_bytes_per_s') })
 MANAGED['data-pipeline'] = (data) => ({ per_message_ms: leaf(data, 'data-pipeline', 'throughput', 'per_record_cpu_ms'), batch_max: leaf(data, 'data-pipeline', 'limits', 'records_in_flight') })
 
+// L16b: coordination-service
+MANAGED['coordination-service'] = (data) => ({ read_ms: leaf(data, 'coordination-service', 'latency', 'read_ms'), write_ms: leaf(data, 'coordination-service', 'latency', 'write_ms'), failover_ms: leaf(data, 'coordination-service', 'latency', 'failover_s') * 1000, request_max_bytes: leaf(data, 'coordination-service', 'limits', 'request_max_mib') * 1024 * 1024, storage_max_bytes: leaf(data, 'coordination-service', 'limits', 'storage_max_gib') * 1024 ** 3 })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
