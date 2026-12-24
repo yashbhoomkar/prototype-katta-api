@@ -1,0 +1,75 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-drs-01
+  title: Shared with a person
+  why: Nobody else may read it.
+  kind: example
+  catches: [ wrong/everyone-reads ]
+  steps:
+    - { send: PUT /files/f-1/readers/p-ana, expect: { status: 200, body: { shared: true } } }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: true } } }
+    - { send: GET /files/f-1/access/p-ben, expect: { status: 200, body: { allowed: false } } }
+    - { send: GET /files/f-9/access/p-ana, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-drs-02
+  title: Shared through groups in groups
+  why: Ana is in a team, and the team is in a department.
+  kind: example
+  catches: [ wrong/everyone-reads, wrong/one-level ]
+  steps:
+    - { send: PUT /groups/g-dep/members/g-team, expect: { status: 200, body: { added: true } } }
+    - { send: PUT /groups/g-team/members/p-ana, expect: { status: 200 } }
+    - { send: PUT /files/f-1/readers/g-dep, expect: { status: 200 } }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: true } } }
+    - { send: GET /files/f-1/access/p-ben, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-drs-03
+  title: Access that is taken away is gone
+  why: Within 5 seconds, also after a yes just before.
+  kind: example
+  catches: [ wrong/everyone-reads, wrong/long-cache ]
+  steps:
+    - { send: PUT /files/f-1/readers/p-ana, expect: { status: 200 } }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: true } } }
+    - { send: DELETE /files/f-1/readers/p-ana, expect: { status: 200, body: { removed: true } } }
+    - { advance: 6s }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-drs-04
+  title: Two ways in, one is closed
+  why: Ana was added alone and is also in the team.
+  kind: example
+  catches: [ wrong/everyone-reads, wrong/long-cache, wrong/removes-all-ways ]
+  steps:
+    - { send: PUT /files/f-1/readers/p-ana, expect: { status: 200 } }
+    - { send: PUT /files/f-1/readers/g-team, expect: { status: 200 } }
+    - { send: PUT /groups/g-team/members/p-ana, expect: { status: 200 } }
+    - { send: DELETE /files/f-1/readers/p-ana, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: true } } }
+    - { send: DELETE /files/f-1/readers/g-team, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /files/f-1/access/p-ana, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-drs-05
+  title: No group in itself
+  why: "Straight or through others: 400 loop."
+  kind: example
+  catches: [ wrong/makes-a-loop ]
+  steps:
+    - { send: PUT /groups/g-a/members/g-a, expect: { status: 400, body: { error: loop } } }
+    - { send: PUT /groups/g-a/members/g-b, expect: { status: 200 } }
+    - { send: PUT /groups/g-b/members/g-c, expect: { status: 200 } }
+    - { send: PUT /groups/g-c/members/g-a, expect: { status: 400, body: { error: loop } } }
+
+- id: L-S-drs-06
+  title: At most 5 levels, and only people and groups
+  why: 400 too_deep and 400 invalid_who.
+  kind: example
+  catches: [ wrong/any-depth, wrong/no-name-check ]
+  steps:
+    - { send: PUT /groups/g-1/members/g-2, expect: { status: 200 } }
+    - { send: PUT /groups/g-2/members/g-3, expect: { status: 200 } }
+    - { send: PUT /groups/g-3/members/g-4, expect: { status: 200 } }
+    - { send: PUT /groups/g-4/members/g-5, expect: { status: 200 } }
+    - { send: PUT /groups/g-5/members/g-6, expect: { status: 400, body: { error: too_deep } } }
+    - { send: PUT /files/f-1/readers/somebody, expect: { status: 400, body: { error: invalid_who } } }

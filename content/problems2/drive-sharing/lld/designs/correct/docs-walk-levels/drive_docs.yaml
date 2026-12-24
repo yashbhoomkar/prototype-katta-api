@@ -1,0 +1,14 @@
+# drive_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  shares:
+    indexes:
+      # Why: a check reads all shares of one file.
+      - keys: {file_id: 1}
+  members:
+    indexes:
+      # Why: the walk up from a person or group.
+      - keys: {member: 1}
+      # Why: the depth check walks from a group down.
+      - keys: {group_id: 1}
+  # Why no index: the one lease is found by its _id.
+  leases: {}

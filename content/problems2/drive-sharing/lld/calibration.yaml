@@ -1,0 +1,97 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: owner
+      kind: client
+      caller: owner
+    - id: admin
+      kind: client
+      caller: admin
+    - id: reader
+      kind: client
+      caller: reader
+    - id: lb
+      kind: load-balancer
+    - id: drive_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - owner
+      - lb
+    - - admin
+      - lb
+    - - reader
+      - lb
+    - - lb
+      - drive_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: drive_server
+        target_groups:
+          drive_server: {}
+  optional:
+    - file: drive_db.sql
+      part:
+        id: drive_db
+        kind: sql-database
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_table.yaml
+      part:
+        id: drive_table
+        kind: key-value-store
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_docs.yaml
+      part:
+        id: drive_docs
+        kind: document-database
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_rows.cql
+      part:
+        id: drive_rows
+        kind: wide-column-database
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_cache.yaml
+      part:
+        id: drive_cache
+        kind: cache
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_jobs.yaml
+      part:
+        id: drive_jobs
+        kind: queue
+      from:
+        - drive_server
+        - drive_worker
+    - file: drive_worker.py
+      part:
+        id: drive_worker
+        kind: worker
+        settings:
+          source: drive_jobs
+      from:
+        - drive_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/any-depth: { verdict: "Wrong Response", fails: [L-G02, L-S-drs-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-drs-07] }
+  wrong/everyone-reads: { verdict: "Wrong Answer", fails: [L-S-drs-01, L-S-drs-02, L-S-drs-03, L-S-drs-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/long-cache: { verdict: "Wrong Answer", fails: [L-S-drs-03, L-S-drs-04, L-G06, L-G08, L-G11] }
+  wrong/makes-a-loop: { verdict: "Wrong Response", fails: [L-G02, L-S-drs-05, L-S-drs-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/no-name-check: { verdict: "Wrong Response", fails: [L-G02, L-S-drs-06, L-G04, L-G06, L-G12] }
+  wrong/one-level: { verdict: "Wrong Answer", fails: [L-S-drs-02, L-G04, L-G06, L-G08, L-G12] }
+  wrong/removes-all-ways: { verdict: "Wrong Answer", fails: [L-S-drs-04, L-G04, L-G06, L-G08] }

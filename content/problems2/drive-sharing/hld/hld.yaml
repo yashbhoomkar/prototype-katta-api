@@ -1,0 +1,62 @@
+# The HLD judge's own file for drive-sharing: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  PUT /files/{file_id}/readers/{who}:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 60
+  DELETE /files/{file_id}/readers/{who}:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 60
+  PUT /groups/{group_id}/members/{who}:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: read
+      count: 1
+      bytes: 1000
+    - role: db
+      op: write
+      count: 1
+      bytes: 60
+  GET /files/{file_id}/access/{person_id}:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 300
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.95
+    unit: share of reads
+    why: Our estimate of the reads that ask for something read a moment ago.

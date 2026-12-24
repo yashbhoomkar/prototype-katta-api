@@ -1,0 +1,2 @@
+Wrong: Looks for a loop first and writes later.
+Otherwise as correct/sql-lock-row.

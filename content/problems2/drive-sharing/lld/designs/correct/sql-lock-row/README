@@ -1,0 +1,1 @@
+Correct: tables of shares and memberships; a check walks up the person's groups; groups are put into groups one at a time, under a row lock.

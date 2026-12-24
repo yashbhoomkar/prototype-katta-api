@@ -1,0 +1,9 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-drs-07
+  title: Two groups put into each other at the same moment
+  why: At most one may work, or there is a loop.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/makes-a-loop ]
+  steps:
+    - { at_once: [ { send: PUT /groups/g-a/members/g-b }, { send: PUT /groups/g-b/members/g-a } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }

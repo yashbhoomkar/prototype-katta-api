@@ -1,0 +1,248 @@
+# Problem 86, drive-sharing, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 86 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: drive-sharing
+title: Design Google Drive sharing
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In **Google Drive** you share a file with a person or with a group, and groups can hold other groups.
+
+  Design the service that answers, on every open of a file: may this person read it?
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: owner
+    name: Owner's app
+    description: Shares files and takes access away.
+  - id: admin
+    name: Admin tool
+    description: Puts people and groups into groups.
+  - id: reader
+    name: Reader's app
+    description: Opens files.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Share a file
+    method: PUT
+    path: /files/{file_id}/readers/{who}
+    called_by:
+      - owner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        file_id:
+          type: string
+          description: The file
+        who:
+          type: string
+          description: A person or a group
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          shared:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: invalid_who
+        when: who is not the id of a person or of a group
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            file_id: f-1
+            who: p-ana
+        response:
+          status: 200
+          body:
+            shared: true
+    safe_to_retry: true
+    rules:
+      - A person's id is p- followed by 1 to 40 small letters, digits or hyphens. A group's id is the same with g-.
+    work_per_request:
+      - Keep the share so that it survives the loss of any one machine or zone.
+  - title: Take a share away
+    method: DELETE
+    path: /files/{file_id}/readers/{who}
+    called_by:
+      - owner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        file_id:
+          type: string
+          description: The file
+        who:
+          type: string
+          description: A person or a group
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          removed:
+            type: boolean
+            description: Always true
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            file_id: f-1
+            who: p-ana
+        response:
+          status: 200
+          body:
+            removed: true
+    safe_to_retry: true
+    rules:
+      - It takes away only this one share. A person who also gets in through another share still gets in.
+      - Taking away a share that is not there gives the same answer.
+    work_per_request:
+      - Remove the share.
+  - title: Put a person or a group into a group
+    method: PUT
+    path: /groups/{group_id}/members/{who}
+    called_by:
+      - admin
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        group_id:
+          type: string
+          description: The group
+        who:
+          type: string
+          description: A person or a group to put into it
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          added:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: loop
+        when: who is the group itself or already holds it, straight or through other groups
+      - status: 400
+        code: too_deep
+        when: a chain of groups inside groups would get longer than 5 groups
+      - status: 400
+        code: invalid_who
+        when: who is not the id of a person or of a group, or group_id is not the id of a group
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            group_id: g-team
+            who: p-ana
+        response:
+          status: 200
+          body:
+            added: true
+    safe_to_retry: true
+    rules:
+      - Putting the same member in again gives the same answer.
+      - A chain is a group, a group inside it, a group inside that one, and so on. It has at most 5 groups. A person at the end does not count.
+    work_per_request:
+      - Refuse a loop or a chain that is too long.
+      - Keep the membership so that it survives the loss of any one machine or zone.
+  - title: May this person read the file
+    method: GET
+    path: /files/{file_id}/access/{person_id}
+    called_by:
+      - reader
+    traffic_share: 0.97
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        file_id:
+          type: string
+          description: The file
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          allowed:
+            type: boolean
+            description: True if the person may read the file
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            file_id: f-1
+            person_id: p-ana
+        response:
+          status: 200
+          body:
+            allowed: true
+    safe_to_retry: true
+    rules:
+      - A person may read a file that is shared with them, or with a group that holds them straight or through other groups.
+      - A file nobody shared and a person nobody knows both give false.
+    work_per_request:
+      - Find out whether any share of the file reaches this person.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 100000
+  note: A working day. Almost every request is a check. Most changes of a group add a person; a group is put into another group rarely.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: share
+      record_bytes: 100
+      initial_records: 2000000000
+      growth_per_day: 2000000
+      note: One share or one membership.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: A few files are opened by a whole company.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 4200
+  replicas: 5
+  nodes: 62
+  shards: 320
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Access goes through at most 5 levels of groups.
+  - A group never contains itself.
+  - A share or a membership counts for every check that comes after its answer.
+  - After a share is taken away, the access it gave is gone within 5 seconds.
+  - If in doubt, the answer is no.

@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/drive-sharing/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "drive-sharing",
+  "number": 86,
+  "title": "Design Google Drive sharing",
+  "difficulty": "hard",
+  "topics": [
+    "databases",
+    "transactions"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In **Google Drive** you share a file with a person or with a group, and groups can hold other groups."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that answers, on every open of a file: may this person read it?"
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Access goes through at most 5 levels of groups.",
+            "A group never contains itself.",
+            "A share or a membership counts for every check that comes after its answer.",
+            "After a share is taken away, the access it gave is gone within 5 seconds.",
+            "If in doubt, the answer is no."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "100,000 requests a second",
+              "note": "A working day. Almost every request is a check. Most changes of a group add a person; a group is put into another group rarely."
+            },
+            {
+              "label": "Share a file",
+              "value": "1 % of the requests",
+              "note": "`PUT /files/{file_id}/readers/{who}`"
+            },
+            {
+              "label": "Take a share away",
+              "value": "1 % of the requests",
+              "note": "`DELETE /files/{file_id}/readers/{who}`"
+            },
+            {
+              "label": "Put a person or a group into a group",
+              "value": "1 % of the requests",
+              "note": "`PUT /groups/{group_id}/members/{who}`"
+            },
+            {
+              "label": "May this person read the file",
+              "value": "97 % of the requests",
+              "note": "`GET /files/{file_id}/access/{person_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
