@@ -1,0 +1,1 @@
+Correct: no lock; a new alert is saved first and then looks at the price again; a worker updates many alerts at once.

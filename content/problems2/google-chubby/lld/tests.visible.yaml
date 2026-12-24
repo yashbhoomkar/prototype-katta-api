@@ -1,0 +1,69 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gch-01
+  title: One owner at a time
+  why: The endpoint lists 409 held.
+  kind: example
+  catches: [ wrong/two-owners ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 30 }, expect: { status: 201, body: { number: $n } } }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 30 }, expect: { status: 409, body: { error: held } } }
+    - { send: DELETE /locks/l-1, body: { number: $n }, expect: { status: 200, body: { released: true } } }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 30 }, expect: { status: 201 } }
+
+- id: L-S-gch-02
+  title: The lock ends by itself
+  why: Held at 29 seconds, free at 31.
+  kind: example
+  catches: [ wrong/never-ends, wrong/two-owners ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 30 }, expect: { status: 201 } }
+    - { advance: 29s }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 30 }, expect: { status: 409, body: { error: held } } }
+    - { advance: 2s }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 30 }, expect: { status: 201 } }
+
+- id: L-S-gch-03
+  title: Longer holding
+  why: Extended at 20 seconds for 30 more.
+  kind: example
+  catches: [ wrong/extend-ignored, wrong/two-owners ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 30 }, expect: { status: 201, body: { number: $n } } }
+    - { advance: 20s }
+    - { send: PUT /locks/l-1, body: { number: $n, seconds: 30 }, expect: { status: 200 } }
+    - { advance: 20s }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 30 }, expect: { status: 409, body: { error: held } } }
+
+- id: L-S-gch-04
+  title: An old owner cannot touch the new lock
+  why: Both endpoints list 409 lost.
+  kind: invariant
+  catches: [ wrong/never-ends, wrong/number-not-checked ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 10 }, expect: { status: 201, body: { number: $n } } }
+    - { advance: 11s }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 60 }, expect: { status: 201, body: { number: $m } } }
+    - { send: PUT /locks/l-1, body: { number: $n, seconds: 60 }, expect: { status: 409, body: { error: lost } } }
+    - { send: DELETE /locks/l-1, body: { number: $n }, expect: { status: 409, body: { error: lost } } }
+    - { send: PUT /locks/l-1, body: { number: $m, seconds: 60 }, expect: { status: 200 } }
+  check: { name: distinct, params: { values: [ $n, $m ] } }
+
+- id: L-S-gch-05
+  title: An ended lock cannot be made longer
+  why: Also when nobody else has it.
+  kind: example
+  catches: [ wrong/never-ends, wrong/wakes-up ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 10 }, expect: { status: 201, body: { number: $n } } }
+    - { advance: 11s }
+    - { send: PUT /locks/l-1, body: { number: $n, seconds: 60 }, expect: { status: 409, body: { error: lost } } }
+    - { send: POST /locks/l-1, body: { owner: b, seconds: 10 }, expect: { status: 201 } }
+
+- id: L-S-gch-06
+  title: Two names are two locks
+  why: One lock does not stop another.
+  kind: example
+  catches: [ wrong/one-lock ]
+  steps:
+    - { send: POST /locks/l-1, body: { owner: a, seconds: 30 }, expect: { status: 201 } }
+    - { send: POST /locks/l-2, body: { owner: b, seconds: 30 }, expect: { status: 201 } }

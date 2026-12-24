@@ -1,0 +1,8 @@
+# thread_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  comments:
+    indexes:
+      # Why: all comments of a post are found here, oldest first.
+      - keys: {post_id: 1, seq: 1}
+  # Why no index: one document for each post, found by its _id.
+  counters: {}

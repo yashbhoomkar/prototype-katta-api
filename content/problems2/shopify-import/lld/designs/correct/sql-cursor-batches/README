@@ -1,0 +1,1 @@
+Correct: a worker takes the rows in batches; one transaction writes the products and moves the place it has reached.

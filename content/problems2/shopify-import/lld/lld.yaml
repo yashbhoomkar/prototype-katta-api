@@ -1,0 +1,166 @@
+# The LLD judge's own settings for shopify-import. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: shi
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /imports
+    body:
+      import_key: k-{n}
+      rows:
+        - product_id: p-1
+          name: cup
+          cents: 500
+        - product_id: p-2
+          name: cup
+          cents: 500
+        - product_id: p-3
+          name: cup
+          cents: 500
+        - product_id: p-4
+          name: cup
+          cents: 500
+        - product_id: p-5
+          name: cup
+          cents: 500
+        - product_id: p-6
+          name: cup
+          cents: 500
+        - product_id: p-7
+          name: cup
+          cents: 500
+        - product_id: p-8
+          name: cup
+          cents: 500
+        - product_id: p-9
+          name: cup
+          cents: 500
+        - product_id: p-10
+          name: cup
+          cents: 500
+        - product_id: p-11
+          name: cup
+          cents: 500
+        - product_id: p-12
+          name: cup
+          cents: 500
+        - product_id: p-13
+          name: cup
+          cents: 500
+        - product_id: p-14
+          name: cup
+          cents: 500
+        - product_id: p-15
+          name: cup
+          cents: 500
+        - product_id: p-16
+          name: cup
+          cents: 500
+        - product_id: p-17
+          name: cup
+          cents: 500
+        - product_id: p-18
+          name: cup
+          cents: 500
+        - product_id: p-19
+          name: cup
+          cents: 500
+        - product_id: p-20
+          name: cup
+          cents: 500
+    keep:
+      - import_id
+  endpoints:
+    POST /imports:
+      - body:
+          import_key: new-{n}
+          rows:
+            - product_id: p-1
+              name: cup
+              cents: 500
+            - product_id: p-2
+              name: cup
+              cents: 500
+            - product_id: p-3
+              name: cup
+              cents: 500
+            - product_id: p-4
+              name: cup
+              cents: 500
+            - product_id: p-5
+              name: cup
+              cents: 500
+            - product_id: p-6
+              name: cup
+              cents: 500
+            - product_id: p-7
+              name: cup
+              cents: 500
+            - product_id: p-8
+              name: cup
+              cents: 500
+            - product_id: p-9
+              name: cup
+              cents: 500
+            - product_id: p-10
+              name: cup
+              cents: 500
+            - product_id: p-11
+              name: cup
+              cents: 500
+            - product_id: p-12
+              name: cup
+              cents: 500
+            - product_id: p-13
+              name: cup
+              cents: 500
+            - product_id: p-14
+              name: cup
+              cents: 500
+            - product_id: p-15
+              name: cup
+              cents: 500
+            - product_id: p-16
+              name: cup
+              cents: 500
+            - product_id: p-17
+              name: cup
+              cents: 500
+            - product_id: p-18
+              name: cup
+              cents: 500
+            - product_id: p-19
+              name: cup
+              cents: 500
+            - product_id: p-20
+              name: cup
+              cents: 500
+    GET /imports/{import_id}:
+      - {}
+    GET /imports/{import_id}/errors:
+      - {}
+    GET /products/{product_id}:
+      - paths:
+          product_id: p-1
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A small import is finished within 60 seconds.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 10m
+  skips: []

@@ -1,0 +1,91 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/shopify-import/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "shopify-import",
+  "number": 78,
+  "title": "Design Shopify product import",
+  "difficulty": "medium",
+  "topics": [
+    "messaging",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A shop moves to **Shopify** with a list of 50,000 products. The import takes minutes, and the owner wants to see how far it is."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the import. It takes the list, imports it in the background, shows the progress and the bad rows, and shows the products."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Rows are numbered from 1. A row whose cents is below 0 is bad, with the reason invalid_cents. A bad row is not imported and does not stop the others.",
+            "The status is running until every row is imported or counted as failed, then finished, with done + failed = total.",
+            "An import of up to 1,000 rows is finished within 60 seconds after it was accepted. Larger ones take minutes.",
+            "A product shows as soon as its row is imported, which can be before the import is finished.",
+            "A later import changes a product that is there. In one list the later row of a product counts. Of two imports that run at the same time either may count.",
+            "After a crash an import goes on. No product is there twice and no row is counted twice."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "300 requests a second",
+              "note": "Many shops move on a Monday morning."
+            },
+            {
+              "label": "Start an import",
+              "value": "5 % of the requests",
+              "note": "`POST /imports`"
+            },
+            {
+              "label": "How far is the import",
+              "value": "55 % of the requests",
+              "note": "`GET /imports/{import_id}`"
+            },
+            {
+              "label": "The bad rows",
+              "value": "5 % of the requests",
+              "note": "`GET /imports/{import_id}/errors`"
+            },
+            {
+              "label": "Look at a product",
+              "value": "35 % of the requests",
+              "note": "`GET /products/{product_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

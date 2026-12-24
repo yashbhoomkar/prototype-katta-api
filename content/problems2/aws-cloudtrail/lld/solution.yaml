@@ -1,0 +1,27 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: wide-list-copies
+title: Save the change once, then write it into one table for each question
+summary: >-
+  Keep the changes in a wide-column store: one table by the caller's key, one by the thing and one by the person and
+  day. Nothing is ever updated.
+how:
+  - >-
+    The id of a change is made from its `change_key`. The row is inserted only if that id is not there yet.
+  - >-
+    `change_server.py` then writes the kept change into the list of its thing and the list of its person and day, and
+    answers after all three writes.
+  - >-
+    A list is one short read of one partition, sorted by time and id, and `next` is the place of the last row.
+why:
+  - >-
+    Writes are almost all of the traffic, and a wide-column store takes many small writes.
+  - >-
+    A repeat after a lost answer completes what was missing and writes the first text again, so nothing changes.
+  - >-
+    Each list reads its page directly, however many changes are kept.
+tradeoffs:
+  - >-
+    Every change is stored three times, which matters when changes are kept for years.
+  - >-
+    The insert that looks for the key first costs more than a plain write.

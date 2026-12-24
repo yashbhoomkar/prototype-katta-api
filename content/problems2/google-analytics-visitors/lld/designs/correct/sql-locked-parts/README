@@ -1,0 +1,1 @@
+Correct: a day is 64 rows of packed registers, and a row is locked while a register is raised.

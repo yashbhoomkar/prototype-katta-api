@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-rdt-06
+  title: Two answers at the same moment
+  why: Both must be in the thread.
+  kind: race
+  catches: [ wrong/thread-read-then-write ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { at_once: [ { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: $a, text: two } }, { send: POST /posts/p-1/comments, body: { comment_key: k-3, parent_id: $a, text: three } } ] }
+    - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $x }, { comment_id: $y } ] } } }
+  check: { name: distinct, params: { values: [ $a, $x, $y ] } }

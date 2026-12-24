@@ -24,9 +24,12 @@ const CAPS = { copies: 1000, replicas: 5, nodes: 16, shards: 24, parts: 30 }
 // zones together: a reader (and our LLD samples) may draw the servers as one part. Why the load balancer: it is counted in nodes too.
 function capsFor(source) {
   const most = (size) => 2 * Math.max(...source.designs.map(size))
+  // Why the source's caps replace the defaults but not the room for our own drawings: the first 12 problems state their caps per
+  // part and zone (64 copies), while an LLD sample draws all servers as one part
+  const floor = { ...CAPS, ...source.caps }
   return {
-    ...CAPS, shards: Math.max(CAPS.shards, most((d) => d.shards)), nodes: Math.max(CAPS.nodes, most((d) => d.cache), 2 * lbNodes(source)),
-    copies: Math.max(CAPS.copies, most((d) => d.servers * d.zones), most((d) => d.workers * d.zones)),
+    ...floor, shards: Math.max(floor.shards, most((d) => d.shards)), nodes: Math.max(floor.nodes, most((d) => d.cache), 2 * lbNodes(source)),
+    copies: Math.max(floor.copies, most((d) => d.servers * d.zones), most((d) => d.workers * d.zones)),
   }
 }
 

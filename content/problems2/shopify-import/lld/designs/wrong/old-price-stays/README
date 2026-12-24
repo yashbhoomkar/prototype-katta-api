@@ -1,0 +1,2 @@
+Wrong: Skips products that are already there.
+Otherwise as correct/sql-cursor-batches.

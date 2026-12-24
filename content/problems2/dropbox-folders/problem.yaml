@@ -1,0 +1,288 @@
+# Problem 77, dropbox-folders, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 77 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: dropbox-folders
+title: Design Dropbox folders
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A team keeps contracts and photos in **Dropbox** folders. Folders are moved and renamed, with everything in them.
+
+  Design the service behind the folders. It makes files and folders, moves and renames them, deletes them and lists
+  a folder.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: member
+    name: Team member's app
+    description: Makes, moves, deletes and lists files and folders.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a file or a folder
+    method: POST
+    path: /folders/{folder_id}/entries
+    called_by:
+      - member
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        folder_id:
+          type: string
+          description: The folder to make it in
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            description: The name
+          kind:
+            type: string
+            enum:
+              - file
+              - folder
+            description: A file or a folder
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          entry_id:
+            type: string
+            description: The id of the new entry
+    errors:
+      - status: 400
+        code: invalid_kind
+        when: kind is not file or folder
+      - status: 404
+        code: not_found
+        when: folder_id names no folder, also when it is a file or was deleted
+      - status: 409
+        code: name_taken
+        when: the folder already has an entry with this name
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            folder_id: root
+          body:
+            name: work
+            kind: folder
+        response:
+          status: 201
+          body:
+            entry_id: e1
+    safe_to_retry: false
+    work_per_request:
+      - Check the kind and the folder.
+      - Save the entry so that it survives the loss of any one machine or zone.
+  - title: Move or rename
+    method: PATCH
+    path: /entries/{entry_id}
+    called_by:
+      - member
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        entry_id:
+          type: string
+          description: The file or folder
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            description: Its new name
+          folder_id:
+            type: string
+            description: The folder it is in from now on
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          path:
+            type: string
+            description: Where it is now, the names from the top joined by /
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no entry with this entry_id, or folder_id names no folder
+      - status: 409
+        code: name_taken
+        when: another entry in that folder has this name
+      - status: 409
+        code: into_itself
+        when: folder_id is the entry itself or a folder below it
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            entry_id: e2
+          body:
+            name: plan
+            folder_id: root
+        response:
+          status: 200
+          body:
+            path: /plan
+    safe_to_retry: true
+    rules:
+      - A move to the same folder with the same name succeeds and changes nothing.
+    work_per_request:
+      - Check the entry and the folder it goes to.
+      - Save the new folder and name.
+      - Work out the path.
+  - title: Delete a file or a folder
+    method: DELETE
+    path: /entries/{entry_id}
+    called_by:
+      - member
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        entry_id:
+          type: string
+          description: The file or folder
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          deleted_count:
+            type: integer
+            description: How many entries are gone, the entry itself and everything below it
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no entry with this entry_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            entry_id: e2
+        response:
+          status: 200
+          body:
+            deleted_count: 3
+    safe_to_retry: false
+    work_per_request:
+      - Remove the entry and everything below it.
+      - Count what was removed.
+  - title: List a folder
+    method: GET
+    path: /folders/{folder_id}/entries
+    called_by:
+      - member
+    traffic_share: 0.83
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        folder_id:
+          type: string
+          description: The folder
+      query:
+        after:
+          type: string
+          description: start for the first page, afterwards the next of the page before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          entries:
+            type: list
+            description: Sorted by name, at most 100
+            items:
+              type: object
+              fields:
+                entry_id:
+                  type: string
+                  description: The id
+                name:
+                  type: string
+                  description: The name
+            max_items: 100
+          next:
+            type: string
+            description: The after of the next page, or end when no entry follows
+    errors:
+      - status: 404
+        code: not_found
+        when: folder_id names no folder, also when it is a file or was deleted
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            folder_id: root
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            entries:
+              - entry_id: e2
+                name: plan
+            next: end
+    safe_to_retry: true
+    rules:
+      - next is end on the last page, also when that page is full.
+      - A change shows in the very next request.
+    work_per_request:
+      - Read one page of the folder.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 6000
+  note: Working hours. Most requests list a folder.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: entry
+      record_bytes: 300
+      initial_records: 2000000000
+      growth_per_day: 1000000
+      note: One file or folder with its name and the folder it is in.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: The folders that a whole company opens every day.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 120
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - No name twice in a folder.
+  - A folder never moves into itself or below itself.
+  - Moving a folder of a million files takes no longer than moving an empty one.
+  - Entries are listed by name.
+  - The folder "root" always exists, and a path starts with /.
+  - Names are compared as they are written, and entries are listed by the order of their characters' Unicode numbers.
+  - The folder "root" is not an entry. It cannot be moved or deleted, which answers not_found.
+  - "The path of work/plan is /work/plan: it starts with / and does not name root."

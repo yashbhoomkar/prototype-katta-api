@@ -1,0 +1,1 @@
+Correct: the finished thread is kept in a cache under the version of the post; every change raises the version.

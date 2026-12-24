@@ -1,0 +1,48 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Wide-column database with 40 partitions, no cache, 52 servers in each of 2 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: program
+    kind: client
+    name: Program's server
+    caller: program
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 52
+    serves:
+      - POST /locks/{name}
+      - PUT /locks/{name}
+      - DELETE /locks/{name}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 52
+    serves:
+      - POST /locks/{name}
+      - PUT /locks/{name}
+      - DELETE /locks/{name}
+  - id: store
+    kind: wide-column-database
+    name: Wide-column database
+    zone: null
+    sizes:
+      shards: 40
+arrows:
+  - { from: program, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }

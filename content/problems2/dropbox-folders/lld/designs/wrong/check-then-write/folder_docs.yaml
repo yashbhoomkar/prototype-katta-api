@@ -1,0 +1,8 @@
+# folder_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  entries:
+    indexes:
+      # Why unique: no name twice in a folder; a page of a folder is read in the order of this index.
+      - keys: {parent_id: 1, name: 1}
+  # Why no index: a lock is found by its _id, the top folder it guards.
+  locks: {}

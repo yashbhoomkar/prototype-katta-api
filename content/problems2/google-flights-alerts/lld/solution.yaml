@@ -1,0 +1,33 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-worker-update
+title: The flight's row is the meeting point, and a worker fires the alerts
+summary: >-
+  A price change and a new alert lock the same row of the flight. The alerts that wait are fired afterwards by a
+  worker with one update.
+how:
+  - >-
+    A new alert locks the flight's row and reads the price. If the price is already low, the alert is saved as
+    fired.
+  - >-
+    A newer price is written to the row and gets the next version. In the same transaction it is noted as not
+    yet sent. Then a job with price and version goes to the queue for every note, and the note is removed.
+  - >-
+    The worker fires every alert of the flight with a limit above that price. An alert made after this version is
+    left out.
+  - >-
+    The list of messages is the fired alerts of the person.
+why:
+  - >-
+    A sale can fire 200000 alerts. The price feed gets its answer at once, and the worker does the rest.
+  - >-
+    A new alert and a low price cannot miss each other, as both need the same row.
+  - >-
+    An alert remembers the version it fired at, so jobs may come twice or in any order.
+  - >-
+    If the queue fails, the note stays, and the next price change of the flight sends the job.
+tradeoffs:
+  - >-
+    Messages appear a little after the price change, not with it.
+  - >-
+    All new alerts for one flight wait for its row. A very wanted flight can make them queue.

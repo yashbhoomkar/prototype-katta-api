@@ -1,0 +1,7 @@
+# change_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  changes:
+    indexes:
+      # Why one index for each list: a page is read in the order of the index.
+      - keys: {item_id: 1, pos: 1}
+      - keys: {who: 1, day: 1, pos: 1}

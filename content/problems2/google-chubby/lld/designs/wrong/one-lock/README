@@ -1,0 +1,2 @@
+Wrong: Keeps one lock for all names.
+Otherwise as correct/kv-one-write.

@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-pair-row
+title: One row for each pair, so both swipes meet on one lock
+summary: >-
+  Keep what two people said about each other on one row. The write of a swipe locks the row, so the second swipe
+  sees the first.
+how:
+  - >-
+    A swipe writes the answer of this person into the row of the pair and reads both answers back, in one statement.
+  - >-
+    If both say yes, the same transaction notes who made the match and adds one row to the list of each person.
+  - >-
+    A row with a match is not changed any more, and a repeat gets its first answer from it.
+  - >-
+    The list of matches reads only the `matches` table.
+why:
+  - >-
+    Two swipes in the same second are taken one after the other, so exactly one of them sees two yes.
+  - >-
+    A yes without a match is in no list, so nobody can see it.
+  - >-
+    Both lists are written together with the match, so both people see it at once.
+tradeoffs:
+  - >-
+    A match is stored as three rows: the pair and one for each side.
+  - >-
+    Both sides of a pair must live on the same database part, so the data is split by the pair and not by the person.

@@ -1,0 +1,76 @@
+# The LLD judge's own settings for google-chubby. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gch
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /locks/{name}
+    paths:
+      name: warm-{n}
+    body:
+      owner: server-a
+      seconds: 300
+    keep:
+      - number
+  endpoints:
+    POST /locks/{name}:
+      - paths:
+          name: new-{n}
+        body:
+          owner: server-a
+          seconds: 30
+    PUT /locks/{name}:
+      - before:
+          - send: POST /locks/{name}
+            paths:
+              name: kept-{n}
+            body:
+              owner: server-a
+              seconds: 300
+            keep:
+              - number
+        paths:
+          name: kept-{n}
+        body:
+          number: "{number}"
+          seconds: 300
+    DELETE /locks/{name}:
+      - before:
+          - send: POST /locks/{name}
+            paths:
+              name: back-{n}
+            body:
+              owner: server-a
+              seconds: 300
+            keep:
+              - number
+        paths:
+          name: back-{n}
+        body:
+          number: "{number}"
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A lock ends by itself after at most 300 seconds.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 301s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: Keeping a lock and giving it back need the lock taken one step before, which a description cannot say. The visible tests check the same answers.
+    - test: L-G12
+      reason: The wait it adds for the dead copy is taken from a later advance, so a lock that must have ended is still held. The visible and hidden tests of the problem check the same answers.

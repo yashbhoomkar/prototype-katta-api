@@ -1,0 +1,68 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gms-01
+  title: All words must match
+  why: In any order, capitals or not.
+  kind: example
+  catches: [ wrong/any-word, wrong/capitals-differ, wrong/finds-all-mails ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: Dinner with Ben on Friday, sent_on: 2026-12-01 }, expect: { status: 200, body: { mail_id: m-1 } } }
+    - { send: PUT /mails/m-2, body: { owner: ana, text: Dinner alone, sent_on: 2026-12-02 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ ben, DINNER ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [ m-1 ], next: end } } }
+
+- id: L-S-gms-02
+  title: Newest first, inside the days asked for
+  why: Both ends of the range count.
+  kind: example
+  catches: [ wrong/finds-all-mails, wrong/oldest-first, wrong/range-ignored ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: tax letter, sent_on: 2026-11-30 }, expect: { status: 200 } }
+    - { send: PUT /mails/m-2, body: { owner: ana, text: tax letter, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { send: PUT /mails/m-3, body: { owner: ana, text: tax letter, sent_on: 2026-12-31 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ tax ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [ m-3, m-2 ] } } }
+
+- id: L-S-gms-03
+  title: A deleted mail is not found any more
+  why: After 30 seconds.
+  kind: example
+  catches: [ wrong/deleted-found ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: secret plan, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: DELETE /mails/m-1, expect: { status: 200, body: { deleted: true } } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ secret ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [] } } }
+
+- id: L-S-gms-04
+  title: A changed mail is found by its new text only
+  why: A draft is saved again and again.
+  kind: example
+  catches: [ wrong/finds-all-mails, wrong/old-words-stay ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: blue car, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { send: PUT /mails/m-1, body: { owner: ana, text: red car, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ blue ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [] } } }
+    - { send: POST /search, body: { owner: ana, words: [ red ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [ m-1 ] } } }
+
+- id: L-S-gms-05
+  title: Listed errors
+  why: A day that does not exist and a search without words.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: hi, sent_on: 2026-13-45 }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: POST /search, body: { owner: ana, words: [], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 400, body: { error: no_words } } }
+
+- id: L-S-gms-06
+  title: People find only their own mails
+  why: Ben has a mail with the same word.
+  kind: example
+  catches: [ wrong/finds-all-mails ]
+  steps:
+    - { send: PUT /mails/m-1, body: { owner: ana, text: salary letter, sent_on: 2026-12-01 }, expect: { status: 200 } }
+    - { send: PUT /mails/m-2, body: { owner: ben, text: salary letter, sent_on: 2026-12-02 }, expect: { status: 200 } }
+    - { advance: 31s }
+    - { send: POST /search, body: { owner: ana, words: [ salary ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [ m-1 ] } } }
+    - { send: POST /search, body: { owner: zoe, words: [ salary ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [] } } }
