@@ -11,6 +11,10 @@ from .mlmodel import MlModelPart
 class MlModelNative:
     """Added to MlModelPart; uses its answers and quota."""
 
+    def _do_count_tokens(self, ctx, text):
+        """The tokens of a text, by the part's own estimate; counting spends no quota."""
+        return {"total": max(1, -(-len(text) // self._lat["chars_per_token"]))}
+
     def _do_converse(self, ctx, context, last, max_tokens):
         """`context`: every earlier text (the system prompt and turns); `last`: the newest message."""
         low = last.lower()

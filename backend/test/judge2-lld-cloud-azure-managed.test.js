@@ -171,6 +171,24 @@ test('a KQL query reads what timeseries() wrote, at the cost of its query, and b
   assert.strictEqual(out.response, 400)
 })
 
+// Why: a misspelt table must not look like a table with no data
+test('a table the database does not have is a semantic error; one whose points expired is empty', async () => {
+  const out = await run(`from datetime import datetime, timedelta, timezone
+import time
+from katta import timeseries, Point
+from katta.azure import KustoClient, KustoServiceError
+def handle():
+    c = KustoClient("https://tsdb.kusto.windows.net")
+    timeseries("tsdb").write("metrics", Point("cpu").tag("host", "a").field("value", 1))
+    time.sleep(5)
+    empty = list(c.execute("metrics", "cpu | where host == 'a' and value > 0").primary_results[0])
+    try:
+        c.execute("metrics", "cpuu | count")
+    except KustoServiceError as e:
+        return [len(empty), e.status_code, "SEM0100" in str(e) and "'cpuu'" in str(e)]`, [drawn(K.timeseriesPart('tsdb', 'buckets:\n  metrics: {retention: 2s}\n'), 'azure.data-explorer')])
+  assert.deepStrictEqual(out.response, [0, 400, true])
+})
+
 const pool = () => drawn(K.warehousePart('dw', 'CREATE TABLE events (name text, n int);'), 'azure.synapse-analytics')
 
 test('pyodbc loads and reads as warehouse() does, at the same cost; uncommitted rows are lost; a bad table raises', async () => {

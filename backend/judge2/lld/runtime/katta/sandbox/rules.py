@@ -227,6 +227,7 @@ CLOUD_MODULES["katta.gcp"] = frozenset((
     "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
     "bigtable data row_filters row_set column_family read_modify_write_rules "
     "spanner spanner_v1 param_types batch_v1 discoveryengine_v1 "
+    "secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging executions_v1 workflows_v1 genai aiplatform_v1 logging monitoring_v3 trace_v1 trace_v2 "
 ).split())
 # Why both: the Spanner docs write `from google.cloud import spanner` and `from google.cloud.spanner_v1 import ...`
 _SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObject FixedSizePool BurstyPool "
@@ -234,7 +235,23 @@ _SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObjec
 _PARAM_TYPES = ("STRING BYTES BOOL INT64 FLOAT64 FLOAT32 DATE TIMESTAMP NUMERIC JSON UUID PG_NUMERIC PG_JSONB PG_OID "
                 "INTERVAL Array Struct StructField")
 # Why modules of their own: the Firestore docs import these names from the SDK's modules of the same names
-for _module, _names in (("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
+_SECRET_NAMES = "SecretManagerServiceClient SecretPayload Secret SecretVersion AccessSecretVersionResponse"
+_KMS_NAMES = ("KeyManagementServiceClient EncryptResponse DecryptResponse RawEncryptResponse RawDecryptResponse "
+              "MacSignResponse MacVerifyResponse AsymmetricSignResponse GenerateRandomBytesResponse Digest")
+_BIGQUERY_NAMES = ("Client ScalarQueryParameter ArrayQueryParameter QueryJobConfig LoadJobConfig SchemaField "
+                   "DatasetReference TableReference Table WriteDisposition Row QueryJob LoadJob")
+for _module, _names in (("firebase_admin", "initialize_app get_app delete_app App credentials exceptions messaging auth"),
+                        ("executions_v1", "ExecutionsClient Execution"), ("workflows_v1", "WorkflowsClient"),
+                        ("genai", "Client types errors"), ("aiplatform_v1", "PredictionServiceClient IndexServiceClient MatchServiceClient "
+                                          "IndexEndpointServiceClient IndexDatapoint FindNeighborsRequest "
+                                          "ReadIndexDatapointsRequest UpsertDatapointsRequest RemoveDatapointsRequest"),
+                        ("logging", "Client Logger DESCENDING ASCENDING"),
+                        ("monitoring_v3", "MetricServiceClient QueryServiceClient AlertPolicyServiceClient "
+                                          "NotificationChannelServiceClient SnoozeServiceClient UptimeCheckServiceClient "
+                                          "TimeSeries Point TimeInterval TypedValue Aggregation ListTimeSeriesRequest"),
+                        ("trace_v1", "TraceServiceClient Trace TraceSpan Traces"), ("trace_v2", "TraceServiceClient Span"),
+                        ("bigquery", _BIGQUERY_NAMES), ("kms", _KMS_NAMES), ("kms_v1", _KMS_NAMES), ("secretmanager", _SECRET_NAMES), ("secretmanager_v1", _SECRET_NAMES),
+                        ("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
                         ("batch_v1", "BatchServiceClient Job TaskGroup TaskSpec ComputeResource Environment Volume NFS GCS "
                                      "ServiceAccount JobNotification Task LifecyclePolicy StatusEvent CreateJobRequest "
                                      "GetJobRequest DeleteJobRequest CancelJobRequest ListJobsRequest ListTasksRequest "
@@ -277,7 +294,8 @@ CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
 BLOCKED_MODULES["google"] = ("is the real Google SDK; write `from katta.gcp import ...` instead (the same module "
                              "names, and no credentials)")
 # Why: what a Cloud Run functions file imports beside the SDKs
-for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask")):
+for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask"),
+                        ("firebase_admin", "firebase_admin")):
     BLOCKED_MODULES[_module] = f"is the real library; write `from katta.gcp import {_words}` instead"
 BLOCKED_MODULES["cloudevents"] = "is the real library; write `from katta.gcp import CloudEvent` instead"
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs

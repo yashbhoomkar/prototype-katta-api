@@ -5,10 +5,67 @@ and the admin calls. Why apart from identity.py: `identity("name")` has none of 
 from .managed import extends
 from .identity import IdentityPart
 
+_SIGN_UP, _AUTH, _GET_USER = (IdentityPart._do_sign_up, IdentityPart._do_initiate_auth, IdentityPart._do_get_user)
+# Why an object: a user made without a password can be signed in with no text at all
+_NO_PASSWORD = object()
+
 
 @extends(IdentityPart)
 class IdentityNative:
     """Added to IdentityPart; uses its users and tokens."""
+
+    def _unique(self, username, attributes, op):
+        """Firebase keeps an email and a phone number to one user."""
+        for field, words in (("email", "email"), ("phone_number", "phone number")):
+            value = attributes.get(field)
+            if value and any(a.get(field) == value for name, (_, a) in self._users.items() if name != username):
+                self._refuse("AliasExistsException", f"the {words} is in use by another user", op)
+
+    def _do_sign_up(self, username, password, attributes, firebase=False):
+        """`sign_up`; with `firebase` the Admin SDK's create_user, which needs no password."""
+        if not firebase:
+            return _SIGN_UP(self, username, password, attributes)
+        self._unique(username, attributes, "SignUp")
+        if password is not None:
+            return _SIGN_UP(self, username, password, attributes)
+        if username in self._users:
+            self._refuse("UsernameExistsException", "User already exists", "SignUp")
+        self._users[username] = (_NO_PASSWORD, attributes)
+        return {"UserConfirmed": True, "UserSub": self._hex(32)}
+
+    def _do_initiate_auth(self, flow, params):
+        user = self._users.get(params.get("USERNAME")) if flow == "USER_PASSWORD_AUTH" else None
+        if user is not None and user[1].get("disabled") == "true":
+            self._refuse("NotAuthorizedException", "User is disabled.", "InitiateAuth")
+        return _AUTH(self, flow, params)
+
+    def _do_get_user(self, token, check_revoked=None):
+        """`get_user`; with `check_revoked` given (Firebase's verify_id_token) the token's times come too."""
+        reply = _GET_USER(self, token)
+        if check_revoked is None:
+            return reply
+        username, expires, _ = self._access[token]
+        issued = expires - self._access_token_seconds * 1000
+        if check_revoked:
+            if self._users[username][1].get("disabled") == "true":
+                self._refuse("NotAuthorizedException", "User is disabled.", "GetUser")
+            if issued <= self.__dict__.get("_revoked", {}).get(username, -1):
+                self._refuse("NotAuthorizedException", "Access Token has been revoked", "GetUser")
+        epoch = self._clock.epoch_ms - self._clock.now_ms
+        return {**reply, "Issued": (epoch + issued) // 1000, "Expires": (epoch + expires) // 1000}
+
+    def _do_admin_revoke(self, username):
+        """Refresh tokens stop; access tokens already made stay good until they expire or are checked."""
+        self._user(username, "AdminUserGlobalSignOut")
+        self._refresh = {t: held for t, held in self._refresh.items() if held[0] != username}
+        self.__dict__.setdefault("_revoked", {})[username] = self._clock.now_ms
+        return {}
+
+    def _do_admin_delete_users(self, usernames):
+        for username in usernames:
+            if self._users.pop(username, None) is not None:
+                self._sign_out(username)
+        return {}
 
     def _user(self, username, op):
         found = self._users.get(username)
@@ -47,14 +104,24 @@ class IdentityNative:
         self._users[username][1].update(attributes)
         return {}
 
-    def _do_admin_get_user(self, username):
+    def _do_admin_get_user(self, username, by=None):
+        if by is not None:
+            username = next((name for name, (_, a) in sorted(self._users.items()) if a.get(by) == username), None)
         self._user(username, "AdminGetUser")
         return {"Username": username, "UserAttributes": self._attributes(username), "Enabled": True,
                 "UserStatus": "CONFIRMED"}
 
-    def _do_admin_update_attributes(self, username, attributes):
-        self._user(username, "AdminUpdateUserAttributes")[1].update(attributes)
-        return {}
+    def _do_admin_update_attributes(self, username, attributes, password=None, firebase=False):
+        """With `firebase` an email or phone number must stay one user's and the reply is the user; boto3 (which a
+        Cognito pool does not hold to that) passes neither."""
+        held = self._user(username, "AdminUpdateUserAttributes")[1]
+        if firebase:
+            self._unique(username, attributes, "AdminUpdateUserAttributes")
+        if password is not None:
+            self._password(password, "AdminUpdateUserAttributes")
+            self._users[username] = (password, held)
+        held.update(attributes)
+        return {"Username": username, "UserAttributes": self._attributes(username)} if firebase else {}
 
     def _do_admin_delete_user(self, username):
         self._user(username, "AdminDeleteUser")

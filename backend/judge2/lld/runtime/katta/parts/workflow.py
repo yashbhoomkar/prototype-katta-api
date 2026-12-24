@@ -198,11 +198,12 @@ class WorkflowPart(ManagedPart):
         run = self._find(arn, "GetExecutionHistory")
         return {"events": [{**e, "timestamp": self._date(e["timestamp"])} for e in run["history"]]}
 
-    def _stop(self, ctx, arn):
+    def _stop(self, ctx, arn, describe=False):
+        """`describe`: a library whose cancel answers with the whole execution gets it in the same request."""
         run = self._find(arn, "StopExecution")
         if run["status"] == "RUNNING":
             self._end(run, "ABORTED", "ExecutionAborted")
-        return {"stopDate": self._date(run["stopped"])}
+        return self._describe(ctx, arn) if describe else {"stopDate": self._date(run["stopped"])}
 
     # ---- moving an execution ----------------------------------------------------------------------------------
     def _event(self, run, kind, **facts):
