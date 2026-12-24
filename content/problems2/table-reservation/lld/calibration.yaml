@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: restaurant_app
+      kind: client
+      caller: restaurant_app
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: table_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - restaurant_app
+      - lb
+    - - customer_app
+      - lb
+    - - lb
+      - table_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: table_server
+        target_groups:
+          table_server: {}
+  optional:
+    - file: table_db.sql
+      part:
+        id: table_db
+        kind: sql-database
+      from:
+        - table_server
+        - table_worker
+    - file: table_table.yaml
+      part:
+        id: table_table
+        kind: key-value-store
+      from:
+        - table_server
+        - table_worker
+    - file: table_docs.yaml
+      part:
+        id: table_docs
+        kind: document-database
+      from:
+        - table_server
+        - table_worker
+    - file: table_rows.cql
+      part:
+        id: table_rows
+        kind: wide-column-database
+      from:
+        - table_server
+        - table_worker
+    - file: table_cache.yaml
+      part:
+        id: table_cache
+        kind: cache
+      from:
+        - table_server
+        - table_worker
+    - file: table_jobs.yaml
+      part:
+        id: table_jobs
+        kind: queue
+      from:
+        - table_server
+        - table_worker
+    - file: table_worker.py
+      part:
+        id: table_worker
+        kind: worker
+        settings:
+          source: table_jobs
+      from:
+        - table_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/any-slot: { verdict: "Wrong Response", fails: [L-G02, L-S-tr-06, L-G04, L-G06, L-G11, L-G12] }
+  wrong/cancel-adds-twice: { verdict: "Wrong Answer", fails: [L-S-tr-04, L-G04, L-G06] }
+  wrong/cancel-keeps-table: { verdict: "Wrong Answer", fails: [L-S-tr-03, L-S-tr-04, L-G04, L-G06, L-G12] }
+  wrong/count-then-write: { verdict: "Wrong Answer", fails: [L-S-tr-08, L-G10] }
+  wrong/key-ignored: { verdict: "Wrong Answer", fails: [L-S-tr-05, L-G04, L-G06, L-G08, L-G10] }
+  wrong/no-count: { verdict: "Wrong Response", fails: [L-G02, L-S-tr-02, L-S-tr-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/one-count-for-all-hours: { verdict: "Wrong Answer", fails: [L-S-tr-01, L-S-tr-02, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/unknown-ok: { verdict: "Wrong Response", fails: [L-G02, L-S-tr-07, L-G04, L-G06, L-G08, L-G11, L-G12] }

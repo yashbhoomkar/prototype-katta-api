@@ -1,0 +1,56 @@
+# The LLD judge's own settings for flash-sale. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: fs
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /items
+    body:
+      title: Headphones
+      stock: 100000
+    keep:
+      - item_id
+  endpoints:
+    POST /items:
+      - body:
+          title: Speaker
+          stock: 100
+    POST /items/{item_id}/holds:
+      - body:
+          customer_id: c-{n}
+    POST /holds/{hold_id}/payment:
+      - before:
+          - send: POST /items/{item_id}/holds
+            body:
+              customer_id: p-{n}
+            keep:
+              - hold_id
+    GET /items/{item_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A hold counts for 5 minutes.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 301s
+        - 1d
+  skips:
+    - test: L-G12
+      reason: "A known fault of the judge: it breaks a test in which a hold is made before the clock moves past its 5 minutes."
+    - test: L-G01
+      reason: The example of a payment needs an item and a hold before it, and a description cannot say which requests make them. The visible tests check the same answers.

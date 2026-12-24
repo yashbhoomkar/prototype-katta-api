@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-count-reclaim
+title: Count the holds on the item and give ended ones back when it is full
+summary: >-
+  Keep on each item how many of it are held or bought. A take raises that number only while it is below the stock.
+  Ended holds are given back only when somebody finds the item full.
+how:
+  - >-
+    Taking one raises `taken` with the condition `taken < stock` and saves a hold that ends 5 minutes later, in one
+    transaction.
+  - >-
+    If the item is full, the request locks it, marks the ended holds as ended and lowers `taken` by their number.
+    When none has ended, the answer is `sold_out`.
+  - >-
+    Paying is one update that changes a hold from held to bought, only while its time is not over.
+  - >-
+    A look counts ended holds that were not given back as free.
+why:
+  - >-
+    The database decides at the moment of the write, so no item is sold twice.
+  - >-
+    No job has to run on a timer: a hold that ended simply stops counting.
+tradeoffs:
+  - >-
+    All takes of one item take turns on its row. For a far bigger rush the stock can be split over several rows.
+  - >-
+    A customer who is told `sold_out` may see a free item a few minutes later, when holds end.

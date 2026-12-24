@@ -1,0 +1,1 @@
+Correct: no transaction; one item for each hour lists its bookings and is written only if nobody changed it since it was read.

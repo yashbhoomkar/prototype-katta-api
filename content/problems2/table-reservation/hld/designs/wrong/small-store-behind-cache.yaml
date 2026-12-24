@@ -1,0 +1,79 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "One cache node in front of a table that can only carry the misses. Otherwise as correct/kv-cache-three-zones: Key-value table with 2 partitions, a cache of 2 nodes, 40 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-tr-04]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: restaurant_app
+    kind: client
+    name: Restaurant app
+    caller: restaurant_app
+  - id: customer_app
+    kind: client
+    name: Customer app
+    caller: customer_app
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 40
+    serves:
+      - POST /restaurants
+      - POST /restaurants/{restaurant_id}/reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /restaurants/{restaurant_id}/slots/{slot}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 40
+    serves:
+      - POST /restaurants
+      - POST /restaurants/{restaurant_id}/reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /restaurants/{restaurant_id}/slots/{slot}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 40
+    serves:
+      - POST /restaurants
+      - POST /restaurants/{restaurant_id}/reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /restaurants/{restaurant_id}/slots/{slot}
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 2
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 2
+arrows:
+  - { from: restaurant_app, to: lb }
+  - { from: customer_app, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

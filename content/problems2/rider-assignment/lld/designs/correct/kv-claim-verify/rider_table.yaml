@@ -1,0 +1,8 @@
+# rider_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  riders:
+    # Why the rider: the order a rider has is decided by a condition on this one item.
+    partition_key: {name: rider_id, type: S}
+  orders:
+    # Why the order: the customer app looks up by order, and a condition here keeps it at one rider.
+    partition_key: {name: order_id, type: S}

@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-tr-08
+  title: Two customers and one table
+  why: Two customers book at the same moment; exactly one may get the table.
+  kind: race
+  catches: [ wrong/count-then-write, wrong/no-count ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 1 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { at_once: [ { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 } }, { send: POST /restaurants/$r/reservations, body: { customer_id: c-2, slot: 2026-12-31T20, request_key: k-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

@@ -1,0 +1,11 @@
+# wallet_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  wallets:
+    partition_key: {name: wallet_id, type: S}
+  transfers:
+    # Why its own item: one write of its state makes a transfer count for both wallets at once.
+    partition_key: {name: transfer_id, type: S}
+  keys:
+    # Why both: a request_key belongs to the wallet that sends.
+    partition_key: {name: wallet_id, type: S}
+    sort_key: {name: request_key, type: S}

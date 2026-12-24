@@ -1,0 +1,67 @@
+# The HLD judge's own file for table-reservation: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /restaurants:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 200
+      note: keep the restaurant
+  POST /restaurants/{restaurant_id}/reservations:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 200
+      note: one conditional count for the hour and one row for the booking
+  DELETE /reservations/{reservation_id}:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 200
+      note: mark it cancelled and give the place back
+  GET /restaurants/{restaurant_id}/slots/{slot}:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 200
+      note: the count for the hour on a cache miss
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      note: keep it for the next read
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.8
+    unit: share of reads
+    why: Many different hours are asked for and a copy lives 5 seconds.
+  cache_hot_set_gb:
+    value: 1
+    unit: GB
+    why: Five million hours of about 200 bytes.

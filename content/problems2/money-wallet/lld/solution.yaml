@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-lock-both
+title: Lock both wallets in one order, then move the money in one transaction
+summary: >-
+  Keep the balance on a row for each wallet. A transfer locks the two rows, checks the money and writes both balances
+  and the transfer together.
+how:
+  - >-
+    The transfer locks both wallet rows, always in the order of their ids, so two friends who pay each other never
+    block each other for ever.
+  - >-
+    With the rows locked it looks for the `request_key` of this sender. A repeat gets the first transfer.
+  - >-
+    Then it checks both wallets and the money, saves the transfer and writes the two new balances.
+  - >-
+    Reading a balance is one row.
+why:
+  - >-
+    The transaction keeps all of it or none, so money never appears or disappears, also when a server stops half way.
+  - >-
+    The lock is on the two wallets only, and one wallet is rarely used twice at the same moment.
+tradeoffs:
+  - >-
+    If the wallets are split over several databases, the two rows may sit on different ones. Then one transaction is
+    not enough, and each half must be noted and then committed by one write.
+  - >-
+    A very busy wallet, such as a shop's, would make its transfers wait for each other.

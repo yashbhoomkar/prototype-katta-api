@@ -1,0 +1,261 @@
+# Problem 13, rider-assignment, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 13 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: rider-assignment
+title: Design DoorDash order assignment
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **DoorDash** gives every order to one rider. The dispatch desk offers an order to a rider who is online,
+  and the rider takes it or hands it back.
+
+  Design the service behind it: riders come online, get an order, give it back, and the customer's app shows who
+  is bringing the order.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: dispatch
+    name: Dispatch desk
+    description: Puts riders online and gives them orders.
+  - id: customer_app
+    name: Customer app
+    description: Shows who is bringing the order.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Put a rider online
+    method: POST
+    path: /riders
+    called_by:
+      - dispatch
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            min_length: 1
+            max_length: 80
+            description: The rider's name
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          rider_id:
+            type: string
+            description: The new rider's id
+          name:
+            type: string
+            description: The rider's name
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            name: Asha
+        response:
+          status: 201
+          body:
+            rider_id: rd-1
+            name: Asha
+    safe_to_retry: false
+    rules:
+      - Each call makes a new rider with its own id and without an order.
+    work_per_request:
+      - Save the rider so that it survives the loss of any one machine or zone.
+  - title: Give an order to a rider
+    method: POST
+    path: /riders/{rider_id}/assignment
+    called_by:
+      - dispatch
+    traffic_share: 0.25
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        rider_id:
+          type: string
+          description: The rider
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The order
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          rider_id:
+            type: string
+            description: The rider
+          order_id:
+            type: string
+            description: The order the rider has now
+    errors:
+      - status: 404
+        code: not_found
+        when: no rider has this id
+      - status: 409
+        code: rider_busy
+        when: the rider already has another order; this is answered also when the new order is taken
+      - status: 409
+        code: order_taken
+        when: the rider is free, but another rider already has the order
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            rider_id: rd-1
+          body:
+            order_id: o-1
+        response:
+          status: 201
+          body:
+            rider_id: rd-1
+            order_id: o-1
+    safe_to_retry: true
+    rules:
+      - A rider never has two orders at once, and an order never has two riders, even when two dispatchers act at the same moment.
+      - Giving the same order to the same rider again gives the same answer.
+      - An accepted assignment is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Check that the rider is free and the order has no rider.
+      - Save both sides so that they survive the loss of any one machine or zone.
+  - title: Hand an order back
+    method: DELETE
+    path: /riders/{rider_id}/assignment
+    called_by:
+      - dispatch
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        rider_id:
+          type: string
+          description: The rider
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          rider_id:
+            type: string
+            description: The rider
+          free:
+            type: boolean
+            description: "Always true: the rider has no order now"
+    errors:
+      - status: 404
+        code: not_found
+        when: no rider has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            rider_id: rd-1
+        response:
+          status: 200
+          body:
+            rider_id: rd-1
+            free: true
+    safe_to_retry: true
+    rules:
+      - After this the rider and the order are both free again, so the order can be given to any rider.
+      - A rider without an order gets the same answer.
+    work_per_request:
+      - Free the rider and the order.
+  - title: Who has the order
+    method: GET
+    path: /orders/{order_id}/rider
+    called_by:
+      - customer_app
+    traffic_share: 0.65
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        order_id:
+          type: string
+          description: The order
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order
+          rider_id:
+            type: string
+            description: The rider who has it; left out when no rider has it
+            optional: true
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            order_id: o-1
+        response:
+          status: 200
+          body:
+            order_id: o-1
+            rider_id: rd-1
+    safe_to_retry: true
+    rules:
+      - An order that no rider has, also one that was never heard of, is answered with 200 and no rider_id.
+      - The answer is right as soon as an assignment or a hand-back was answered.
+    work_per_request:
+      - One lookup by order.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: The busiest evening. Most requests ask who is bringing an order.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: assignment
+      record_bytes: 200
+      initial_records: 1000000
+      growth_per_day: 20000
+      note: One rider and the order he has.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.05
+  note: Customers of a late order look again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A rider never has two orders at once.
+  - An order never has two riders.
+  - The design must keep working when any one part or a whole zone is lost.

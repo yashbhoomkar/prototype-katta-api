@@ -1,0 +1,79 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-fs-01
+  title: A held item is no longer left
+  why: The look may be 2 seconds old, so it is asked 3 seconds later.
+  kind: example
+  catches: [ wrong/left-not-counted ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i, stock: 1 } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201, body: { hold_id: $h, item_id: $i } } }
+    - { advance: 3s }
+    - { send: GET /items/$i, expect: { status: 200, body: { left: 0 } } }
+    - { send: POST /holds/$h/payment, expect: { status: 200, body: { hold_id: $h, status: bought } } }
+
+- id: L-S-fs-02
+  title: No more holds than items
+  why: The rules say holds and sales together are never more than the stock.
+  kind: example
+  catches: [ wrong/oversells-always ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201 } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-2 }, expect: { status: 409, body: { error: sold_out } } }
+
+- id: L-S-fs-03
+  title: A hold ends after 5 minutes
+  why: An unpaid hold must free the item for the next customer.
+  kind: example
+  catches: [ wrong/holds-never-end ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201 } }
+    - { advance: 301s }
+    - { send: POST /items/$i/holds, body: { customer_id: c-2 }, expect: { status: 201 } }
+
+- id: L-S-fs-04
+  title: Paying too late is refused
+  why: The description lists 410 hold_expired; otherwise two customers could buy one item.
+  kind: example
+  catches: [ wrong/pays-after-end ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201, body: { hold_id: $h } } }
+    - { advance: 301s }
+    - { send: POST /holds/$h/payment, expect: { status: 410, body: { error: hold_expired } } }
+
+- id: L-S-fs-05
+  title: A paid item stays sold
+  why: The 5 minutes are only for holds; a paid item never goes back.
+  kind: example
+  catches: [ wrong/left-not-counted, wrong/oversells-always, wrong/paid-goes-back ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201, body: { hold_id: $h } } }
+    - { send: POST /holds/$h/payment, expect: { status: 200 } }
+    - { advance: 301s }
+    - { send: POST /items/$i/holds, body: { customer_id: c-2 }, expect: { status: 409, body: { error: sold_out } } }
+    - { send: GET /items/$i, expect: { status: 200, body: { left: 0 } } }
+
+- id: L-S-fs-06
+  title: Asking again gives the same hold
+  why: The app asks again when an answer is lost; the customer must not take two.
+  kind: example
+  catches: [ wrong/left-not-counted, wrong/second-hold ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 5 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201, body: { hold_id: $h } } }
+    - { send: POST /items/$i/holds, body: { customer_id: c-1 }, expect: { status: 201, body: { hold_id: $h } } }
+    - { advance: 3s }
+    - { send: GET /items/$i, expect: { status: 200, body: { left: 4 } } }
+
+- id: L-S-fs-07
+  title: Unknown ids give 404
+  why: The description lists 404 not_found on all three calls.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /items/nothing, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /items/nothing/holds, body: { customer_id: c-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /holds/nothing/payment, expect: { status: 404, body: { error: not_found } } }

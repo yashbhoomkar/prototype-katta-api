@@ -1,0 +1,69 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: SQL database with 8 partitions and 1 read copies, no cache, 41 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: dispatch
+    kind: client
+    name: Dispatch desk
+    caller: dispatch
+  - id: customer_app
+    kind: client
+    name: Customer app
+    caller: customer_app
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 41
+    serves:
+      - POST /riders
+      - POST /riders/{rider_id}/assignment
+      - DELETE /riders/{rider_id}/assignment
+      - GET /orders/{order_id}/rider
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 41
+    serves:
+      - POST /riders
+      - POST /riders/{rider_id}/assignment
+      - DELETE /riders/{rider_id}/assignment
+      - GET /orders/{order_id}/rider
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 41
+    serves:
+      - POST /riders
+      - POST /riders/{rider_id}/assignment
+      - DELETE /riders/{rider_id}/assignment
+      - GET /orders/{order_id}/rider
+  - id: store
+    kind: sql-database
+    name: SQL database
+    zone: null
+    sizes:
+      shards: 8
+      replicas: 1
+arrows:
+  - { from: dispatch, to: lb }
+  - { from: customer_app, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }

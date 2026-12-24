@@ -1,0 +1,282 @@
+# Problem 16, table-reservation, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 16 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: table-reservation
+title: Design OpenTable reservations
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **OpenTable** books tables. A restaurant has a number of equal tables. You book one for one hour, say 8 pm on
+  31 December, and you can cancel it.
+
+  Design the service behind it: restaurants sign up, customers see the free tables of an hour, book and cancel.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: restaurant_app
+    name: Restaurant app
+    description: Signs up a restaurant.
+  - id: customer_app
+    name: Customer app
+    description: Finds a free hour, books and cancels.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Sign up a restaurant
+    method: POST
+    path: /restaurants
+    called_by:
+      - restaurant_app
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            min_length: 1
+            max_length: 100
+            description: The restaurant's name
+          tables:
+            type: integer
+            min: 1
+            max: 500
+            description: How many equal tables it has
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          restaurant_id:
+            type: string
+            description: The new restaurant's id
+          tables:
+            type: integer
+            description: How many tables it has
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            name: Tandoor House
+            tables: 20
+        response:
+          status: 201
+          body:
+            restaurant_id: rs-1
+            tables: 20
+    safe_to_retry: false
+    work_per_request:
+      - Save the restaurant so that it survives the loss of any one machine or zone.
+  - title: Book a table
+    method: POST
+    path: /restaurants/{restaurant_id}/reservations
+    called_by:
+      - customer_app
+    traffic_share: 0.14
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        restaurant_id:
+          type: string
+          description: The restaurant
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The customer
+          slot:
+            type: string
+            description: The hour, written as year-month-day, then T and the hour with two digits
+          request_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the app for one booking; it sends the same one when it asks again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          reservation_id:
+            type: string
+            description: The booking, needed to cancel
+          slot:
+            type: string
+            description: The hour that was booked
+    errors:
+      - status: 400
+        code: invalid_slot
+        when: slot is not 4 digits, a dash, 2 digits, a dash, 2 digits, T and 2 digits; this is checked first
+      - status: 404
+        code: not_found
+        when: no restaurant has this id
+      - status: 409
+        code: full
+        when: every table of that hour is booked
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            restaurant_id: rs-1
+          body:
+            customer_id: c-1
+            slot: 2026-12-31T20
+            request_key: k-1
+        response:
+          status: 201
+          body:
+            reservation_id: b-1
+            slot: 2026-12-31T20
+    safe_to_retry: true
+    rules:
+      - An hour never has more bookings than the restaurant has tables, also when many customers book at the same moment.
+      - The same request_key from the same customer at the same restaurant gives the same reservation_id and slot again and books nothing new, also when the hour is full now or the booking was cancelled.
+      - A refused booking is not remembered, so its request_key may be used again.
+      - Only the form of slot is checked, not whether that date and hour exist.
+      - An accepted booking is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Check the hour.
+      - Take one table of the hour and save the booking in a way that survives the loss of any one machine or zone.
+  - title: Cancel a booking
+    method: DELETE
+    path: /reservations/{reservation_id}
+    called_by:
+      - customer_app
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        reservation_id:
+          type: string
+          description: The booking
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          reservation_id:
+            type: string
+            description: The booking
+          status:
+            type: string
+            description: Always cancelled
+    errors:
+      - status: 404
+        code: not_found
+        when: no reservation has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            reservation_id: b-1
+        response:
+          status: 200
+          body:
+            reservation_id: b-1
+            status: cancelled
+    safe_to_retry: true
+    rules:
+      - The table is free again at once. Cancelling twice gives the same answer and frees one table only.
+    work_per_request:
+      - Mark the booking cancelled and give its table back.
+  - title: See the free tables of an hour
+    method: GET
+    path: /restaurants/{restaurant_id}/slots/{slot}
+    called_by:
+      - customer_app
+    traffic_share: 0.8
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        restaurant_id:
+          type: string
+          description: The restaurant
+        slot:
+          type: string
+          description: The hour
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          slot:
+            type: string
+            description: The hour
+          free:
+            type: integer
+            min: 0
+            description: How many tables can still be booked
+    errors:
+      - status: 404
+        code: not_found
+        when: no restaurant has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            restaurant_id: rs-1
+            slot: 2026-12-31T20
+        response:
+          status: 200
+          body:
+            slot: 2026-12-31T20
+            free: 3
+    safe_to_retry: true
+    rules:
+      - free may be up to 5 seconds old. The booking itself decides.
+      - An hour that nobody booked has all tables free.
+    work_per_request:
+      - Read the restaurant and the bookings of that hour.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: The week before New Year. Most requests look at the free tables.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: reservation
+      record_bytes: 200
+      initial_records: 20000000
+      growth_per_day: 300000
+      note: One booking of one table for one hour.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.3
+  note: A few restaurants get far more requests than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - An hour never has more bookings than tables.
+  - An accepted booking is never lost.
+  - The design must keep working when any one part or a whole zone is lost.

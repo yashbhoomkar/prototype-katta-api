@@ -1,0 +1,1 @@
+Correct: no transaction; both wallets first note the transfer, and one write of the transfer's own item makes it count for both at once.

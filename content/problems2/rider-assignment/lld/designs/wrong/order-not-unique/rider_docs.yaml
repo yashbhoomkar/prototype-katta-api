@@ -1,0 +1,6 @@
+# rider_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  riders:
+    indexes:
+      # Why unique: two riders can never carry one order; it also finds the rider of an order.
+      - keys: {order_id: 1}

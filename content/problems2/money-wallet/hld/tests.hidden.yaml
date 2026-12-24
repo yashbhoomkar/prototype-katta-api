@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-dw-03
+  title: Everybody shares the bill
+  why: Transfers jump to 3.5 times the peak for a minute, and each one is three writes.
+  kind: burst
+  load: { endpoint: "POST /wallets/{wallet_id}/transfers", multiplier: 3.5, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]

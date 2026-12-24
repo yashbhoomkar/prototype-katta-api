@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-hour-count
+title: Count the bookings of each hour and raise the count only while a table is left
+summary: >-
+  Keep a row for each restaurant and hour with the number of bookings. Save a booking and raise that number in one
+  transaction.
+how:
+  - >-
+    Booking first inserts the booking, under a unique key of restaurant, customer and `request_key`. A repeat finds
+    the old row and gets the same answer.
+  - >-
+    Then one update raises `booked` while it is below the number of tables. If it changes nothing, the transaction is
+    taken back and the answer is `full`.
+  - >-
+    Cancelling changes the booking to cancelled and lowers the count, only for the first cancel.
+  - >-
+    The free tables of an hour are the tables of the restaurant minus one row's count.
+why:
+  - >-
+    The database decides at the moment of the write, so two customers cannot both get the last table.
+  - >-
+    Looking is two small lookups by key, and it is most of the requests.
+tradeoffs:
+  - >-
+    All bookings of one hour take turns on one row. One restaurant has few enough requests for that.
+  - >-
+    If the data is split over several databases, the split should be by restaurant, and then a cancel must know the
+    restaurant of its booking to find the right database.

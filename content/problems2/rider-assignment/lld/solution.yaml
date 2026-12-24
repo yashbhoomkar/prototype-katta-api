@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-rider-lock
+title: Lock the rider's row and let a unique key give the order to one rider
+summary: >-
+  Keep a row for each rider with the order he has, and a row for each taken order. Change both in one transaction.
+how:
+  - >-
+    Giving an order locks the rider's row first. A rider who has another order is refused at once.
+  - >-
+    The order's row is then inserted. Its key is `order_id`, so only one rider can ever get it; the other one is
+    told `order_taken` and nothing of his changes.
+  - >-
+    Handing back locks the same row, deletes the order's row and clears the rider, all together.
+  - >-
+    The customer's app looks up one row by `order_id`.
+why:
+  - >-
+    Both rules are decided by the database: the row lock for the rider and the unique key for the order. Two
+    dispatchers acting at the same moment cannot both win.
+  - >-
+    The two rows change in one transaction, so a crash leaves no half made assignment.
+tradeoffs:
+  - >-
+    A transaction holds the rider's row for a few round trips. That is fine here, because one rider gets few
+    requests.
+  - >-
+    If the tables are split over several databases, the two rows may sit on different ones, and then one
+    transaction no longer covers both.

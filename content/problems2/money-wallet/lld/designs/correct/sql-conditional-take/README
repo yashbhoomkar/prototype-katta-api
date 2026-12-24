@@ -1,0 +1,1 @@
+Correct: no lock is read first; one update takes the money only while enough is there, in the transaction that adds it.

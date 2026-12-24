@@ -1,0 +1,106 @@
+# wallet_server.py -- the server's handlers. Copies are set on the canvas.
+# Sample (wrong): Money can go to a wallet that does not exist.
+import uuid
+
+from katta import APIRouter, BaseModel, Field, HTTPException, sql
+from katta import OperationalError
+
+router = APIRouter()
+db = sql("wallet_db")
+
+
+# Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
+class Wallet(BaseModel):
+    customer_id: str = Field(min_length=1, max_length=64)
+    opening_cents: int = Field(ge=0, le=1000000)
+
+
+class Transfer(BaseModel):
+    to_wallet_id: str = Field(min_length=1, max_length=64)
+    amount_cents: int = Field(ge=1, le=1000000)
+    request_key: str = Field(min_length=1, max_length=64)
+
+
+def fail(status, code):
+    """The description's error body, {"error": code}."""
+    raise HTTPException(status, detail={"error": code})
+
+
+class Refused(Exception):
+    """Why an exception: leaving the transaction with it takes back what was already written."""
+
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status, self.code = status, code
+
+
+def old_transfer(wallet_id, request_key):
+    """(transfer_id, amount) of this key, or None."""
+    return db.execute("SELECT transfer_id, amount_cents FROM transfers WHERE from_wallet_id = %s AND request_key = %s",
+                      (wallet_id, request_key)).fetchone()
+
+
+def move(wallet_id, body):
+    """(transfer_id, amount). Why one transaction: both balances and the transfer change together."""
+    with db.transaction():
+        balances = {}
+        # Why in the order of the ids: two friends who pay each other then never wait for each other in a circle.
+        for one in sorted({wallet_id, body.to_wallet_id}):
+            row = db.execute("SELECT balance_cents FROM wallets WHERE wallet_id = %s FOR UPDATE", (one,)).fetchone()
+            if row:
+                balances[one] = row[0]
+        # Why after the lock: a repeat that waited here then sees the first transfer.
+        old = old_transfer(wallet_id, body.request_key)
+        if old:
+            return tuple(old)
+        if wallet_id not in balances:
+            raise Refused(404, "not_found")
+        if balances[wallet_id] < body.amount_cents:
+            raise Refused(409, "not_enough_money")
+        transfer_id = "t-" + uuid.uuid4().hex
+        db.execute("INSERT INTO transfers (from_wallet_id, request_key, transfer_id, to_wallet_id, amount_cents) "
+                   "VALUES (%s, %s, %s, %s, %s)",
+                   (wallet_id, body.request_key, transfer_id, body.to_wallet_id, body.amount_cents))
+        if body.to_wallet_id != wallet_id:
+            db.execute("UPDATE wallets SET balance_cents = %s WHERE wallet_id = %s",
+                       (balances[wallet_id] - body.amount_cents, wallet_id))
+            db.execute("UPDATE wallets SET balance_cents = %s WHERE wallet_id = %s",
+                       (balances.get(body.to_wallet_id, 0) + body.amount_cents, body.to_wallet_id))
+        return transfer_id, body.amount_cents
+
+
+@router.post("/wallets", status_code=201)
+def open_wallet(body: Wallet):
+    """Why: a new wallet with its opening money; 201."""
+    wallet_id = "w-" + uuid.uuid4().hex
+    # Why 503: a database that cannot be reached is not the caller's mistake.
+    try:
+        db.execute("INSERT INTO wallets (wallet_id, customer_id, balance_cents) VALUES (%s, %s, %s)",
+                   (wallet_id, body.customer_id, body.opening_cents))
+    except OperationalError:
+        fail(503, "unavailable")
+    return {"wallet_id": wallet_id, "balance_cents": body.opening_cents}
+
+
+@router.post("/wallets/{wallet_id}/transfers", status_code=201)
+def send_money(wallet_id: str, body: Transfer):
+    """Why: the money moves once for a request_key; 201, 404 or 409."""
+    try:
+        transfer_id, amount = move(wallet_id, body)
+    except Refused as no:
+        fail(no.status, no.code)
+    except OperationalError:
+        fail(503, "unavailable")
+    return {"transfer_id": transfer_id, "amount_cents": amount}
+
+
+@router.get("/wallets/{wallet_id}")
+def read_wallet(wallet_id: str):
+    """Why one row: the balance is kept, not added up."""
+    try:
+        row = db.execute("SELECT balance_cents FROM wallets WHERE wallet_id = %s", (wallet_id,)).fetchone()
+    except OperationalError:
+        fail(503, "unavailable")
+    if row is None:
+        fail(404, "not_found")
+    return {"wallet_id": wallet_id, "balance_cents": row[0]}

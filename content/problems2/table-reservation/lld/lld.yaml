@@ -1,0 +1,58 @@
+# The LLD judge's own settings for table-reservation. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: tr
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /restaurants
+    body:
+      name: Tandoor House
+      tables: 500
+    keep:
+      - restaurant_id
+  endpoints:
+    POST /restaurants:
+      - body:
+          name: Spice Room
+          tables: 20
+    POST /restaurants/{restaurant_id}/reservations:
+      - body:
+          customer_id: c-{n}
+          slot: 2026-12-31T20
+          request_key: k-{n}
+    DELETE /reservations/{reservation_id}:
+      - before:
+          - send: POST /restaurants/{restaurant_id}/reservations
+            body:
+              customer_id: d-{n}
+              slot: 2026-12-30T20
+              request_key: x-{n}
+            keep:
+              - reservation_id
+    GET /restaurants/{restaurant_id}/slots/{slot}:
+      - paths:
+          slot: 2026-12-31T20
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: No time limit is part of the problem; the count only has to catch up within 5 seconds.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of a cancellation needs a restaurant and a booking before it, and a description cannot say which requests make them. The visible tests check the same answers.

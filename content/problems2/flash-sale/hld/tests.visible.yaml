@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-fs-01
+  title: The last item has one buyer
+  why: Thousands of customers ask for the last item at the same moment. Exactly one may win, whatever dies at that moment.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /items/{item_id}/holds" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-fs-02
+  title: A paid item survives the loss of a zone
+  why: The rules say a paid item is never lost, so losing a whole zone may not lose it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /holds/{hold_id}/payment" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

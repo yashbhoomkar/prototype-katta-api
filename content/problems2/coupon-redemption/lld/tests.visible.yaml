@@ -1,0 +1,74 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-cp-01
+  title: A use is counted
+  why: After one use the coupon has one use less; the read may be 5 seconds old.
+  kind: example
+  catches: [ wrong/no-limit ]
+  steps:
+    - { send: POST /coupons, body: { code: SAVE10, max_uses: 1, valid_for_hours: 24 }, expect: { status: 201, body: { code: SAVE10, max_uses: 1 } } }
+    - { send: POST /coupons/SAVE10/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 201, body: { code: SAVE10, customer_id: c-1, order_id: o-1 } } }
+    - { advance: 6s }
+    - { send: GET /coupons/SAVE10, expect: { status: 200, body: { code: SAVE10, uses_left: 0 } } }
+    - { send: POST /coupons/SAVE10/redemptions, body: { customer_id: c-2, order_id: o-2 }, expect: { status: 409, body: { error: used_up } } }
+
+- id: L-S-cp-02
+  title: One customer uses it once
+  why: The rules allow one use for each customer; a second order is refused and counts nothing.
+  kind: example
+  catches: [ wrong/many-per-customer ]
+  steps:
+    - { send: POST /coupons, body: { code: ONCE1, max_uses: 5, valid_for_hours: 24 }, expect: { status: 201 } }
+    - { send: POST /coupons/ONCE1/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 201 } }
+    - { send: POST /coupons/ONCE1/redemptions, body: { customer_id: c-1, order_id: o-2 }, expect: { status: 409, body: { error: already_used } } }
+    - { advance: 6s }
+    - { send: GET /coupons/ONCE1, expect: { status: 200, body: { uses_left: 4 } } }
+
+- id: L-S-cp-03
+  title: The same order again counts once
+  why: The app asks again when an answer is lost; it must get the same answer, even when the coupon is now used up.
+  kind: example
+  catches: [ wrong/retry-refused ]
+  steps:
+    - { send: POST /coupons, body: { code: LAST1, max_uses: 1, valid_for_hours: 24 }, expect: { status: 201 } }
+    - { send: POST /coupons/LAST1/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 201 } }
+    - { send: POST /coupons/LAST1/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 201, body: { code: LAST1, customer_id: c-1, order_id: o-1 } } }
+    - { advance: 6s }
+    - { send: GET /coupons/LAST1, expect: { status: 200, body: { uses_left: 0 } } }
+
+- id: L-S-cp-04
+  title: A coupon ends
+  why: The description lists 410 expired; one hour is the shortest life.
+  kind: example
+  catches: [ wrong/never-ends ]
+  steps:
+    - { send: POST /coupons, body: { code: LUNCH, max_uses: 5, valid_for_hours: 1 }, expect: { status: 201 } }
+    - { advance: 61m }
+    - { send: POST /coupons/LUNCH/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 410, body: { error: expired } } }
+
+- id: L-S-cp-05
+  title: A code belongs to one coupon
+  why: The description lists 409 code_taken; the first coupon must stay as it was.
+  kind: example
+  catches: [ wrong/code-overwritten ]
+  steps:
+    - { send: POST /coupons, body: { code: SAME1, max_uses: 5, valid_for_hours: 24 }, expect: { status: 201 } }
+    - { send: POST /coupons, body: { code: SAME1, max_uses: 9, valid_for_hours: 24 }, expect: { status: 409, body: { error: code_taken } } }
+    - { send: GET /coupons/SAME1, expect: { status: 200, body: { uses_left: 5 } } }
+
+- id: L-S-cp-06
+  title: A bad code is refused
+  why: The description lists 400 invalid_code.
+  kind: example
+  catches: [ wrong/no-code-check ]
+  steps:
+    - { send: POST /coupons, body: { code: abc, max_uses: 5, valid_for_hours: 24 }, expect: { status: 400, body: { error: invalid_code } } }
+    - { send: POST /coupons, body: { code: PARTY-50, max_uses: 5, valid_for_hours: 24 }, expect: { status: 400, body: { error: invalid_code } } }
+
+- id: L-S-cp-07
+  title: An unknown code gives 404
+  why: The description lists 404 not_found for the read and the use.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /coupons/NOTHERE, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /coupons/NOTHERE/redemptions, body: { customer_id: c-1, order_id: o-1 }, expect: { status: 404, body: { error: not_found } } }

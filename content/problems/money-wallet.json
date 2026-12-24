@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/money-wallet/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "money-wallet",
+  "number": 18,
+  "title": "Design Venmo transfers",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Venmo** customers keep money in a wallet and send it to friends. Money must never appear or disappear."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the wallets: it opens a wallet, sends money from one wallet to another and shows the balance."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The money in all wallets together changes only when a wallet is opened.",
+            "A balance never goes below zero.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,500 requests a second",
+              "note": "The busiest evening. Most requests look at a balance."
+            },
+            {
+              "label": "Open a wallet",
+              "value": "1 % of the requests",
+              "note": "`POST /wallets`"
+            },
+            {
+              "label": "Send money",
+              "value": "39 % of the requests",
+              "note": "`POST /wallets/{wallet_id}/transfers`"
+            },
+            {
+              "label": "Read the balance",
+              "value": "60 % of the requests",
+              "note": "`GET /wallets/{wallet_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

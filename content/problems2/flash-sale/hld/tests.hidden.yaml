@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-fs-03
+  title: 8 pm sharp
+  why: Take one jumps to 5 times the peak for ten seconds, and every one is a write.
+  kind: burst
+  load: { endpoint: "POST /items/{item_id}/holds", multiplier: 5, duration_s: 10 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]
+
+- id: H-S-fs-04
+  title: Everybody looks at one item
+  why: Nine reads in ten are for one item at 3 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /items/{item_id}", share: 0.9, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/no-cache ]

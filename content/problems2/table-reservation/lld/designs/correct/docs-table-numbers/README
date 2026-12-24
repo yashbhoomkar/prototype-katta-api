@@ -1,0 +1,1 @@
+Correct: no counter; each booking is one document with a table number, and a unique index gives a table of an hour to one booking.

@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-cp-08
+  title: Two customers and one use left
+  why: Two customers press at the same moment; exactly one may get the last use.
+  kind: race
+  catches: [ wrong/count-then-write, wrong/no-limit ]
+  steps:
+    - { send: POST /coupons, body: { code: RACE1, max_uses: 1, valid_for_hours: 24 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /coupons/RACE1/redemptions, body: { customer_id: c-1, order_id: o-1 } }, { send: POST /coupons/RACE1/redemptions, body: { customer_id: c-2, order_id: o-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-cp-09
+  title: One customer on two phones
+  why: One customer uses one coupon on two orders at the same moment; exactly one may count.
+  kind: race
+  catches: [ wrong/many-per-customer ]
+  steps:
+    - { send: POST /coupons, body: { code: RACE2, max_uses: 5, valid_for_hours: 24 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /coupons/RACE2/redemptions, body: { customer_id: c-1, order_id: o-1 } }, { send: POST /coupons/RACE2/redemptions, body: { customer_id: c-1, order_id: o-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

@@ -1,0 +1,1 @@
+Correct: no transaction; the count rises only if nobody raised it since it was read, and the same write notes who used it.

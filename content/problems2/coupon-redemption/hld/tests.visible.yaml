@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-cp-01
+  title: A coupon is never used too often
+  why: The rules say never more than max_uses, also when many customers come at the same moment.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /coupons/{code}/redemptions" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-cp-02
+  title: An accepted use survives the loss of a zone
+  why: The rules say an accepted use is never lost.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /coupons/{code}/redemptions" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

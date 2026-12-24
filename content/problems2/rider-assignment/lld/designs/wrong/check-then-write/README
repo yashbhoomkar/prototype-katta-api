@@ -1,0 +1,2 @@
+Wrong: Reads that the rider is free, then writes without a condition.
+Otherwise as correct/sql-rider-lock.

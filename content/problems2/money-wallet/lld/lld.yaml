@@ -1,0 +1,48 @@
+# The LLD judge's own settings for money-wallet. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: dw
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /wallets
+    body:
+      customer_id: c-{n}
+      opening_cents: 1000000
+    keep:
+      - wallet_id
+  endpoints:
+    POST /wallets:
+      - body:
+          customer_id: d-{n}
+          opening_cents: 500
+    POST /wallets/{wallet_id}/transfers:
+      - body:
+          to_wallet_id: "{wallet_id}"
+          amount_cents: 1
+          request_key: k-{n}
+    GET /wallets/{wallet_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: No time limit is part of the problem.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of a transfer needs two wallets before it, and a description cannot say which requests make them. The visible tests check the same answers.
