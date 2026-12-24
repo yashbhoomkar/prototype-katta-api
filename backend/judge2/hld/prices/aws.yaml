@@ -253,3 +253,130 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: Amazon SNS (push) and Amazon SES (email)
+    source: https://aws.amazon.com/sns/pricing/
+    read_on: "2026-12-23"
+    note: "Mobile push $0.50 per million from the price data behind the SNS pricing page (US East); outbound email $0.10 per 1,000 from https://aws.amazon.com/ses/pricing/. The free allowances are not taken off."
+    lines:
+      - { id: push, bill: ops, ops: [push], per_ops: 1000000, unit: "million mobile push notifications", usd: 0.50 }
+      - { id: email, bill: ops, ops: [email], per_ops: 1000, unit: "1,000 emails sent", usd: 0.10 }
+      - { id: sms, bill: not_counted, unit: "SMS", usd: null, why: "the price of a text message depends on the country it is sent to" }
+
+  workflow:
+    canvas_kind: workflow
+    service: AWS Step Functions (Standard)
+    source: https://aws.amazon.com/step-functions/pricing/
+    read_on: "2026-12-23"
+    note: "The page gives $0.000025 per state transition in US East. A run is counted as one transition, so this is the least it costs; the free 4,000 a month are not taken off."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 state transitions (one for each run started)", usd: 0.025 }
+      - { id: more_steps, bill: not_counted, unit: "1,000 further state transitions", usd: 0.025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: Amazon Neptune
+    source: https://aws.amazon.com/neptune/pricing/
+    read_on: "2026-12-23"
+    note: "db.r6g.large Standard, US East, read in AWS's price list for Neptune; the read replicas are priced as more instances."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.3287 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.10 }
+      - { id: io, bill: not_counted, unit: "million I/O requests", usd: 0.20, why: "the drawing does not say how many pages a query reads" }
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: Amazon Timestream for InfluxDB
+    source: https://aws.amazon.com/timestream/pricing/
+    read_on: "2026-12-23"
+    note: "db.influx.large Single-AZ with IO included storage, US East, read in AWS's price list for Timestream."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.239 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.10 }
+
+  vector_database:
+    canvas_kind: vector-database
+    service: Amazon S3 Vectors
+    source: https://aws.amazon.com/s3/pricing/
+    read_on: "2026-12-23"
+    note: "S3 Vectors, US East, read in AWS's price list for Amazon S3. It bills storage and requests, not nodes."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.06 }
+      - { id: queries, bill: ops, ops: [query, read], per_ops: 1000000, unit: "million query requests", usd: 2.50 }
+      - { id: data, bill: not_counted, unit: "GB written or processed", usd: null, why: "charged by the bytes written and scanned, which the drawing does not say" }
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Amazon EFS
+    source: https://aws.amazon.com/efs/pricing/
+    read_on: "2026-12-23"
+    note: "EFS Standard with Elastic Throughput, US East, read in AWS's price list for EFS."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.30 }
+      - { id: traffic, bill: not_counted, unit: "GB read or written", usd: null, why: "Elastic Throughput charges by bytes, $0.03 a GB read and $0.06 written, which the drawing does not say" }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Amazon EC2)
+    source: https://aws.amazon.com/ec2/pricing/on-demand/
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one m6i.large, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.096 }
+
+  identity:
+    canvas_kind: identity
+    service: Amazon Cognito (Essentials)
+    source: https://aws.amazon.com/cognito/pricing/
+    read_on: "2026-12-24"
+    note: "$0.015 per monthly active user above the free 10,000."
+    lines:
+      - { id: users, bill: not_counted, unit: "monthly active user", usd: 0.015, why: "the problem does not say how many users are active in a month" }
+
+  secrets:
+    canvas_kind: secrets
+    service: AWS Secrets Manager
+    source: https://aws.amazon.com/secrets-manager/pricing/
+    read_on: "2026-12-24"
+    note: "$0.40 a secret a month and $0.05 per 10,000 API calls."
+    lines:
+      - { id: calls, bill: ops, ops: [read, write], per_ops: 10000, unit: "10,000 API calls", usd: 0.05 }
+      - { id: stored, bill: not_counted, unit: "secret per month", usd: 0.40, why: "the drawing does not say how many secrets are kept" }
+
+  ml_model:
+    canvas_kind: ml-model
+    service: null
+    source: https://aws.amazon.com/bedrock/pricing/
+    read_on: "2026-12-24"
+    note: "Priced per token of the chosen model, so it is not priced."
+    lines: []
+
+  monitoring:
+    canvas_kind: monitoring
+    service: Amazon CloudWatch
+    source: https://aws.amazon.com/cloudwatch/pricing/
+    read_on: "2026-12-24"
+    note: "$0.01 per 1,000 PutMetricData requests (the page's request example) and $0.50 per GB of logs taken in (US East)."
+    lines:
+      - { id: metrics, bill: ops, ops: [metric], per_ops: 1000, unit: "1,000 metric requests", usd: 0.01 }
+      - { id: logs, bill: not_counted, unit: "GB of logs taken in", usd: 0.50, why: "the problem does not give the size of a log line" }
+
+  data_warehouse:
+    canvas_kind: data-warehouse
+    service: Amazon Athena
+    source: https://aws.amazon.com/athena/pricing/
+    read_on: "2026-12-24"
+    note: "$5 per TB of data a query reads (the page's example, no Region named)."
+    lines:
+      - { id: scanned, bill: not_counted, unit: "TB read by queries", usd: 5.00, why: "the problem does not give how much data a query reads" }
+
+  data_pipeline:
+    canvas_kind: data-pipeline
+    service: Amazon Managed Service for Apache Flink
+    source: https://aws.amazon.com/managed-service-apache-flink/pricing/
+    read_on: "2026-12-24"
+    note: "$0.11 per KPU-hour in US East; one copy is one KPU. The extra KPU a job is charged for and its storage are left out."
+    lines:
+      - { id: kpu, bill: unit_hour, unit: "KPU-hour", usd: 0.11 }

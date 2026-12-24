@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: gaq
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -66,5 +66,3 @@ generic:
   skips:
     - test: L-G01
       reason: The example of done needs a take made one step before, which the generic test cannot do. The visible tests check the same answers.
-    - test: L-G12
-      reason: The wait it adds for the dead copy is taken from the later 31 seconds, but put before the job is taken, so the hold has not ended when the test says it has. The visible and hidden tests of the problem check the same answers.

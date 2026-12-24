@@ -4,6 +4,7 @@ Why one build function: a client needs the world's road to its parts, everything
 The list of names is also in sandbox/rules.py (CLOUD_MODULES), for the check before anything runs; a test compares.
 """
 
+from . import foundry, keyvault, webpubsub, communication, monitor, kusto, synapse, fileshare, logicapps
 from . import (blob, common, cosmos, errors, eventgrid, eventhub, functions, functions_host, messaging, queue, search,
                servicebus, table)
 
@@ -25,9 +26,19 @@ _ERRORS = (errors.AzureError, errors.HttpResponseError, errors.ResourceExistsErr
 # classes below; a service is added when its library is done
 FINISHED = ("azure.blob-storage", "azure.table-storage", "azure.queue-storage", "azure.service-bus",
             "azure.event-hubs", "azure.event-grid", "azure.functions",
-            "azure.cosmos-db", "azure.ai-search")
+            "azure.cosmos-db", "azure.ai-search", "azure.key-vault",
+            "azure.foundry", "azure.web-pubsub",
+            "azure.communication-services",
+            "azure.monitor",
+            "azure.data-explorer",
+            "azure.files",
+            "azure.logic-apps")
 _COMMON = (common.MatchConditions, common.DefaultAzureCredential, common.AzureNamedKeyCredential,
            common.AzureSasCredential, common.AzureKeyCredential)
+
+
+# Why one tuple: a new service is added here and nowhere else in this file
+_SERVICES = (keyvault, foundry, webpubsub, communication, monitor, kusto, synapse, fileshare, logicapps)
 
 
 def build(world):
@@ -48,6 +59,10 @@ def build(world):
     names.update(cosmos.build(*common.gateway(world, "azure", "document-database", "collections", "container",
                                               "docs"), new_id))
     names.update(search.build(*common.gateway(world, "azure", "search-engine", "indexes", "search index", "search")))
+    # Why a loop: each later service is a module with build(world) and its plain classes
+    for module in _SERVICES:
+        names.update(module.build(world))
+        names.update((obj.__name__, obj) for obj in module.PLAIN)
     names.update((obj.__name__, obj) for obj in functions.SHARED)
     names["functions"] = functions.build()
     # Why here: a function part whose file makes a FunctionApp is run by this host, with these clients

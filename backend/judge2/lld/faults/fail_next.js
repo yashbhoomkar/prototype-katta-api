@@ -4,7 +4,7 @@
 'use strict'
 
 // Why these kinds: they keep the service's data; caches are L-G09's and queues are not stores (21 section 4)
-const STORE_KINDS = Object.freeze(['sql-database', 'key-value-store', 'document-database', 'wide-column-database', 'object-storage', 'search-engine'])
+const STORE_KINDS = Object.freeze(['sql-database', 'key-value-store', 'document-database', 'wide-column-database', 'object-storage', 'search-engine', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'identity', 'data-warehouse', 'coordination-service'])
 
 module.exports = {
   id: 'fail_next',

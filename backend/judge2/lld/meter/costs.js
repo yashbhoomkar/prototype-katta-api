@@ -12,10 +12,12 @@ const NOT_A_PART = 'main.py'
 // Why: an HTTP hop is named by its method and concrete path (/links/a8Kq2); the engine needs one row per method
 const HTTP_OPERATION = /^([A-Z]+) \/.*$/
 // Why these kinds: they run the reader's code for a message that waited
-const HANDLER_KINDS = new Set(['worker', 'function'])
+const HANDLER_KINDS = new Set(['worker', 'function', 'data-pipeline'])
 // Why by name: the calls a queue reader makes to its source around each message (SQS and Kafka names, as the traces
 // have them). A stream's Poll and Commit too: left in, they were charged on top of the reader's fixed source calls.
 const QUEUE_CALL = /^(ReceiveMessage|DeleteMessage|ChangeMessageVisibility|Poll|Commit)/
+// Why not a message: a data pipeline's `write` runs once a window for the records its `transform` hops already counted
+const isWindowWrite = (hop, kinds) => kinds[hop.part] === 'data-pipeline' && hop.operation === 'write'
 
 // The hops of a list of traces that are calls to parts.
 const callsIn = (traces) => traces.flatMap((t) => t.hops.filter((h) => h.part !== NOT_A_PART))
@@ -81,7 +83,7 @@ const summarize = (samples, kinds) => ({
 function consumerCalls(traces, kinds) {
   // Why the batched ones left out: the sample's messages go one at a time; only its records, made one after another,
   // are taken several at once, and a run for ten messages counted as one message made each look ten times as dear
-  const single = traces.filter((t) => !t.hops.some((h) => HANDLER_KINDS.has(kinds[h.part]) && h.detail?.meter?.causes?.length > 1))
+  const single = traces.filter((t) => !t.hops.some((h) => HANDLER_KINDS.has(kinds[h.part]) && !isWindowWrite(h, kinds) && h.detail?.meter?.causes?.length > 1))
   const readers = new Map()
   for (const trace of single) {
     let current = null
@@ -90,13 +92,15 @@ function consumerCalls(traces, kinds) {
       if (HANDLER_KINDS.has(kind)) {
         if (!readers.has(hop.part)) readers.set(hop.part, { part: hop.part, kind, messages: 0, hops: [] })
         current = readers.get(hop.part)
-        current.messages++
+        // Why still `current`: the calls of a write are shared over the records
+        if (!isWindowWrite(hop, kinds)) current.messages++
       // Why the queue's own calls left out: receive and delete are the reader's fixed cost (capacity.yaml)
       } else if (QUEUE_CALL.test(hop.operation)) current = null
       else if (current) current.hops.push(hop)
     }
   }
-  return [...readers.keys()].sort().map((name) => {
+  // Why only readers with a message: a sample may hold a window's write and none of its records
+  return [...readers.keys()].sort().filter((name) => readers.get(name).messages).map((name) => {
     const { hops, messages, ...reader } = readers.get(name)
     return { ...reader, calls: perRequest(hops, messages, kinds) }
   })
@@ -119,4 +123,4 @@ function mix(hit, miss, ratio) {
     .map(({ size, calls, ...row }) => ({ ...perCall(row, calls), count: calls, bytes: Math.round(size / calls) }))
 }
 
-module.exports = { HANDLER_KINDS, QUEUE_CALL, SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls, addExtras, perCall }
+module.exports = { HANDLER_KINDS, isWindowWrite, QUEUE_CALL, SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls, addExtras, perCall }

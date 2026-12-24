@@ -82,13 +82,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/any-code: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-01, L-S-wsc-04, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/any-code: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-01, L-S-wsc-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
   wrong/count-then-write: { verdict: "Wrong Answer", fails: [L-S-wsc-08, L-G10] }
-  wrong/endless-tries: { verdict: "Wrong Answer", fails: [L-S-wsc-04, L-G04, L-G06] }
-  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-wsc-03, L-G04, L-G06, L-G11] }
-  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-05, L-S-wsc-08, L-G04, L-G08, L-G10] }
-  wrong/no-phone-check: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11] }
-  wrong/one-limit-for-all: { verdict: "Wrong Answer", fails: [L-S-wsc-05, L-G04, L-G08, L-G10, L-G14] }
+  wrong/endless-tries: { verdict: "Wrong Answer", fails: [L-S-wsc-04, L-G04, L-G06, L-G12] }
+  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-wsc-03, L-G04, L-G06, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-05, L-S-wsc-08, L-G04, L-G08, L-G10, L-G12] }
+  wrong/no-phone-check: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11, L-G12] }
+  wrong/one-limit-for-all: { verdict: "Wrong Answer", fails: [L-S-wsc-05, L-G04, L-G08, L-G10, L-G12, L-G14] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-wsc-07, L-G10] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11] }
-  wrong/works-again: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-02, L-S-wsc-07, L-G04, L-G06, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11, L-G12] }
+  wrong/works-again: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-02, L-S-wsc-07, L-G04, L-G06, L-G10, L-G12] }

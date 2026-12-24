@@ -257,3 +257,121 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: Azure Notification Hubs (Basic) and Azure Communication Services email
+    source: https://azure.microsoft.com/en-us/pricing/details/notification-hubs/
+    read_on: "2026-12-23"
+    note: "East US figures read from the Azure Retail Prices API: Basic namespace $10 a month with 10 million pushes, then $1 per million; email $0.00025 each."
+    lines:
+      - { id: namespace, bill: part_month, unit: "Basic namespace per month (10 million pushes included)", usd: 10.00 }
+      - { id: pushes, bill: not_counted, unit: "million pushes above the first 10 million", usd: 1.00, why: "a monthly allowance comes with the tier and is not worked out here" }
+      - { id: email, bill: ops, ops: [email], per_ops: 1, unit: "email sent", usd: 0.00025 }
+      - { id: sms, bill: not_counted, unit: "SMS", usd: null, why: "the price of a text message depends on the country it is sent to" }
+
+  workflow:
+    canvas_kind: workflow
+    service: Azure Logic Apps (Consumption)
+    source: https://azure.microsoft.com/en-us/pricing/details/logic-apps/
+    read_on: "2026-12-23"
+    note: "East US, built-in action $0.000025, read from the Azure Retail Prices API. A run is counted as one action, so this is the least it costs; the free 4,000 a month are not taken off."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1, unit: "action execution (one for each run started)", usd: 0.000025 }
+      - { id: more_steps, bill: not_counted, unit: "further action execution", usd: 0.000025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-23"
+    note: "Azure sells no managed graph database that matches this part, so it is not priced."
+    lines: []
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: Azure Data Explorer
+    source: https://azure.microsoft.com/en-us/pricing/details/data-explorer/
+    read_on: "2026-12-23"
+    note: "A 2 vCPU E2a v4 engine node and the Data Explorer markup of $0.11 per vCore-hour, East US, read in Azure's retail price list. Storage is not counted."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour (virtual machine)", usd: 0.126 }
+      - { id: markup_hours, bill: unit_hour, unit: "node-hour (markup, 2 vCores)", usd: 0.22 }
+
+  vector_database:
+    canvas_kind: vector-database
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-23"
+    note: "Azure sells no managed vector database that matches this part, so it is not priced."
+    lines: []
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Azure Files
+    source: https://azure.microsoft.com/en-us/pricing/details/storage/files/
+    read_on: "2026-12-23"
+    note: "Files v2 Hot, locally redundant, East US, read in Azure's retail price list."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.0287 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 10000, unit: "10,000 read operations", usd: 0.0052 }
+      - { id: writes, bill: ops, ops: [write], per_ops: 10000, unit: "10,000 write operations", usd: 0.065 }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Azure Virtual Machines)
+    source: https://azure.microsoft.com/en-us/pricing/details/virtual-machines/linux/
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one D2s v5, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.096 }
+
+  identity:
+    canvas_kind: identity
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-24"
+    note: "Priced per monthly active user, which the problem does not give, so it is not priced."
+    lines: []
+
+  secrets:
+    canvas_kind: secrets
+    service: Azure Key Vault (Standard)
+    source: https://azure.microsoft.com/en-us/pricing/details/key-vault/
+    read_on: "2026-12-24"
+    note: "East US, $0.03 per 10,000 operations, read from the Azure Retail Prices API."
+    lines:
+      - { id: calls, bill: ops, ops: [read, write], per_ops: 10000, unit: "10,000 operations", usd: 0.03 }
+
+  ml_model:
+    canvas_kind: ml-model
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-24"
+    note: "Priced per token of the chosen model, so it is not priced."
+    lines: []
+
+  monitoring:
+    canvas_kind: monitoring
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/details/monitor/
+    read_on: "2026-12-24"
+    note: "Priced by the data taken in, which the problem does not give, so it is not priced."
+    lines: []
+
+  data_warehouse:
+    canvas_kind: data-warehouse
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/details/synapse-analytics/
+    read_on: "2026-12-24"
+    note: "The price could not be read from the official page, so it is not priced."
+    lines: []
+
+  data_pipeline:
+    canvas_kind: data-pipeline
+    service: Azure Stream Analytics (Standard V2)
+    source: https://azure.microsoft.com/en-us/pricing/details/stream-analytics/
+    read_on: "2026-12-24"
+    note: "East US, $0.33 per streaming unit hour, read from the Azure Retail Prices API; one copy is counted as one streaming unit."
+    lines:
+      - { id: su, bill: unit_hour, unit: "streaming unit hour", usd: 0.33 }

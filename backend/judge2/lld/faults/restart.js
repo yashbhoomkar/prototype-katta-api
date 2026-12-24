@@ -4,7 +4,7 @@
 'use strict'
 
 // Why these three: they are the parts with process memory; a function's restart makes every environment cold
-const CODE_KINDS = Object.freeze(['server', 'function', 'worker'])
+const CODE_KINDS = Object.freeze(['server', 'function', 'worker', 'data-pipeline'])
 
 module.exports = {
   id: 'restart',

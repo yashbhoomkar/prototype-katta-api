@@ -434,10 +434,10 @@ def build(world, new_datetime, now_ms):
             doc_id, parent = named(q.get("name"))
             return document_of(parent, doc_id, send(q["name"], "get", id=doc_id))
 
-        def update_document(self, request=None, *, document=None, update_mask=None, allow_missing=None, retry=None,
+        def update_document(self, request=None, *, document=None, update_mask=None, retry=None,
                             timeout=None, metadata=()):
             q = common.request(request, "document allow_missing update_mask", document=document,
-                               update_mask=update_mask, allow_missing=allow_missing)
+                               update_mask=update_mask)
             paths = _get(q.get("update_mask"), "paths") or []
             if any(p not in ("struct_data", "json_data") for p in paths):
                 raise errors.MethodNotImplemented("update_mask paths inside the data are not simulated: send the whole "
@@ -452,10 +452,9 @@ def build(world, new_datetime, now_ms):
             doc_id, parent = named(q.get("name"))
             send(parent, "write", mode="delete", docs=[(doc_id, None)])
 
-        def list_documents(self, request=None, *, parent=None, page_size=None, page_token=None, retry=None,
+        def list_documents(self, request=None, *, parent=None, retry=None,
                            timeout=None, metadata=()):
-            q = common.request(request, "parent page_size page_token", parent=parent, page_size=page_size,
-                               page_token=page_token)
+            q = common.request(request, "parent page_size page_token", parent=parent)
             size = page_size_of(q.get("page_size"), _LIST_PAGE)
 
             def fetch(token):
@@ -498,7 +497,7 @@ def build(world, new_datetime, now_ms):
             return _Operation(f"{q['parent']}/operations/purge-documents",
                               types.SimpleNamespace(purge_count=len(ids), purge_sample=sample), None)
 
-        def batch_get_documents_metadata(self, request=None, *, parent=None, matcher=None, retry=None, timeout=None,
+        def batch_get_documents_metadata(self, request=None, *, parent=None, retry=None, timeout=None,
                                          metadata=()):
             raise errors.FailedPrecondition("batch_get_documents_metadata matches web pages and FHIR resources, and "
                                             "only structured data is simulated: use get_document")
@@ -513,11 +512,8 @@ def build(world, new_datetime, now_ms):
         return send(store, "complete", query=query, model=model)
 
     class CompletionServiceClient(_Client):
-        def complete_query(self, request=None, *, data_store=None, query=None, query_model=None, user_pseudo_id=None,
-                           include_tail_suggestions=None, retry=None, timeout=None, metadata=()):
-            q = common.request(request, "data_store query query_model user_pseudo_id include_tail_suggestions",
-                               data_store=data_store, query=query, query_model=query_model,
-                               user_pseudo_id=user_pseudo_id, include_tail_suggestions=include_tail_suggestions)
+        def complete_query(self, request=None, *, retry=None, timeout=None, metadata=()):
+            q = common.request(request, "data_store query query_model user_pseudo_id include_tail_suggestions")
             found = complete(q.get("data_store"), q.get("query"), q.get("query_model"))
             return types.SimpleNamespace(tail_match_triggered=False, query_suggestions=[
                 types.SimpleNamespace(suggestion=s, completable_field_paths=[]) for s in found])
@@ -534,18 +530,16 @@ def build(world, new_datetime, now_ms):
                                              for s in found])
 
     class UserEventServiceClient(_Client):
-        def write_user_event(self, request=None, *, parent=None, user_event=None, write_async=None, retry=None,
+        def write_user_event(self, request=None, *, retry=None,
                              timeout=None, metadata=()):
-            q = common.request(request, "parent user_event write_async", parent=parent, user_event=user_event,
-                               write_async=write_async)
+            q = common.request(request, "parent user_event write_async")
             data = event_of(q.get("user_event"))
             put_events(q.get("parent"), [data])
             return message["UserEvent"](**{k: v for k, v in data.items()})
 
-        def collect_user_event(self, request=None, *, parent=None, user_event=None, uri=None, ets=None, retry=None,
+        def collect_user_event(self, request=None, *, retry=None,
                                timeout=None, metadata=()):
-            q = common.request(request, "parent user_event uri ets", parent=parent, user_event=user_event, uri=uri,
-                               ets=ets)
+            q = common.request(request, "parent user_event uri ets")
             # Why renamed: this method takes the event as the browser's JSON, whose names are camelCase
             def snake(value):
                 if isinstance(value, dict):
@@ -573,9 +567,9 @@ def build(world, new_datetime, now_ms):
                                          unjoined_events_count=0)
             return _Operation(f"{q['parent']}/operations/import-user-events", done, counts)
 
-        def purge_user_events(self, request=None, *, parent=None, filter=None, force=None, retry=None, timeout=None,
+        def purge_user_events(self, request=None, *, retry=None, timeout=None,
                               metadata=()):
-            q = common.request(request, "parent filter force", parent=parent, filter=filter, force=force)
+            q = common.request(request, "parent filter force")
             if q.get("filter") != "*":
                 raise errors.MethodNotImplemented("only filter=\"*\" is simulated")
             count = send(q.get("parent"), "purge_events", force=bool(q.get("force")))

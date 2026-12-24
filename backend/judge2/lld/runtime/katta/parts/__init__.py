@@ -10,3 +10,16 @@ from . import worker  # noqa: F401,E402
 from . import function  # noqa: F401,E402
 # Why its own line (L4c part 2): the scheduler registers here; parallel phases each add a line so merges stay clean.
 from . import scheduler  # noqa: F401,E402
+# L16b: the managed services (kinds that had no client)
+from . import realtime, notification, workflow  # noqa: F401,E402
+from . import vector  # noqa: F401,E402
+from . import timeseries  # noqa: F401,E402
+from . import graph  # noqa: F401,E402
+from . import files  # noqa: F401,E402
+from . import identity  # noqa: F401,E402
+from . import secrets  # noqa: F401,E402
+from . import mlmodel  # noqa: F401,E402
+from . import monitoring  # noqa: F401,E402
+from . import warehouse  # noqa: F401,E402
+from . import pipeline  # noqa: F401,E402
+from . import coordination  # noqa: F401,E402

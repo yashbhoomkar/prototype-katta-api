@@ -18,10 +18,12 @@ import re
 import types
 from datetime import date as _date, datetime as _datetime, timedelta as _timedelta, timezone as _timezone
 
-from ...errors import Error as SqlError
+from ...clients.managed import plain
+from ...errors import Error as SqlError, Neo4jError, ServiceUnavailable as GraphUnavailable
+from ...parts.graph import Node
 from ...parts.sql_native import COMMIT_TS, PENDING_TS
 from .. import common as shared
-from . import common, errors, spanner_sql
+from . import common, errors, spanner_sql, spannergraph
 
 # Why the SDK's own text: code writes this value into a column that takes the commit's time
 COMMIT_TIMESTAMP = COMMIT_TS
@@ -258,6 +260,32 @@ def build(world, new_datetime, now_ms, sleep):
     find, _, call = shared.road(world, "gcp", "sql-database", "database", "sql", databases, fail, translate,
                                 catch=(SqlError,), check=is_spanner)
     schemas = {}
+
+    def graph_error(err):
+        if isinstance(err, GraphUnavailable):
+            return (errors.DeadlineExceeded if "timed out" in str(err) else errors.ServiceUnavailable)(str(err))
+        return errors.InvalidArgument(str(err.message))
+
+    # Why a second road: a Spanner Graph database is a graph part, named the same way
+    graph_find, _, graph_call = shared.road(world, "gcp", "graph-database", "database", "graph", databases, fail,
+                                            graph_error, catch=(Neo4jError, GraphUnavailable))
+
+    def graph_query(db, sql, params, param_types):
+        """One GQL statement, as one statement of the graph part."""
+        found = graph_find(db.database_id)
+        if found is None:
+            raise errors.NotFound(f"Database not found: {db.name} has no property graph (draw a Spanner Graph part)")
+        try:
+            text = spannergraph.to_cypher(sql)
+        except spannergraph.Refused as err:
+            raise errors.InvalidArgument(str(err)) from None
+        values = plain(bound(params, param_types) or {}, "ExecuteSql", "a parameter")
+        keys, records, _ = graph_call(found[0], "run", (text, values, True))
+        if any(isinstance(v, Node) for row in records for v in row):
+            raise errors.InvalidArgument("a query cannot return a node or an edge: return its properties, like a.id")
+        # Why the last name: GQL calls the column of `a.id` "id"
+        names = [re.sub(r"^\w+\.(?=\w+$)", "", key) for key in keys]
+        return _result({"columns": names, "rows": records, "rowcount": -1})
 
     # Why cached: the schema never changes, and every read and mutation asks it
     def schema(part):
@@ -521,6 +549,8 @@ def build(world, new_datetime, now_ms, sleep):
                         request_options=None, last_statement=False, partition=None, retry=None, timeout=None,
                         data_boost_enabled=False, directed_read_options=None, column_info=None, lazy_decode=False):
             db = self._database
+            if spannergraph.QUERY.match(sql):
+                return self._graph(sql, params, param_types)
             found = statement(db._part(), sql, params, param_types, PENDING_TS)
             if found.kind != "select":
                 return self._dml(found)
@@ -602,6 +632,13 @@ def build(world, new_datetime, now_ms, sleep):
         def _may_read(self, table):
             pass
 
+        def _graph(self, sql, params, param_types):
+            if self._multi or self._exact is not None or self._at is not None:
+                raise errors.InvalidArgument("a graph query is simulated only as one strong read: use a plain "
+                                             "database.snapshot()")
+            self._options()
+            return graph_query(self._database, sql, params, param_types)
+
         def _dml(self, found):
             raise errors.InvalidArgument("DML statements can only be performed in a read-write or partitioned-dml "
                                          "transaction.")
@@ -660,6 +697,10 @@ def build(world, new_datetime, now_ms, sleep):
 
         def _partitionable(self):
             raise errors.InvalidArgument("Partition query and read are only available on a batch snapshot")
+
+        def _graph(self, sql, params, param_types):
+            raise errors.InvalidArgument("a graph query inside a read-write transaction is not simulated: run it on "
+                                         "database.snapshot()")
 
         def _written(self, found):
             if found.pending:
@@ -916,6 +957,9 @@ def build(world, new_datetime, now_ms, sleep):
         # Why on first use: the real client reaches the server only then
         def _part(self):
             found = find(self.database_id)
+            if found is None and graph_find(self.database_id) is not None:
+                raise errors.FailedPrecondition(f"{self.name} is a graph part and has no tables: query it with GQL "
+                                                '("GRAPH name MATCH ...") and write it with graph("name")')
             if found is None:
                 raise errors.NotFound(f"Database not found: {self.name}")
             return found[0]

@@ -439,6 +439,31 @@ def attach_worker(part, loader, holders):
     part.set_handler(on_message)
 
 
+def attach_pipeline(part, loader):
+    """`set_job(transform, write, seconds)`: every copy starts with the file; both run in the copy's own instance."""
+    for name, signature in (("transform", "transform(record)"), ("write", "write(window_start, rows)")):
+        check_entry(loader, part.copies[0], name, signature)
+    window = loader.instance(part.copies[0]).module.__dict__.get("WINDOW_SECONDS", 60)
+    loader.start(part.copies)
+
+    # Why a hop of its own: as for a worker, the trace must show which copy ran the reader's function
+    def runs(name):
+        def run(*args):
+            *given, copy = args
+            inst = loader.instance(copy)
+            fn = _entry(inst, loader, name, name)
+            with loader.world.open_hop(part.name, copy.index, name) as hop:
+                try:
+                    return loader.run(inst, copy, lambda: fn(*given))
+                except ReaderError as err:
+                    if hop is not None:
+                        hop.outcome = err.record.get("kind") or "error"
+                    raise
+        return run
+
+    part.set_job(runs("transform"), runs("write"), window)
+
+
 def check_entry(loader, holder, name, signature):
     """Stage-1 style check at load: a function or worker file must define its entry function."""
     inst = loader.instance(holder)

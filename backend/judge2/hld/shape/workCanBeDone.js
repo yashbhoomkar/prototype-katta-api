@@ -17,6 +17,20 @@ const WORK_WORDS = Object.freeze({
   worker: 'do the work that is left for later',
   function: 'do the work that is left for later',
   external: 'reach the outside service',
+  realtime: 'push to the users who are connected',
+  notification: 'send the message to the user',
+  workflow: 'run the steps of the workflow',
+  graph: 'keep or follow the relationships',
+  timeseries: 'keep or query the measurements',
+  vector: 'keep or search the vectors',
+  file_store: 'keep or read the shared files',
+  coordination: 'agree on a leader, a lock or a setting',
+  identity: 'sign the user in or check who they are',
+  secrets: 'keep or hand out a secret',
+  model: 'get an answer from the model',
+  monitoring: 'record metrics and logs',
+  warehouse: 'keep or analyse the history',
+  pipeline: 'work through the stream of records',
 })
 
 module.exports = {

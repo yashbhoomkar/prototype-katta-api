@@ -12,7 +12,9 @@ const officialList = (cloud) => JSON.parse(fs.readFileSync(path.join(__dirname, 
 // Python that checks one built world. `prelude` defines `find(service, cls)` (the class or module the reader has, or
 // None), `make(service, cls)` (an object to call a method on) and `ERROR` (what a refusal raises); `elsewhere` names
 // operations the list calls management that the library answers, and `skip` services checked by a test of their own.
-function coverage(runtime, { cloud, library, file, parts, finished, prelude, elsewhere = [], skip = [] }) {
+// `requestOnly`: "Class.method" -> request fields the real method takes only inside `request=`, so ours must not take
+// them as keywords. Google's list was read from the real libraries' signatures.
+function coverage(runtime, { cloud, library, file, parts, finished, prelude, elsewhere = [], skip = [], requestOnly = cloud === 'gcp' ? require('./judge2LldGcpRequestOnly.json') : {} }) {
   const list = officialList(cloud)
   const answer = runtime.evalTrusted(`
 import inspect, json
@@ -23,18 +25,21 @@ from katta.sandbox.rules import CLOUD_MODULES
 names = w.sandbox._facades[${JSON.stringify(library)}].__dict__
 services = json.loads(${JSON.stringify(JSON.stringify(Object.fromEntries(finished.filter((id) => !skip.includes(id)).map((id) => [id, list[id].operations]))))})
 elsewhere = set(json.loads(${JSON.stringify(JSON.stringify(elsewhere))}))
+request_only = json.loads(${JSON.stringify(JSON.stringify(requestOnly))})
 ${prelude}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service, operations in services.items():
     for op in operations:
-        cls, method = op["name"].split(".")
+        cls, method = op["name"].rsplit(".", 1)
         counts[op["use"]] += 1
         fn = getattr(find(service, cls), method, None)
         if fn is None:
             wrong.append(op["name"] + " is missing")
         elif op["use"] == "run-time":
             have = inspect.signature(fn).parameters
-            for wanted in op.get("in", {}):
+            inside = request_only.get(op["name"], [])
+            wrong += [op["name"] + " takes " + name + " as a keyword, the real one does not" for name in inside if name in have]
+            for wanted in [w for w in op.get("in", {}) if w not in inside]:
                 p = have.get(wanted.lstrip("*"))
                 if p is None or (wanted.startswith("*")) != (p.kind == p.VAR_POSITIONAL):
                     wrong.append(op["name"] + " does not take " + wanted)

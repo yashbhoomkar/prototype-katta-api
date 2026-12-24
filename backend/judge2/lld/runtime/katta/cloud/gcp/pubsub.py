@@ -455,10 +455,9 @@ class PublisherClient(_Names):
         return None
 
     # Why: snapshots are listed by topic too
-    def list_topic_snapshots(self, request=None, *, topic=None, page_size=None, page_token=None, retry=None,
+    def list_topic_snapshots(self, request=None, *, topic=None, retry=None,
                              timeout=None, metadata=()):
-        return _topic_snapshots(self, common.request(request, "topic page_size page_token", topic=topic,
-                                                      page_size=page_size, page_token=page_token))
+        return _topic_snapshots(self, common.request(request, "topic page_size page_token", topic=topic))
 
 
 def _topic_snapshots(client, asked):
@@ -649,10 +648,9 @@ class SubscriberClient(_Names):
                                           "subscribe(subscription, callback) instead")
 
     # ---- seek and snapshots ----------------------------------------------------------------------------------------------
-    def seek(self, request=None, *, subscription=None, time=None, snapshot=None, retry=None, timeout=None,
+    def seek(self, request=None, *, retry=None, timeout=None,
              metadata=()):
-        asked = common.request(request, "subscription time snapshot", subscription=subscription, time=time,
-                               snapshot=snapshot)
+        asked = common.request(request, "subscription time snapshot")
         if ("time" in asked) == ("snapshot" in asked):
             raise errors.InvalidArgument("Seek takes exactly one of time or snapshot.")
         to = {"snapshot": _short(asked["snapshot"], "snapshots")} if "snapshot" in asked else \
@@ -688,10 +686,9 @@ class SubscriberClient(_Names):
         self._find_snapshot(asked.get("snapshot"), "gcp.delete_snapshot")
 
     # Why: code finds the snapshot to seek to
-    def list_snapshots(self, request=None, *, project=None, page_size=None, page_token=None, retry=None, timeout=None,
+    def list_snapshots(self, request=None, *, project=None, retry=None, timeout=None,
                        metadata=()):
-        asked = common.request(request, "project page_size page_token", project=project, page_size=page_size,
-                               page_token=page_token)
+        asked = common.request(request, "project page_size page_token", project=project)
         prefix = str(asked.get("project"))
         found = [s for part in self._io[1]() for s in self._io[2](part, "gcp.snapshots", (), {})]
 

@@ -137,34 +137,84 @@
       "else": {
         "if": {
           "required": [
-            "advance"
+            "unreachable"
           ]
         },
         "then": {
-          "$ref": "#/$defs/advance"
+          "$ref": "#/$defs/unreachable"
         },
         "else": {
           "if": {
             "required": [
-              "at_once"
+              "delivered"
             ]
           },
           "then": {
-            "$ref": "#/$defs/at_once"
+            "$ref": "#/$defs/delivered"
           },
           "else": {
             "if": {
               "required": [
-                "stand_in"
+                "received"
               ]
             },
             "then": {
-              "$ref": "#/$defs/stand_in"
+              "$ref": "#/$defs/received"
             },
             "else": {
-              "required": [
-                "send"
-              ]
+              "if": {
+                "required": [
+                  "disconnect"
+                ]
+              },
+              "then": {
+                "$ref": "#/$defs/disconnect"
+              },
+              "else": {
+                "if": {
+                  "required": [
+                    "connect"
+                  ]
+                },
+                "then": {
+                  "$ref": "#/$defs/connect"
+                },
+                "else": {
+                  "if": {
+                    "required": [
+                      "advance"
+                    ]
+                  },
+                  "then": {
+                    "$ref": "#/$defs/advance"
+                  },
+                  "else": {
+                    "if": {
+                      "required": [
+                        "at_once"
+                      ]
+                    },
+                    "then": {
+                      "$ref": "#/$defs/at_once"
+                    },
+                    "else": {
+                      "if": {
+                        "required": [
+                          "stand_in"
+                        ]
+                      },
+                      "then": {
+                        "$ref": "#/$defs/stand_in"
+                      },
+                      "else": {
+                        "required": [
+                          "send"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -339,6 +389,133 @@
           },
           "params": {
             "type": "object"
+          }
+        }
+      }
+    },
+    "connect": {
+      "description": "A user's app opens a connection to the realtime gateway, under this id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connect"
+      ],
+      "properties": {
+        "connect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "user": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "disconnect": {
+      "description": "The connection closes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disconnect"
+      ],
+      "properties": {
+        "disconnect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "received": {
+      "description": "What reached the connection since the last read, in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "received"
+      ],
+      "properties": {
+        "received": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "messages"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "messages": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "delivered": {
+      "description": "What reached an address (push token, email, phone) since the last read.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivered"
+      ],
+      "properties": {
+        "delivered": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "messages"
+          ],
+          "properties": {
+            "to": {
+              "type": "string",
+              "minLength": 1
+            },
+            "messages": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "unreachable": {
+      "description": "Sends to this address fail from now on, as to one that bounces.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unreachable"
+      ],
+      "properties": {
+        "unreachable": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "to"
+          ],
+          "properties": {
+            "to": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }

@@ -83,11 +83,11 @@ drawing:
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
   wrong/back-of-line: { verdict: "Wrong Answer", fails: [L-S-gaq-02, L-G04, L-G06] }
-  wrong/done-comes-back: { verdict: "Wrong Answer", fails: [L-S-gaq-03, L-G04, L-G06] }
-  wrong/job-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G08, L-G11] }
-  wrong/lost-with-runner: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-02, L-S-gaq-04, L-G04, L-G06, L-G08] }
+  wrong/done-comes-back: { verdict: "Wrong Answer", fails: [L-S-gaq-03, L-G04, L-G06, L-G12] }
+  wrong/job-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/lost-with-runner: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-02, L-S-gaq-04, L-G04, L-G06, L-G08, L-G12] }
   wrong/newest-first: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-01, L-S-gaq-02, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/old-take-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-04, L-G04, L-G06, L-G08] }
-  wrong/one-line: { verdict: "Wrong Answer", fails: [L-S-gaq-07, L-G04, L-G06, L-G08, L-G11, L-G14] }
+  wrong/old-take-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/one-line: { verdict: "Wrong Answer", fails: [L-S-gaq-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-gaq-06, L-G10] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G11] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G11, L-G12] }

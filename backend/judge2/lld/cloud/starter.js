@@ -121,6 +121,171 @@ const AWS_ROWS = Object.freeze({
     ],
     down: ['ClientError'], slow: ['ClientError'],
   }),
+  // ---- the managed services. Why `declares`: their files name what they hold, not the part, so the part's name is not looked for
+  'aws.secrets-manager': aws({
+    kind: 'Secrets Manager secret store',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("secretsmanager")`,
+    rows: (v) => [
+      [`value = ${v}.get_secret_value(SecretId="db_password")["SecretString"]`, 'a name the .yaml lists; VersionStage="AWSPREVIOUS" reads the one before'],
+      [`${v}.put_secret_value(SecretId="db_password", SecretString="new-sample")`, 'a new version; also rotate_secret(SecretId=...)'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.kms': aws({
+    kind: 'KMS key store',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("kms")`,
+    rows: (v) => [
+      [`${v}.encrypt(KeyId="alias/db_password", Plaintext=b"hello")["CiphertextBlob"]`, 'a name the .yaml lists is a key; a stand-in, not real cryptography'],
+      [`${v}.generate_data_key(KeyId="alias/db_password", KeySpec="AES_256")`, '"Plaintext" and "CiphertextBlob"; also decrypt, sign and verify'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.step-functions': aws({
+    kind: 'Step Functions state machine',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("stepfunctions")`,
+    rows: (v, name) => [
+      [`${v}.start_execution(stateMachineArn="arn:aws:states:us-east-1:000000000000:stateMachine:${name}", input="{}")`, 'a dict with "executionArn"; describe_execution reads its "status"'],
+      [`${v}.list_executions(stateMachineArn="arn:aws:states:us-east-1:000000000000:stateMachine:${name}")["executions"]`, 'the runs, newest first'],
+    ],
+    declares: (text) => /^StartAt:/m.test(text),
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.cognito': aws({
+    kind: 'Cognito user pool',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("cognito-idp")`,
+    rows: (v, name) => [
+      [`${v}.sign_up(ClientId="${name}", Username="asha", Password="sample-password")["UserConfirmed"]`, 'True; UsernameExistsException if the name is taken'],
+      [`${v}.list_users(UserPoolId="${name}")["Users"]`, 'also initiate_auth (USER_PASSWORD_AUTH), get_user and global_sign_out'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.bedrock': aws({
+    kind: 'Bedrock model',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("bedrock-runtime")`,
+    rows: (v, name) => [
+      [`${v}.converse(modelId="${name}", messages=[{"role": "user", "content": [{"text": "How long do refunds take?"}]}])["output"]["message"]`, 'the answer the .yaml gives for a word in the last message'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.sagemaker-ai': aws({
+    kind: 'SageMaker endpoint',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("sagemaker-runtime")`,
+    rows: (v, name) => [
+      [`${v}.invoke_endpoint(EndpointName="${name}", ContentType="application/json", Body='{"instances": [{"age": 30}]}')["Body"].read()`, 'JSON: {"predictions": [...]}'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.cloudwatch': aws({
+    kind: 'CloudWatch',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("cloudwatch")`,
+    rows: (v) => [
+      [`${v}.put_metric_data(Namespace="app", MetricData=[{"MetricName": "errors", "Value": 1}])`, 'counts one; log lines go through boto3.client("logs")'],
+      [`${v}.describe_alarms()["MetricAlarms"]`, 'the alarms of the .yaml with "StateValue"'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.x-ray': aws({
+    kind: 'X-Ray',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("xray")`,
+    rows: (v) => [
+      [`${v}.put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "app", "trace_id": "1-a", "start_time": 1}'])`, 'segments are taken and counted; none can be read back'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.ses': aws({
+    kind: 'SES email sender',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("sesv2")`,
+    rows: (v) => [
+      [`${v}.send_email(FromEmailAddress="shop@example.com", Destination={"ToAddresses": ["a@example.com"]}, Content={"Simple": {"Subject": {"Data": "Hi"}, "Body": {"Text": {"Data": "Paid"}}}})`, 'a dict with "MessageId"; delivery is not waited for'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.end-user-messaging': aws({
+    kind: 'SMS sender (End User Messaging)',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("pinpoint-sms-voice-v2")`,
+    rows: (v) => [
+      [`${v}.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="Your code is 1234")`, 'a dict with "MessageId"'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.s3-vectors': aws({
+    kind: 'S3 Vectors store',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("s3vectors")`,
+    rows: (v) => [
+      [`${v}.put_vectors(indexName="articles", vectors=[{"key": "a1", "data": {"float32": [0.1, 0.2, 0.3]}, "metadata": {"lang": "en"}}])`, 'adds or replaces; a collection the .yaml lists'],
+      [`${v}.query_vectors(indexName="articles", queryVector={"float32": [0.1, 0.2, 0.3]}, topK=3, returnDistance=True)["vectors"]`, 'key and distance, nearest first'],
+    ],
+    declares: (text) => /^collections:/m.test(text),
+    needs: [['articles']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.timestream': aws({
+    kind: 'Timestream database',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("timestream-write")`,
+    rows: (v) => [
+      [`${v}.write_records(DatabaseName="app", TableName="metrics", Records=[{"MeasureName": "cpu", "MeasureValue": "0.5", "Dimensions": [{"Name": "host", "Value": "a"}]}])`, 'a bucket the .yaml lists is the table; read with timeseries("name").query of katta'],
+    ],
+    declares: (text) => /^buckets:/m.test(text),
+    needs: [['metrics']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.athena': aws({
+    kind: 'Athena workgroup',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("athena")`,
+    rows: (v) => [
+      [`${v}.start_query_execution(QueryString="SELECT count(*) AS n FROM events")["QueryExecutionId"]`, 'then get_query_execution until SUCCEEDED, and get_query_results; rows go in with warehouse("name").load_rows of katta'],
+    ],
+    declares: () => true,
+    needs: [['events']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.redshift': aws({
+    kind: 'Redshift warehouse',
+    // Why: a workgroup name is at least 3 characters
+    name: (stem) => (stem.length < 3 ? `${stem}_dw` : stem),
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("redshift-data")`,
+    rows: (v, name) => [
+      [`${v}.execute_statement(WorkgroupName="${name}", Database="dev", Sql="SELECT count(*) AS n FROM events")["Id"]`, 'then describe_statement until FINISHED, and get_statement_result'],
+    ],
+    declares: () => true,
+    needs: [['events']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------
@@ -318,6 +483,114 @@ const AZURE_ROWS = Object.freeze({
       lines: ['indexes:', `  ${self.name}:`, '    key: id                     # the field that identifies a document', '    suggesters: {sg: [name]}    # optional, for suggest and autocomplete', '    fields:', '      id: {type: keyword}', '      name: {type: text}        # or integer, float, date, boolean, geo_point'],
     }),
   }),
+  // The vault is the part; its secrets and keys are the entries of the part's file
+  'azure.key-vault': azure({
+    kind: 'Key Vault',
+    uses: () => ['SecretClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = SecretClient("https://${id(name)}.vault.azure.net", ${CREDENTIAL})`,
+    rows: (v) => [
+      [`value = ${v}.get_secret("db-password").value`, 'a str; a name that is not there raises ResourceNotFoundError'],
+      [`${v}.set_secret("db-password", "new-sample")`, 'a new version; the file declares which secrets there are'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+    settings: (self) => settings('the secrets (sample values only). Keys for KeyClient are entries here too.', ['secrets:', '  db-password: sample-password']),
+    file: (self) => ({
+      does: 'the secrets and keys, as sample values.',
+      lines: ['secrets:', '  db-password: sample-password     # never a real secret', '  app-key: sample-key-material     # a key for CryptographyClient (not real cryptography)', 'rate_limit_per_s: 2000             # optional: only lower than the provider allows'],
+    }),
+  }),
+  // Why the openai client: Microsoft's Foundry quickstart calls responses.create through it
+  'azure.foundry': azure({
+    kind: 'Foundry model deployment',
+    uses: () => ['OpenAI'],
+    open: (v, name) => `${v} = OpenAI(api_key="sample-key", base_url="https://${id(name)}.openai.azure.com/openai/v1/")`,
+    rows: (v) => [
+      [`text = ${v}.responses.create(model="chat", input="hello").output_text`, 'the answer the file gives'],
+      [`reply = ${v}.chat.completions.create(model="chat", messages=[{"role": "user", "content": "hello"}])`, 'reply.choices[0].message.content'],
+    ],
+    down: ['APIConnectionError'], slow: ['APITimeoutError'],
+  }),
+  'azure.web-pubsub': azure({
+    kind: 'Web PubSub hub',
+    uses: () => ['WebPubSubServiceClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = WebPubSubServiceClient("https://${id(name)}.webpubsub.azure.com", hub="app", credential=${CREDENTIAL})`,
+    rows: (v) => [
+      [`${v}.send_to_group("room-1", "hello")`, 'every open connection of the group gets it; none is not an error'],
+      [`${v}.send_to_user("asha", {"text": "hello"})`, 'a dict is sent as JSON'],
+      [`seen = ${v}.connection_exists("c1")`, 'whether that client is still connected'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
+  // Why email first: the docs' quickstart sends one; SmsClient of the same part sends texts
+  'azure.communication-services': azure({
+    kind: 'Communication Services resource',
+    uses: () => ['EmailClient', 'SmsClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = EmailClient("https://${id(name)}.unitedstates.communication.azure.com", ${CREDENTIAL})`,
+    rows: (v) => [
+      [`status = ${v}.begin_send({"senderAddress": "no-reply@example.com", "recipients": {"to": [{"address": "asha@example.com"}]}, "content": {"subject": "Hi", "plainText": "hello"}}).result()["status"]`, '"Succeeded" once accepted; a bad address raises HttpResponseError'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
+  'azure.monitor': azure({
+    kind: 'Azure Monitor workspace',
+    uses: () => ['LogsIngestionClient', 'LogsQueryClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = LogsIngestionClient("https://${id(name)}.eastus-1.ingest.monitor.azure.com", ${CREDENTIAL})`,
+    rows: (v, name) => [
+      [`${v}.upload(rule_id="dcr-1", stream_name="Custom-Events_CL", logs=[{"Level": "Error", "Message": "boom"}])`, 'rows of the table Events_CL'],
+      [`found = LogsQueryClient(DefaultAzureCredential()).query_workspace("${name}", "Events_CL | where Level == 'Error' | count", timespan=None).tables[0].rows`,
+        'found[0][0] is the number; a small part of KQL is available'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
+  // The cluster is the part; a database is one of its buckets and a table a measurement
+  'azure.data-explorer': azure({
+    kind: 'Data Explorer database',
+    uses: () => ['KustoClient', 'KustoConnectionStringBuilder'],
+    open: (v, name) => `${v} = KustoClient(KustoConnectionStringBuilder.with_aad_managed_service_identity_authentication("https://${id(name)}.eastus.kusto.windows.net"))`,
+    rows: (v) => [
+      [`rows = ${v}.execute("metrics", "cpu | where Timestamp > ago(1h) | summarize avg(value) by host").primary_results[0]`,
+        'row["avg_value"], row["host"]; a small part of KQL is available'],
+      [`n = ${v}.execute("metrics", "cpu | count").primary_results[0][0]["Count"]`, 'write points with timeseries("name").write of katta'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+    settings: () => settings('the databases, as buckets. A table is the measurement the points are written to.', ['buckets:', '  metrics: {retention: 30d}']),
+  }),
+  // Why pyodbc: Synapse's SQL pools are queried with the SQL Server driver
+  'azure.synapse-analytics': azure({
+    kind: 'Synapse SQL pool',
+    uses: () => ['pyodbc'],
+    open: (v, name) => `${v} = pyodbc.connect("Driver={ODBC Driver 18 for SQL Server};Server=tcp:${id(name)}.sql.azuresynapse.net,1433;Database=pool;Encrypt=yes", autocommit=True)`,
+    rows: (v) => [
+      [`${v}.cursor().execute("INSERT INTO events (name) VALUES (?)", "click")`, 'loads a row; load many at once with executemany'],
+      [`rows = ${v}.cursor().execute("SELECT TOP 10 name, COUNT(*) AS n FROM events GROUP BY name").fetchall()`, 'rows: row.name, row.n'],
+    ],
+    down: ['pyodbc.OperationalError'], slow: ['pyodbc.OperationalError'],
+    settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
+  }),
+  // The share is the part; its folders and files are made by the code
+  'azure.files': azure({
+    kind: 'Azure Files share',
+    uses: () => ['ShareClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = ShareClient("https://account.file.core.windows.net", "${id(name)}", credential=${CREDENTIAL}, token_intent="backup")`,
+    rows: (v) => [
+      [`${v}.get_file_client("a1.txt").upload_file(b"hello")`, 'writes it, over an older one; its folder must exist'],
+      [`data = ${v}.get_file_client("a1.txt").download_file().readall()`, 'bytes; a missing file raises ResourceNotFoundError'],
+      [`names = [f["name"] for f in ${v}.list_directories_and_files()]`, 'files and folders of the root'],
+      [`${v}.get_file_client("a1.txt").delete_file()`, 'a missing file raises ResourceNotFoundError'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
+  // The workflow part's name is the logic app's; a run takes no input through the SDK
+  'azure.logic-apps': azure({
+    kind: 'logic app',
+    uses: () => ['LogicManagementClient', 'DefaultAzureCredential'],
+    open: (v) => `${v} = LogicManagementClient(${CREDENTIAL}, "subscription-id")`,
+    rows: (v, name) => [
+      [`${v}.workflow_triggers.run("group", "${id(name)}", "manual")`, 'starts a run; for an input use workflow("name").start_execution of katta'],
+      [`states = [run.status for run in ${v}.workflow_runs.list("group", "${id(name)}")]`, '"Running", "Succeeded", "Failed", "Cancelled"'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -398,7 +671,7 @@ const GOOGLE = Object.freeze({
     uses: () => ['eventarc_publishing_v1', 'exceptions'],
     open: (v) => `${v} = eventarc_publishing_v1.PublisherClient()`,
     rows: (v, name) => [
-      [`${v}.publish_events(channel=${v}.channel_path("p", "us-central1", "${name}"), text_events=[${EVENT}])`, 'a CloudEvent as JSON; every trigger gets a copy'],
+      [`${v}.publish_events(request={"channel": ${v}.channel_path("p", "us-central1", "${name}"), "text_events": [${EVENT}]})`, 'a CloudEvent as JSON; every trigger gets a copy'],
     ],
     ...DOWN,
     trigger: {
@@ -533,6 +806,17 @@ const GOOGLE = Object.freeze({
     // Why always: the database is the part itself, so any .sql file of it is the database's tables
     declares: () => true,
   }),
+  // The database is the graph part; only GQL reads go through this client, the graph is written with graph("name")
+  'gcp.spanner-graph': gcp({
+    kind: 'Spanner Graph (GQL reads only; write the graph with graph("name") of katta)',
+    uses: () => ['spanner', 'exceptions'],
+    open: (v, name) => `${v} = spanner.Client().instance("main").database("${name}")`,
+    rows: (v) => [
+      [`with ${v}.snapshot() as snapshot: rows = list(snapshot.execute_sql("GRAPH G MATCH (p:Person {id: @id})-[:KNOWS]->(f) RETURN f.id", params={"id": "a1"}))`, 'each row a list; MATCH, WHERE, RETURN, ORDER BY and LIMIT'],
+    ],
+    ...DOWN,
+    declares: () => true,
+  }),
   // A data store is an index of the part's file; documents are written with one client and searched with another
   'gcp.agent-search': gcp({
     kind: 'Agent Search data store',
@@ -556,6 +840,124 @@ const GOOGLE = Object.freeze({
         '    refresh_interval: 1s         # when a write becomes searchable'],
     }),
   }),
+  'gcp.secret-manager': gcp({
+    kind: 'Secret Manager secret store',
+    uses: () => ['secretmanager', 'exceptions'],
+    open: (v) => `${v} = secretmanager.SecretManagerServiceClient()`,
+    rows: (v) => [
+      [`value = ${v}.access_secret_version(request={"name": "projects/p/secrets/db_password/versions/latest"}).payload.data.decode()`, 'a name the .yaml lists; versions/1 reads the first value'],
+      [`${v}.add_secret_version(request={"parent": "projects/p/secrets/db_password", "payload": {"data": b"new-sample"}})`, 'a new version'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    ...DOWN,
+  }),
+  'gcp.cloud-kms': gcp({
+    kind: 'Cloud KMS key store (a stand-in, not real cryptography)',
+    uses: () => ['kms', 'exceptions'],
+    open: (v) => `${v} = kms.KeyManagementServiceClient()`,
+    rows: (v) => [
+      [`sealed = ${v}.encrypt(request={"name": ${v}.crypto_key_path("p", "global", "ring", "app_key"), "plaintext": b"card 4242"}).ciphertext`, 'bytes; app_key is a name the .yaml lists under secrets:'],
+      [`mac = ${v}.mac_sign(request={"name": ${v}.crypto_key_version_path("p", "global", "ring", "app_key", "1"), "data": b"order-1"}).mac`, 'also decrypt(...) what encrypt sealed: only the same key opens it'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['app_key']],
+    ...DOWN,
+    settings: () => settings('the keys, by name, with sample key material. Never write a real one.', ['secrets:', '  app_key: sample-key-material', '  db_password: sample-password']),
+  }),
+  'gcp.bigquery': gcp({
+    kind: 'BigQuery warehouse',
+    uses: () => ['bigquery', 'exceptions'],
+    open: (v) => `${v} = bigquery.Client()`,
+    rows: (v, name) => [
+      [`failed = ${v}.insert_rows_json("p.${name}.events", [{"name": "click"}])`, 'a list, empty when every row went in'],
+      [`rows = list(${v}.query_and_wait("SELECT name, COUNT(*) AS n FROM \`p.${name}.events\` GROUP BY name"))`, 'rows: row.name, row["n"]'],
+    ],
+    declares: (text) => /create table/i.test(text),
+    needs: [['events']],
+    ...DOWN,
+    settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
+  }),
+  'gcp.firebase-cloud-messaging': gcp({
+    kind: 'Firebase Cloud Messaging sender',
+    uses: () => ['firebase_admin', 'messaging'],
+    open: (v) => `${v} = firebase_admin.initialize_app()`,
+    rows: () => [
+      [`sent = messaging.send(messaging.Message(token="device-token-1", notification=messaging.Notification(title="Order", body="Shipped")))`, 'the message id, a str'],
+      [`report = messaging.send_each_for_multicast(messaging.MulticastMessage(tokens=["device-token-1", "device-token-2"], data={"order": "1"}))`, 'report.success_count; each failure in report.responses'],
+    ],
+    down: ['firebase_admin.exceptions.UnavailableError'], slow: ['firebase_admin.exceptions.DeadlineExceededError'],
+  }),
+  ...Object.fromEntries([['gcp.firebase-authentication', 'Firebase Authentication users'], ['gcp.identity-platform', 'Identity Platform users']].map(([id_, kind]) => [id_, gcp({
+    kind,
+    module: 'katta.gcp.firebase_admin',
+    uses: () => ['auth', 'exceptions', 'initialize_app'],
+    open: (v) => `${v} = initialize_app()`,
+    rows: () => [
+      [`user = auth.create_user(email="asha@example.com", password="sample-password")`, 'a UserRecord: user.uid; an email in use raises auth.EmailAlreadyExistsError'],
+      [`same = auth.get_user_by_email("asha@example.com")`, 'auth.verify_id_token(token)["uid"] takes the AccessToken the pool gave at sign in'],
+    ],
+    down: ['exceptions.UnavailableError'], slow: ['exceptions.DeadlineExceededError'],
+  })])),
+  'gcp.workflows': gcp({
+    kind: 'Workflows workflow',
+    uses: () => ['executions_v1', 'exceptions'],
+    open: (v) => `${v} = executions_v1.ExecutionsClient()`,
+    rows: (v, name) => [
+      [`started = ${v}.create_execution(parent=${v}.workflow_path("p", "us-central1", "${name}"), execution=executions_v1.Execution(argument='{"id": 1}'))`, 'its tasks run when time passes, not inside this call'],
+      [`states = [e.state.name for e in ${v}.list_executions(parent=${v}.workflow_path("p", "us-central1", "${name}"))]`, '"ACTIVE", "SUCCEEDED" or "FAILED"; get_execution(name=started.name).result is a JSON str'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.gemini-enterprise-agent-platform': gcp({
+    kind: 'Gemini model on Vertex AI',
+    uses: () => ['genai'],
+    open: (v) => `${v} = genai.Client(vertexai=True, project="p", location="us-central1")`,
+    rows: (v, name) => [
+      [`reply = ${v}.models.generate_content(model="${name}", contents="I want a refund")`, 'reply.text; the answer is the one the model\'s file gives'],
+      [`text = ${v}.chats.create(model="${name}").send_message("hello").text`, 'a chat keeps its history'],
+    ],
+    down: ['genai.errors.ServerError'], slow: ['genai.errors.ServerError'],
+  }),
+  'gcp.cloud-logging': gcp({
+    kind: 'Cloud Logging',
+    uses: () => ['logging', 'exceptions'],
+    open: (v) => `${v} = logging.Client()`,
+    rows: (v) => [
+      [`${v}.logger("app").log_text("order placed", severity="INFO")`, 'one line'],
+      [`${v}.logger("app").log_struct({"order": 1}, severity="ERROR")`, 'a line of JSON'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.cloud-monitoring': gcp({
+    kind: 'Cloud Monitoring',
+    uses: () => ['monitoring_v3', 'exceptions'],
+    open: (v) => `${v} = monitoring_v3.MetricServiceClient()`,
+    rows: (v) => [
+      [`${v}.create_time_series(name="projects/p", time_series=[{"metric": {"type": "custom.googleapis.com/orders"}, "points": [{"value": {"int64_value": 1}}]}])`, 'the metric "orders"; an alarm in the .yaml can read it'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.cloud-trace': gcp({
+    kind: 'Cloud Trace',
+    uses: () => ['trace_v1', 'exceptions'],
+    open: (v) => `${v} = trace_v1.TraceServiceClient()`,
+    rows: (v) => [
+      [`${v}.patch_traces(project_id="p", traces={"traces": [{"trace_id": "a1", "spans": [{"span_id": 1, "name": "order"}]}]})`, 'spans are counted, not read back'],
+    ],
+    ...DOWN,
+  }),
+  'gcp.vector-search': gcp({
+    kind: 'Vector Search index',
+    uses: () => ['aiplatform_v1', 'exceptions'],
+    open: (v) => `${v} = aiplatform_v1.MatchServiceClient()`,
+    rows: (v) => [
+      [`${v}.find_neighbors(request={"deployed_index_id": "articles", "queries": [{"datapoint": {"feature_vector": [0.1, 0.2, 0.3]}, "neighbor_count": 3}]})`, 'nearest_neighbors[0].neighbors, nearest first; write with IndexServiceClient.upsert_datapoints'],
+    ],
+    declares: (text) => /^collections:/m.test(text),
+    needs: [['articles']],
+    ...DOWN,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -567,6 +969,9 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
+    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1', 'gcp.gemini-enterprise-agent-platform': 'genai',
+    'gcp.cloud-logging': 'logging', 'gcp.vector-search': 'aiplatform_v1', 'gcp.spanner-graph': 'spanner', 'gcp.cloud-monitoring': 'monitoring_v3', 'gcp.cloud-trace': 'trace_v1',
+    'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has
@@ -592,4 +997,39 @@ const MAKES = Object.freeze({
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module
 const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 
-module.exports = { CLOUDS, MAKES, OPS, MODULES }
+// Services of these kinds that a handler's code has no client for: the part is used with katta's own client, and its file's note says why in one line
+const NO_CLIENT = Object.freeze({
+  // Azure ML's scoring is an HTTPS call with the endpoint's key; azure-ai-ml sets endpoints up and reads requests from files
+  'azure.machine-learning': 'No Azure ML client here: a handler posts to the scoring URL, so code uses ml_model("name") of katta.',
+  'azure.signalr-service': 'No SignalR client here: Azure has no Python one for sending (handlers use its REST API), so code uses realtime("name") of katta.',
+  'azure.notification-hubs': 'No Notification Hubs client here: Azure has no Python one for sending (handlers use its REST API), so code uses notify("name") of katta.',
+  'azure.application-insights': 'No Application Insights client here: it is fed through OpenTelemetry, so code uses monitoring("name") of katta.',
+  'azure.managed-grafana': 'No Azure calls here: Grafana reads metrics for dashboards; code uses monitoring("name") of katta.',
+  'azure.data-factory': 'No Data Factory client here: its SDK can start a pipeline run from code, and this judge does not simulate that yet.',
+  'azure.databricks': 'No Databricks client here: its SDK can start a job run from code, and this judge does not simulate that yet.',
+  'azure.stream-analytics': 'No Azure calls here: a Stream Analytics job is settings and a query, not code that calls it.',
+  'azure.entra-id': 'No Entra ID client here: a handler only checks the token it is given, so code uses identity("name") of katta.',
+  'azure.entra-external-id': 'No Entra External ID client here: a handler only checks the token it is given, so code uses identity("name") of katta.',
+  'azure.netapp-files': 'No Azure calls here: a NetApp volume is mounted as a folder, so code uses files("name") of katta.',
+  'gcp.filestore': 'No Google Cloud calls here: Filestore is mounted as a folder, so code uses files("name") of katta.',
+  'gcp.dataflow': 'No Dataflow client here: its SDK can launch a template job from code, and this judge does not simulate that yet.',
+  'gcp.dataproc': 'No Dataproc client here: its SDK can submit a job from code, and this judge does not simulate that yet.',
+  'gcp.cloud-composer': 'No Composer client here: DAG runs are started through Airflow itself, and this judge does not simulate that yet.',
+  'gcp.datastream': 'No Datastream client here: a stream is settings that copy changes, and starting one from code is not simulated.',
+  'gcp.data-fusion': 'No Data Fusion client here: pipelines are built in its own UI and its library only manages instances.',
+  'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
+  'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
+  'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
+  'aws.glue': 'No boto3 calls here: a Glue job is set up outside a handler; this part runs transform and write.',
+  'aws.emr': 'No boto3 calls here: an EMR cluster and its jobs are set up outside a handler; this part runs transform and write.',
+  'aws.managed-flink': 'No boto3 calls here: a Flink job is deployed, not called; this part runs transform and write.',
+  'aws.mwaa': 'No boto3 calls here: Airflow runs its own DAG files; this part runs transform and write.',
+  'aws.data-firehose': 'No direct put here: put records on a stream or in a bucket and draw the pipeline after it.',
+  'aws.appsync': 'No boto3 calls here: AppSync is reached over GraphQL, so code uses realtime("name") of katta.',
+  'aws.iam': 'No boto3 calls here: IAM roles and policies are set up outside a handler and are not checked here.',
+  'aws.cloudtrail': 'No boto3 calls here: AWS writes the trail itself; code uses monitoring("name") of katta.',
+  'aws.managed-grafana': 'No boto3 calls here: Grafana reads metrics for dashboards; code uses monitoring("name") of katta.',
+  'aws.managed-prometheus': 'No boto3 calls here: metrics go in with the Prometheus protocol; code uses monitoring("name") of katta.',
+})
+
+module.exports = { NO_CLIENT, CLOUDS, MAKES, OPS, MODULES }

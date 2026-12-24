@@ -64,6 +64,41 @@ const KIND_OPS = Object.freeze({
     ops: { read: { limit: 'reads_per_second', ms: 30 }, write: { limit: 'writes_per_second', ms: 50 } },
   },
   search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 } } },
+  // one push to the gateway, to one connection or to a group
+  realtime_gateway: { keyed: false, ops: { '*': { limit: 'outbound_messages_per_second', ms: 5 } } },
+  // Why no `*`: each channel has its own rate, so an op that names none is reported as not modelled rather than guessed
+  notification: {
+    keyed: false,
+    ops: { push: { limit: 'push_per_second', ms: 10 }, email: { limit: 'emails_per_second', ms: 10 }, sms: { limit: 'sms_per_second', ms: 10 } },
+  },
+  // Why the times: the LLD judge's study for the same blocks (lld/capacity.yaml), which marks them as estimates
+  identity: {
+    keyed: false,
+    ops: { sign_up: { limit: 'sign_ups_per_second', ms: 50 }, sign_in: { limit: 'sign_ins_per_second', ms: 50 }, read: { limit: 'user_reads_per_second', ms: 50 } },
+  },
+  secrets: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 50 }, write: { limit: 'writes_per_second', ms: 50 } } },
+  ml_model: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 2500 } } },
+  monitoring: { keyed: false, ops: { metric: { limit: 'metric_calls_per_second', ms: 50 }, log: { limit: 'log_calls_per_second', ms: 50 } } },
+  data_warehouse: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 1000 }, query: { limit: 'queries_per_second', ms: 1000 }, write: { limit: 'loads_per_second', ms: 1000 } },
+  },
+  data_pipeline: { keyed: false, ops: { '*': { limit: 'records_per_second', ms: 1 } } },
+  // the call that starts a run; its steps go on after the request
+  workflow: { keyed: false, ops: { '*': { limit: 'starts_per_second', ms: 50 } } },
+  // the times are the figures of the LLD judge's study for the same block, rounded up to a whole millisecond
+  graph_database: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 10 }, write: { limit: 'writes_per_second', ms: 20 } } },
+  time_series_database: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 5 }, query: { limit: 'queries_per_second', ms: 5 }, write: { limit: 'points_per_second', ms: 5 } },
+  },
+  vector_database: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 100 }, query: { limit: 'queries_per_second', ms: 100 }, write: { limit: 'vectors_written_per_second', ms: 10 } },
+  },
+  file_storage: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 1 }, write: { limit: 'writes_per_second', ms: 3 } } },
+  // the loaded averages of etcd's benchmark, the only figures for a busy cluster
+  coordination: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 6 }, write: { limit: 'writes_per_second', ms: 22 } } },
 })
 
 // Why a time of its own for a call to an outside service: it is not a part the engine sizes (no limit, no queue), but a request

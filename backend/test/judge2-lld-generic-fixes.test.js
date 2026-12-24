@@ -113,6 +113,21 @@ test('3: without enough clock move left, the transformer does not apply and says
   assert.strictEqual(runsOf('server_dies', 'L-G12', visible([create('edge4'), open('edge4', OPEN_OK)])).length, 2)
 })
 
+// Why (#216): the problem's quote ends after a time; here a link that ends after a day. The wait lands after the first
+// request, the link is made after the wait, so a move shortened by 30 s left it too young to have ended
+test('3: a wait is not taken back past a request made after it', async () => {
+  const later = visible([open('nothing', { status: 404 }), create('quote1', { expires_in_days: 1 }), { advance: '86399s' }, open('quote1', OPEN_OK), { advance: '2s' }, open('quote1', { status: 410 })])
+  const runs = runsOf('server_dies', 'L-G12', later)
+  // the recovery run waits right before the move instead, so no age changes and a correct design passes
+  assert.strictEqual(runs.length, 2)
+  assert.deepStrictEqual(runs[1].steps.filter((s) => s.type === 'advance').map((s) => s.ms), [30000, 86369000, 2000])
+  assert.strictEqual(runs[1].steps.findIndex((s) => s.type === 'fault'), 2)
+  assert.deepStrictEqual(await failures('correct/sql-unique-catch', 'L-G12', runs), [])
+  // L-G07 leaves out the waits it cannot take back and keeps the one right before a move
+  const [doubled] = runsOf('duplicate_message', 'L-G07', visible([create('quote2'), create('quote3'), { advance: '2s' }, open('quote2', OPEN_OK)]))
+  assert.deepStrictEqual(doubled.steps.filter((s) => s.type === 'advance').map((s) => s.ms), [1000, 1000])
+})
+
 // Why: query strings were never generated, and the model never saw the ones sent
 test('4: query strings are generated and reach the behaviour model', async () => {
   const searches = sendsOf(sequences(SHELVES)).filter((s) => s.method === 'GET' && s.path === '/shelves')

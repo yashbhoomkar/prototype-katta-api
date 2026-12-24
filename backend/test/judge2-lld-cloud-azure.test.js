@@ -27,6 +27,8 @@ const MESSAGING = () => [
 // every service whose library is done; the Python side holds the same list (azure.FINISHED), plus azure.functions,
 // whose list is decorators rather than calls: judge2-lld-cloud-azure-functions.test.js holds it
 const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid', 'azure.cosmos-db', 'azure.ai-search']
+// the services over the managed parts; judge2-lld-cloud-azure-managed.test.js covers their lists
+const MANAGED = ['azure.key-vault', 'azure.foundry', 'azure.web-pubsub', 'azure.communication-services', 'azure.monitor', 'azure.data-explorer', 'azure.files', 'azure.logic-apps']
 // these have a test file of their own that runs each of their operations
 const RUN_ELSEWHERE = new Set(['azure.cosmos-db', 'azure.ai-search'])
 
@@ -48,7 +50,7 @@ test('a design without a cloud library loads none of it', async () => {
 // Why in the runtime: names, signatures and refusals are Python's to answer
 test('every listed operation of a finished service exists, takes its parameters, or says where to set it', async () => {
   // the Python side holds the same list of finished services
-  assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import azure\nlist(azure.FINISHED)').sort(), [...FINISHED, 'azure.functions'].sort())
+  assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import azure\nlist(azure.FINISHED)').sort(), [...FINISHED, ...MANAGED, 'azure.functions'].sort())
   coverage(runtime, { cloud: 'azure', library: 'katta.azure', file: 'from katta.azure import BlobClient', parts: parts(), finished: FINISHED, prelude: `
 url = "https://katta.blob.core.windows.net"
 made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobClient": (url, "images", "x"),

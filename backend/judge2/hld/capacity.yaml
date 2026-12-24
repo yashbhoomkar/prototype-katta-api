@@ -748,7 +748,7 @@ kinds:
     unit: "one gateway unit serving up to 1,000 concurrent WebSocket connections (Azure Web PubSub: one unit; AWS: 1,000 of the connections the API can hold)"
     # Why: it holds client connections open, which is not a per-request cost, so it has no cost role; units are its gateway units.
     canvas_kind: realtime-gateway
-    role: null
+    role: realtime
     route: callee
     units_from: nodes
     services:
@@ -1788,3 +1788,364 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Supported maximum payload limit is 16 MB for indexing and query requests; maximum 1,000 documents per batch of index uploads, merges or deletes." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum size of HTTP request payloads: r7g.large.search 100 MiB (some smaller instance types 10 MiB)." }
+  notification:
+    # Why: push, email and SMS go out through a managed service; a design that sends to every user at once fails on its send rate.
+    unit: "one account of a managed push, email and SMS service in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: notification
+    role: notification
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon SNS (and Amazon SES for email)", docs: "https://docs.aws.amazon.com/sns/latest/dg/welcome.html" }
+      azure: { name: "Azure Notification Hubs and Azure Communication Services", docs: "https://learn.microsoft.com/en-us/azure/notification-hubs/notification-hubs-push-notification-overview" }
+      gcp:   { name: "Firebase Cloud Messaging (push only)", docs: "https://firebase.google.com/docs/cloud-messaging" }
+    limits:
+      - name: push_per_second
+        value: 10000
+        unit: "push messages/s per account"
+        scope: account
+        estimate: true
+        basis: "Firebase Cloud Messaging allows 600,000 messages a minute per project by default (600,000 / 60 = 10,000 a second); Amazon SNS allows 30,000 publishes a second in US East. The lower one, a soft quota."
+        sources:
+          - { cloud: gcp, url: "https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas", read_on: "2026-12-23", says: "The default quota is 600k messages per minute per project." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Publish quota in US East (N. Virginia): 30,000 messages per second." }
+      - name: emails_per_second
+        value: 10
+        unit: "emails/s"
+        scope: account
+        estimate: true
+        basis: "The AWS figure: Amazon SNS delivers 10 email messages a second per email subscription, a hard limit of that service. Amazon SES rates differ by account and no default is published; the other clouds were not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Delivery rate for email messages: 10 messages per second per email or email-json subscription." }
+      - name: sms_per_second
+        value: 20
+        unit: "SMS/s per account"
+        scope: account
+        estimate: true
+        basis: "The AWS default delivery rate for SMS, adjustable; the other clouds were not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Delivery rate for transactional SMS messages: 20 messages per second." }
+  workflow:
+    # Why: a managed workflow remembers where a multi-step process got to; a design that starts a run per request is bounded by the start rate.
+    unit: "one account's workflows in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: workflow
+    role: workflow
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "AWS Step Functions (Standard)", docs: "https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html" }
+      azure: { name: "Azure Logic Apps (Consumption)", docs: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-overview" }
+      gcp:   { name: "Workflows", docs: "https://cloud.google.com/workflows/docs/overview" }
+    limits:
+      - name: starts_per_second
+        value: 100
+        unit: "runs started per second per region"
+        scope: account
+        estimate: true
+        basis: "Google Cloud Workflows allows 6,000 execution create and cancel requests a minute per project and location (6,000 / 60 = 100 a second); AWS Step Functions refills 300 StartExecution a second in US East. The lower one, a soft quota."
+        sources:
+          - { cloud: gcp, url: "https://cloud.google.com/workflows/quotas", read_on: "2026-12-23", says: "Execution API write requests (create and cancel, per minute per location): 6,000." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html", read_on: "2026-12-23", says: "StartExecution in US East (N. Virginia): bucket 1,300, refill 300 per second." }
+  graph_database:
+    # Why: questions such as friends of friends walk relationships; one primary takes the writes and read replicas add reads.
+    unit: "one instance of a managed graph database cluster (Amazon Neptune db.r6g.large, 2 vCPU): one primary plus the read replicas the canvas adds"
+    canvas_kind: graph-database
+    role: graph
+    route: callee
+    units_from: shards_with_replicas
+    services:
+      aws:   { name: "Amazon Neptune", docs: "https://docs.aws.amazon.com/neptune/latest/userguide/intro.html" }
+      azure: null
+      gcp:   { name: "Spanner Graph", docs: "https://cloud.google.com/spanner/docs/graph/overview" }
+    limits:
+      - name: reads_per_second
+        value: 400
+        unit: "read queries/s per instance"
+        scope: unit
+        estimate: true
+        basis: "No published rate: 4 query threads (2 per vCPU, as the page states) / 10 ms a query."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html", read_on: "2026-12-23", says: "db.r6g.large has 2 vCPUs; Neptune runs two query threads per vCPU." }
+      - name: writes_per_second
+        value: 200
+        unit: "write statements/s on the primary"
+        scope: shard
+        estimate: true
+        basis: "No published rate: 4 query threads / 20 ms a write."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html", read_on: "2026-12-23", says: "The primary instance takes all writes; two query threads per vCPU." }
+  time_series_database:
+    # Why: measurements stamped with a time arrive all the time and are read by time range.
+    unit: "one node of a managed time-series database (Amazon Timestream for InfluxDB db.influx.large, 2 vCPU)"
+    canvas_kind: time-series-database
+    role: timeseries
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon Timestream for InfluxDB", docs: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html" }
+      azure: { name: "Azure Data Explorer", docs: "https://learn.microsoft.com/en-us/azure/data-explorer/data-explorer-overview" }
+      gcp:   null
+    limits:
+      - name: points_per_second
+        value: 50000
+        unit: "points written/s per node"
+        scope: unit
+        estimate: false
+        basis: "The figure the LLD judge's study takes for this instance class."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html", read_on: "2026-12-23", says: "Instance classes of Timestream for InfluxDB and the write throughput they are sized for." }
+      - name: queries_per_second
+        value: 400
+        unit: "queries/s per node"
+        scope: unit
+        estimate: true
+        basis: "No published rate: 2 vCPU / 5 ms a query."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html", read_on: "2026-12-23", says: "db.influx.large has 2 vCPUs." }
+  vector_database:
+    # Why: finding the closest stored vectors is its own kind of search, with its own limits.
+    unit: "one vector index of a managed vector store (Amazon S3 Vectors), one for each node on the canvas"
+    canvas_kind: vector-database
+    role: vector
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon S3 Vectors", docs: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html" }
+      azure: null
+      gcp:   { name: "Vector Search", docs: "https://cloud.google.com/vertex-ai/docs/vector-search/overview" }
+    limits:
+      - name: queries_per_second
+        value: 100
+        unit: "queries/s per index"
+        scope: unit
+        estimate: false
+        basis: "The published query rate of one S3 Vectors index."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html", read_on: "2026-12-23", says: "Performance guidance for one vector index: query requests per second." }
+      - name: vectors_written_per_second
+        value: 2500
+        unit: "vectors written/s per index"
+        scope: unit
+        estimate: false
+        basis: "The published write rate of one S3 Vectors index."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html", read_on: "2026-12-23", says: "Combined PutVectors and DeleteVectors: up to 2,500 vectors per second per index." }
+  file_storage:
+    # Why: a shared folder that many servers mount; its rates are quotas of the file system.
+    unit: "one Regional managed file system (Amazon EFS with Elastic throughput); it has no size the reader sets"
+    canvas_kind: file-storage
+    role: file_store
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon EFS", docs: "https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html" }
+      azure: { name: "Azure Files", docs: "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-introduction" }
+      gcp:   { name: "Filestore", docs: "https://cloud.google.com/filestore/docs/overview" }
+    limits:
+      - name: reads_per_second
+        value: 250000
+        unit: "read operations/s per file system"
+        scope: part
+        estimate: false
+        basis: "The published default for reads of frequently accessed data."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-23", says: "Elastic throughput: up to 250,000 read IOPS for frequently accessed data." }
+      - name: writes_per_second
+        value: 50000
+        unit: "write operations/s per file system"
+        scope: part
+        estimate: false
+        basis: "The published default write rate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-23", says: "Elastic throughput: up to 50,000 write IOPS." }
+  coordination:
+    # Why: locks, leases and leader election need one small cluster whose members agree; no cloud sells it, so it runs on your own servers.
+    unit: "one etcd cluster of 3 or 5 members; the rates are the whole cluster's, as more members take no more writes"
+    canvas_kind: coordination-service
+    role: coordination
+    route: callee
+    units_from: nodes
+    # a majority of the members must live, and no write is taken for one election timeout after the leader dies
+    # (https://etcd.io/docs/v3.5/op-guide/failures/ and /tuning/, read 2026-12-23: the default timeout is 1,000 ms)
+    quorum: { failover_s: 1 }
+    services:
+      aws:   null
+      azure: null
+      gcp:   null
+    limits:
+      - name: reads_per_second
+        value: 141578
+        unit: "linearizable reads/s per cluster"
+        scope: part
+        estimate: false
+        basis: "etcd's benchmark: three members of 8 vCPU, 1,000 clients."
+        sources:
+          - { cloud: self-run, url: "https://etcd.io/docs/v3.5/op-guide/performance/", read_on: "2026-12-23", says: "Linearizable range requests, 1000 connections: 141,578 QPS." }
+      - name: writes_per_second
+        value: 44341
+        unit: "writes/s per cluster"
+        scope: part
+        estimate: false
+        basis: "etcd's benchmark: three members of 8 vCPU, writes to the leader, 1,000 clients."
+        sources:
+          - { cloud: self-run, url: "https://etcd.io/docs/v3.5/op-guide/performance/", read_on: "2026-12-23", says: "Put to leader only, 1000 clients: 44,341 QPS." }
+  identity:
+    # Why: sign-ups, sign-ins and token checks go to a managed user pool; a design that asks it on every request fails on its request quotas.
+    unit: "one account's user pools in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: identity
+    role: identity
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon Cognito", docs: "https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html" }
+      azure: { name: "Microsoft Entra External ID", docs: "https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview" }
+      gcp:   { name: "Identity Platform", docs: "https://cloud.google.com/identity-platform/docs" }
+    limits:
+      - name: sign_ups_per_second
+        value: 50
+        unit: "sign-ups/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS default quota for creating users."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html", read_on: "2026-12-23", says: "UserCreation category: 50 requests per second." }
+      - name: sign_ins_per_second
+        value: 120
+        unit: "sign-ins/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS default quota for signing in, token refreshes included."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html", read_on: "2026-12-23", says: "UserAuthentication category: 120 requests per second." }
+      - name: user_reads_per_second
+        value: 120
+        unit: "user reads/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS default quota for reading a user."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html", read_on: "2026-12-23", says: "UserRead category: 120 requests per second." }
+  secrets:
+    # Why: a server that reads its secret on every request, not once, fails on the read quota of the secret store.
+    unit: "one account's secret store in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: secrets
+    role: secrets
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "AWS Secrets Manager", docs: "https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html" }
+      azure: { name: "Azure Key Vault", docs: "https://learn.microsoft.com/en-us/azure/key-vault/general/overview" }
+      gcp:   { name: "Secret Manager", docs: "https://cloud.google.com/secret-manager/docs/overview" }
+    limits:
+      - name: reads_per_second
+        value: 10000
+        unit: "secret reads/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS quota for reading secret values."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html", read_on: "2026-12-23", says: "GetSecretValue requests: 10,000 per second." }
+      - name: writes_per_second
+        value: 50
+        unit: "secret writes/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS quota for storing new versions."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html", read_on: "2026-12-23", says: "PutSecretValue requests: 50 per second." }
+  ml_model:
+    # Why: a hosted model takes a limited number of requests a minute, far fewer than a server or a cache.
+    unit: "one deployment of a hosted model (Azure OpenAI gpt-4o-mini, Global Standard, first quota tier); it has no size the reader sets, its limits are quotas"
+    canvas_kind: ml-model
+    role: model
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon Bedrock", docs: "https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html" }
+      azure: { name: "Azure OpenAI in Foundry Models", docs: "https://learn.microsoft.com/en-us/azure/ai-services/openai/overview" }
+      gcp:   { name: "Gemini Enterprise Agent Platform", docs: "https://cloud.google.com/vertex-ai/docs" }
+    limits:
+      - name: requests_per_second
+        value: 333
+        unit: "requests/s per deployment"
+        scope: part
+        estimate: false
+        basis: "20,000 requests a minute / 60. The token quota is not counted: the drawing does not say how long an answer is."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits", read_on: "2026-12-23", says: "gpt-4o-mini Global Standard, first tier: 2,000,000 tokens and 20,000 requests a minute." }
+  monitoring:
+    # Why: sending a metric or a log line for every request is a request of its own, with a quota.
+    unit: "one account's metrics and logs in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: monitoring
+    role: monitoring
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon CloudWatch", docs: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html" }
+      azure: { name: "Azure Monitor", docs: "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/overview" }
+      gcp:   { name: "Cloud Monitoring and Cloud Logging", docs: "https://cloud.google.com/monitoring/docs" }
+    limits:
+      - name: metric_calls_per_second
+        value: 500
+        unit: "metric requests/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS quota for sending metrics."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html", read_on: "2026-12-23", says: "PutMetricData: 500 transactions per second." }
+      - name: log_calls_per_second
+        value: 5000
+        unit: "log requests/s per account"
+        scope: account
+        estimate: false
+        basis: "The AWS quota for sending log lines."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html", read_on: "2026-12-23", says: "PutLogEvents: 5,000 requests per second." }
+  data_warehouse:
+    # Why: a warehouse answers large reports, but takes only a few queries and loads a second.
+    unit: "one warehouse (Amazon Redshift called through the Data API); it has no size the reader sets, its limits are request quotas"
+    canvas_kind: data-warehouse
+    role: warehouse
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon Redshift", docs: "https://docs.aws.amazon.com/redshift/latest/mgmt/welcome.html" }
+      azure: { name: "Azure Synapse Analytics", docs: "https://learn.microsoft.com/en-us/azure/synapse-analytics/overview-what-is" }
+      gcp:   { name: "BigQuery", docs: "https://cloud.google.com/bigquery/docs/introduction" }
+    limits:
+      - name: queries_per_second
+        value: 30
+        unit: "queries/s per warehouse"
+        scope: part
+        estimate: false
+        basis: "The AWS quota for starting queries through the Data API."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html", read_on: "2026-12-23", says: "ExecuteStatement: 30 transactions per second." }
+      - name: loads_per_second
+        value: 20
+        unit: "batch loads/s per warehouse"
+        scope: part
+        estimate: false
+        basis: "The AWS quota for batch statements through the Data API."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html", read_on: "2026-12-23", says: "BatchExecuteStatement: 20 transactions per second." }
+  data_pipeline:
+    # Why: a stream job reads records and writes results; too few copies and it falls behind.
+    unit: "one copy of a stream job on one processing unit of 1 vCPU (AWS Managed Service for Apache Flink KPU)"
+    canvas_kind: data-pipeline
+    role: pipeline
+    route: callee
+    units_from: copies
+    services:
+      aws:   { name: "Amazon Managed Service for Apache Flink", docs: "https://docs.aws.amazon.com/managed-flink/latest/java/what-is.html" }
+      azure: { name: "Azure Stream Analytics", docs: "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction" }
+      gcp:   { name: "Dataflow", docs: "https://cloud.google.com/dataflow/docs/overview" }
+    limits:
+      - name: records_per_second
+        value: 1000
+        unit: "records/s per copy"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: 1 vCPU gives 1,000 CPU-ms a second and a small transform takes about 1 ms a record."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/managed-flink/latest/java/limits.html", read_on: "2026-12-23", says: "One KPU gives 1 vCPU and 4 GB of memory." }

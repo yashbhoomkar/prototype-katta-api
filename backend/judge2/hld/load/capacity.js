@@ -13,7 +13,7 @@ const ROUTES = ['front', 'code', 'callee']
 const UNITS_FROM = ['one', 'copies', 'nodes', 'shards', 'shards_with_replicas', 'search_units']
 const SCALES_WITH = ['units', 'replicas', 'partitions']
 // Why the same list as hld.schema.json: a role in capacity.yaml must be a name hld.yaml's rows can use, or nothing maps to it
-const ROLES = ['server', 'cache', 'db', 'queue', 'topic', 'stream', 'object_store', 'search', 'worker', 'function', 'external', 'cdn']
+const ROLES = ['server', 'cache', 'db', 'queue', 'topic', 'stream', 'object_store', 'search', 'worker', 'function', 'external', 'cdn', 'realtime', 'notification', 'workflow', 'graph', 'timeseries', 'vector', 'file_store', 'coordination', 'identity', 'secrets', 'model', 'monitoring', 'warehouse', 'pipeline']
 // Why only these two share across parts: `account` and `namespace` are the scopes whose value is one budget for the whole drawing
 const SHARED_SCOPES = ['account', 'namespace']
 // Why `rate`: the budget a pooled limit joins when it does not name one (the common case: requests/s, messages/s)
@@ -54,6 +54,8 @@ function buildCapacity(doc) {
     if (raw.role !== null && !ROLES.includes(raw.role)) problems.add(`${where}.role`, `expected null or one of ${ROLES.join(', ')}`)
     if (!ROUTES.includes(raw.route)) problems.add(`${where}.route`, `expected one of ${ROUTES.join(', ')}`)
     if (!UNITS_FROM.includes(raw.units_from)) problems.add(`${where}.units_from`, `expected one of ${UNITS_FROM.join(', ')}`)
+    // Why checked: the outage of an election is read from it, and a missing number would make the timeline wait for ever
+    if (raw.quorum !== undefined && !(isObject(raw.quorum) && raw.quorum.failover_s > 0)) problems.add(`${where}.quorum`, 'expected { failover_s: a positive number }')
     if (!Array.isArray(raw.limits) || raw.limits.length === 0) {
       problems.add(`${where}.limits`, 'expected a non-empty list')
       continue
@@ -105,6 +107,8 @@ function buildCapacity(doc) {
       role: raw.role ?? null,
       route: raw.route,
       unitsFrom: raw.units_from,
+      // Why copied only when written: a quorum kind serves only while a majority of its units lives (engine/steady.js, timeline.js)
+      ...(raw.quorum === undefined ? {} : { quorum: raw.quorum }),
       unit: raw.unit,
       limits,
     }

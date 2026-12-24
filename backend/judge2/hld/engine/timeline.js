@@ -164,7 +164,9 @@ function runTimeline(input, scenario, options) {
   for (const { part, groups } of structure.parts) {
     const kindRow = capacity.kinds[part.capKind]
     const ps = {
-      id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'shards_with_replicas', primaryDown: false,
+      id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'shards_with_replicas' || kindRow.quorum !== undefined, primaryDown: false,
+      // the members that must live, and the steps an election takes (both only for a quorum kind)
+      majority: kindRow.quorum ? Math.floor(part.units / 2) + 1 : 0, electSteps: kindRow.quorum ? Math.max(1, Math.round(kindRow.quorum.failover_s / dt)) : 0,
       isCache: part.role === 'cache', warm: 1, warmCap: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
       groups: [], lagDrop: 0, soft: 0, lookups: 0,
       alive: [], routed: [], warmth: [],
@@ -338,7 +340,8 @@ function runTimeline(input, scenario, options) {
         })
         if (takesPrimary) {
           ps.primaryDown = true
-          schedule(i + detectSteps + promoteSteps, (j) => {
+          // Why its own time: a quorum's members watch their leader themselves and elect in about a second
+          schedule(i + (ps.electSteps || detectSteps + promoteSteps), (j) => {
             // a replica is promoted only if one is alive
             if (ps.U - ps.dead >= 1) {
               ps.primaryDown = false
@@ -519,6 +522,8 @@ function runTimeline(input, scenario, options) {
     const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
     // Why as good as unlimited: a store that grows never holds work back; the report shows the slices its load needs
     if (g.grows) return aliveFrac > 0 ? GROWN : 0
+    // Why all or nothing: a quorum's rate is the cluster's, and without a majority it answers nothing
+    if (ps.majority && aliveN < ps.majority) return 0
     if (g.unitScoped) return (g.total * aliveFrac) / ps.slow
     return (g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)) / ps.slow
   }

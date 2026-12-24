@@ -10,11 +10,15 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 """
 
 import ast
+import re
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
 _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
              "FunctionName": "function", "EventBusName": "topic",
-             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn"}
+             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
+             # the managed services (secrets and keys share the secret store)
+             "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring", "FromEmailAddress": "notify", "Source": "notify", "OriginationIdentity": "notify", "indexName": "vector", "WorkGroup": "warehouse", "WorkgroupName": "warehouse", "ClusterIdentifier": "warehouse"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -22,11 +26,57 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
-        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
+        "stateMachineArn": lambda text: text.rsplit(":", 1)[-1],
+        "executionArn": lambda text: (text.split(":") * 2)[-2],
+        "UserPoolId": lambda text: _REGION.sub("", text),
+        "ClientId": lambda text: text,
+        "logGroupName": lambda text: text.rsplit("/", 1)[-1],
+        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1],
+        "SecretId": lambda text: text.split(":secret:", 1)[-1].removesuffix("-AbCdEf"),
+        "KeyId": lambda text: _key(text), "SourceKeyId": lambda text: _key(text),
+        "DestinationKeyId": lambda text: _key(text)}
+# Why: a KeyId is the name, `alias/name` or the ARN of either
+def _key(text):
+    text = text.split(":", 5)[-1] if text.startswith("arn:") else text
+    return text.removeprefix("alias/").removeprefix("key/")
+
+
+_REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")
+
+
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
-# Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream"}
+# method -> (client, the boto3 services that have it). Why: these may name nothing, so they reach every part of the
+# kind, but only on a client of that service: `repo.delete_user(id)` is the reader's own, and DynamoDB has its own
+# `execute_statement`
+def _by_service(client, services, methods):
+    return {m: (client, frozenset(services.split())) for m in methods.split()}
+
+
+_LISTS = {**_by_service("queue", "sqs", "list_queues"), **_by_service("topic", "sns", "list_topics list_subscriptions"),
+          **_by_service("scheduler", "scheduler", "list_schedules"), **_by_service("stream", "kinesis", "list_streams"),
+          **_by_service("warehouse", "athena", "start_query_execution"),
+          **_by_service("warehouse", "redshift-data", "execute_statement"),
+          **_by_service("notify", "ses sesv2", "send_email"),
+          **_by_service("notify", "pinpoint-sms-voice-v2", "send_text_message"),
+          **_by_service("monitoring", "cloudwatch", "get_metric_data list_metrics describe_alarms"),
+          **_by_service("monitoring", "logs", "describe_log_groups"),
+          **_by_service("monitoring", "xray", "put_trace_segments put_telemetry_records"),
+          **_by_service("identity", "cognito-idp", "global_sign_out change_password delete_user update_user_attributes"),
+          **_by_service("secrets_manager", "secretsmanager", "list_secrets batch_get_secret_value")}
+
+
+def client_made(consts):
+    """For receivers.Holds: the service of `boto3.client("x")` or `.resource("x")`, however boto3 or a session is
+    held."""
+    def make(node, holds):
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr in ("client", "resource")):
+            return None
+        arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "service_name"), None)
+        return None if arg is None else _text(arg, consts)
+
+    return make
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
@@ -94,9 +144,9 @@ def _resource_transfer(node, bound):
     return bool(values) and all(isinstance(v, ast.Dict) for v in values)
 
 
-def calls(node, names, consts, bound):
+def calls(node, names, consts, bound, holds):
     """[(client, the name as text or None, the call as written)] of one call. `names`: local name -> what it imports
-    from katta.aws."""
+    from katta.aws; `holds`: which names hold a client of which service."""
     func = node.func
     how = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
     if how is None:
@@ -105,6 +155,9 @@ def calls(node, names, consts, bound):
     for keyword, client in _KEYWORDS.items():
         if keyword in keywords:
             name = _named(keyword, keywords[keyword], consts)
+            # Why: Timestream also says TableName, and its table is a bucket of the time-series part
+            if how == "write_records" and keyword == "TableName":
+                client = "timeseries"
             if name is not None or keyword not in _GIVEN:
                 out.append((client, name, how))
     if how in _SCHEDULES and "Name" in keywords:
@@ -112,9 +165,12 @@ def calls(node, names, consts, bound):
         if name is not None:
             out.append(("scheduler", name, how))
     # Why every queue: the URLs of a listing can be any of them
-    if how in _LISTS and "boto3" in names.values():
-        from ..wiring import _EVERY
-        out.append((_LISTS[how], _EVERY, how))
+    listed = _LISTS.get(how)
+    if listed and isinstance(func, ast.Attribute) and listed[1] & holds.of(func.value):
+        # Why not every part when a keyword named one (a sender, a workgroup): that one is the part the call reaches
+        if not any(client == listed[0] and name is not None for client, name, _ in out):
+            from ..wiring import _EVERY
+            out.append((listed[0], _EVERY, how))
     # Why: presigned URLs name theirs inside Params
     for where in (keywords.get("Params"), keywords.get("CopySource"),
                   node.args[0] if how == "copy" and len(node.args) >= 3 else None):
@@ -160,13 +216,46 @@ def _of(kind, attr):
 
 
 NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
-         "scheduler": "schedule", "stream": "stream", "cdn": "distribution"}
+         "scheduler": "schedule", "stream": "stream", "cdn": "distribution", "secrets_manager": "secret"}
+NOUNS["workflow"] = "state machine"
+NOUNS["identity"] = "user pool"
+NOUNS["ml_model"] = "model"
+NOUNS["monitoring"] = "namespace or log group"
+NOUNS["notify"] = "sender"
+NOUNS["vector"] = "vector index"
+NOUNS["timeseries"] = "time-series table"
+NOUNS["warehouse"] = "warehouse"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
+          "secrets_manager": _of("secrets", "_secrets"),
           # Why by part name: a function's name is its part's
           "cdn": lambda world, name: [n for n, _ in world.parts_of_kind("cdn") if n == name],
           "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],
           "scheduler": lambda world, name: [n for n, p in world.parts_of_kind("scheduler")
                                             if any(s == name for s, _, _ in p.targets())]}
+# Why: a state machine, a user pool or a model is named after its part
+def _itself(kind):
+    return lambda world, name: [n for n, _ in world.parts_of_kind(kind) if n == name]
+
+
+OWNERS["workflow"] = _itself("workflow")
+
+
+# Why: a user pool's ids and a model's name are made by AWS at work; with one such part any name means it
+def _named_or_only(kind):
+    def owners(world, name):
+        parts = [n for n, _ in world.parts_of_kind(kind)]
+        return [n for n in parts if n == name] or (parts if len(parts) == 1 else [])
+
+    return owners
+
+
+OWNERS["identity"] = _named_or_only("identity")
+OWNERS["ml_model"] = _named_or_only("ml-model")
+OWNERS["monitoring"] = _named_or_only("monitoring")
+OWNERS["notify"] = _named_or_only("notification")
+OWNERS["vector"] = _of("vector-database", "collections")
+OWNERS["timeseries"] = _of("time-series-database", "buckets")
+OWNERS["warehouse"] = _named_or_only("data-warehouse")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

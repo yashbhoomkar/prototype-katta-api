@@ -1969,3 +1969,848 @@ kinds:
         why: "Largest request body; an email provider's cap (SES v2 40 MB, v1 10 MB)."
         others:
           aws_ses_v1: "SES v1 API: 10 MB per message"
+
+  realtime-gateway:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One gateway unit serving up to 1,000 concurrent WebSocket connections. A canvas node count of N means N units."
+      size:
+          connections:
+            value: 1000
+            unit: "concurrent connections"
+            source: https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model
+            read: "2026-12-23"
+            estimate: false
+            why: "The HLD judge figure for one unit (judge2/hld/capacity.yaml)."
+    throughput:
+      messages_per_s:
+        value: 10000
+        unit: "messages/s per account per region (default)"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Account throttle quota across WebSocket callbacks; a message to N connections counts N."
+    latency:
+      send_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one send call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      message_max_kb:
+        value: 128
+        unit: "KB per message"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest message payload."
+
+  notification:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account of a managed push, email and SMS service in one region. It has no unit the reader sizes; its limits are quotas."
+      size:
+          account:
+            value: 1
+            unit: "account"
+            source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+            read: "2026-12-23"
+            estimate: false
+            why: "The unit itself."
+    throughput:
+      push_per_s:
+        value: 30000
+        unit: "messages/s per account (us-east-1)"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Publish quota; a mobile push is one publish."
+      email_per_s:
+        value: 10
+        unit: "messages/s"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Email delivery rate."
+        reasoning: "SNS documents 10/s per email subscription; SES rates differ per account and publishes no default."
+      sms_per_s:
+        value: 20
+        unit: "messages/s"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Default SMS delivery rate."
+    latency:
+      send_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one send call: the same as a pub/sub publish call in this file."
+        reasoning: "No published figure."
+    limits:
+      batch_max:
+        value: 50
+        unit: "recipients per call"
+        source: https://docs.aws.amazon.com/ses/latest/dg/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Destinations of one bulk send."
+
+  workflow:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Standard workflows in one region. It has no unit the reader sizes; its limits are quotas."
+      size:
+          account:
+            value: 1
+            unit: "account"
+            source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+            read: "2026-12-23"
+            estimate: false
+            why: "The unit itself."
+    throughput:
+      starts_per_s:
+        value: 300
+        unit: "StartExecution/s (us-east-1 refill rate)"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "New executions a second; more are throttled."
+      transitions_per_s:
+        value: 5000
+        unit: "state transitions/s"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Every state entered is one transition."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      history_max:
+        value: 25000
+        unit: "events per execution"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "An execution that records more fails."
+      payload_max_kib:
+        value: 256
+        unit: "KiB"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest input or output of a state or execution."
+
+  vector-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a vector database, taken to do what one Amazon S3 Vectors index does. The canvas sizes the block by nodes."
+      size:
+        index:
+          value: 1
+          unit: "index per node"
+          source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+          read: "2026-12-23"
+          estimate: true
+          why: "The unit itself."
+          reasoning: "The canvas sizes a vector database by nodes; the rates published are per index."
+    throughput:
+      queries_per_s:
+        value: 100
+        unit: "queries/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Searches one unit answers a second."
+        reasoning: "The page says hundreds of requests a second per index; the low end is taken."
+      vectors_written_per_s:
+        value: 2500
+        unit: "vectors/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors inserted or deleted a second."
+    latency:
+      query_ms:
+        value: 100
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one warm query."
+      read_ms:
+        value: 15
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of a fetch by id."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of an upsert or delete call."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      compare_ms:
+        value: 0.00078
+        unit: "ms per vector compared"
+        source: https://www.postgresql.org/docs/current/using-explain.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Exact search compares every vector, so a query grows with what it compares."
+        reasoning: "The sql-database cost_model's cpu_ms_per_row_scanned: one comparison per stored row. Vectors of many dimensions cost more."
+    limits:
+      dimension_max:
+        value: 4096
+        unit: "dimensions"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest vector."
+      upsert_max:
+        value: 500
+        unit: "vectors per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors of one write call."
+      get_max:
+        value: 100
+        unit: "ids per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Ids of one fetch."
+      top_k_max:
+        value: 10000
+        unit: "results"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Most results of one query."
+      metadata_max_kb:
+        value: 40
+        unit: "KB per vector"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Metadata kept with a vector."
+
+  time-series-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a time-series database, taken as a db.influx.large instance (2 vCPU) of Amazon Timestream for InfluxDB."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per node"
+          source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      points_per_s:
+        value: 50000
+        unit: "points (lines)/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points one unit stores a second."
+      queries_per_s:
+        value: 400
+        unit: "queries/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Range and window queries one unit answers a second."
+        reasoning: "2 vCPU / 5 ms per short query. The sizing table says under 10 a second for queries that run hundreds of milliseconds, which this is not."
+    latency:
+      read_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one query."
+        reasoning: "The page says single-digit millisecond query response; 5 is taken."
+      write_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write call."
+        reasoning: "No published figure: the same as a query."
+    limits:
+      batch_max:
+        value: 5000
+        unit: "points per write"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points of one write call: the batch size the page gives as optimal."
+
+  graph-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One instance of an Amazon Neptune cluster of class db.r6g.large (2 vCPU): the primary writes, and the read replicas the canvas adds answer reads."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per instance"
+          source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      reads_per_s:
+        value: 400
+        unit: "queries/s per instance"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Read queries one instance answers a second."
+        reasoning: "4 query threads (2 per vCPU, as the page states) / 10 ms per query."
+      writes_per_s:
+        value: 200
+        unit: "statements/s on the primary"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Write statements the primary takes a second."
+        reasoning: "4 query threads / 20 ms per write."
+    latency:
+      read_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one read query."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 20
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write statement."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      failover_s:
+        value: 60
+        unit: "s"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/backup-restore-overview-fault-tolerance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes fail while a replica is promoted: often less than this."
+    limits:
+      storage_max_tib:
+        value: 128
+        unit: "TiB per cluster"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest cluster volume."
+
+  file-storage:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Regional Amazon EFS file system with Elastic throughput. It has no unit the reader sizes; its limits are quotas."
+      size:
+        file_system:
+          value: 1
+          unit: "file system"
+          source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      reads_per_s:
+        value: 250000
+        unit: "read operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads of frequently accessed data a second, by default."
+      writes_per_s:
+        value: 50000
+        unit: "write operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes a second, by default."
+    latency:
+      read_ms:
+        value: 1
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one read operation."
+      write_ms:
+        value: 2.7
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one write operation."
+    limits:
+      name_max_bytes:
+        value: 255
+        unit: "bytes"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest file or folder name."
+      locks_max:
+        value: 512
+        unit: "locks per file"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Locks held on one file at once."
+
+  identity:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Amazon Cognito user pools in one region. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        account:
+          value: 1
+          unit: "account"
+          source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      sign_ups_per_s:
+        value: 50
+        unit: "UserCreation requests/s"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "SignUp and confirmations a second; more are throttled."
+      sign_ins_per_s:
+        value: 120
+        unit: "UserAuthentication requests/s"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "InitiateAuth a second, refreshes included."
+      user_reads_per_s:
+        value: 120
+        unit: "UserRead requests/s"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "GetUser a second."
+      token_calls_per_s:
+        value: 120
+        unit: "UserToken requests/s"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "RevokeToken and sign-out a second."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call."
+        reasoning: "No published figure; taken as one managed API call in the region, as for Step Functions here."
+    limits:
+      password_min:
+        value: 8
+        unit: "characters"
+        source: https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Shortest password of the default policy."
+        reasoning: "The default policy of a new user pool asks for 8 characters; the page read gives quotas only."
+
+  secrets:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's AWS Secrets Manager in one region. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        account:
+          value: 1
+          unit: "account"
+          source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      reads_per_s:
+        value: 10000
+        unit: "GetSecretValue requests/s"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads of a secret a second; more are throttled."
+      writes_per_s:
+        value: 50
+        unit: "PutSecretValue requests/s"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "New versions and rotations a second."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call, which a server saves by keeping the value in memory."
+        reasoning: "No published figure; taken as one managed API call in the region, as for Step Functions here."
+    limits:
+      value_max_bytes:
+        value: 65536
+        unit: "bytes"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest secret value."
+      versions_max:
+        value: 100
+        unit: "versions"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Versions kept for one secret."
+
+  ml-model:
+    chosen_cloud: "azure"
+    unit:
+      definition: "One Azure OpenAI deployment of gpt-4o-mini, Global Standard, at the first quota tier. It has no unit the reader sizes; its limits are quotas."
+      size:
+        deployment:
+          value: 1
+          unit: "deployment"
+          source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      tokens_per_s:
+        value: 33333
+        unit: "tokens/s"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "2,000,000 tokens a minute, input and output together: the unit of work."
+      requests_per_s:
+        value: 333
+        unit: "requests/s"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "20,000 requests a minute."
+    latency:
+      first_token_ms:
+        value: 500
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "Time before the first token of an answer."
+        reasoning: "No published figure; a small hosted model commonly answers in about half a second."
+      ms_per_output_token:
+        value: 20
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of each token written."
+        reasoning: "No published figure; about 50 tokens a second for one request."
+      typical_ms:
+        value: 2500
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "A whole answer of about 100 tokens, for the engine."
+        reasoning: "first_token_ms plus 100 tokens of ms_per_output_token."
+    limits:
+      tokens_per_min:
+        value: 2000000
+        unit: "tokens/min"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "Quota of one deployment."
+      requests_per_min:
+        value: 20000
+        unit: "requests/min"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "Quota of one deployment."
+      chars_per_token:
+        value: 4
+        unit: "characters"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "How the judge counts tokens."
+        reasoning: "A common rule of thumb for English text."
+
+  monitoring:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Amazon CloudWatch metrics and logs in one region. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        account:
+          value: 1
+          unit: "account"
+          source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      metric_calls_per_s:
+        value: 500
+        unit: "PutMetricData requests/s"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Requests that send metrics a second."
+      log_calls_per_s:
+        value: 5000
+        unit: "PutLogEvents requests/s"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Requests that send log lines a second."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call."
+        reasoning: "No published figure; taken as one managed API call in the region, as for Step Functions here."
+    limits:
+      log_lines_kept:
+        value: 1000
+        unit: "lines"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Log lines the judge keeps for a test to read."
+        reasoning: "A judge rule that keeps a run bounded; the service keeps them by retention."
+
+  data-warehouse:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Amazon Redshift warehouse called through the Data API. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        warehouse:
+          value: 1
+          unit: "warehouse"
+          source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      queries_per_s:
+        value: 30
+        unit: "ExecuteStatement requests/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Queries started a second through the Data API."
+      loads_per_s:
+        value: 20
+        unit: "BatchExecuteStatement requests/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Batch loads a second through the Data API."
+    latency:
+      query_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of a small query, before what it reads."
+        reasoning: "No published figure; a warehouse query commonly takes about a second to plan and start."
+      load_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one batch load."
+        reasoning: "No published figure; taken as a small query."
+      scan_bytes_per_s:
+        value: 1000000000
+        unit: "bytes/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "How fast a query reads the columns it names."
+        reasoning: "No published figure; about 1 GB a second for a small warehouse."
+    limits:
+      row_max_mib:
+        value: 64
+        unit: "MiB"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest row a load takes."
+
+  data-pipeline:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Kinesis Processing Unit of Amazon Managed Service for Apache Flink: the unit a copy of the job runs on."
+      size:
+        kpu_vcpu:
+          value: 1
+          unit: "vCPU"
+          source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "What one unit gives."
+    throughput:
+      cpu_seconds_per_s:
+        value: 1
+        unit: "CPU seconds/s"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "One vCPU per unit."
+      per_record_cpu_ms:
+        value: 1
+        unit: "ms"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "CPU the job spends on one record, outside its calls."
+        reasoning: "No published figure; a small transform in Python takes about a millisecond."
+    latency:
+      replace_s:
+        value: 60
+        unit: "s"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time until a failed unit runs again from the last checkpoint."
+        reasoning: "No published figure; a job restart takes about a minute."
+    limits:
+      records_in_flight:
+        value: 500
+        unit: "records"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Records one copy takes at a time."
+        reasoning: "A judge rule, the default of a Kafka consumer poll."
+      kpu_max:
+        value: 64
+        unit: "units"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Default quota of one application."
+  coordination-service:
+    chosen_cloud: "self-run"
+    unit:
+      definition: "One etcd cluster of 3 or 5 members, run on servers of your own; no cloud sells it. Its rates are the three-member cluster of etcd's own benchmark."
+      size:
+        member_vcpu:
+          value: 8
+          unit: "vCPU per member of the measured cluster"
+          source: https://etcd.io/docs/v3.5/op-guide/performance/
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one member in the benchmark the rates come from."
+    throughput:
+      writes_per_s:
+        value: 44341
+        unit: "writes/s per cluster"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Every write goes through the leader and a majority, so more members add none."
+      reads_per_s:
+        value: 141578
+        unit: "linearizable reads/s per cluster"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads that see the latest write, which a lock or an election needs."
+    latency:
+      read_ms:
+        value: 0.7
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Average time of one read with one client."
+      write_ms:
+        value: 1.6
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: false
+        why: "Average time of one write with one client."
+      read_loaded_ms:
+        value: 5.5
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: true
+        why: "The slow end of a read, used as the 99th percentile."
+        reasoning: "The page gives averages only; the average at 1,000 clients is taken for the slow end."
+      write_loaded_ms:
+        value: 22
+        unit: "ms"
+        source: https://etcd.io/docs/v3.5/op-guide/performance/
+        read: "2026-12-23"
+        estimate: true
+        why: "The slow end of a write, used as the 99th percentile."
+        reasoning: "The page gives averages only; the average at 1,000 clients is taken for the slow end."
+      failover_s:
+        value: 1
+        unit: "s"
+        source: https://etcd.io/docs/v3.5/op-guide/failures/
+        read: "2026-12-23"
+        estimate: true
+        why: "No writes while a new leader is chosen after the old one dies."
+        reasoning: "The page says about an election timeout; the default is 1,000 ms (etcd.io/docs/v3.5/tuning)."
+    limits:
+      request_max_mib:
+        value: 1.5
+        unit: "MiB per request"
+        source: https://etcd.io/docs/v3.5/dev-guide/limit/
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest request by default."
+      storage_max_gib:
+        value: 2
+        unit: "GiB per cluster"
+        source: https://etcd.io/docs/v3.5/dev-guide/limit/
+        read: "2026-12-23"
+        estimate: false
+        why: "Default storage quota; writes are refused above it."

@@ -14,12 +14,13 @@ const FAULTS = Object.freeze(Object.fromEntries([
   require('./slow'),
   require('./zone_down'),
   require('./stand_in'),
+  require('./client'),
 ].map((f) => [f.id, f])))
 
 // The executor's steps with each fault step turned into the actions of this design (katta/testrun.py "actions").
 // Why `at` passed: a fault may depend on where in the test it happens (the engine's half will)
 function resolveFaults(python, parts) {
-  return python.map((step, at) => (step.fault ? { actions: FAULTS[step.fault].applyToWorld({ parts }, step.params || {}, at) } : step))
+  return python.map((step, at) => (step.fault ? { actions: FAULTS[step.fault].applyToWorld({ parts }, step.params || {}, at), ...(step.keep && { keep: true }) } : step))
 }
 
 module.exports = { FAULTS, resolveFaults }

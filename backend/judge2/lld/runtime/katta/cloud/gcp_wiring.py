@@ -24,7 +24,12 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "database": ("spanner", 0, "database_id", True),
             "serving_config_path": ("datastore", 2, "data_store", True),
             "data_store_path": ("datastore", 2, "data_store", True),
-            "branch_path": ("datastore", 2, "data_store", True)}
+            "branch_path": ("datastore", 2, "data_store", True),
+            "secret_path": ("secrets_manager", 1, "secret", True),
+            "secret_version_path": ("secrets_manager", 1, "secret", True),
+            "crypto_key_path": ("secrets_manager", 3, "crypto_key", True),
+            "crypto_key_version_path": ("secrets_manager", 3, "crypto_key", True),
+            "workflow_path": ("workflow", 2, "workflow", True), "execution_path": ("workflow", 2, "workflow", True)}
 # Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
 _BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
 # Why: what a file that uses Spanner imports; `.database(...)` is read only there
@@ -34,11 +39,12 @@ _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
 _URL_CALLS = frozenset(("from_string", "from_uri", "download_blob_to_file"))
 # Why: a full resource name in text is how copied code often names a topic or queue without the helper
-_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?/(topics|subscriptions|queues|"
-                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines)/([^/]+)")
+_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?(?:/keyRings/[^/]+)?/(topics|subscriptions|queues|"
+                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines|secrets|cryptoKeys|workflows)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
                 "channels": "topic", "messageBuses": "topic", "channelConnections": "topic", "dataStores": "datastore",
-                "engines": "datastore"}
+                "engines": "datastore", "secrets": "secrets_manager", "cryptoKeys": "secrets_manager",
+                "workflows": "workflow"}
 # Why the SDK's own word for a client that names no database
 _DEFAULT = "(default)"
 # Why a character no name holds: it marks the part of an f-string that is only known while running
@@ -157,6 +163,80 @@ def task_urls(tree, consts):
                 yield text.split(_UNKNOWN, 1)[0], value
 
 
+# ---- calls that name no part -------------------------------------------------------------------------------------------
+# method -> (what one of which must be imported, client). Why: these calls reach the account's only part of a kind
+ACCOUNT = {}
+KINDS = {}
+
+
+# Why: these are functions of a module, so the receiver must be that module (`send` is too common a word without it)
+_ON_MODULE = frozenset(("notify", "identity"))
+
+
+def _account(client, kind, imports, methods):
+    """One service's nameless calls. Why one maker: each service names the same four things."""
+    KINDS[client] = kind
+    for method in methods.split():
+        ACCOUNT[method] = (frozenset(imports.split()), client)
+
+
+# Why: the dataset in a table id or in SQL ("project.dataset.table"), which names the warehouse part
+_IN_SQL = re.compile(r"\b(?:from|join|into)\s+`?(?:[\w\x00-]+`?\.`?)?([\w-]+)`?\.`?\w+", re.I)
+_TABLE_ID = re.compile(r"^(?:[\w\x00-]+[.:])?([\w-]+)\.[\w\x00$-]+$")
+
+
+def _hint(node, client, consts):
+    """The name of what a nameless call reaches, when its text has it: a dataset, a model or an index."""
+    values = [*node.args, *(k.value for k in node.keywords)]
+    if client == "warehouse":
+        for text in (_text(v, consts) for v in values):
+            found = text and (_TABLE_ID.match(text) or _IN_SQL.search(text))
+            if found:
+                return _known(found[1])
+        return None
+    wanted = {"ml_model": ("model", "endpoint"), "vector": ("index", "index_endpoint")}.get(client, ())
+    named = [k.value for k in node.keywords if k.arg in wanted]
+    for value in values:
+        if isinstance(value, ast.Dict):
+            named += [v for k, v in zip(value.keys, value.values)
+                      if isinstance(k, ast.Constant) and k.value in wanted]
+    for text in (_text(v, consts) for v in named):
+        if text:
+            return _known(text.rsplit("/", 1)[-1])
+    return None
+
+
+def account_call(node, names, consts):
+    """[(client, method, the name its text has or None)] of a call that names nothing, for a file that imports its library. `names`: local name ->
+    what it imports."""
+    func = node.func
+    if not isinstance(func, ast.Attribute) or func.attr not in ACCOUNT:
+        return []
+    if isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
+        return []
+    imports, client = ACCOUNT[func.attr]
+    if client in _ON_MODULE:
+        on = func.value
+        module = names.get(on.id) if isinstance(on, ast.Name) else on.attr if isinstance(on, ast.Attribute) else None
+        return [(client, func.attr, None)] if module in imports else []
+    return [(client, func.attr, _hint(node, client, consts))] if imports & set(names.values()) else []
+
+
+_account("warehouse", "data-warehouse", "bigquery",
+         "query query_and_wait insert_rows_json insert_rows load_table_from_json list_rows")
+_account("notify", "notification", "messaging",
+         "send send_each send_each_for_multicast send_each_async send_each_for_multicast_async")
+_account("ml_model", "ml-model", "genai aiplatform_v1",
+         "generate_content send_message count_tokens predict")
+_account("monitoring", "monitoring", "logging monitoring_v3 trace_v1 trace_v2",
+         "logger log_text log_struct create_time_series list_time_series patch_traces batch_write_spans create_span")
+_account("vector", "vector-database", "aiplatform_v1",
+         "upsert_datapoints remove_datapoints find_neighbors read_index_datapoints")
+_account("identity", "identity", "auth",
+         "create_user get_user get_user_by_email get_user_by_phone_number update_user set_custom_user_claims "
+         "delete_user delete_users list_users get_users verify_id_token revoke_refresh_tokens")
+
+
 # ---- who holds a name -------------------------------------------------------------------------------------------------
 def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
@@ -178,8 +258,10 @@ def _databases(world, name):
 
 
 def _spanner(world, name):
-    """A Spanner database is a SQL part, found by its name, also written with hyphens."""
-    return [n for n, _ in world.parts_of_kind("sql-database") if name in (n, n.replace("_", "-"))]
+    """A Spanner database is a SQL part, or a graph part for Spanner Graph, found by its name, also written with
+    hyphens."""
+    every = [*world.parts_of_kind("sql-database"), *world.parts_of_kind("graph-database")]
+    return [n for n, _ in every if name in (n, n.replace("_", "-"))]
 
 
 def _datastore(world, name):
@@ -193,11 +275,15 @@ def _jobs(world, name):
 
 
 NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
-         "database": "database", "table": "table", "spanner": "database", "datastore": "data store"}
+         "database": "database", "table": "table", "spanner": "database", "datastore": "data store",
+         "secrets_manager": "secret", "workflow": "workflow"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
           "queue": _of("queue", "queues"), "job": _jobs, "database": _databases,
           "table": _of("wide-column-database", "tables"), "spanner": _spanner,
-          "datastore": _datastore}
+          "datastore": _datastore, "secrets_manager": _of("secrets", "_secrets"),
+          "workflow": lambda world, name: [n for n, _ in world.parts_of_kind("workflow")
+                                           if n in (name, name.replace("-", "_"))]}
 # Why: the generic client a wrong-provider message names; a scheduler has none
 GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
-           "database": "docs", "table": "cql", "spanner": "sql", "datastore": "search"}
+           "database": "docs", "table": "cql", "spanner": "sql", "datastore": "search",
+           "secrets_manager": "secrets_manager", "workflow": "workflow"}

@@ -45,8 +45,20 @@ const GENERIC = {
   scheduler: () => 'schedules:\n  nightly:\n    cron: "0 3 * * *"\n    target: sink\n    payload: {job: nightly}\n',
   'wide-column-database': (n) => `CREATE TABLE ${n} (row_key text PRIMARY KEY, cf text);\n`,
   'sql-database': () => 'CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT);\n',
+  secrets: () => 'secrets:\n  db_password: sample-password\n',
+  'realtime-gateway': () => '',
+  'file-storage': () => '',
+  workflow: () => 'StartAt: Start\nStates:\n  Start: {Type: Pass, End: true}\n',
+  identity: () => '',
+  'ml-model': () => '',
+  monitoring: () => '',
+  notification: () => '',
+  'vector-database': () => 'collections:\n  articles: {dimension: 3, metric: cosine}\n',
+  'time-series-database': () => 'buckets:\n  metrics: {retention: 30d}\n',
+  'data-warehouse': () => 'CREATE TABLE events (name text);',
+  'graph-database': () => '',
 }
-const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }) }
+const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }), secrets: K.secretsPart, 'realtime-gateway': K.realtimePart, 'file-storage': K.filesPart, workflow: K.workflowPart, identity: K.identityPart, 'ml-model': K.mlPart, monitoring: K.monitoringPart, notification: K.notificationPart, 'vector-database': K.vectorPart, 'time-series-database': K.timeseriesPart, 'data-warehouse': K.warehousePart, 'graph-database': K.graphPart }
 const fixture = (component) => {
   const block = blockOf(component)
   const notes = graph(component)
@@ -71,6 +83,9 @@ async function inWorld(component, body, actions = [], head = null) {
   return traces[0]
 }
 
+// Why: a Kusto query names a table, and only a write makes one, so these rows run against a database that has been written to
+const SEED = { 'azure.data-explorer': ['from katta import timeseries, Point', 'timeseries("store_one").write("metrics", Point("cpu").tag("host", "a").field("value", 1))'] }
+
 // Why: a row under a component the catalog does not have would never be used
 test('every row with a library is a component of the catalog, under the block its kind has', () => {
   assert.ok(SERVICES.length >= 8)
@@ -89,7 +104,7 @@ for (const component of SERVICES) {
     assert.equal(note[2].trim(), start.line)
     for (const word of start.names) assert.ok(note[1].includes(word), word)
     for (const line of rows) assert.ok(note.join('\n').includes(line), line)
-    const trace = await inWorld(component, rows)
+    const trace = await inWorld(component, [...(SEED[component] || []), ...rows])
     assert.equal(trace.error, null, trace.error?.message)
     // Why a part call each: a row that never reaches the part would prove nothing
     assert.ok(trace.hops.filter((h) => h.part === NAME).length >= rows.length)
@@ -107,7 +122,8 @@ for (const component of SERVICES) {
 
   for (const [word, action, names] of [['down', { part: NAME, action: 'kill' }, row.down], ['too slow', { part: NAME, action: 'slow', args: { extra_ms: 200000 } }, row.slow]].filter((f) => f[2])) {
     test(`${component}: when it is ${word}, each call raises an error the note names`, async () => {
-      const body = rows.flatMap((line, i) => ['try:', `    ${line}`, `    r${i} = "no error"`, `except (${names.join(', ')}) as e:`, `    r${i} = type(e).__name__`])
+      // Why the raise after a report: the SDK's send_each calls put a failure into each message's response instead of raising
+      const body = rows.flatMap((line, i) => ['try:', `    ${line}`, ...(line.startsWith('report = ') ? ['    if report.failure_count: raise report.responses[0].exception'] : []), `    r${i} = "no error"`, `except (${names.join(', ')}) as e:`, `    r${i} = type(e).__name__`])
       const trace = await inWorld(component, [...body, `return [${rows.map((_, i) => `r${i}`).join(', ')}]`], [action])
       assert.equal(trace.error, null, trace.error?.message)
       assert.equal(trace.response.filter((r) => r === 'no error').length, 0, JSON.stringify(trace.response))
@@ -119,7 +135,7 @@ for (const component of SERVICES) {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
     const key = component.startsWith('azure.') ? '{"PartitionKey": "a", "RowKey": "1"}' : '{"id": "a"}'
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")' }[blockOf(component)]
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")', secrets: component.startsWith('azure.') ? 'get_secret_value(SecretId="db-password")' : 'get_secret_value(SecretId="db_password")', workflow: 'start_execution()', identity: 'sign_up("asha", "sample-password")', 'realtime-gateway': 'send_to_all("x")', 'file-storage': 'listdir()', 'ml-model': 'generate("hi")', monitoring: 'gauge("g", 1)', notification: 'send_sms("+14155550100", "x")', 'vector-database': 'Index("articles").describe_index_stats()', 'time-series-database': 'write("metrics", {"measurement": "cpu", "fields": {"value": 1}})', 'data-warehouse': 'query("SELECT 1 AS n")', 'graph-database': 'session().run("MATCH (n) RETURN count(n)")' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })
@@ -334,5 +350,16 @@ test('cloud/complete.js is current with the operation lists and the sandbox name
   for (const [maker, made] of Object.entries(azure.makes)) {
     const [cls, method] = maker.split('.')
     assert.ok(azure.methods[cls].split(' ').includes(method) && azure.methods[made], maker)
+  }
+})
+
+// Why: a service with no client in a handler's code must say so where the reader looks, in one line
+test('a service with no client in handler code says why in its file\'s note', () => {
+  const { NO_CLIENT } = require('../judge2/lld/cloud/starter')
+  for (const [component, line] of Object.entries(NO_CLIENT)) {
+    const notes = drawingNotes({ parts: [{ stem: 'thing', block: blockOf(component), component, name: 'thing' }], arrows: [], endpoints: [] })
+    // a data pipeline's file is code, whose note is about what feeds it
+    assert.ok(notes.of('thing').lines.includes(line), component)
+    assert.ok(!CLOUDS[component], component)
   }
 })

@@ -253,3 +253,119 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-23"
+    note: "Not priced: Google Cloud has no managed email or SMS service, so another provider would bill those. Push is Firebase Cloud Messaging, which https://firebase.google.com/pricing lists as no-cost."
+    lines: []
+
+  workflow:
+    canvas_kind: workflow
+    service: Workflows
+    source: https://cloud.google.com/workflows/pricing
+    read_on: "2026-12-23"
+    note: "Internal steps $0.01 per 1,000 after the free 5,000 a month (not taken off); external steps $0.025 per 1,000. A run is counted as one internal step, so this is the least it costs."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 internal steps (one for each run started)", usd: 0.01 }
+      - { id: more_steps, bill: not_counted, unit: "1,000 external steps", usd: 0.025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: null
+    source: https://cloud.google.com/spanner/pricing
+    read_on: "2026-12-23"
+    note: "Spanner Graph is billed by Spanner compute capacity, not by a primary and replicas of 2 vCPU, so it is not priced."
+    lines: []
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-23"
+    note: "Google Cloud sells no managed time-series database, so it is not priced."
+    lines: []
+
+  vector_database:
+    canvas_kind: vector-database
+    service: Vector Search
+    source: https://cloud.google.com/products/gemini-enterprise-agent-platform/pricing
+    read_on: "2026-12-23"
+    note: "One e2-standard-2 index node for each node on the canvas, Iowa."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.0938084 }
+      - { id: data, bill: not_counted, unit: "GiB of index built or updated", usd: null, why: "charged by the bytes processed, which the drawing does not say" }
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Filestore
+    source: https://cloud.google.com/filestore/pricing
+    read_on: "2026-12-23"
+    note: "Basic HDD, Iowa: $0.000219178 a GiB-hour times 730. The instance fee below 1 TiB and the 1 TiB minimum size are not counted."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month", usd: 0.16 }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Compute Engine)
+    source: https://cloud.google.com/products/compute/pricing/general-purpose
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one n2-standard-2, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.097118 }
+
+  identity:
+    canvas_kind: identity
+    service: null
+    source: https://cloud.google.com/identity-platform/pricing
+    read_on: "2026-12-24"
+    note: "Priced per monthly active user, which the problem does not give, so it is not priced."
+    lines: []
+
+  secrets:
+    canvas_kind: secrets
+    service: Secret Manager
+    source: https://cloud.google.com/secret-manager/pricing
+    read_on: "2026-12-24"
+    note: "$0.03 per 10,000 access operations and about $0.06 a month for each active secret version."
+    lines:
+      - { id: calls, bill: ops, ops: [read], per_ops: 10000, unit: "10,000 access operations", usd: 0.03 }
+      - { id: stored, bill: not_counted, unit: "active secret version per month", usd: 0.06, why: "the drawing does not say how many secrets are kept" }
+
+  ml_model:
+    canvas_kind: ml-model
+    service: null
+    source: https://cloud.google.com/vertex-ai/generative-ai/pricing
+    read_on: "2026-12-24"
+    note: "Priced per token of the chosen model, so it is not priced."
+    lines: []
+
+  monitoring:
+    canvas_kind: monitoring
+    service: null
+    source: https://cloud.google.com/stackdriver/pricing
+    read_on: "2026-12-24"
+    note: "Priced by the data taken in, which the problem does not give, so it is not priced."
+    lines: []
+
+  data_warehouse:
+    canvas_kind: data-warehouse
+    service: BigQuery (on demand)
+    source: https://cloud.google.com/bigquery/pricing
+    read_on: "2026-12-24"
+    note: "$6.25 per TiB a query reads and about $0.023 per GiB of active storage a month."
+    lines:
+      - { id: scanned, bill: not_counted, unit: "TiB read by queries", usd: 6.25, why: "the problem does not give how much data a query reads" }
+      - { id: stored, bill: not_counted, unit: "GiB stored per month", usd: 0.023, why: "the history a warehouse keeps is not given" }
+
+  data_pipeline:
+    canvas_kind: data-pipeline
+    service: Dataflow (streaming)
+    source: https://cloud.google.com/dataflow/pricing
+    read_on: "2026-12-24"
+    note: "us-central1: $0.069 per vCPU-hour and $0.003557 per GiB-hour of memory; one copy is one vCPU."
+    lines:
+      - { id: vcpu, bill: unit_hour, unit: "vCPU-hour", usd: 0.069 }
+      - { id: memory, bill: not_counted, unit: "GiB-hour of memory", usd: 0.003557, why: "the memory of a copy's worker is not in the drawing" }

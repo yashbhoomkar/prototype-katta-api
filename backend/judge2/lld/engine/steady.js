@@ -13,6 +13,11 @@ const poolKey = (part, pool) => `${part} ${pool}`
 
 // Units of a part that serve `pool` now, and the share of its requests that reach nothing that can serve them.
 function serving(part, state, pool) {
+  // Why apart: a quorum answers all or nothing (a majority and a leader), and its rate is one cluster's whatever its members
+  if (part.model.quorum) {
+    const up = state.groups[0].primary && state.groups[0].units > part.perGroup / 2
+    return { units: up ? 1 : 0, failed: up ? 0 : 1 }
+  }
   let units = 0
   let failed = 0
   for (const group of state.groups) {

@@ -29,10 +29,17 @@ const completeText = () => {
     const makes = { ...MAKES[module] }
     for (const [service, { operations }] of Object.entries(services)) {
       for (const { name, use } of operations) {
-        const [cls, method] = name.split('.')
+        // Why the last dot: firebase-admin's operations are functions of a module (firebase_admin.messaging.send)
+        const dot = name.lastIndexOf('.')
+        const [cls, method] = [name.slice(0, dot), name.slice(dot + 1)]
         if (use !== 'run-time' || !method) continue
         if (provider !== 'gcp') {
           if (known.has(cls)) (methods[cls] ||= new Set()).add(method)
+          continue
+        }
+        if (cls.startsWith('firebase_admin.')) {
+          const module = cls.slice('firebase_admin.'.length)
+          if (known.has(module) || module === 'auth') (methods[module === 'auth' ? 'firebase_admin.auth' : module] ||= new Set()).add(method)
           continue
         }
         // Why module.Class: two Google modules each have a Client; the module itself is a type whose "methods" are its classes

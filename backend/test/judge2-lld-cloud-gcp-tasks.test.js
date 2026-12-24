@@ -65,7 +65,7 @@ def handle():
 
 const CALLS = {
   'CloudTasksClient.create_task': 'made = client.create_task(parent=parent, task=task("a")); assert made.name.startswith(parent + "/tasks/") and made.schedule_time.year == 2026 and made.http_request.body == b""',
-  'CloudTasksClient.get_task': 'got = client.get_task(name=made.name, response_view=tasks_v2.Task.View.FULL); assert got.http_request.body == b"a" and got.http_request.url == "https://sink/run"',
+  'CloudTasksClient.get_task': 'got = client.get_task(request={"name": made.name, "response_view": tasks_v2.Task.View.FULL}); assert got.http_request.body == b"a" and got.http_request.url == "https://sink/run"',
   'CloudTasksClient.batch_create_tasks': 'batch = client.batch_create_tasks(parent=parent, requests=[{"task": task("b")}, {"task": task("c", name=client.task_path("p", "us-central1", "emails", "c"))}]).result(); assert len(batch.tasks) == 2',
   'CloudTasksClient.list_tasks': 'assert len(list(client.list_tasks(parent=parent))) == 3 and len(client.list_tasks(request={"parent": parent, "page_size": 2}).tasks) == 2',
   'CloudTasksClient.delete_task': 'client.delete_task(name=made.name); refused(exceptions.NotFound, lambda: client.get_task(name=made.name))',
@@ -190,4 +190,18 @@ def handle():
     parts: parts(), extraFiles: { 'sink.py': SINK },
   })
   assert.strictEqual(gone.trace.response, 'gone', JSON.stringify(gone.trace.error))
+})
+
+// Why: the real method has no such keyword, so code that passes it fails in the cloud and must fail here
+test('a field the real method takes only inside request= raises TypeError as a keyword', async () => {
+  const { response } = await run(`${PRELUDE}    out = []
+    for call in (lambda: client.run_task(name="x", response_view=1), lambda: client.list_tasks(parent=parent, page_size=1),
+                 lambda: client.batch_create_tasks(parent=parent, requests=[], request_id="r")):
+        try:
+            call()
+        except TypeError as e:
+            out.append("unexpected keyword argument" in str(e))
+    return out
+`)
+  assert.deepStrictEqual(response, [true, true, true])
 })

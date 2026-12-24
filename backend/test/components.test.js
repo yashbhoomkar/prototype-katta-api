@@ -48,17 +48,17 @@ const withComponent = (patch, index = 0) => {
   return obj
 }
 
-// Intent: the shipped file has exactly what the contract promises: 34 generic blocks, 7 categories, 3 providers
-test('the real components file loads: 34 blocks, 7 categories, 3 providers', () => {
+// Intent: the shipped file has exactly what the contract promises: 35 generic blocks, 7 categories, 3 providers
+test('the real components file loads: 35 blocks, 7 categories, 3 providers', () => {
   assert.strictEqual(real.categories.length, 7)
   assert.deepStrictEqual(real.providers.map((p) => p.id), ['aws', 'gcp', 'azure'])
   assert.deepStrictEqual(real.providers.map((p) => p.title), ['AWS', 'Google Cloud', 'Microsoft Azure'])
   const blocks = real.components.filter((c) => c.provider === null)
-  assert.strictEqual(blocks.length, 34)
+  assert.strictEqual(blocks.length, 35)
   assert.strictEqual(componentStore.lookup.size, real.components.length)
   // per category, as listed in the brief, so a dropped block is noticed
   const perCategory = Object.fromEntries(real.categories.map((c) => [c.id, blocks.filter((b) => b.category === c.id).length]))
-  assert.deepStrictEqual(perCategory, { edge: 7, compute: 5, data: 13, messaging: 5, security: 2, operations: 1, ai: 1 })
+  assert.deepStrictEqual(perCategory, { edge: 7, compute: 5, data: 14, messaging: 5, security: 2, operations: 1, ai: 1 })
 })
 
 // Intent: the sidebar's default view is made of these, so every block must be searchable and explained
@@ -211,7 +211,7 @@ test('a missing file or invalid JSON stops the load', () => {
 // ---- how each component works (API-DESIGN 3.3.3): role, props, model ----
 
 // Intent: every generic block says how traffic moves through it, with one of the nine roles, and the roles are the contract's
-test('the real file gives all 34 blocks a role, settings and a model, and the services none', () => {
+test('the real file gives all 35 blocks a role, settings and a model, and the services none', () => {
   assert.deepStrictEqual(ROLES, ['source', 'proxy', 'edge-cache', 'compute', 'cache', 'store', 'queue', 'fanout', 'sink'])
   const blocks = real.components.filter((c) => c.provider === null)
   const byRole = {}
@@ -230,7 +230,7 @@ test('the real file gives all 34 blocks a role, settings and a model, and the se
     'edge-cache': ['cdn'],
     compute: ['server', 'function', 'worker', 'workflow', 'realtime-gateway', 'ml-model'],
     cache: ['cache'],
-    store: ['sql-database', 'key-value-store', 'document-database', 'wide-column-database', 'graph-database', 'time-series-database', 'search-engine', 'vector-database', 'object-storage', 'file-storage', 'data-warehouse'],
+    store: ['sql-database', 'key-value-store', 'document-database', 'wide-column-database', 'graph-database', 'time-series-database', 'search-engine', 'vector-database', 'object-storage', 'file-storage', 'data-warehouse', 'coordination-service'],
     queue: ['queue'],
     fanout: ['event-stream', 'pubsub', 'data-pipeline'],
     sink: ['external-service', 'notification', 'identity', 'secrets', 'monitoring'],

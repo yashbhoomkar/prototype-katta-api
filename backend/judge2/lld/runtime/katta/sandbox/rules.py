@@ -131,6 +131,31 @@ PUBLIC_HELPERS = PUBLIC_HELPERS | {"httpx"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"http", "httpx"}
 BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta import http, httpx` instead"
 
+# L16b: the clients of the managed services
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"realtime", "notify", "workflow"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"realtime", "notify", "workflow"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"vector"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"vector"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"timeseries"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"Point"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"timeseries", "Point"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"graph"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"graph"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"files"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"files"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"identity"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"identity"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"secrets_manager"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"secrets_manager"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"ml_model"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"ml_model"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"monitoring"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"monitoring"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"warehouse"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"warehouse"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"coordination"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"coordination"}
+
 # Why appended (L6): the FastAPI subset a server file imports (24-FORMATS.md 14.1, 14.2): `from katta import APIRouter,
 # BaseModel, Field, HTTPException, Request, Response, JSONResponse, RedirectResponse`. They are classes, bound per world
 # like the clients (World._FRONT_NAMES), so this list and the facade cannot drift apart. main.py's own `app` and
@@ -178,6 +203,22 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "RequestEntityTooLargeError VectorizedQuery VectorizableTextQuery IndexingResult AutocompleteItem SuggestResult "
     "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
     "SearchItemPaged "
+    "SecretClient KeyClient CryptographyClient CertificateClient SecretProperties KeyVaultSecret KeyProperties "
+    "KeyVaultKey EncryptionAlgorithm KeyWrapAlgorithm SignatureAlgorithm EncryptResult DecryptResult WrapResult "
+    "UnwrapResult SignResult VerifyResult "
+    "OpenAI AzureOpenAI ChatCompletionsClient EmbeddingsClient ImageEmbeddingsClient AIProjectClient "
+    "SystemMessage UserMessage AssistantMessage DeveloperMessage OpenAIError APIError APIConnectionError "
+    "APITimeoutError APIStatusError BadRequestError NotFoundError RateLimitError "
+    "WebPubSubServiceClient WebPubSubGroupMember "
+    "EmailClient SmsClient SmsSendResult ChatClient ChatThreadClient CommunicationIdentityClient "
+    "LogsIngestionClient LogsQueryClient LogsQueryStatus LogsTableRow LogsTable LogsQueryResult LogsQueryError "
+    "LogsBatchQuery "
+    "KustoConnectionStringBuilder KustoClient KustoStreamingIngestClient QueuedIngestClient KustoServiceError "
+    "KustoResultColumn KustoResultRow KustoResultTable KustoResponseDataSet "
+    "pyodbc "
+    "ShareServiceClient ShareClient ShareDirectoryClient ShareFileClient ShareLeaseClient ShareProperties "
+    "FileProperties DirectoryProperties StorageStreamDownloader "
+    "LogicManagementClient WorkflowRun WorkflowRunAction "
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((
@@ -186,6 +227,7 @@ CLOUD_MODULES["katta.gcp"] = frozenset((
     "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
     "bigtable data row_filters row_set column_family read_modify_write_rules "
     "spanner spanner_v1 param_types batch_v1 discoveryengine_v1 "
+    "secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging executions_v1 workflows_v1 genai aiplatform_v1 logging monitoring_v3 trace_v1 trace_v2 "
 ).split())
 # Why both: the Spanner docs write `from google.cloud import spanner` and `from google.cloud.spanner_v1 import ...`
 _SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObject FixedSizePool BurstyPool "
@@ -193,7 +235,23 @@ _SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObjec
 _PARAM_TYPES = ("STRING BYTES BOOL INT64 FLOAT64 FLOAT32 DATE TIMESTAMP NUMERIC JSON UUID PG_NUMERIC PG_JSONB PG_OID "
                 "INTERVAL Array Struct StructField")
 # Why modules of their own: the Firestore docs import these names from the SDK's modules of the same names
-for _module, _names in (("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
+_SECRET_NAMES = "SecretManagerServiceClient SecretPayload Secret SecretVersion AccessSecretVersionResponse"
+_KMS_NAMES = ("KeyManagementServiceClient EncryptResponse DecryptResponse RawEncryptResponse RawDecryptResponse "
+              "MacSignResponse MacVerifyResponse AsymmetricSignResponse GenerateRandomBytesResponse Digest")
+_BIGQUERY_NAMES = ("Client ScalarQueryParameter ArrayQueryParameter QueryJobConfig LoadJobConfig SchemaField "
+                   "DatasetReference TableReference Table WriteDisposition Row QueryJob LoadJob")
+for _module, _names in (("firebase_admin", "initialize_app get_app delete_app App credentials exceptions messaging auth"),
+                        ("executions_v1", "ExecutionsClient Execution"), ("workflows_v1", "WorkflowsClient"),
+                        ("genai", "Client types errors"), ("aiplatform_v1", "PredictionServiceClient IndexServiceClient MatchServiceClient "
+                                          "IndexEndpointServiceClient IndexDatapoint FindNeighborsRequest "
+                                          "ReadIndexDatapointsRequest UpsertDatapointsRequest RemoveDatapointsRequest"),
+                        ("logging", "Client Logger DESCENDING ASCENDING"),
+                        ("monitoring_v3", "MetricServiceClient QueryServiceClient AlertPolicyServiceClient "
+                                          "NotificationChannelServiceClient SnoozeServiceClient UptimeCheckServiceClient "
+                                          "TimeSeries Point TimeInterval TypedValue Aggregation ListTimeSeriesRequest"),
+                        ("trace_v1", "TraceServiceClient Trace TraceSpan Traces"), ("trace_v2", "TraceServiceClient Span"),
+                        ("bigquery", _BIGQUERY_NAMES), ("kms", _KMS_NAMES), ("kms_v1", _KMS_NAMES), ("secretmanager", _SECRET_NAMES), ("secretmanager_v1", _SECRET_NAMES),
+                        ("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
                         ("batch_v1", "BatchServiceClient Job TaskGroup TaskSpec ComputeResource Environment Volume NFS GCS "
                                      "ServiceAccount JobNotification Task LifecyclePolicy StatusEvent CreateJobRequest "
                                      "GetJobRequest DeleteJobRequest CancelJobRequest ListJobsRequest ListTasksRequest "
@@ -236,7 +294,8 @@ CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
 BLOCKED_MODULES["google"] = ("is the real Google SDK; write `from katta.gcp import ...` instead (the same module "
                              "names, and no credentials)")
 # Why: what a Cloud Run functions file imports beside the SDKs
-for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask")):
+for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask"),
+                        ("firebase_admin", "firebase_admin")):
     BLOCKED_MODULES[_module] = f"is the real library; write `from katta.gcp import {_words}` instead"
 BLOCKED_MODULES["cloudevents"] = "is the real library; write `from katta.gcp import CloudEvent` instead"
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs

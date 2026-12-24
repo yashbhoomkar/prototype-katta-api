@@ -147,18 +147,15 @@ class PublisherClient:
         return PublishResponse()
 
     # Why: the channel call of the samples
-    def publish_events(self, request=None, *, channel=None, events=None, text_events=None, retry=None, timeout=None,
+    def publish_events(self, request=None, *, retry=None, timeout=None,
                        metadata=()):
-        asked = common.request(request, "channel events text_events", channel=channel, events=events,
-                               text_events=text_events)
+        asked = common.request(request, "channel events text_events")
         self._publish(asked.get("channel"), "channels", _events(asked))
         return PublishEventsResponse()
 
     # Why: what a third-party provider publishes with
-    def publish_channel_connection_events(self, request=None, *, channel_connection=None, events=None,
-                                          text_events=None, retry=None, timeout=None, metadata=()):
-        asked = common.request(request, "channel_connection events text_events",
-                               channel_connection=channel_connection, events=events, text_events=text_events)
+    def publish_channel_connection_events(self, request=None, *, retry=None, timeout=None, metadata=()):
+        asked = common.request(request, "channel_connection events text_events")
         self._publish(asked.get("channel_connection"), "channelConnections", _events(asked))
         return PublishChannelConnectionEventsResponse()
 
