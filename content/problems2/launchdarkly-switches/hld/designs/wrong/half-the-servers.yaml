@@ -1,7 +1,7 @@
 # A design with one flaw. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: wrong
-why: "Fewer than half of the servers that fit. Otherwise as correct/kv-cache-three-zones: Key-value table with 110 partitions, a cache of 10 nodes, 496 servers in each of 3 zones."
+why: "Fewer than half of the servers that fit. Otherwise as correct/kv-cache-three-zones: Key-value table with 110 partitions, a cache of 10 nodes, 373 servers in each of 3 zones."
 # Why: the other half of each test's `catches`.
 must_fail: [H-S-lds-02, H-S-lds-03, H-S-lds-04]
 # Why zone null: a managed part whose copies the provider spreads over all zones.
@@ -19,13 +19,13 @@ parts:
     name: Load balancer
     zone: null
     sizes:
-      nodes: 61
+      nodes: 46
   - id: api_a
     kind: server
     name: Servers (zone a)
     zone: zone-a
     sizes:
-      copies: 496
+      copies: 373
     serves:
       - PUT /switches/{name}
       - GET /switches/{name}/people/{person_id}
@@ -34,7 +34,7 @@ parts:
     name: Servers (zone b)
     zone: zone-b
     sizes:
-      copies: 496
+      copies: 373
     serves:
       - PUT /switches/{name}
       - GET /switches/{name}/people/{person_id}
@@ -43,7 +43,7 @@ parts:
     name: Servers (zone c)
     zone: zone-c
     sizes:
-      copies: 496
+      copies: 373
     serves:
       - PUT /switches/{name}
       - GET /switches/{name}/people/{person_id}

@@ -120,7 +120,7 @@ endpoints:
 
 # Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
 traffic:
-  peak_rps: 200000
+  peak_rps: 150000
   note: A sale. Almost every request asks about one person.
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
@@ -146,9 +146,9 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 6616
+  copies: 4962
   replicas: 5
-  nodes: 122
+  nodes: 92
   shards: 220
   parts: 30
 

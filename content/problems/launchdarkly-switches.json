@@ -59,7 +59,7 @@
           "items": [
             {
               "label": "Peak traffic",
-              "value": "200,000 requests a second",
+              "value": "150,000 requests a second",
               "note": "A sale. Almost every request asks about one person."
             },
             {
