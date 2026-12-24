@@ -1,5 +1,5 @@
 # payout_server.py -- the server's handlers. Copies are set on the canvas.
-# Sample (correct): a key-value table; one item for each host and day, sealed by a worker after the close.
+# Sample (correct): key-value; one item for each entry, decided once; a worker saves each payout after the close.
 import re
 from datetime import date
 
@@ -9,6 +9,7 @@ from katta import BotoCoreError, ClientError
 router = APIRouter()
 items = kv("host_days")
 days = kv("closed_days")
+payouts = kv("payouts")
 lists = kv("day_hosts")
 jobs = queue("payout_jobs")
 STORE_ERRORS = (ClientError, BotoCoreError)
@@ -36,44 +37,48 @@ def real_day(text):
         return False
 
 
-def read(host_id, day):
-    """The item, or an empty one with version 0. Why the newest data: a sealed item takes nothing more."""
-    item = items.get_item(Key={"host_id": host_id, "day": day}, ConsistentRead=True).get("Item")
-    return item or {"host_id": host_id, "day": day, "version": 0, "entries": {}}
-
-
-def write(item):
-    """True if saved. Why the condition: an entry or the worker may have changed the item since the read."""
-    new = {**item, "version": item["version"] + 1}
+def refused(write):
+    """False if the write was done, True if its condition refused it. Why only that code."""
     try:
-        if item["version"] == 0:
-            items.put_item(Item=new, ConditionExpression="attribute_not_exists(host_id)")
-        else:
-            items.put_item(Item=new, ConditionExpression="version = :v", ExpressionAttributeValues={":v": item["version"]})
-        return True
+        write()
+        return False
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-        return False
+        return True
+
+
+def closed(day):
+    """Why the newest data: an entry that comes after a close must see it."""
+    return "Item" in days.get_item(Key={"day": day}, ConsistentRead=True)
+
+
+def decide(key, state):
+    """The state the entry has for good. Why only from "new": the first decision stands, mine or the worker's."""
+    if refused(lambda: items.update_item(Key=key, UpdateExpression="SET #s = :s", ConditionExpression="#s = :new",
+                                         ExpressionAttributeNames={"#s": "state"},
+                                         ExpressionAttributeValues={":s": state, ":new": "new"})):
+        return items.get_item(Key=key, ConsistentRead=True)["Item"]["state"]
+    return state
 
 
 def count(host_id, body):
-    """False if the day is closed. Why listed before the check: the worker then finds every host that can still write."""
-    item = read(host_id, body.day)
-    if body.entry_key in item["entries"]:
-        return True
-    part = sum(host_id.encode()) % PARTS
-    lists.put_item(Item={"list": f"{body.day}#{part}", "host_id": host_id})
-    if "Item" in days.get_item(Key={"day": body.day}, ConsistentRead=True):
-        return False
-    while True:
-        if item.get("sealed"):
+    """False if the day is closed. Why one item for each entry: no item grows with a busy host's day."""
+    key = {"host_id": host_id, "sk": f"{body.day}#{body.entry_key}"}
+    item = items.get_item(Key=key, ConsistentRead=True).get("Item")
+    if item and item["state"] != "new":
+        return item["state"] == "in"
+    if not item:
+        if closed(body.day):
             return False
-        if write({**item, "entries": {**item["entries"], body.entry_key: body.cents}}):
-            return True
-        item = read(host_id, body.day)
-        if body.entry_key in item["entries"]:
-            return True
+        part = sum(host_id.encode()) % PARTS
+        # Why listed before the item: the worker then finds every host that has an entry to decide.
+        lists.put_item(Item={"list": f"{body.day}#{part}", "host_id": host_id})
+        # Why a refusal is fine: the same entry sent at the same moment made the item.
+        refused(lambda: items.put_item(Item={**key, "cents": body.cents, "state": "new"},
+                                       ConditionExpression="attribute_not_exists(host_id)"))
+    # Why the day is read again after the item is saved: if it is still open, the worker comes later and sees the item.
+    return decide(key, "out" if closed(body.day) else "in") == "in"
 
 
 def close(day):
@@ -84,11 +89,9 @@ def close(day):
 
 
 def payout(host_id, day):
-    """The cents, or None. Why only a sealed item counts: its entries cannot change any more."""
-    item = read(host_id, day)
-    if not item.get("sealed") or not item["entries"]:
-        return None
-    return int(sum(item["entries"].values()))
+    """The cents, or None. Why from the saved payout: the worker writes it once, so it never changes."""
+    item = payouts.get_item(Key={"host_id": host_id, "day": day}, ConsistentRead=True).get("Item")
+    return int(item["cents"]) if item else None
 
 
 @router.post("/hosts/{host_id}/entries", status_code=201)

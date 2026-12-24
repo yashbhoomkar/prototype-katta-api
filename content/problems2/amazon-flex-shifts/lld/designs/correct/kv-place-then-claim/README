@@ -1,1 +1,0 @@
-Correct: a place is first taken in the shift's item, then the driver's item is written; an overlap gives the place back.

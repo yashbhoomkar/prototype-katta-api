@@ -1,2 +1,2 @@
 Wrong: Reads the driver's shifts first and writes later.
-Otherwise as correct/kv-place-then-claim.
+Otherwise as correct/kv-claim-then-place.

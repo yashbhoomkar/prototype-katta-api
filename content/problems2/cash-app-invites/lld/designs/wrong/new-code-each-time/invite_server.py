@@ -3,7 +3,7 @@
 import uuid
 
 from katta import APIRouter, BaseModel, HTTPException, sql
-from katta import OperationalError
+from katta import IntegrityError, OperationalError
 
 router = APIRouter()
 # Why these: the reward and the limit the problem sets.
@@ -31,6 +31,10 @@ def new_code():
     return uuid.uuid4().hex[:10]
 
 
+# Why 5: 40 bits clash rarely among 30 million codes; five clashes in a row mean something else is wrong.
+CODE_TRIES = 5
+
+
 def make_row(person_id):
     """Why: a lock and an update need a row, and a new person has none."""
     db.execute("INSERT INTO people (person_id, friends, cents) VALUES (%s, 0, 0) ON CONFLICT (person_id) DO NOTHING",
@@ -39,14 +43,19 @@ def make_row(person_id):
 
 @router.post("/people/{person_id}/code", status_code=201)
 def get_code(person_id: str):
-    """Why COALESCE: the first code stays, also when two requests come at once."""
-    try:
-        code = db.execute("INSERT INTO people (person_id, code, friends, cents) VALUES (%s, %s, 0, 0) "
-                          "ON CONFLICT (person_id) DO UPDATE SET code = EXCLUDED.code RETURNING code",
-                          (person_id, new_code())).fetchone()[0]
-    except OperationalError:
-        fail(503, "unavailable")
-    return {"code": code}
+    """Why one statement: the first code of a person stays; the unique index refuses a code somebody else has."""
+    for _ in range(CODE_TRIES):
+        try:
+            code = db.execute("INSERT INTO people (person_id, code, friends, cents) VALUES (%s, %s, 0, 0) "
+                              "ON CONFLICT (person_id) DO UPDATE SET code = EXCLUDED.code RETURNING code",
+                              (person_id, new_code())).fetchone()[0]
+        except IntegrityError:
+            continue
+        except OperationalError:
+            fail(503, "unavailable")
+        return {"code": code}
+    fail(503, "unavailable")
+
 
 
 def record_join(owner, friend):

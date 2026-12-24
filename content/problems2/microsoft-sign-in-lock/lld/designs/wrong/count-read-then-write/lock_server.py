@@ -3,6 +3,7 @@
 import math
 import re
 import time
+import uuid
 
 from katta import APIRouter, BaseModel, HTTPException, kv
 from katta import BotoCoreError, ClientError
@@ -74,42 +75,76 @@ def change(key, edit, item=None):
     fail(503, "unavailable")
 
 
+def know(account):
+    """Why a try that counts nowhere still saves a new account: help can only open accounts that are known."""
+    change(account["id"], lambda item: item["version"] == 0, dict(account))
+
+
 def handle(body, now):
-    """Why both are read first: a try during a lock must count nowhere."""
+    """Why the address is counted first: of two tries at once when it stands at 19, the later one is refused there,
+    before it could count at the account. Why times as whole milliseconds: the table takes no float."""
     account_key, address_key = "a#" + body.account, "i#" + body.address
     account, address = read(account_key), read(address_key)
+    ms = int(now * 1000)
     until = max(int(account["until"]), int(address["until"]))
-    if until > now * 1000:
+    if until > ms:
+        know(account)
         return answer(body.account, False, now, until / 1000)
-
     had_wrong = account["wrong"] != 0
-
-    def count_account(item):
-        # Why times as whole milliseconds: the table takes no float.
-        if int(item["until"]) > now * 1000:
-            return False
-        if body.ok:
+    if body.ok:
+        def clear_count(item):
+            if int(item["until"]) > now * 1000:
+                return False
             item["wrong"] = 0
             # Why also a new account: help can only open accounts that are known.
             return had_wrong or item["version"] == 0
+
+        account = change(account_key, clear_count, dict(account))
+        return answer(body.account, True, now, int(account["until"]) / 1000)
+
+    # Why an id of its own: a try that the account then refuses takes back its own time and no other.
+    mine = uuid.uuid4().hex
+
+    def counted(item):
+        return any(entry[1] == mine for entry in item["times"])
+
+    def count_address(item):
+        if int(item["until"]) > ms:
+            return False
+        recent = [entry for entry in item["times"] if ms - int(entry[0]) < HOUR_S * 1000]
+        item["times"] = recent[-(ADDRESS_TRIES - 1):] + [[ms, mine]]
+        if len(item["times"]) >= ADDRESS_TRIES:
+            item["until"] = ms + HOUR_S * 1000
+        return True
+
+    def uncount_address(item):
+        if not counted(item):
+            return False
+        item["times"] = [entry for entry in item["times"] if entry[1] != mine]
+        # Why no block is left: it was set with this try counted, so without it there are fewer than 20.
+        item["until"] = 0
+        return True
+
+    address = change(address_key, count_address, dict(address))
+    if not counted(address):
+        know(account)
+        return answer(body.account, False, now, int(address["until"]) / 1000)
+    refused = []
+
+    def count_account(item):
+        refused[:] = [int(item["until"]) > ms]
+        if refused[0]:
+            return False
         item["wrong"] = int(item["wrong"]) + 1
         if item["wrong"] >= ACCOUNT_TRIES:
             item["wrong"], item["until"] = 0, int((now + ACCOUNT_LOCK_S) * 1000)
         return True
 
-    def count_address(item):
-        if int(item["until"]) > now * 1000:
-            return False
-        item["times"] = [t for t in item["times"] if now * 1000 - int(t) < HOUR_S * 1000] + [int(now * 1000)]
-        if len(item["times"]) >= ADDRESS_TRIES:
-            item["times"], item["until"] = [], int((now + HOUR_S) * 1000)
-        return True
-
     account = change(account_key, count_account, dict(account))
-    if not body.ok:
-        address = change(address_key, count_address, dict(address))
+    if refused[0]:
+        address = change(address_key, uncount_address)
     until = max(int(account["until"]), int(address["until"]))
-    return answer(body.account, body.ok, now, until / 1000)
+    return answer(body.account, False, now, until / 1000)
 
 
 def open_lock(account):

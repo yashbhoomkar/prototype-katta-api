@@ -33,6 +33,10 @@ def new_code():
     return uuid.uuid4().hex[:10]
 
 
+# Why 5: 40 bits clash rarely among 30 million codes; five clashes in a row mean something else is wrong.
+CODE_TRIES = 5
+
+
 def update(person_id, expression, condition=None, values=None):
     """The item after the change, or None if the condition refused it. Why only that code is a "no"."""
     more = {"ConditionExpression": condition} if condition else {}
@@ -52,15 +56,34 @@ def read(person_id):
     return people.get_item(Key={"person_id": person_id}, ConsistentRead=True).get("Item") or {}
 
 
+def claim(code, person_id):
+    """False if the code is taken. Why insert-if-absent: two people never share a code."""
+    try:
+        codes.put_item(Item={"code": code, "person_id": person_id}, ConditionExpression="attribute_not_exists(code)")
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        return False
+
+
 @router.post("/people/{person_id}/code", status_code=201)
 def get_code(person_id: str):
-    """Why if_not_exists: the first code stays. Why the code item is written every time: an earlier try may have failed."""
+    """Why the code is claimed before the person gets it: every code a person holds leads to that person."""
     try:
-        code = update(person_id, "SET code = if_not_exists(code, :c)", values={":c": new_code()})["code"]
-        codes.put_item(Item={"code": code, "person_id": person_id})
+        code = read(person_id).get("code")
+        for _ in range(0 if code else CODE_TRIES):
+            fresh = new_code()
+            if claim(fresh, person_id):
+                # Why if_not_exists: of two requests at once, the code saved first is the person's.
+                code = update(person_id, "SET code = if_not_exists(code, :c)", values={":c": fresh})["code"]
+                break
     except STORE_ERRORS:
         fail(503, "unavailable")
+    if not code:
+        fail(503, "unavailable")
     return {"code": code}
+
 
 
 def record_join(owner, friend):

@@ -23,5 +23,5 @@ tradeoffs:
   - >-
     All drivers who want one shift take turns on its row, which makes the rush at 18:00 a queue.
   - >-
-    The alternative takes the place and the driver's time with two separate conditional writes: faster, but one must
-    be undone when the other refuses.
+    The alternative claims the driver's time and takes the place with two separate conditional writes: no transaction,
+    but half done steps must be finished or undone by later requests.

@@ -76,7 +76,8 @@ class Model:
             day = datetime.date.fromisoformat(text)
         except ValueError:
             return None
-        return day if day.isoformat() == text else None
+        # Why: the statement takes no day after 2100-12-31.
+        return day if day.isoformat() == text and text <= "2100-12-31" else None
 
     def month_after(self, text, anchor):
         import datetime

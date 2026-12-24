@@ -33,6 +33,10 @@ def new_code():
     return uuid.uuid4().hex[:10]
 
 
+# Why 5: 40 bits clash rarely among 30 million codes; five clashes in a row mean something else is wrong.
+CODE_TRIES = 5
+
+
 def read(person_id):
     """The person's document. Why an empty one for a stranger: then every reader looks at the same fields."""
     return people.find_one({"_id": person_id}) or {}
@@ -46,17 +50,34 @@ def make(person_id):
         pass  # Why: it is already there
 
 
+def claim(code, person_id):
+    """False if the code is taken. Why the code as _id: two people never share a code."""
+    try:
+        codes.insert_one({"_id": code, "person_id": person_id})
+        return True
+    except DuplicateKeyError:
+        return False
+
+
 @router.post("/people/{person_id}/code", status_code=201)
 def get_code(person_id: str):
-    """Why the condition: the first code stays. Why the code document is written every time: an earlier try may have failed."""
+    """Why the code is claimed before the person gets it: every code a person holds leads to that person."""
     try:
-        make(person_id)
-        people.update_one({"_id": person_id, "code": {"$exists": False}}, {"$set": {"code": new_code()}})
-        code = read(person_id)["code"]
-        codes.update_one({"_id": code}, {"$set": {"person_id": person_id}}, upsert=True)
+        code = read(person_id).get("code")
+        for _ in range(0 if code else CODE_TRIES):
+            fresh = new_code()
+            if claim(fresh, person_id):
+                make(person_id)
+                # Why only if absent: of two requests at once, the code saved first is the person's.
+                people.update_one({"_id": person_id, "code": {"$exists": False}}, {"$set": {"code": fresh}})
+                code = read(person_id)["code"]
+                break
     except STORE_ERRORS:
         fail(503, "unavailable")
+    if not code:
+        fail(503, "unavailable")
     return {"code": code}
+
 
 
 def record_join(owner, friend):

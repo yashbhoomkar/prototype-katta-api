@@ -57,7 +57,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_day
-        when: starts_on is not a real date written as YYYY-MM-DD
+        when: starts_on is not a real date written as YYYY-MM-DD, or is after 2100-12-31
       - status: 409
         code: already_member
         when: the customer has joined before, also if cancelled or with the same day
@@ -102,7 +102,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_day
-        when: day is not a real date written as YYYY-MM-DD
+        when: day is not a real date written as YYYY-MM-DD, or is after 2100-12-31
     examples:
       - name: a request that succeeds
         request:
@@ -237,6 +237,8 @@ rules:
   - A cancelled member keeps the paid days and is not renewed.
   - A run finishes within 60 seconds in the test. active is false once a run has passed the last paid day of a cancelled member.
   - A second join of the same customer is refused, also with the same day.
+  - The latest day taken is 2100-12-31; a later one is `invalid_day`.
+  - The latest day that starts_on or a run takes is 2100-12-31. A later one is invalid_day.
   - A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month. The run is answered at once and the work is done within 60 seconds.
   - One month later is the same day of the next month as starts_on, or the last day of that month if it is shorter. From 31 January that is 28 February, and then 31 March.
   - active is true for every member who has not cancelled. For a cancelled one it is false from 60 seconds after a run for paid_until or a later day.

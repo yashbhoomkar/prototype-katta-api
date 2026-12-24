@@ -35,10 +35,15 @@ def member_id_of(customer_id):
     """Why made from the customer: one customer then has one membership, whichever server takes the join."""
     return "m-" + uuid.uuid4().hex
 
+# Why a latest day: the month after December 9999 does not exist.
+LAST_DAY = date(2100, 12, 31)
+
+
 def as_day(text):
     """The date, or None. Why the pattern too: other ISO spellings are not the described one."""
     try:
-        return date.fromisoformat(text) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+        day = date.fromisoformat(text) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text) else None
+        return day if day and day <= LAST_DAY else None
     except ValueError:
         return None
 

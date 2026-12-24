@@ -3,6 +3,7 @@
 import math
 import re
 import time
+import uuid
 
 from katta import APIRouter, BaseModel, HTTPException, ReturnDocument, docs
 from katta import ConnectionFailure, DuplicateKeyError
@@ -13,6 +14,8 @@ ACCOUNT_TRIES = 5
 ACCOUNT_LOCK_S = 900
 ADDRESS_TRIES = 20
 HOUR_S = 3600
+# Why 16: a change that keeps losing to others must answer at some point.
+MAX_TRIES = 16
 accounts = docs("accounts")
 addresses = docs("addresses")
 STORE_ERRORS = (ConnectionFailure,)
@@ -62,14 +65,49 @@ def lock_account(key, now):
 def block_address(doc, now):
     """Sets the block if the last tries all fell within the hour. Why the condition on the times: it blocks once."""
     times = doc["times"]
-    if len(times) >= ADDRESS_TRIES and now - min(times) < HOUR_S:
-        addresses.update_one({"_id": doc["_id"], "times": doc["times"]}, {"$set": {"times": [], "until": now + HOUR_S}})
+    if len(times) >= ADDRESS_TRIES and now - min(entry["t"] for entry in times) < HOUR_S:
+        addresses.update_one({"_id": doc["_id"], "times": times, "until": {"$lte": now}},
+                             {"$set": {"until": now + HOUR_S}})
         return True
     return False
 
 
+def count_address(key, mine, now):
+    """The document with this try counted, or the blocked one without it.
+
+    Why the filter refuses a full hour: the 21st try is refused even before the block is written."""
+    free = {"_id": key, "until": {"$lte": now},
+            "$or": [{f"times.{ADDRESS_TRIES - 1}": {"$exists": False}}, {"times.0.t": {"$lte": now - HOUR_S}}]}
+    for _ in range(MAX_TRIES):
+        # Why only the last 20: they alone decide whether there were 20 within the hour.
+        seen = addresses.find_one_and_update(
+            free, {"$push": {"times": {"$each": [{"t": now, "id": mine}], "$slice": -ADDRESS_TRIES}}},
+            return_document=ReturnDocument.AFTER)
+        if seen:
+            return seen, True
+        doc = addresses.find_one({"_id": key})
+        block_address(doc, now)
+        doc = addresses.find_one({"_id": key})
+        if doc["until"] > now:
+            return doc, False
+    fail(503, "unavailable")
+
+
+def uncount_address(key, mine):
+    """Takes back one try's own time. Why no block is left: with this try gone there are fewer than 20."""
+    for _ in range(MAX_TRIES):
+        times = addresses.find_one({"_id": key})["times"]
+        rest = [entry for entry in times if entry["id"] != mine]
+        if addresses.update_one({"_id": key, "times": times}, {"$set": {"times": rest, "until": 0}}).matched_count:
+            return
+    fail(503, "unavailable")
+
+
 def handle(body, now):
-    """Why it ends a half done lock first: a server can stop between the count and the lock."""
+    """Why it ends a half done lock first: a server can stop between the count and the lock.
+
+    Why the address is counted first: of two tries at once when it stands at 19, the later one is refused there,
+    before it could count at the account."""
     account = get(accounts, body.account, {"wrong": 0, "until": 0})
     address = get(addresses, body.address, {"times": [], "until": 0})
     if account["wrong"] >= ACCOUNT_TRIES:
@@ -84,11 +122,16 @@ def handle(body, now):
         if account["wrong"]:
             accounts.update_one({"_id": body.account}, {"$set": {"wrong": 0}})
         return answer(body.account, True, now, 0)
+    mine = uuid.uuid4().hex
+    seen, counted = count_address(body.address, mine, now)
+    if not counted:
+        return answer(body.account, False, now, seen["until"])
     # Why the lock in the condition: a try must not be counted once the account is locked.
     after = accounts.find_one_and_update({"_id": body.account, "until": {"$lte": now}}, {"$inc": {"wrong": 1}},
                                          return_document=ReturnDocument.AFTER)
     if after is None:
-        # Why read again: another try locked the account a moment ago, and this one counts nowhere.
+        # Why taken back: another try locked the account a moment ago, and this one counts nowhere.
+        uncount_address(body.address, mine)
         account = accounts.find_one({"_id": body.account})
         return answer(body.account, False, now, account["until"])
     # Why the answer from this try's own count: it says what this try did, not what a later one did meanwhile.
@@ -96,11 +139,7 @@ def handle(body, now):
     if after["wrong"] >= ACCOUNT_TRIES:
         lock_account(body.account, now)
         until = now + ACCOUNT_LOCK_S
-    # Why only the last 20: they alone decide whether there were 20 within the hour.
-    seen = addresses.find_one_and_update(
-        {"_id": body.address, "until": {"$lte": now}},
-        {"$push": {"times": {"$each": [now], "$slice": -ADDRESS_TRIES}}}, return_document=ReturnDocument.AFTER)
-    if seen and block_address(seen, now):
+    if block_address(seen, now):
         until = now + HOUR_S
     return answer(body.account, False, now, until)
 
