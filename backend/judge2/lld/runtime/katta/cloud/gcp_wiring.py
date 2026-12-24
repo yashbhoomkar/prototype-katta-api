@@ -232,8 +232,10 @@ def _databases(world, name):
 
 
 def _spanner(world, name):
-    """A Spanner database is a SQL part, found by its name, also written with hyphens."""
-    return [n for n, _ in world.parts_of_kind("sql-database") if name in (n, n.replace("_", "-"))]
+    """A Spanner database is a SQL part, or a graph part for Spanner Graph, found by its name, also written with
+    hyphens."""
+    every = [*world.parts_of_kind("sql-database"), *world.parts_of_kind("graph-database")]
+    return [n for n, _ in every if name in (n, n.replace("_", "-"))]
 
 
 def _datastore(world, name):

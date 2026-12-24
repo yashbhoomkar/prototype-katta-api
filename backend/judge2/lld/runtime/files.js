@@ -117,6 +117,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/workflows.py',
   'katta/cloud/gcp/vertex.py',
   'katta/cloud/gcp/vectorsearch.py',
+  'katta/cloud/gcp/spannergraph.py',
   'katta/cloud/gcp/monitoring.py',
   'katta/cloud/gcp/storage.py',
   'katta/cloud/gcp/firestore.py',

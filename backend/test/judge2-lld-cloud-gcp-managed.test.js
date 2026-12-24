@@ -268,3 +268,40 @@ def handle():
         return [near, left, e.code]`, [vectors()])
   assert.deepStrictEqual(out.response, [[['a', 1, 2020]], ['b'], 400])
 })
+
+const social = () => drawn(K.graphPart('social'), 'gcp.spanner-graph')
+
+test('every listed Spanner Graph operation exists or says where to set it', () => {
+  listed(['gcp.spanner-graph'], [social()], `
+_db = names["spanner"].Client().instance("main").database("social")
+_made = {"Database": _db, "Batch": _db.session().batch(), "Transaction": _db.session().transaction(), "Snapshot": _db.session().snapshot(), "Client": names["spanner"].Client(), "Instance": names["spanner"].Client().instance("main")}
+def find(service, cls):
+    return _made[cls]
+def make(service, cls):
+    return _made[cls]
+`)
+})
+
+test('a GQL query reads what graph() wrote, at the cost of one statement; what Cypher would answer differently is refused', async () => {
+  const code = `from katta import graph
+from katta.gcp import spanner, exceptions
+def handle():
+    graph("social").session().run("CREATE (:Person {id: 'a'})-[:KNOWS]->(:Person {id: 'b'})-[:KNOWS]->(:Person {id: 'c'})")
+    db = spanner.Client().instance("main").database("social")
+    def ask(sql, **params):
+        with db.snapshot() as s:
+            return list(s.execute_sql(sql, params=params or None))
+    out = [ask("GRAPH G MATCH (p:Person {id: @id})-[:KNOWS]->(x)-[:KNOWS]->(y) WHERE y.id != 'a' RETURN x.id, y.id", id="a")]
+    for bad in ["GRAPH G MATCH (a)-[:KNOWS]->(b)<-[:KNOWS]-(c) RETURN c.id", "GRAPH G MATCH (a)-[:KNOWS]->{1,3}(b) RETURN b.id",
+                "GRAPH G CREATE (a:Person) RETURN a.id", "GRAPH G MATCH (a) RETURN a", "SELECT 1"]:
+        try:
+            ask(bad)
+        except (exceptions.InvalidArgument, exceptions.FailedPrecondition) as e:
+            out.append(e.code)
+    return out`
+  const out = await run(code, [social()])
+  assert.deepStrictEqual(out.response, [[['b', 'c']], 400, 400, 400, 400, 400])
+  await same(social,
+    `from katta.gcp import spanner\ndef handle():\n    with spanner.Client().instance("m").database("social").snapshot() as s:\n        return list(s.execute_sql("GRAPH G MATCH (p:Person) RETURN p.id"))`,
+    `from katta import graph\ndef handle():\n    return [r.values() for r in graph("social").session().run("MATCH (p:Person) RETURN p.id")]`)
+})

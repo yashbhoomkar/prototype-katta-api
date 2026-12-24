@@ -23,7 +23,8 @@ FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-sch
             "gcp.firebase-cloud-messaging", "gcp.firebase-authentication", "gcp.identity-platform", "gcp.workflows",
             "gcp.gemini-enterprise-agent-platform",
             "gcp.cloud-monitoring", "gcp.cloud-logging", "gcp.cloud-trace",
-            "gcp.vector-search")
+            "gcp.vector-search",
+            "gcp.spanner-graph")
 
 
 def build(world):
