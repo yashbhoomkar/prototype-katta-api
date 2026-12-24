@@ -580,6 +580,17 @@ const AZURE_ROWS = Object.freeze({
     ],
     down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
   }),
+  // The workflow part's name is the logic app's; a run takes no input through the SDK
+  'azure.logic-apps': azure({
+    kind: 'logic app',
+    uses: () => ['LogicManagementClient', 'DefaultAzureCredential'],
+    open: (v) => `${v} = LogicManagementClient(${CREDENTIAL}, "subscription-id")`,
+    rows: (v, name) => [
+      [`${v}.workflow_triggers.run("group", "${id(name)}", "manual")`, 'starts a run; for an input use workflow("name").start_execution of katta'],
+      [`states = [run.status for run in ${v}.workflow_runs.list("group", "${id(name)}")]`, '"Running", "Succeeded", "Failed", "Cancelled"'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',

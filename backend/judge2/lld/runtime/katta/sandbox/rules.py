@@ -216,6 +216,7 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "pyodbc "
     "ShareServiceClient ShareClient ShareDirectoryClient ShareFileClient ShareLeaseClient ShareProperties "
     "FileProperties DirectoryProperties StorageStreamDownloader "
+    "LogicManagementClient WorkflowRun WorkflowRunAction "
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((

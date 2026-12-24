@@ -116,6 +116,13 @@ def call(node, names, consts):
         if text is not None and "/keys/" in text:
             return client, text.split("/keys/", 1)[1].split("/")[0], how
         return client, _UNKNOWN if text is None else label(text), how
+    # Why by the group: `run` and `get` are too common to know by their name alone
+    if (isinstance(made, ast.Attribute) and made.attr in _WORKFLOW_GROUPS and "LogicManagementClient" in imported):
+        arg = node.args[1] if len(node.args) > 1 else keywords.get("workflow_name")
+        if arg is None:
+            return None
+        text = _text(arg, consts)
+        return "workflow", None if text is None else label(text), how
     found = NAMED.get(how)
     # Why never on the reader's own objects: `self.get_secret(...)` is their wrapper
     own = isinstance(made, ast.Name) and made.id in ("self", "cls")
@@ -173,3 +180,8 @@ _add("warehouse", "data-warehouse", "warehouse", classes=[("pyodbc.connect", 0, 
 _add("files", "file-storage", "file share",
      classes=[("ShareClient ShareDirectoryClient ShareFileClient", 1, "share_name")],
      named=[("get_share_client", "ShareServiceClient", 0, "share")])
+
+
+# Why its own rule in call(): LogicManagementClient names the workflow in each call of these groups
+_WORKFLOW_GROUPS = ("workflow_triggers", "workflow_runs", "workflow_run_actions")
+_add("workflow", "workflow", "workflow")

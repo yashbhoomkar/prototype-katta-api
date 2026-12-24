@@ -202,3 +202,21 @@ test('the file share client writes, reads and renames as files() does, and a mis
   const out = await run(`from katta.azure import ShareClient, ResourceNotFoundError, HttpResponseError\ndef handle():\n    s = ShareClient("https://a.file.core.windows.net", "media")\n    f = s.get_file_client("x")\n    f.upload_file(b"1")\n    lease = f.acquire_lease()\n    try:\n        f.upload_file(b"2")\n    except HttpResponseError as e:\n        held = e.status_code\n    f.upload_file(b"3", lease=lease)\n    s.create_directory("d").upload_file("y", b"abc", metadata={"k": "v"})\n    listing = [(i["name"], i["size"]) for i in s.list_directories_and_files("d")]\n    try:\n        s.get_file_client("nope").delete_file()\n    except ResourceNotFoundError as e:\n        return [held, f.download_file().readall().decode(), listing, e.status_code]`, [share()])
   assert.deepStrictEqual(out.response, [412, '3', [['y', 3]], 404])
 })
+
+const flow = () => drawn(K.workflowPart('orders', 'StartAt: Done\nStates:\n  Done: {Type: Pass, End: true}\n'), 'azure.logic-apps')
+
+test('every listed Logic Apps operation exists or says where to set it', () => {
+  listed(['azure.logic-apps'], [flow()], `
+_client = names["LogicManagementClient"](names["DefaultAzureCredential"](), "s")
+for group in _client.__slots__:
+    EXTRA[group] = getattr(_client, group)`)
+})
+
+test('a trigger run is the run workflow() starts, read back with its actions, and an unknown run is a 404', async () => {
+  const theirs = await run(`from katta.azure import LogicManagementClient, DefaultAzureCredential\ndef handle():\n    c = LogicManagementClient(DefaultAzureCredential(), "s")\n    c.workflow_triggers.run("g", "orders", "manual")\n    return [r.status for r in c.workflow_runs.list("g", "orders")]`, [flow()])
+  const ours = await run(`from katta import workflow\ndef handle():\n    workflow("orders").start_execution()\n    return ["Succeeded"]`, [flow()])
+  assert.deepStrictEqual(theirs.response, ['Succeeded'])
+  assert.deepStrictEqual(cost(theirs.trace).slice(0, 1), cost(ours.trace).slice(0, 1))
+  const out = await run(`from katta.azure import LogicManagementClient, DefaultAzureCredential, ResourceNotFoundError\ndef handle():\n    c = LogicManagementClient(DefaultAzureCredential(), "s")\n    c.workflow_triggers.run("g", "orders", "manual")\n    actions = [(a.name, a.status) for a in c.workflow_run_actions.list("g", "orders", "execution-1")]\n    try:\n        c.workflow_runs.get("g", "orders", "nope")\n    except ResourceNotFoundError as e:\n        return [actions, e.status_code]`, [flow()])
+  assert.deepStrictEqual(out.response, [[['Done', 'Succeeded']], 404])
+})
