@@ -1,0 +1,5 @@
+# lock_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  locks:
+    # Why one key with a prefix: an account and an address are both looked up by their name alone.
+    partition_key: {name: id, type: S}

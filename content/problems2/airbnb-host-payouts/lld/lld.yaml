@@ -1,0 +1,61 @@
+# The LLD judge's own settings for airbnb-host-payouts. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: ahp
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /hosts/{host_id}/entries
+    body:
+      entry_key: e-{n}
+      day: 2026-12-01
+      cents: 9000
+    keep:
+      - entry_key
+  endpoints:
+    POST /hosts/{host_id}/entries:
+      - paths:
+          host_id: h{n}
+        body:
+          entry_key: f-{n}
+          day: 2026-12-02
+          cents: 500
+    POST /days/{day}/close:
+      - paths:
+          day: 2025-01-01
+    GET /hosts/{host_id}/payouts/{day}:
+      - paths:
+          host_id: fixed
+          day: 2025-02-01
+        before:
+          - send: POST /hosts/{host_id}/entries
+            paths:
+              host_id: fixed
+            body:
+              entry_key: fixed
+              day: 2025-02-01
+              cents: 100
+          - send: POST /days/{day}/close
+            paths:
+              day: 2025-02-01
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A payout is ready within 60 seconds of the close.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

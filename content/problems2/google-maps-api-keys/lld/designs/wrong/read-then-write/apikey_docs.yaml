@@ -1,0 +1,6 @@
+# apikey_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: a key is its own _id.
+  keys: {}
+  # Why no index: the _id is the key and the day.
+  uses: {}

@@ -1,0 +1,1 @@
+Correct: the run only queues the day; a worker renews the due rows 1000 at a time.

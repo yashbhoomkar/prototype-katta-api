@@ -1,0 +1,6 @@
+# like_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  likes:
+    indexes:
+      # Why: the number of a photo is counted from this index.
+      - keys: {photo_id: 1}

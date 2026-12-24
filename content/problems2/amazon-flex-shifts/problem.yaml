@@ -1,0 +1,264 @@
+# Problem 38, amazon-flex-shifts, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 38 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-flex-shifts
+title: Design Amazon Flex shifts
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Amazon Flex** drivers pick their own delivery shifts. Next week's open on Sunday at 18:00, and good ones fill in seconds.
+
+  Design the service behind the shifts. Planners put shifts up, drivers take a place or give it back, and anyone looks.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: planner
+    name: Planner's browser
+    description: Puts shifts up.
+  - id: driver
+    name: Driver's app
+    description: Takes a place, gives it back and looks at shifts.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Put a shift up
+    method: POST
+    path: /shifts
+    called_by:
+      - planner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          starts_at:
+            type: integer
+            description: When the shift starts, in seconds
+          ends_at:
+            type: integer
+            description: When it ends, in seconds
+          places:
+            type: integer
+            min: 1
+            max: 500
+            description: How many drivers it needs
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          shift_id:
+            type: string
+            description: The new shift
+    errors:
+      - status: 400
+        code: invalid_time
+        when: ends_at is not later than starts_at
+      - status: 400
+        code: invalid_places
+        when: places is below 1 or above 500
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            starts_at: 1000
+            ends_at: 2000
+            places: 2
+        response:
+          status: 201
+          body:
+            shift_id: s-9f2
+    safe_to_retry: false
+    work_per_request:
+      - Check the times and the places.
+      - Save the shift so that it survives the loss of any one machine or zone.
+  - title: Take a place
+    method: POST
+    path: /shifts/{shift_id}/drivers
+    called_by:
+      - driver
+    traffic_share: 0.39
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        shift_id:
+          type: string
+          description: The shift
+      body:
+        type: object
+        fields:
+          driver_id:
+            type: string
+            description: The driver
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          shift_id:
+            type: string
+            description: The shift
+          driver_id:
+            type: string
+            description: The driver
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no shift with this shift_id
+      - status: 409
+        code: full
+        when: all places of the shift are taken
+      - status: 409
+        code: overlaps
+        when: the driver has another shift of which some time is also in this one
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            shift_id: s-9f2
+          body:
+            driver_id: d-1
+        response:
+          status: 201
+          body:
+            shift_id: s-9f2
+            driver_id: d-1
+    safe_to_retry: true
+    rules:
+      - A driver who already has a place in this shift gets 201 again and takes no second place.
+      - It is checked in this order, not_found, then a place the driver already has here, then overlaps, then full.
+    work_per_request:
+      - Check the shift and the driver's other shifts.
+      - Save the place so that it survives the loss of any one machine or zone.
+  - title: Give a place back
+    method: DELETE
+    path: /shifts/{shift_id}/drivers/{driver_id}
+    called_by:
+      - driver
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        shift_id:
+          type: string
+          description: The shift
+        driver_id:
+          type: string
+          description: The driver
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          left:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no such shift, or the driver has no place in it
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            shift_id: s-9f2
+            driver_id: d-1
+        response:
+          status: 200
+          body:
+            left: true
+    safe_to_retry: false
+    rules:
+      - The place can be taken again at once and the driver may take an overlapping shift.
+    work_per_request:
+      - Free the place.
+  - title: Look at a shift
+    method: GET
+    path: /shifts/{shift_id}
+    called_by:
+      - driver
+    traffic_share: 0.55
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        shift_id:
+          type: string
+          description: The shift
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          places:
+            type: integer
+            description: How many drivers the shift needs
+          taken:
+            type: integer
+            description: How many places are taken
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no shift with this shift_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            shift_id: s-9f2
+        response:
+          status: 200
+          body:
+            places: 2
+            taken: 1
+    safe_to_retry: true
+    work_per_request:
+      - Look up the shift.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 300
+  note: Sunday at 18:00, for ten minutes.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: shift
+      record_bytes: 500
+      initial_records: 2000000
+      growth_per_day: 3000
+      note: A shift and its drivers.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.3
+  note: The good shifts are the ones everybody wants.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 32
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A shift never has more drivers than places.
+  - A driver never has two shifts that overlap.
+  - A place that is given back can be taken again.
+  - Two shifts overlap if each starts before the other ends. A shift that starts when another ends does not overlap it.

@@ -1,0 +1,196 @@
+# Problem 58, instagram-likes, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 58 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: instagram-likes
+title: Design Instagram likes
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A football star posts a photo on **Instagram**. A million people like it in an hour, and everyone watches the number go up.
+
+  Design the service behind the heart. It likes a photo, takes the like back, and shows the number with your own heart.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: Person's app
+    description: Taps the heart and takes it back.
+  - id: viewer
+    name: Viewer's app
+    description: Shows the number and the viewer's heart.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Like a photo
+    method: PUT
+    path: /photos/{photo_id}/likes/{person_id}
+    called_by:
+      - person
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        photo_id:
+          type: string
+          description: The photo
+        person_id:
+          type: string
+          description: The person who likes
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          liked:
+            type: boolean
+            description: "Always true: the person likes the photo now"
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            photo_id: p-1
+            person_id: ana
+        response:
+          status: 200
+          body:
+            liked: true
+    safe_to_retry: true
+    rules:
+      - Liking twice counts once.
+    work_per_request:
+      - Save the like so that it survives the loss of any one machine or zone.
+      - Keep the photo's number right.
+  - title: Take a like back
+    method: DELETE
+    path: /photos/{photo_id}/likes/{person_id}
+    called_by:
+      - person
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        photo_id:
+          type: string
+          description: The photo
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          liked:
+            type: boolean
+            description: "Always false: the person does not like the photo now"
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            photo_id: p-1
+            person_id: ana
+        response:
+          status: 200
+          body:
+            liked: false
+    safe_to_retry: true
+    rules:
+      - Taking back a like that is not there changes nothing and gives the same answer.
+    work_per_request:
+      - Remove the like.
+      - Keep the photo's number right.
+  - title: Show the number and the heart
+    method: GET
+    path: /photos/{photo_id}/likes/{viewer}
+    called_by:
+      - viewer
+    traffic_share: 0.78
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        photo_id:
+          type: string
+          description: The photo
+        viewer:
+          type: string
+          description: The person who looks
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            description: How many people like the photo
+          liked_by_viewer:
+            type: boolean
+            description: True if the viewer likes the photo
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            photo_id: p-1
+            viewer: ana
+        response:
+          status: 200
+          body:
+            count: 1
+            liked_by_viewer: true
+    safe_to_retry: true
+    rules:
+      - liked_by_viewer shows a like or a taking back as soon as it was answered.
+      - count may be up to 10 seconds old, and is exact after that.
+      - A photo nobody has liked gives count 0 and liked_by_viewer false.
+    work_per_request:
+      - Read the number of the photo.
+      - Look up the viewer's like.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 60000
+  note: The hour after the star posts. Most requests only look.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: like
+      record_bytes: 50
+      initial_records: 5000000000
+      growth_per_day: 50000000
+      note: One person likes one photo. One photo may have millions.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.1
+  note: The photo of the hour takes a tenth of the requests.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 2656
+  replicas: 5
+  nodes: 50
+  shards: 600
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One person is one like.
+  - The number may be 10 seconds old, but ends up exact.
+  - The viewer's own heart is right at once.

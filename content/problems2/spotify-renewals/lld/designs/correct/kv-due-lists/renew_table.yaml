@@ -1,0 +1,8 @@
+# renew_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  members:
+    partition_key: {name: member_id, type: S}
+  due:
+    # Why the day and a part as the key: the worker reads one day, and its members spread over 4 partitions.
+    partition_key: {name: list, type: S}
+    sort_key: {name: member_id, type: S}

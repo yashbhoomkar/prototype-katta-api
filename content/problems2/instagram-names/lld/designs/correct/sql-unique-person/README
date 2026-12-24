@@ -1,0 +1,1 @@
+Correct: no lock; a unique index allows one name for each person, and the claim is one conditional insert.

@@ -1,0 +1,2 @@
+Wrong: Reads paid_until first and writes later.
+Otherwise as correct/sql-worker-batches.

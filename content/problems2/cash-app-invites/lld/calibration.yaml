@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: payments
+      kind: client
+      caller: payments
+    - id: lb
+      kind: load-balancer
+    - id: invite_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - payments
+      - lb
+    - - lb
+      - invite_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: invite_server
+        target_groups:
+          invite_server: {}
+  optional:
+    - file: invite_db.sql
+      part:
+        id: invite_db
+        kind: sql-database
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_table.yaml
+      part:
+        id: invite_table
+        kind: key-value-store
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_docs.yaml
+      part:
+        id: invite_docs
+        kind: document-database
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_rows.cql
+      part:
+        id: invite_rows
+        kind: wide-column-database
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_cache.yaml
+      part:
+        id: invite_cache
+        kind: cache
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_jobs.yaml
+      part:
+        id: invite_jobs
+        kind: queue
+      from:
+        - invite_server
+        - invite_worker
+    - file: invite_worker.py
+      part:
+        id: invite_worker
+        kind: worker
+        settings:
+          source: invite_jobs
+      from:
+        - invite_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-cai-07, L-S-cai-08] }
+  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-cai-03, L-S-cai-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/new-code-each-time: { verdict: "Wrong Answer", fails: [L-S-cai-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-cai-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/reward-at-join: { verdict: "Wrong Answer", fails: [L-S-cai-01, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/reward-twice: { verdict: "Wrong Answer", fails: [L-S-cai-02, L-S-cai-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/rewards-everyone: { verdict: "Wrong Answer", fails: [L-S-cai-05, L-S-cai-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }

@@ -1,0 +1,87 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/airbnb-host-payouts/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "airbnb-host-payouts",
+  "number": 47,
+  "title": "Design Airbnb host payouts",
+  "difficulty": "hard",
+  "topics": [
+    "queues",
+    "transactions"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Every night each **Airbnb** host gets one payment for the day, the stays minus the fees."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. The booking side reports earnings and refunds, a night job closes the day, and hosts look."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Each entry counts once.",
+            "After the close, no entry joins that day.",
+            "One payout for each host and day, equal to the sum of its entries, ready within 60 seconds in the test.",
+            "The status of a finished payout is \"ready\".",
+            "An entry_key is counted once for one host and one day. A sender repeats an entry with the same day, and a repeat of a counted entry answers 201 again, also after the close.",
+            "A payout is ready at the latest 60 seconds after the day was closed. Until it is ready the answer is 404 not_found. Once shown it never changes.",
+            "Closing a closed day again answers 202 and changes nothing."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "The evening, before the nightly close."
+            },
+            {
+              "label": "Add an entry",
+              "value": "80 % of the requests",
+              "note": "`POST /hosts/{host_id}/entries`"
+            },
+            {
+              "label": "Close a day",
+              "value": "1 % of the requests",
+              "note": "`POST /days/{day}/close`"
+            },
+            {
+              "label": "Show the payout",
+              "value": "19 % of the requests",
+              "note": "`GET /hosts/{host_id}/payouts/{day}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

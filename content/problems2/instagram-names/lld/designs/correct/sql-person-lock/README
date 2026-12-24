@@ -1,0 +1,1 @@
+Correct: one transaction locks the person's row, claims the name with a condition and closes the old one.

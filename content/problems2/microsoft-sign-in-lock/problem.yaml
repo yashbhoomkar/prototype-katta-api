@@ -1,0 +1,168 @@
+# Problem 74, microsoft-sign-in-lock, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 74 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: microsoft-sign-in-lock
+title: Design the Microsoft sign-in lock
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Someone tries thousands of passwords on one **Microsoft** account, and one computer tries one password on thousands of accounts.
+
+  Design the lock behind the sign-in. It is told about every try and says whether the person may come in.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: signin
+    name: Sign-in service
+    description: Has checked the password and asks whether to let the person in.
+  - id: help
+    name: Help desk
+    description: Opens a locked account.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Report a try
+    method: POST
+    path: /attempts
+    called_by:
+      - signin
+    traffic_share: 0.99
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          account:
+            type: string
+            description: The account
+          address:
+            type: string
+            description: The IPv4 address the try came from
+          ok:
+            type: boolean
+            description: Whether the password was right
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          account:
+            type: string
+            description: The account of the try
+          allowed:
+            type: boolean
+            description: True if the person may come in
+          wait_seconds:
+            type: integer
+            description: The seconds until the lock ends, rounded up, or 0 when there is no lock
+    errors:
+      - status: 400
+        code: invalid_address
+        when: address is not an IPv4 address, four numbers from 0 to 255 with dots; nothing is counted
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            account: ana
+            address: 10.0.0.1
+            ok: false
+        response:
+          status: 200
+          body:
+            account: ana
+            allowed: false
+            wait_seconds: 0
+    safe_to_retry: false
+    work_per_request:
+      - Check the address.
+      - Read the account's and the address's state.
+      - Save the new state so that it survives the loss of any one machine or zone.
+  - title: Open a locked account
+    method: DELETE
+    path: /accounts/{account}/lock
+    called_by:
+      - help
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        account:
+          type: string
+          description: The account
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          unlocked:
+            type: boolean
+            description: "Always true: the account is not locked now"
+    errors:
+      - status: 404
+        code: not_found
+        when: there was never a try for this account
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            account: ana
+        response:
+          status: 200
+          body:
+            unlocked: true
+    safe_to_retry: true
+    rules:
+      - The account's lock ends and its wrong tries are forgotten. It also succeeds when the account is not locked. A block on an address stays.
+    work_per_request:
+      - Open the lock and forget the wrong tries.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 5000
+  note: A normal evening; an attack sends ten times as much.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: account
+      record_bytes: 100
+      initial_records: 500000000
+      growth_per_day: 100000
+      note: The count and lock of one account or address.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.1
+  note: An attack hits a few accounts and comes from a few addresses.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1326
+  replicas: 5
+  nodes: 22
+  shards: 812
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - 5 wrong tries lock the account for 15 minutes.
+  - 20 wrong tries from one address in an hour block the address for an hour.
+  - A right one resets the account, not the address. ok says whether the password was right. wait_seconds is 0 when there is no lock.
+  - A try during a lock is answered and not counted.
+  - allowed is true only when ok is true and neither the account nor the address is locked.
+  - The 5th wrong try in a row on an account, since its last right one, locks it for 15 minutes. Its answer already has wait_seconds 900. When the lock ends, the count starts at 0.
+  - The 20th wrong try from one address within 3600 seconds blocks the address for 3600 seconds, and its answer says so. When the block ends, its count starts at 0.
+  - While the account is locked or the address is blocked, a try changes no count and no lock. With both, wait_seconds is the longer one.

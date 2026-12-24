@@ -1,0 +1,85 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/instagram-names/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "instagram-names",
+  "number": 69,
+  "title": "Design Instagram user names",
+  "difficulty": "easy",
+  "topics": [
+    "transactions",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "People pick an **Instagram** name such as \"maria.lopez\". Good names go fast."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind names. It tells whether a name is free, gives it to one person and takes it back."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "\"Maria.Lopez\" and \"maria.lopez\" are the same name.",
+            "One person has one name.",
+            "A name that is given up stays closed for 30 days.",
+            "A name has the letters a to z, numbers, dots and low lines, and is answered in small letters.",
+            "A name that a person leaves for a new one counts as given up."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "8,000 requests a second",
+              "note": "8,000 requests a second, most while people type."
+            },
+            {
+              "label": "Take a name",
+              "value": "5 % of the requests",
+              "note": "`PUT /names/{name}`"
+            },
+            {
+              "label": "Give a name up",
+              "value": "1 % of the requests",
+              "note": "`DELETE /names/{name}`"
+            },
+            {
+              "label": "Is the name free",
+              "value": "94 % of the requests",
+              "note": "`GET /names/{name}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

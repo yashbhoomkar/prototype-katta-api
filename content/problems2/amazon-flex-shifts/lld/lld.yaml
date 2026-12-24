@@ -1,0 +1,55 @@
+# The LLD judge's own settings for amazon-flex-shifts. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: afs
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /shifts
+    body:
+      starts_at: 1000
+      ends_at: 2000
+      places: 500
+    keep:
+      - shift_id
+  endpoints:
+    POST /shifts:
+      - body:
+          starts_at: 1000
+          ends_at: 2000
+          places: 5
+    POST /shifts/{shift_id}/drivers:
+      - body:
+          driver_id: d-{n}
+    DELETE /shifts/{shift_id}/drivers/{driver_id}:
+      - paths:
+          driver_id: x{n}
+        before:
+          - send: POST /shifts/{shift_id}/drivers
+            body:
+              driver_id: x{n}
+    GET /shifts/{shift_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of giving a place back needs a shift and a taken place first, and a description cannot say which requests make them. The visible tests check the same answers.

@@ -1,0 +1,214 @@
+# Problem 47, airbnb-host-payouts, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 47 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: airbnb-host-payouts
+title: Design Airbnb host payouts
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Every night each **Airbnb** host gets one payment for the day, the stays minus the fees.
+
+  Design the service behind it. The booking side reports earnings and refunds, a night job closes the day, and hosts look.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: booking
+    name: Booking service
+    description: Reports what a host earned or gave back.
+  - id: job
+    name: Night job
+    description: Closes a day.
+  - id: host
+    name: Host's app
+    description: Shows the payout of a day.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Add an entry
+    method: POST
+    path: /hosts/{host_id}/entries
+    called_by:
+      - booking
+    traffic_share: 0.8
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        host_id:
+          type: string
+          description: The host
+      body:
+        type: object
+        fields:
+          entry_key:
+            type: string
+            description: Names this entry; sent again, it is the same entry
+          day:
+            type: string
+            description: The day it belongs to, as YYYY-MM-DD
+          cents:
+            type: integer
+            description: The amount; negative for a refund
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          entry_key:
+            type: string
+            description: The entry that is counted
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+      - status: 409
+        code: day_closed
+        when: the day has been closed; the entry is not counted
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            host_id: h-1
+          body:
+            entry_key: e-1
+            day: 2026-12-01
+            cents: 9000
+        response:
+          status: 201
+          body:
+            entry_key: e-1
+    safe_to_retry: true
+    work_per_request:
+      - Check the date and that the day is open.
+      - Save the entry so that it survives the loss of any one machine or zone.
+  - title: Close a day
+    method: POST
+    path: /days/{day}/close
+    called_by:
+      - job
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          day:
+            type: string
+            description: The closed day
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            day: 2026-12-01
+        response:
+          status: 202
+          body:
+            day: 2026-12-01
+    safe_to_retry: true
+    work_per_request:
+      - Check the date.
+      - Save that the day is closed so that it survives the loss of any one machine or zone.
+  - title: Show the payout
+    method: GET
+    path: /hosts/{host_id}/payouts/{day}
+    called_by:
+      - host
+    traffic_share: 0.19
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        host_id:
+          type: string
+          description: The host
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            description: Always ready
+          cents:
+            type: integer
+            description: The sum of the host's entries of that day
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no payout, or not yet; the day is not closed, or the host has no entry on it
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            host_id: h-1
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            status: ready
+            cents: 9000
+    safe_to_retry: true
+    work_per_request:
+      - Look up the payout.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: The evening, before the nightly close.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: entry
+      record_bytes: 200
+      initial_records: 100000000
+      growth_per_day: 3000000
+      note: One stay or refund of a host.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: Hosts with many homes have many more entries.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 56
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Each entry counts once.
+  - After the close, no entry joins that day.
+  - One payout for each host and day, equal to the sum of its entries, ready within 60 seconds in the test.
+  - The status of a finished payout is "ready".
+  - An entry_key is counted once for one host and one day. A sender repeats an entry with the same day, and a repeat of a counted entry answers 201 again, also after the close.
+  - A payout is ready at the latest 60 seconds after the day was closed. Until it is ready the answer is 404 not_found. Once shown it never changes.
+  - Closing a closed day again answers 202 and changes nothing.

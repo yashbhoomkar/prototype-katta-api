@@ -1,0 +1,94 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: asker
+      kind: client
+      caller: asker
+    - id: voter
+      kind: client
+      caller: voter
+    - id: lb
+      kind: load-balancer
+    - id: poll_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - asker
+      - lb
+    - - voter
+      - lb
+    - - lb
+      - poll_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: poll_server
+        target_groups:
+          poll_server: {}
+  optional:
+    - file: poll_db.sql
+      part:
+        id: poll_db
+        kind: sql-database
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_table.yaml
+      part:
+        id: poll_table
+        kind: key-value-store
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_docs.yaml
+      part:
+        id: poll_docs
+        kind: document-database
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_rows.cql
+      part:
+        id: poll_rows
+        kind: wide-column-database
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_cache.yaml
+      part:
+        id: poll_cache
+        kind: cache
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_jobs.yaml
+      part:
+        id: poll_jobs
+        kind: queue
+      from:
+        - poll_server
+        - poll_worker
+    - file: poll_worker.py
+      part:
+        id: poll_worker
+        kind: worker
+        settings:
+          source: poll_jobs
+      from:
+        - poll_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-xpl-06] }
+  wrong/last-vote-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-xpl-07] }
+  wrong/never-closes: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/no-options-check: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-04, L-S-xpl-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/one-result: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G09, L-G14] }
+  wrong/one-vote-ever: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-xpl-05, L-G10] }
+  wrong/total-only: { verdict: "Wrong Answer", fails: [L-S-xpl-01, L-S-xpl-08, L-G04, L-G05, L-G06, L-G09] }
+  wrong/vote-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }

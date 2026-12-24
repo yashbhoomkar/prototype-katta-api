@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-gmk-01
+  title: The last use of the day
+  why: No more than the limit may be allowed.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /keys/{key}/use" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-gmk-02
+  title: A use survives the loss of a zone
+  why: The bill is made from it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /keys/{key}/use" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

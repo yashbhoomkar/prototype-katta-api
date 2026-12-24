@@ -1,0 +1,1 @@
+Correct: one transaction locks the account's row and the address's row, then counts.

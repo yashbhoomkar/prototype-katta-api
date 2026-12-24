@@ -1,0 +1,94 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: partner
+      kind: client
+      caller: partner
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: apikey_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - partner
+      - lb
+    - - app
+      - lb
+    - - lb
+      - apikey_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: apikey_server
+        target_groups:
+          apikey_server: {}
+  optional:
+    - file: apikey_db.sql
+      part:
+        id: apikey_db
+        kind: sql-database
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_table.yaml
+      part:
+        id: apikey_table
+        kind: key-value-store
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_docs.yaml
+      part:
+        id: apikey_docs
+        kind: document-database
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_rows.yaml
+      part:
+        id: apikey_rows
+        kind: wide-column-database
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_cache.yaml
+      part:
+        id: apikey_cache
+        kind: cache
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_jobs.yaml
+      part:
+        id: apikey_jobs
+        kind: queue
+      from:
+        - apikey_server
+        - apikey_worker
+    - file: apikey_worker.py
+      part:
+        id: apikey_worker
+        kind: worker
+        settings:
+          source: apikey_jobs
+      from:
+        - apikey_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/limit-for-ever: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-02, L-S-gmk-05, L-G04, L-G06, L-G08] }
+  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-gmk-01, L-S-gmk-07, L-S-gmk-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/one-count: { verdict: "Wrong Answer", fails: [L-S-gmk-07, L-G04, L-G10, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-gmk-05, L-S-gmk-06, L-G10] }
+  wrong/refused-counts: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06] }
+  wrong/revoke-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-03, L-G04, L-G06, L-G08] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/usage-lost: { verdict: "Wrong Answer", fails: [L-S-gmk-03, L-G04, L-G06] }

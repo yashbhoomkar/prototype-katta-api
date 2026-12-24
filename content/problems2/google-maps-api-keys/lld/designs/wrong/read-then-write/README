@@ -1,0 +1,2 @@
+Wrong: Reads the counter first and writes later.
+Otherwise as correct/docs-counter-docs.

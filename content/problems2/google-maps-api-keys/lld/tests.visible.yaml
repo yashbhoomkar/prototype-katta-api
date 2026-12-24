@@ -1,0 +1,61 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gmk-01
+  title: Every use takes one off
+  why: The answer has what is left.
+  kind: example
+  catches: [ wrong/not-counted ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 3 }, expect: { status: 201, body: { key: $k } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 2 } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 1 } } }
+    - { advance: 11s }
+    - { send: GET /keys/$k/days, query: { day: 2026-12-01 }, expect: { status: 200, body: { used: 2 } } }
+
+- id: L-S-gmk-02
+  title: The limit is for one day
+  why: The endpoint lists 429 limit_reached; a refused use is not counted.
+  kind: example
+  catches: [ wrong/limit-for-ever, wrong/no-limit, wrong/refused-counts ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 1 }, expect: { status: 201, body: { key: $k } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 0 } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 429, body: { error: limit_reached } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-02 }, expect: { status: 200, body: { left: 0 } } }
+    - { advance: 11s }
+    - { send: GET /keys/$k/days, query: { day: 2026-12-01 }, expect: { status: 200, body: { used: 1 } } }
+
+- id: L-S-gmk-03
+  title: A revoked key stops within 10 seconds
+  why: Its usage stays for the bill.
+  kind: example
+  catches: [ wrong/revoke-ignored, wrong/usage-lost ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 9 }, expect: { status: 201, body: { key: $k } } }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 200 } }
+    - { send: DELETE /keys/$k, expect: { status: 200, body: { revoked: true } } }
+    - { advance: 11s }
+    - { send: POST /keys/$k/use, body: { day: 2026-12-01 }, expect: { status: 401, body: { error: unknown_key } } }
+    - { send: GET /keys/$k/days, query: { day: 2026-12-01 }, expect: { status: 200, body: { used: 1 } } }
+
+- id: L-S-gmk-04
+  title: Listed errors
+  why: A limit below 1 and unknown keys.
+  kind: example
+  catches: [ wrong/no-limit-check, wrong/unknown-crash ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 0 }, expect: { status: 400, body: { error: invalid_limit } } }
+    - { send: POST /keys/no-key/use, body: { day: 2026-12-01 }, expect: { status: 401, body: { error: unknown_key } } }
+    - { send: DELETE /keys/no-key, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /keys/no-key/days, query: { day: 2026-12-01 }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-gmk-07
+  title: Two keys do not mix
+  why: Each key has its own limit.
+  kind: example
+  catches: [ wrong/not-counted, wrong/one-count ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 2 }, expect: { status: 201, body: { key: $a } } }
+    - { send: POST /keys, body: { partner: b, daily_limit: 2 }, expect: { status: 201, body: { key: $b } } }
+    - { send: POST /keys/$a/use, body: { day: 2026-12-01 }, expect: { status: 200 } }
+    - { send: POST /keys/$a/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 0 } } }
+    - { send: POST /keys/$b/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 1 } } }

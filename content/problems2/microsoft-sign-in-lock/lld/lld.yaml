@@ -1,0 +1,46 @@
+# The LLD judge's own settings for microsoft-sign-in-lock. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: msl
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /attempts
+    body:
+      account: u-{n}
+      address: 10.0.0.1
+      ok: true
+    keep:
+      - account
+  endpoints:
+    POST /attempts:
+      - body:
+          account: w-{n}
+          address: 10.1.0.1
+          ok: true
+    DELETE /accounts/{account}/lock:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: The account lock is 15 minutes and the address block one hour.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 16m
+        - 1d
+  skips:
+    - test: L-G12
+      reason: It takes its 30 second wait off a later clock move, but the lock of this problem starts after the wait, so the lock has not ended when the test expects it to.

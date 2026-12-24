@@ -1,0 +1,1 @@
+Correct: each entry locks a row of its host and day; after the close a worker adds up the day into a payouts table.

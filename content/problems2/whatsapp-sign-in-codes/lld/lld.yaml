@@ -1,0 +1,63 @@
+# The LLD judge's own settings for whatsapp-sign-in-codes. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: wsc
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /codes
+    body:
+      phone: 31600000{n}
+    keep:
+      - request_id
+  endpoints:
+    POST /codes:
+      - body:
+          phone: 31700000{n}
+    POST /codes/{request_id}/check:
+      - before:
+          - send: POST /codes
+            body:
+              phone: 31800000{n}
+            keep:
+              - request_id
+          - send: GET /sms/{phone}
+            paths:
+              phone: 31800000{n}
+            keep:
+              - code
+        body:
+          code: "{code}"
+    GET /sms/{phone}:
+      - before:
+          - send: POST /codes
+            body:
+              phone: 31900000{n}
+        paths:
+          phone: 31900000{n}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A code ends after 5 minutes and the limit looks 10 minutes back.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 5m
+        - 10m
+  skips:
+    - test: L-G01
+      reason: The example of a check needs the code of a text, which the generic test cannot read and put into a body. The visible tests check the same answers.
+    - test: L-G12
+      reason: The wait it adds for the dead copy is put after the first code and taken from the later 299 seconds, so a second code that must have ended is still young. The visible and hidden tests of the problem check the same answers.

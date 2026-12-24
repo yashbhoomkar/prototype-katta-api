@@ -1,0 +1,26 @@
+design: sql-reward-transaction
+title: One row for each person, and both rewards in one transaction
+summary: >-
+  Each person has a row with the code, who invited them, their first payment and their rewards. A first payment
+  changes the friend's row and the inviter's row in one transaction, so both rewards are given or neither.
+how:
+  - >-
+    Asking for a code inserts the person with a new code, or keeps the code that is already there.
+  - >-
+    Joining looks the code up and writes the inviter only if the friend has not joined yet.
+  - >-
+    A first payment locks both rows in `invite_server.py`, in the order of their names. It gives the inviter 500
+    cents only while fewer than 20 friends were rewarded, and then the friend's 500 cents.
+  - >-
+    The payment's id is kept with what it gave, so the same report answers the same again.
+why:
+  - >-
+    It is money, and a transaction cannot leave one side rewarded and the other not.
+  - >-
+    At the peak of this problem the locks are held for a few statements on two rows, and nobody waits long.
+tradeoffs:
+  - >-
+    All first payments of one inviter's friends take turns on the inviter's row.
+  - >-
+    The alternative keeps the rewarded friends as a set in the inviter's item: no transaction, but the friend's own
+    reward is then read from that item.
