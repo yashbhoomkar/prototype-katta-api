@@ -30,7 +30,7 @@ endpoints:
       - customer_app
     traffic_share: 0.01
     target:
-      p99_ms: 200
+      p99_ms: 600
     request:
       body:
         type: object
@@ -80,7 +80,7 @@ endpoints:
       - customer_app
     traffic_share: 0.39
     target:
-      p99_ms: 200
+      p99_ms: 600
     request:
       path_params:
         wallet_id:
@@ -154,7 +154,7 @@ endpoints:
       - customer_app
     traffic_share: 0.6
     target:
-      p99_ms: 100
+      p99_ms: 250
     request:
       path_params:
         wallet_id:
@@ -199,7 +199,7 @@ traffic:
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
-  horizon_days: 1095
+  horizon_days: 365
   entities:
     - name: wallet
       record_bytes: 200
@@ -225,11 +225,11 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 204
   replicas: 5
   nodes: 16
-  shards: 24
-  parts: 30
+  shards: 48
+  parts: 40
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:

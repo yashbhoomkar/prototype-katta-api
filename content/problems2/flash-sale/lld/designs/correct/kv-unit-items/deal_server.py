@@ -162,8 +162,21 @@ def buy(hold_id):
             return None
         unit = get(units, **key)
     if unit and unit["hold_id"] == hold_id and unit["bought"]:
+        # Why here too: the request that bought it may have stopped before it took the hold off the list.
+        due.delete_item(Key={"item_id": hold["item_id"], "at": at(int(unit["ends"]), hold_id)})
         return None
     return 410, "hold_expired"
+
+
+def free_again(item_id):
+    """How many ended holds left their unit free. Why the unit is read: an entry of the list may be left from a
+    unit that was bought or taken over."""
+    free = 0
+    for entry in ended(item_id):
+        unit = get(units, item_id=item_id, n=entry["n"])
+        if unit and unit["hold_id"] == entry["hold_id"] and not unit["bought"]:
+            free += 1
+    return free
 
 
 def left_of(item_id):
@@ -173,7 +186,7 @@ def left_of(item_id):
         return None
     last = units.query(KeyConditionExpression=Key("item_id").eq(item_id), ScanIndexForward=False, Limit=1,
                        ConsistentRead=True)["Items"]
-    return int(item["stock"]) - (int(last[0]["n"]) if last else 0) + len(ended(item_id))
+    return int(item["stock"]) - (int(last[0]["n"]) if last else 0) + free_again(item_id)
 
 
 @router.post("/items", status_code=201)

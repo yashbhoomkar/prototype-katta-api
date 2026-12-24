@@ -124,7 +124,8 @@ def watch(auction_id: str):
     if found:
         return found
     try:
-        auction = auctions.get_item(Key={"auction_id": auction_id}).get("Item")
+        # Why consistent: an old copy put in the cache could be older than the 1 second the page promises.
+        auction = auctions.get_item(Key={"auction_id": auction_id}, ConsistentRead=True).get("Item")
     except (ClientError, BotoCoreError):
         fail(503, "unavailable")
     if auction is None:

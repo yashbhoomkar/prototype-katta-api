@@ -71,6 +71,15 @@ def money(wallet):
     return int(shown), int(free)
 
 
+def push_waiting(wallet):
+    """True if the wallet had money set aside by an unfinished transfer, which is now finished."""
+    waiting = [name.split(":")[1] for name, change in wallet["holds"].items() if change < 0]
+    waiting = [t for t in (get(transfers, transfer_id=i) for i in waiting) if t["state"] == "pending"]
+    for transfer in waiting:
+        push(transfer)
+    return bool(waiting)
+
+
 def note(transfer, side, wallet_id, change):
     """True once the wallet holds its half; False if the sender has too little or the transfer is over."""
     name = f"{side}:{transfer['transfer_id']}"
@@ -82,6 +91,10 @@ def note(transfer, side, wallet_id, change):
         if name in wallet["holds"]:
             return True
         if change < 0 and money(wallet)[1] < -change:
+            # Why push the others first: money set aside by a transfer whose server died would stay held until a
+            # repeat that may never come; finished, it is either gone or free again, and the look below is true.
+            if push_waiting(wallet):
+                continue
             if finish(transfer["transfer_id"], "aborted"):
                 return False
             continue

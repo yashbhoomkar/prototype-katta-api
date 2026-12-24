@@ -54,11 +54,25 @@ def hold(rider_id, order_id):
         return not refused(e)
 
 
-def let_go(rider_id, order_id):
-    """True if the rider had this order and is free now. Why the condition: never drop another order."""
+def keep(rider_id, order_id):
+    """True if the rider still has the order, now marked as won. Why: a parallel repeat of this request that was
+    refused must not take away what this one got."""
     try:
-        riders.update_item(Key={"rider_id": rider_id}, UpdateExpression="REMOVE order_id",
-                           ConditionExpression="order_id = :o", ExpressionAttributeValues={":o": order_id})
+        riders.update_item(Key={"rider_id": rider_id}, UpdateExpression="SET won = :w",
+                           ConditionExpression="order_id = :o",
+                           ExpressionAttributeValues={":o": order_id, ":w": True})
+        return True
+    except ClientError as e:
+        return not refused(e)
+
+
+def let_go(rider_id, order_id, undo=False):
+    """True if the rider had this order and is free now. Why the condition: never drop another order, and an
+    `undo` of a refused try never drops an order that was won."""
+    try:
+        riders.update_item(Key={"rider_id": rider_id}, UpdateExpression="REMOVE order_id, won",
+                           ConditionExpression="order_id = :o" + (" AND attribute_not_exists(won)" if undo else ""),
+                           ExpressionAttributeValues={":o": order_id})
         return True
     except ClientError as e:
         return not refused(e)
@@ -96,9 +110,12 @@ def take(rider_id, order_id):
     for _ in range(MAX_TRIES):
         if hold(rider_id, order_id):
             if claim(order_id, rider_id):
-                return None
+                if keep(rider_id, order_id):
+                    return None
+                # Why again: a refused repeat of this request freed the rider in between.
+                continue
             # Why undo: the rider must stay free for another order.
-            let_go(rider_id, order_id)
+            let_go(rider_id, order_id, undo=True)
             return 409, "order_taken"
         rider = rider_of(rider_id)
         if rider is None:

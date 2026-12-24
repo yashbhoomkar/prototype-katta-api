@@ -82,6 +82,18 @@ def booking_for(restaurant_id, body):
     return item
 
 
+def mark_booked(item):
+    """True while the key still stands for this reservation_id. Why before the booking: a marked key is never
+    deleted, so no later try can get a second id for a key that may have a table."""
+    try:
+        keys.update_item(Key={"request": item["request"]}, UpdateExpression="SET booked = :y",
+                         ConditionExpression="reservation_id = :r",
+                         ExpressionAttributeValues={":y": True, ":r": item["reservation_id"]})
+        return True
+    except ClientError as e:
+        return not refused(e)
+
+
 def take(restaurant_id, body, tables):
     """(reservation_id, slot, None) or (None, None, (status, code))."""
     for _ in range(MAX_TRIES):
@@ -98,11 +110,15 @@ def take(restaurant_id, body, tables):
         if len(hour["booked"]) >= tables:
             # Why forgotten: a refused booking may be tried again with the same key.
             try:
-                keys.delete_item(Key={"request": item["request"]}, ConditionExpression="reservation_id = :r",
+                keys.delete_item(Key={"request": item["request"]},
+                                 ConditionExpression="reservation_id = :r AND attribute_not_exists(booked)",
                                  ExpressionAttributeValues={":r": reservation_id})
             except ClientError as e:
                 refused(e)
             return None, None, (409, "full")
+        # Why again if not: a parallel repeat that found the hour full has just deleted the key.
+        if not mark_booked(item):
+            continue
         if booking is None:
             try:
                 reservations.put_item(Item={"reservation_id": reservation_id, "restaurant_id": restaurant_id,

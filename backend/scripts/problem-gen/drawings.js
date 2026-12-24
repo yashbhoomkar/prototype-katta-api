@@ -43,6 +43,8 @@ function draw(source, spec, d) {
     ...Object.keys(spec.callers).map((id) => ({ from: id, to: d.cdn ? 'cdn' : 'lb' })), ...(d.cdn ? [{ from: 'cdn', to: 'lb' }] : []),
     ...zones.map((z) => ({ from: 'lb', to: `api_${z}` })),
     ...zones.flatMap((z) => [...stores.filter((s) => !d.viaJobs || s === 'cache'), ...(d.workers ? ['jobs'] : [])].map((to) => ({ from: `api_${z}`, to }))),
+    // Why: a flaw without workers must still reach the company, from the servers
+    ...(outside && d.noStore && !d.workers ? zones.map((z) => ({ from: `api_${z}`, to: 'outside' })) : []),
     ...(d.workers ? zones.flatMap((z) => [{ from: 'jobs', to: `worker_${z}` }, ...[...stores, ...(outside ? ['outside'] : [])].map((to) => ({ from: `worker_${z}`, to }))]) : []),
   ]
   return { parts, arrows }
@@ -68,7 +70,8 @@ function drawingYaml(source, spec, d, { expect, why, mustFail }) {
 // Why steps: the sizes in the context repo were tried on an older judge, and a flaw that is not noticed shows nothing.
 const HARSHER = [1, 0.7, 0.5, 0.3, 0.15, 0.05]
 const FLAWS = {
-  'only-in-cache': { from: () => true, change: (d) => ({ ...d, cache: d.cache || 2, noStore: true }) },
+  // Why no stream or workers: "only in the cache" has none; with them the judge finds a store that decides, and the flaw never fails
+  'only-in-cache': { from: () => true, change: (d) => ({ ...d, cache: d.cache || 2, noStore: true, workers: 0, stream: false, viaJobs: false }) },
   'one-zone-database': { from: () => true, change: (d, h) => ({ ...d, shards: up(d.shards, 0.5 * h), replicas: 0, zone: 'zone-a' }) },
   'half-the-servers': { from: () => true, change: (d, h) => ({ ...d, servers: up(d.servers, 0.45 * h) }) },
   'far-too-few-partitions': { from: () => true, change: (d, h) => ({ ...d, shards: up(d.shards, 0.25 * h) }) },

@@ -65,6 +65,9 @@ class Model:
         self.plays = {}
 
     def play(self, got, body):
+        # Why 422: a body outside the described limits is refused before the service looks at anything.
+        if not all(1 <= len(body[k]) <= 64 for k in ("play_id", "city_id", "song_id")):
+            return 422, {}
         self.plays.setdefault(body["play_id"], (body["city_id"], body["song_id"], self.sent, self.done))
         return 202, {"play_id": body["play_id"]}
 

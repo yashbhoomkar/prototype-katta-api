@@ -34,7 +34,7 @@ endpoints:
       - marketing
     traffic_share: 0.01
     target:
-      p99_ms: 200
+      p99_ms: 400
     request:
       body:
         type: object
@@ -93,7 +93,7 @@ endpoints:
       - customer_app
     traffic_share: 0.69
     target:
-      p99_ms: 200
+      p99_ms: 400
     request:
       path_params:
         code:
@@ -170,7 +170,7 @@ endpoints:
       - customer_app
     traffic_share: 0.3
     target:
-      p99_ms: 100
+      p99_ms: 150
     request:
       path_params:
         code:
@@ -216,7 +216,7 @@ traffic:
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
-  horizon_days: 1095
+  horizon_days: 365
   entities:
     - name: redemption
       record_bytes: 150
@@ -237,10 +237,10 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 162
   replicas: 5
   nodes: 16
-  shards: 24
+  shards: 32
   parts: 30
 
 # Why: every behaviour that a test relies on is written where the reader can see it.

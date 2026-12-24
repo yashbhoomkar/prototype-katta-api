@@ -39,12 +39,18 @@ endpoints:
         fields:
           play_id:
             type: string
+            min_length: 1
+            max_length: 64
             description: Made by the app for one play; it sends the same one when it sends again
           city_id:
             type: string
+            min_length: 1
+            max_length: 64
             description: The city
           song_id:
             type: string
+            min_length: 1
+            max_length: 64
             description: The song
     response:
       status: 202
@@ -159,11 +165,11 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 480
   replicas: 5
   nodes: 16
   shards: 40
-  parts: 30
+  parts: 40
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:

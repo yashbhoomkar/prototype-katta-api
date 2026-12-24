@@ -2,7 +2,7 @@
 # Sample (correct): document store; for each ad one count document for each partition of the stream.
 import time
 
-from katta import APIRouter, BaseModel, HTTPException, docs, stream
+from katta import APIRouter, BaseModel, Field, HTTPException, docs, stream
 from katta import KafkaError, PyMongoError
 
 router = APIRouter()
@@ -11,9 +11,10 @@ db = docs("ad_docs")
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
+# Why 1 to 64: the ids become keys of the store, and the worker could never write one that is empty or too long.
 class Click(BaseModel):
-    click_id: str
-    ad_id: str
+    click_id: str = Field(min_length=1, max_length=64)
+    ad_id: str = Field(min_length=1, max_length=64)
 
 
 def fail(status, code):

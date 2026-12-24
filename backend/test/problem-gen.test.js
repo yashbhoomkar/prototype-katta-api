@@ -6,7 +6,7 @@ const YAML = require('yaml')
 const { readStatement, readFirst, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
 const { toQuery } = require('../scripts/problem-gen/query')
 const { object } = require('../scripts/problem-gen/shapes')
-const { problemYaml, testsYaml, hldYaml } = require('../scripts/problem-gen/write')
+const { problemYaml, testsYaml, hldYaml, lldYaml } = require('../scripts/problem-gen/write')
 const { capsFor } = require('../scripts/problem-gen')
 const { draw, FLAWS, lbNodes } = require('../scripts/problem-gen/drawings')
 
@@ -181,6 +181,17 @@ test('a problem in the older layout is read into the same shape', () => {
   assert.deepStrictEqual(s.designs.map((d) => [d.store, d.workers > 0]), [['kv', true], ['sql', true], ['wide', true]])
 })
 
+// Why: a page of the first 12 must carry the limits its own file states, not the defaults
+test('the older layout gives p99, horizon, targets and caps', () => {
+  const s = readFirst(FIRST.replace('(Noon).', '(Noon). Horizon 365 days. Targets: at most 0.02 errors, recover in 20 s, queue empty in 60 s. Caps: copies 64, replicas 5, nodes 16, shards 32, parts 40.'), 13)
+  assert.deepStrictEqual([s.endpoints[0].p99, s.horizon], [300, 365])
+  assert.deepStrictEqual(s.targets, { max_error_rate: 0.02, recover_within_s: 20, queue_drain_within_s: 60 })
+  assert.deepStrictEqual(s.caps, { copies: 64, replicas: 5, nodes: 16, shards: 32, parts: 40 })
+  assert.deepStrictEqual([capsFor(s).shards, capsFor(s).parts], [32, 40])
+  // Why more than 64: our LLD samples draw the servers of all zones as one part
+  assert.ok(capsFor(s).copies > 64)
+})
+
 test('the load balancer is sized for a hot-key test, which raises all traffic', () => {
   // Why 4 x 60,000 with a node for 10,000: one node more than the 24 that carry it
   const s = { peak: 60000, endpoints: [{ key: 'GET /a', share: 0.1 }], hld: { visible: [], hidden: [{ kind: 'hot_key', load: { endpoint: 'GET /a', multiplier: 4 } }] } }
@@ -201,4 +212,13 @@ test('a value that is not an id moves from the path to the query, in the endpoin
   // Why refused: two endpoints with one path cannot both be served
   const two = { endpoints: [{ key: 'GET /v/{day}' }, { key: 'GET /v/{from}/{to}' }], work: {} }
   assert.throws(() => toQuery(two, { 'GET /v/{day}': ['day'], 'GET /v/{from}/{to}': ['from', 'to'] }), /same path/)
+})
+
+// Why: a problem whose code calls another company sets its rate and file in lld.yaml, and nothing else may gain the key
+test('lld_outside goes to lld.yaml as it is, and only when given', () => {
+  const s = source()
+  const outside = { requests_per_second: 5000, file: '# a company\noutside_service:\n  name: company\n' }
+  const sample = { record: {}, endpoints: {} }
+  assert.deepStrictEqual(YAML.parse(lldYaml(s, { ...SPEC, sample, lld_outside: outside })).outside_service, outside)
+  assert.strictEqual(YAML.parse(lldYaml(s, { ...SPEC, sample })).outside_service, undefined)
 })

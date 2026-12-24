@@ -33,7 +33,7 @@ endpoints:
       - restaurant_app
     traffic_share: 0.01
     target:
-      p99_ms: 200
+      p99_ms: 400
     request:
       body:
         type: object
@@ -81,7 +81,7 @@ endpoints:
       - customer_app
     traffic_share: 0.14
     target:
-      p99_ms: 200
+      p99_ms: 400
     request:
       path_params:
         restaurant_id:
@@ -155,7 +155,7 @@ endpoints:
       - customer_app
     traffic_share: 0.05
     target:
-      p99_ms: 200
+      p99_ms: 400
     request:
       path_params:
         reservation_id:
@@ -198,7 +198,7 @@ endpoints:
       - customer_app
     traffic_share: 0.8
     target:
-      p99_ms: 100
+      p99_ms: 150
     request:
       path_params:
         restaurant_id:
@@ -248,7 +248,7 @@ traffic:
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
-  horizon_days: 1095
+  horizon_days: 365
   entities:
     - name: reservation
       record_bytes: 200
@@ -269,11 +269,11 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 240
   replicas: 5
   nodes: 16
-  shards: 24
-  parts: 30
+  shards: 32
+  parts: 40
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:

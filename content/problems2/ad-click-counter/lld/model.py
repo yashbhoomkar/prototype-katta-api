@@ -65,6 +65,9 @@ class Model:
         self.clicks = {}
 
     def click(self, got, body):
+        # Why 422: a body outside the described limits is refused before the service looks at anything.
+        if not all(1 <= len(body[k]) <= 64 for k in ("click_id", "ad_id")):
+            return 422, {}
         self.clicks.setdefault(body["click_id"], (body["ad_id"], self.sent, self.done))
         return 202, {"click_id": body["click_id"]}
 

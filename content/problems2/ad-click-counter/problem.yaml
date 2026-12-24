@@ -40,9 +40,13 @@ endpoints:
         fields:
           click_id:
             type: string
+            min_length: 1
+            max_length: 64
             description: Made by the browser for one click; it sends the same one when it sends again
           ad_id:
             type: string
+            min_length: 1
+            max_length: 64
             description: The ad that was clicked
     response:
       status: 202
@@ -149,11 +153,11 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 240
   replicas: 5
   nodes: 16
   shards: 40
-  parts: 30
+  parts: 40
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:

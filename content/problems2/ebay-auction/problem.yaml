@@ -223,11 +223,11 @@ targets:
 
 # Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
 caps:
-  copies: 1000
+  copies: 324
   replicas: 5
   nodes: 16
-  shards: 24
-  parts: 30
+  shards: 32
+  parts: 40
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:

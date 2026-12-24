@@ -2,7 +2,7 @@
 # Sample (wrong): The last hour never forgets.
 import time
 
-from katta import APIRouter, BaseModel, HTTPException, Key, kv, stream
+from katta import APIRouter, BaseModel, Field, HTTPException, Key, kv, stream
 from katta import BotoCoreError, ClientError, KafkaError
 
 router = APIRouter()
@@ -13,9 +13,10 @@ SPREAD = 4
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
+# Why 1 to 64: the ids become keys of the store, and the worker could never write one that is empty or too long.
 class Click(BaseModel):
-    click_id: str
-    ad_id: str
+    click_id: str = Field(min_length=1, max_length=64)
+    ad_id: str = Field(min_length=1, max_length=64)
 
 
 def fail(status, code):

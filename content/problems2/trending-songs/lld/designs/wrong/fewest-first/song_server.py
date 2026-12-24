@@ -3,7 +3,7 @@
 import json
 import time
 
-from katta import APIRouter, BaseModel, HTTPException, redis, sql, stream
+from katta import APIRouter, BaseModel, Field, HTTPException, redis, sql, stream
 from katta import KafkaError, OperationalError, RedisError
 
 router = APIRouter()
@@ -18,10 +18,11 @@ TOP = 10
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked their types.
+# Why 1 to 64: the ids become keys of the store, and the worker could never write one that is empty or too long.
 class Play(BaseModel):
-    play_id: str
-    city_id: str
-    song_id: str
+    play_id: str = Field(min_length=1, max_length=64)
+    city_id: str = Field(min_length=1, max_length=64)
+    song_id: str = Field(min_length=1, max_length=64)
 
 
 def fail(status, code):
