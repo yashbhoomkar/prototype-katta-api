@@ -139,7 +139,7 @@ test('ProblemSpec of the URL shortener: endpoints with their peak rates, callers
   ])
   assert.deepStrictEqual(spec.callers.map((c) => c.id), ['customer', 'marketing'])
   assert.deepStrictEqual(spec.keySkew, { topFraction: 0.01, topShare: 0.9 })
-  assert.deepStrictEqual(spec.caps, { copies: 1000, replicas: 5, nodes: 16, shards: 8, parts: 30 })
+  assert.deepStrictEqual(spec.caps, { copies: 1000, replicas: 5, nodes: 16, shards: 24, parts: 30 })
   assert.strictEqual(spec.data.horizonDays, 1095)
   assert.strictEqual(spec.hld.testsVersion, 3)
   assert.deepStrictEqual(spec.hld.hidden.map((h) => [h.name, h.value]), [['cache_hit_ratio', 0.9], ['cache_hot_set_gb', 0.5], ['cdn_hit_ratio', 0.8]])

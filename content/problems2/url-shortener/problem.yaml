@@ -165,7 +165,9 @@ caps:
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16
-  shards: 8
+  # Why 24: a key-value table that keeps one row a click takes 11,880 writes a second at rush hour, 1,000 a partition, so 8
+  # would forbid a correct design; twice what it needs leaves room.
+  shards: 24
   parts: 30
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.

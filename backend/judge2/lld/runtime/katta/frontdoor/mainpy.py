@@ -13,6 +13,7 @@ a type hint the text shows. Why the text is not run in the sandbox: it would giv
 routes from the spec is the same program.
 """
 
+import keyword
 import re
 
 from .validate import REQUIRED, FieldSpec, TypeHintError, schema_spec
@@ -77,11 +78,36 @@ def _function_name(ep, taken):
     name = "_".join(words)
     if name[0].isdigit():
         name = "endpoint_" + name
+    # Why: a title such as "Return" is a word Python keeps for itself, and `def return():` does not compile
+    if keyword.iskeyword(name):
+        name += "_"
     base, n = name, 2
     while name in taken:
         name, n = f"{base}_{n}", n + 1
     taken.add(name)
     return name
+
+
+def _shown_names(fields, taken):
+    """{field name: the name main.py writes for it}: the name itself, or a stand-in when Python cannot write it.
+
+    Why: a description may name a value "from" or "user-id", and the shown file must still be Python. Only the text
+    uses the stand-in; requests are checked and passed under the description's own name.
+    """
+    out = {}
+    for f in fields:
+        name = f.name
+        # Why taken too: a query value called "body" would be a second parameter of that name
+        if not name.isidentifier() or keyword.iskeyword(name) or name in taken:
+            name = re.sub(r"\W", "_", name)
+            name = name if name.isidentifier() else "field_" + name
+            name += "_" if keyword.iskeyword(name) else ""
+            # Why: the stand-in must not hide another value of the same endpoint
+            while name in taken or any(name == other.name for other in fields):
+                name += "_"
+        taken.add(name)
+        out[f.name] = name
+    return out
 
 
 # Why CamelCase of the function: `create_link` takes `body: CreateLink`, as 24 section 14.3 writes it.
@@ -110,6 +136,7 @@ def build_frontdoor(endpoints, callers, caller_names=None):
         caller_names = {str(c.get("id")): str(c.get("name") or c.get("id")) for c in caller_names if isinstance(c, dict)}
     caller_names = caller_names or {}
     routes, lines, taken = [], [], set()
+    imports = set()   # Why collected: only a file that writes a stand-in needs these names
     lines += ["# main.py: the front door of your system. Read-only.",
               "# Every request below enters your design where its caller is connected.",
               "from katta import app, enter, BaseModel   # the same names a FastAPI app uses", ""]
@@ -134,9 +161,16 @@ def build_frontdoor(endpoints, callers, caller_names=None):
         route.status = status if type(status) is int else 200
         if route.body_model:
             lines.append(f"class {route.body_model}(BaseModel):              # the description's request body")
+            shown = _shown_names(route.body_fields, set())
             for f in route.body_fields:
-                default = "" if f.required else " = None"
-                lines.append(f"    {f.name}: {_hint(f, f.required)}{default}")
+                name = shown[f.name]
+                if name == f.name:
+                    default = "" if f.required else " = None"
+                else:
+                    # Why an alias: pydantic's own way to take a field whose name Python cannot write
+                    imports.add("from pydantic import Field")
+                    default = f' = Field({"" if f.required else "None, "}alias={f.name!r})'
+                lines.append(f"    {name}: {_hint(f, f.required)}{default}")
             if not route.body_fields:
                 lines.append("    pass")
             lines.append("")
@@ -155,22 +189,44 @@ def build_frontdoor(endpoints, callers, caller_names=None):
         callers_note = ", ".join(c[1] for c in route.callers)
         route.line = len(lines) + 1
         lines.append(f"{decorator:<44} # called by: {callers_note}")
-        params = [f"{f.name}: {_hint(f, True)}" for f in route.path_fields]
-        params += [f"{f.name}: {_hint(f, f.required)}" + ("" if f.required else " = None") for f in route.query_fields]
+        shown = _shown_names(route.path_fields + route.query_fields, {"body"} if route.body_model else set())
+        params = []
+        for source, fields in (("Path", route.path_fields), ("Query", route.query_fields)):
+            for f in fields:
+                # Why a path value is never optional: the path does not match without it
+                required = source == "Path" or f.required
+                name, default = shown[f.name], "" if required else " = None"
+                if name != f.name:
+                    # Why an alias: FastAPI's own way to take a value whose name Python cannot write. The type stays, so
+                    # the text still says what the route checks
+                    imports.add(f"from fastapi import {source}")
+                    default = f' = {source}({"" if required else "None, "}alias={f.name!r})'
+                params.append(f"{name}: {_hint(f, required)}{default}")
         if route.body_model:
             params.append(f"body: {route.body_model}")
+        # Why sorted by default: Python refuses a parameter without one after a parameter with one
+        params.sort(key=lambda p: " = " in p)
         lines.append(f"def {route.function}({', '.join(params)}):")
         entry = route.callers[0][2]
-        target = "f\"" + path + "\"" if route.path_fields else f'"{path}"'
+        written = path
+        for f in route.path_fields:
+            written = written.replace("{" + f.name + "}", "{" + shown[f.name] + "}")
+        target = "f\"" + written + "\"" if route.path_fields else f'"{path}"'
         args = [f'"{entry}"', f'"{method}"', target]
         if route.body_model:
             args.append("body")
         if route.query_fields:
-            args.append("query={" + ", ".join(f'"{f.name}": {f.name}' for f in route.query_fields) + "}")
+            args.append("query={" + ", ".join(f'"{f.name}": {shown[f.name]}' for f in route.query_fields) + "}")
         lines.append(f"    return enter({', '.join(args)})" + ("   # the body goes in exactly as it was sent"
                                                               if route.body_model else ""))
         lines.append("")
         routes.append(route)
+    if imports:
+        # Why after the file's own import line, and the routes moved down with it: errors point at a route's line
+        at = lines.index("")
+        lines[at:at] = sorted(imports)
+        for route in routes:
+            route.line += len(imports)
     return FrontDoorSpec(routes, "\n".join(lines).rstrip() + "\n")
 
 

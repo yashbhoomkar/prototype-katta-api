@@ -405,13 +405,6 @@ kinds:
         read: "2026-12-20"
         estimate: false
         why: "A transactional write costs two write units, so half the plain rate."
-      table_max_on_demand_units_per_s:
-        value: 40000
-        unit: "units/s per table"
-        source: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html
-        read: "2026-12-20"
-        estimate: false
-        why: "Table-level ceiling in on-demand mode (default quota); partitions cannot add up to more than this."
     latency:
       read_typical_ms:
         value: 4

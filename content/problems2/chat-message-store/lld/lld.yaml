@@ -58,9 +58,9 @@ generic:
     L-G13: [wrong/empty-chat-minutes-from-1970]
     L-G14: [wrong/no-index-on-chat]
     # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
-    L-G15a: [wrong/reads-messages-one-by-one]
+    L-G15a: [wrong/read-log-too-slow]
     L-G15b: [wrong/send-waits-for-push]
-    L-G15c: [wrong/too-few-copies]
+    L-G15c: [wrong/reads-messages-one-by-one]
     L-G15d: [wrong/too-few-copies]
     L-G15e: [wrong/read-receipt-on-the-chat]
     L-G15f: [wrong/every-open-kept]
