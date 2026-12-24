@@ -483,6 +483,22 @@ const AZURE_ROWS = Object.freeze({
       lines: ['indexes:', `  ${self.name}:`, '    key: id                     # the field that identifies a document', '    suggesters: {sg: [name]}    # optional, for suggest and autocomplete', '    fields:', '      id: {type: keyword}', '      name: {type: text}        # or integer, float, date, boolean, geo_point'],
     }),
   }),
+  // The vault is the part; its secrets and keys are the entries of the part's file
+  'azure.key-vault': azure({
+    kind: 'Key Vault',
+    uses: () => ['SecretClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = SecretClient("https://${id(name)}.vault.azure.net", ${CREDENTIAL})`,
+    rows: (v) => [
+      [`value = ${v}.get_secret("db-password").value`, 'a str; a name that is not there raises ResourceNotFoundError'],
+      [`${v}.set_secret("db-password", "new-sample")`, 'a new version; the file declares which secrets there are'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+    settings: (self) => settings('the secrets (sample values only). Keys for KeyClient are entries here too.', ['secrets:', '  db-password: sample-password']),
+    file: (self) => ({
+      does: 'the secrets and keys, as sample values.',
+      lines: ['secrets:', '  db-password: sample-password     # never a real secret', '  app-key: sample-key-material     # a key for CryptographyClient (not real cryptography)', 'rate_limit_per_s: 2000             # optional: only lower than the provider allows'],
+    }),
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',

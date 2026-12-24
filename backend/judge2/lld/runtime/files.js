@@ -144,6 +144,9 @@ const RUNTIME_FILES = [
   'katta/cloud/azure/functions_host.py',
   'katta/cloud/azure/cosmos.py',
   'katta/cloud/azure/search.py',
+  'katta/cloud/azure_wiring.py',
+  'katta/cloud/azure/managed.py',
+  'katta/cloud/azure/keyvault.py',
   'katta/parts/blob_native.py',
   'katta/parts/kv_native.py',
   // L16: Cosmos DB's operations and query language on the document part

@@ -128,11 +128,18 @@ def _aws():
     return aws_wiring
 
 
+def _azure():
+    """Why imported on use: as for Google Cloud."""
+    from .cloud import azure_wiring
+    return azure_wiring
+
+
 def _tables(cloud):
     """(what a finding calls the thing, who holds it, the generic client a wrong-provider message names when that is
     not the client's own key) of one cloud's library."""
     if cloud == "azure":
-        return _AZURE_TABLES
+        found, (nouns, owners, generic) = _azure(), _AZURE_TABLES
+        return {**nouns, **found.NOUNS}, {**owners, **found.owners()}, {**found.GENERIC, **generic}
     found = _aws() if cloud == "aws" else _gcp()
     return found.NOUNS, found.OWNERS, found.GENERIC
 
@@ -337,8 +344,10 @@ def _sdk_calls(node, clouds, consts, bound):
         elif cloud == "aws":
             found = _aws().calls(node, names, consts, bound)
         else:
-            sdk = _cloud_call(node, names, consts, bound)
-            found = [sdk] if sdk else _account_calls(node, names)
+            sdk = _azure().call(node, names, consts) or _cloud_call(node, names, consts, bound)
+            found = [sdk] if sdk else _account_calls(node, names) or [
+                (client, _EVERY if every else _FIRST, how)
+                for client, every, how in _azure().account_call(node, set(names.values()))]
         if found:
             return [(*c, cloud) for c in found]
     return []
@@ -550,7 +559,7 @@ def _check_calls(world, specs, sources, found):
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
             if name in (_EVERY, _FIRST):
-                kind = _ACCOUNT_KINDS[client]
+                kind = _ACCOUNT_KINDS[client] if client in _ACCOUNT_KINDS else _azure().kinds()[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]
                 # Why the same choice as the runtime (cloud/azure gateway and road): the arrow needed is the one used
                 for target in mine if name is _EVERY else mine[:1]:
