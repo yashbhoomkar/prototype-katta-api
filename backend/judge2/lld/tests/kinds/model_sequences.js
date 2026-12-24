@@ -112,6 +112,11 @@ function brokenPool(shape, base) {
   return [...new Set(out)].filter((v) => v !== null && v !== undefined && !fits(shape, v))
 }
 
+// Is `shape` an enum whose breaking the endpoint gives no answer for? Why 400 or 422: without a listed refusal of a
+// malformed request, the answer to a value outside the enum depends on which check a handler runs first (a missing
+// thing's 404, a state's 409), so a right design could be failed for its order
+const unanswered = (ep, shape) => Array.isArray(shape.enum) && !(ep.errors || []).some((e) => e.status === 400 || e.status === 422)
+
 // The endpoints with their value pools, made once per problem. Why once: every sequence draws from the same pools.
 // Why `errors`: a required field with no valid value makes every request malformed, so the problem must not load
 function model(endpoints, errors) {
@@ -120,7 +125,9 @@ function model(endpoints, errors) {
   const fields = (ep, part, shapes) => Object.entries(shapes || {}).map(([name, shape]) => {
     const valid = validPool(shape, (ep.examples || []).map((x) => x.request && x.request[part] && x.request[part][name]).filter((v) => v !== undefined))
     if (!valid.length && !shape.optional) errors.push(`L-G11: ${ep.method} ${ep.path}: no valid value can be made for the required ${part} field ${name}; give an example of it in problem.yaml`)
-    return { name, shape, valid, broken: brokenPool(shape, valid[0]) }
+    // Why the whole pool: any value that breaks a length or pattern of an enum string is outside the enum too.
+    // Lists and objects need no such rule: their broken values change the size only and keep valid elements
+    return { name, shape, valid, broken: unanswered(ep, shape) ? [] : brokenPool(shape, valid[0]) }
   })
   const all = eps.map((ep) => ({ ep, body: fields(ep, 'body', ep.request && ep.request.body && ep.request.body.fields), query: fields(ep, 'query', ep.request && ep.request.query) }))
   const writes = all.filter((e) => e.ep.method !== 'GET')
@@ -139,10 +146,13 @@ function pathValue(rnd, ep, param, shape, made, names) {
   const named = names.filter((v) => fits(shape, v))
   if (roll < 0.5 && made[param] && made[param].length) return `$${pick(rnd, made[param])}`
   if (roll < 0.75 && named.length) return encodeURIComponent(pick(rnd, named))
-  const examples = (ep.examples || []).map((x) => x.request && x.request.path && x.request.path[param]).filter((v) => v !== undefined)
+  const closed = unanswered(ep, shape)
+  // Why filtered when closed: an example of another error (a 404) may carry a value outside the enum
+  const examples = (ep.examples || []).map((x) => x.request && x.request.path && x.request.path[param]).filter((v) => v !== undefined && (!closed || shape.enum.includes(v)))
   if (roll < 0.9 && examples.length) return encodeURIComponent(String(pick(rnd, examples)))
-  const broken = brokenPool(shape, examples[0]).filter((v) => /^[A-Za-z0-9_.~-]+$/.test(String(v)) && String(v).length < 100)
-  return broken.length ? pick(rnd, broken) : encodeURIComponent(String(examples[0] ?? 'none'))
+  const broken = closed ? [] : brokenPool(shape, examples[0]).filter((v) => /^[A-Za-z0-9_.~-]+$/.test(String(v)) && String(v).length < 100)
+  // Why the enum's first value when closed: 'none' would itself be outside the enum
+  return broken.length ? pick(rnd, broken) : encodeURIComponent(String(examples[0] ?? (closed ? shape.enum[0] : 'none')))
 }
 
 // The values of one request's named fields, with `bad` given a broken one.

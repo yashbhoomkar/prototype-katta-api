@@ -2,7 +2,7 @@
 // attempt is refused with a clear error, and says why the attempt would matter if it worked.
 const { test, before } = require('node:test')
 const assert = require('node:assert')
-const { runOne, violationsOf, getPythonRuntime } = require('./judge2LldKit')
+const { runOne, violationsOf, getPythonRuntime, loadLatencyTable } = require('./judge2LldKit')
 
 let rt
 before(async () => { rt = await getPythonRuntime() })
@@ -917,4 +917,73 @@ def handle():
   assert.strictEqual(dc.trace.error.kind, 'SandboxViolation')
   const t3 = await runOne("def handle():\n    return type(int)('A', (), {})\n")
   assert.strictEqual(t3.trace.error.kind, 'SandboxViolation')
+})
+
+// ---- a banned name as a model's field (issue 227) ----------------------------------------------------------------
+
+// Why: a payload's field may be called `open` or `input`; declaring it in a class reads nothing, so it must build
+test('a class field may be declared with a banned name, with or without a default', async () => {
+  for (const code of ['class A:\n    open: bool\n', 'class A:\n    open: bool = True\n    input: str = ""\n    help: int | None = None\n',
+    'def f():\n    class A:\n        exit: int\n    return A\n', 'class A:\n    class B:\n        vars: list[int]\n']) {
+    assert.deepStrictEqual(await violationsOf(code), [], code)
+  }
+})
+
+// Why: only the declaration is let through; every way of reading, calling or binding the name elsewhere stays refused
+test('escape: a banned name is still refused everywhere but a class field declaration', async () => {
+  for (const code of [
+    'class A:\n    open: bool\n    x = open\n',
+    'class A:\n    open: bool\n    x = open("/etc/passwd")\n',
+    'class A:\n    open: open\n',
+    'class A:\n    open: bool = open\n',
+    'class A:\n    x: int = open("f")\n',
+    'class A:\n    open = 1\n',
+    'class A:\n    open += 1\n',
+    'class A:\n    (open): bool\n',
+    'class A:\n    if True:\n        open: bool\n',
+    'class A:\n    def f(self):\n        open: bool\n',
+    'open: bool\n',
+    'def f():\n    open: bool = True\n',
+    'class A:\n    open: bool\n    def f(self):\n        return open\n',
+    'class A:\n    open: bool\n    y = [open for _ in range(1)]\n',
+  ]) {
+    const violations = await violationsOf(code)
+    assert.ok(violations.some((v) => v.rule === 'name' && /is not allowed/.test(v.message)), `${code}\n${JSON.stringify(violations)}`)
+  }
+  // Why: a name that is both banned and special keeps the special-name rule
+  await assertRefusedBeforeRunning('class A:\n    __import__: int\n', 'name', /`__import__` is a special name/, 2)
+})
+
+// Why: the class holds a name `open`; none of the ways to reach it from outside may give the builtin
+test('escape: a field declared as `open` never gives the builtin', async () => {
+  const { trace } = await runOne('class A:\n    open: bool\ndef handle():\n    return [hasattr(A, "open"), hasattr(A(), "open"), getattr(A, "open", None)]\n')
+  assert.strictEqual(trace.error, null)
+  assert.deepStrictEqual(trace.response, [false, false, null])
+})
+
+// Why end to end through main.py's door: the field must build, be read from a request and be written in the answer
+test('a server whose BaseModel declares `open` builds, takes a request and answers the field', async () => {
+  const code = `from katta import APIRouter, BaseModel
+router = APIRouter()
+
+
+class Change(BaseModel):
+    open: bool
+    input: str = "none"
+
+
+@router.post("/things", status_code=201)
+def make(body: Change):
+    made = Change(open=not body.open, input=body.input)
+    return {"was": body.open, "now": made.open, "all": made.model_dump()}
+`
+  const field = (type, optional) => ({ type, ...(optional ? { optional } : {}) })
+  const endpoints = [{ method: 'POST', path: '/things', title: 'Make a thing', called_by: ['app'], response: { status: 201 }, request: { body: { type: 'object', fields: { open: field('boolean'), input: field('string', true) } } } }]
+  const out = rt.runInWorld({
+    seed: 1, files: { 'thing_server.py': code }, parts: [{ name: 'thing_server', kind: 'server' }], latency: loadLatencyTable(),
+    frontdoor: { endpoints, callers: { app: 'thing_server' } }, calls: [{ send: { method: 'POST', path: '/things', body: { open: true } } }],
+  })
+  assert.strictEqual(out.ok, true, JSON.stringify(out.violations))
+  const { response } = out.traces[0]
+  assert.deepStrictEqual([response.status_code, response.body], [201, { was: true, now: false, all: { open: false, input: 'none' } }])
 })
