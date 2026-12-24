@@ -671,7 +671,7 @@ const GOOGLE = Object.freeze({
     uses: () => ['eventarc_publishing_v1', 'exceptions'],
     open: (v) => `${v} = eventarc_publishing_v1.PublisherClient()`,
     rows: (v, name) => [
-      [`${v}.publish_events(channel=${v}.channel_path("p", "us-central1", "${name}"), text_events=[${EVENT}])`, 'a CloudEvent as JSON; every trigger gets a copy'],
+      [`${v}.publish_events(request={"channel": ${v}.channel_path("p", "us-central1", "${name}"), "text_events": [${EVENT}]})`, 'a CloudEvent as JSON; every trigger gets a copy'],
     ],
     ...DOWN,
     trigger: {
