@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: views_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - app
+      - lb
+    - - lb
+      - views_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: views_server
+        target_groups:
+          views_server: {}
+  optional:
+    - file: views_db.sql
+      part:
+        id: views_db
+        kind: sql-database
+      from:
+        - views_server
+        - views_worker
+    - file: views_table.yaml
+      part:
+        id: views_table
+        kind: key-value-store
+      from:
+        - views_server
+        - views_worker
+    - file: views_docs.yaml
+      part:
+        id: views_docs
+        kind: document-database
+      from:
+        - views_server
+        - views_worker
+    - file: views_rows.yaml
+      part:
+        id: views_rows
+        kind: wide-column-database
+      from:
+        - views_server
+        - views_worker
+    - file: views_cache.yaml
+      part:
+        id: views_cache
+        kind: cache
+      from:
+        - views_server
+        - views_worker
+    - file: views_jobs.yaml
+      part:
+        id: views_jobs
+        kind: queue
+      from:
+        - views_server
+        - views_worker
+    - file: views_worker.py
+      part:
+        id: views_worker
+        kind: worker
+        settings:
+          source: views_jobs
+      from:
+        - views_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/late-view-returns: { verdict: "Wrong Answer", fails: [L-S-arv-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/list-read-then-write: { verdict: "Wrong Answer", fails: [L-S-arv-06] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-arv-03, L-G04, L-G06, L-G12] }
+  wrong/no-time-check: { verdict: "Wrong Response", fails: [L-G02, L-S-arv-05, L-G06, L-G12] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-arv-01, L-S-arv-02, L-S-arv-03, L-S-arv-06, L-G04, L-G06, L-G12] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-arv-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/stays-back: { verdict: "Wrong Answer", fails: [L-S-arv-02, L-G04, L-G06, L-G12] }

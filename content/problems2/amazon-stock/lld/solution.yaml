@@ -1,0 +1,31 @@
+design: sql-stock-lock
+title: One locked row for each product
+summary: >-
+  Keep the number left in one SQL row for each product and every counted order in a second table. A sale locks
+  the row, so sales of one product take turns and can never take more than there is.
+how:
+  - >-
+    A sale opens a transaction and reads the product's row with `FOR UPDATE`. No row means 404.
+  - >-
+    With the lock held it looks the `order_id` up in `orders`. An order that already took pieces gets the same
+    answer again.
+  - >-
+    Otherwise, if `count` is more than what is left, it answers 409. If not, it lowers the number and saves the
+    order with the pieces left, in the same transaction.
+  - >-
+    The warehouse replaces the number with one upsert, and the product page reads the row.
+why:
+  - >-
+    Check and take happen under one lock, so two buyers of the last piece cannot both get it.
+  - >-
+    The stock and the order are committed together, so a retry after a lost answer is safe.
+  - >-
+    The primary key of `orders` allows one row for each order of a product.
+tradeoffs:
+  - >-
+    All sales of one product in a deal wait for one row, which caps how fast that product can sell.
+  - >-
+    Most requests only look at the number. Here they all go to the database, so it is sized for them; a cache
+    could take them, since the number may be 5 seconds old.
+  - >-
+    The orders table grows for as long as old orders are kept.

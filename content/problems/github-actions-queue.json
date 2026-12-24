@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/github-actions-queue/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "github-actions-queue",
+  "number": 51,
+  "title": "Design the GitHub Actions job queue",
+  "difficulty": "hard",
+  "topics": [
+    "queues",
+    "transactions"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Jobs wait in line for **GitHub Actions** runners. A runner takes the next one. If the runner dies, another must get it."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the line. It puts jobs in, hands them to runners and hears when they are done."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Oldest first.",
+            "Two runners never hold one job.",
+            "A job that is not done in time goes back to the front.",
+            "A done job never returns."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "3,000 requests a second, when a large team pushes."
+            },
+            {
+              "label": "Put a job in the line",
+              "value": "30 % of the requests",
+              "note": "`POST /pools/{pool_id}/jobs`"
+            },
+            {
+              "label": "Take the next job",
+              "value": "40 % of the requests",
+              "note": "`POST /pools/{pool_id}/take`"
+            },
+            {
+              "label": "Say that a job is done",
+              "value": "30 % of the requests",
+              "note": "`POST /takes/{take_id}/done`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

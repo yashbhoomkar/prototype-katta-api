@@ -1,0 +1,1 @@
+Correct: one item for each group holds balances and counted keys; it is written only if nobody changed it since it was read.

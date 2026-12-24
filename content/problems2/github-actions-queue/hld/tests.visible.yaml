@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-gaq-01
+  title: Two runners never hold one job
+  why: Two runners ask at once; each job goes to one of them.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /pools/{pool_id}/take" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-gaq-02
+  title: A waiting job survives the loss of a zone
+  why: A developer waits for the result.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /pools/{pool_id}/jobs" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-gaq-03
+  title: A finished job survives the loss of a zone
+  why: A done job never returns.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /takes/{take_id}/done" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

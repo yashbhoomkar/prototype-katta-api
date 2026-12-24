@@ -1,0 +1,1 @@
+Correct: the token itself holds the trip and the end, signed with a secret key; only revoked tokens are stored.

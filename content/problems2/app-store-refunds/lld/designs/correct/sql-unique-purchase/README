@@ -1,0 +1,1 @@
+Correct: one row for each request with a unique key on the purchase; a decision is an update on the condition that it waits.

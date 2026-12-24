@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ude-01
+  title: One trip is paid once
+  why: The app sends the trip again, and both requests arrive together.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /drivers/{driver_id}/earnings" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ude-02
+  title: An earning survives the loss of a zone
+  why: It is somebody's money.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /drivers/{driver_id}/earnings" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

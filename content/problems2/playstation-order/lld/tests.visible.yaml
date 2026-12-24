@@ -1,0 +1,55 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-pso-01
+  title: An order can be read back
+  why: The simplest promise of the service.
+  kind: example
+  catches: [ wrong/loses-products ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1, p-2 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $o, status: $s } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { order_id: $o, status: $s, product_ids: [ p-1, p-2 ] } } }
+
+- id: L-S-pso-02
+  title: A second press gives the same order
+  why: "The rules: one request_key makes one order."
+  kind: example
+  catches: [ wrong/key-ignored, wrong/loses-products ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $o } } }
+
+- id: L-S-pso-03
+  title: The same key with other products is refused
+  why: The endpoint lists 409 key_reused; the first order stays as it was.
+  kind: example
+  catches: [ wrong/key-ignored, wrong/key-not-compared, wrong/loses-products, wrong/one-basket-one-order ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-2 ], request_key: k-1 }, expect: { status: 409, body: { error: key_reused } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { product_ids: [ p-1 ] } } }
+
+- id: L-S-pso-04
+  title: An order without products is refused
+  why: The endpoint lists 400 empty_order, and the refused request must not use up the key.
+  kind: example
+  catches: [ wrong/empty-allowed, wrong/refused-key-kept ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [], request_key: k-1 }, expect: { status: 400, body: { error: empty_order } } }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201 } }
+
+- id: L-S-pso-05
+  title: An unknown order gives 404
+  why: The endpoint lists 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /orders/no-order, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-pso-06
+  title: Two keys are two orders
+  why: The same basket bought twice on purpose must work.
+  kind: invariant
+  catches: [ wrong/one-basket-one-order ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $a } } }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-2 }, expect: { status: 201, body: { order_id: $b } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

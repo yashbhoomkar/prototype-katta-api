@@ -1,0 +1,28 @@
+design: sql-bill-lines
+title: Save each bill as lines and add them up when asked
+summary: >-
+  Store every bill in SQL with one line for each person it touches, and never store a balance. A balance is the
+  sum of a person's lines, so it cannot drift from the bills.
+how:
+  - >-
+    A bill is split in the server: the payer gets the whole amount, each sharer loses a part, and the first
+    ones take the extra cents.
+  - >-
+    One transaction inserts the bill under its group and `bill_key`, then all its lines in one statement.
+  - >-
+    If the key is already there, nothing is added and the first `bill_id` is returned.
+  - >-
+    A look at the balances sums the lines of the group by person and lists them in the order of the group.
+why:
+  - >-
+    The lines of one bill add up to zero and arrive together, so the balances of a group always add up to zero.
+  - >-
+    The primary key on group and `bill_key` lets the database count a bill once, also when two copies arrive at
+    the same moment.
+  - >-
+    Two different bills only add rows, so they do not wait for each other.
+tradeoffs:
+  - >-
+    Every look reads all lines of the group, so a group with many bills gets slower to show.
+  - >-
+    A stored total would make reads cheap, but every bill would then have to keep it right.

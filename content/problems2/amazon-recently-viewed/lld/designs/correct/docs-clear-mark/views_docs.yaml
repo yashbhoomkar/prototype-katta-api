@@ -1,0 +1,8 @@
+# views_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  views:
+    indexes:
+      # Why: the list is one person's views, newest first.
+      - keys: {person_id: 1, seen_at: -1, product_id: 1}
+  # Why no index: the person is the _id of the clear mark.
+  clears: {}

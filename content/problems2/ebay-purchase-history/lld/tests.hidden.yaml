@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-eph-07
+  title: Two orders at the same second
+  why: Equal times must not hide one of them behind the page mark.
+  kind: race
+  catches: [ wrong/time-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 100 } }, { send: POST /customers/c-1/orders, body: { order_id: o-2, seller: s-2, placed_at: 100 } } ] }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { orders: [ { order_id: $a }, { order_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

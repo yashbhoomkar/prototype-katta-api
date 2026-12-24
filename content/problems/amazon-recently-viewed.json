@@ -1,0 +1,87 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-recently-viewed/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-recently-viewed",
+  "number": 82,
+  "title": "Design Amazon recently viewed",
+  "difficulty": "easy",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "The **Amazon** home page shows the last 20 products you looked at."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. It hears of every product a person looks at, shows the list, and clears it when the person asks."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Newest first, at most 20, no product twice.",
+            "Seeing a product again moves it to the front.",
+            "After a clear, nothing old returns.",
+            "A clear drops every view up to the newest one that is there; a view that is not newer than that is ignored.",
+            "The list is ordered by at, the largest first; views with the same at are ordered by product_id, smallest first.",
+            "A product is in the list with the largest at that was reported for it: an older view of it that arrives later does not move it back.",
+            "The list shows every view and every clear that was already answered."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "40,000 requests a second",
+              "note": "Evening shopping. Half of the requests report a view."
+            },
+            {
+              "label": "A product was looked at",
+              "value": "50 % of the requests",
+              "note": "`POST /people/{person_id}/views`"
+            },
+            {
+              "label": "Show the recently viewed products",
+              "value": "45 % of the requests",
+              "note": "`GET /people/{person_id}/views`"
+            },
+            {
+              "label": "Clear the list",
+              "value": "5 % of the requests",
+              "note": "`DELETE /people/{person_id}/views`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

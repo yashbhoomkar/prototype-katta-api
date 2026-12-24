@@ -1,0 +1,47 @@
+# The LLD judge's own settings for uber-driver-earnings. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: ude
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /drivers/{driver_id}/earnings
+    body:
+      trip_id: w-{n}
+      cents: 500
+      day: 2026-12-07
+    keep:
+      - driver_id
+  endpoints:
+    POST /drivers/{driver_id}/earnings:
+      - body:
+          trip_id: t-{n}
+          cents: 500
+          day: 2026-12-07
+    GET /drivers/{driver_id}/days:
+      - query:
+          day: 2026-12-07
+    GET /drivers/{driver_id}/weeks:
+      - query:
+          week: 2026-W50
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

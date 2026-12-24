@@ -1,0 +1,30 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-unique-key
+title: One row for each order, with a unique key on the request_key
+summary: >-
+  Save the order and the key of the press in one row. A unique key on the request_key lets only one row in,
+  however often the request comes.
+how:
+  - >-
+    An order without products is refused before anything is written.
+  - >-
+    `order_server.py` inserts the order with its request_key. If the key is there already, the insert does nothing.
+  - >-
+    For a repeat it reads the row of the key. Same customer, store and products give the first order_id; anything
+    else gives 409.
+  - >-
+    Showing an order reads one row by order_id.
+why:
+  - >-
+    The phone cannot know whether a lost answer means a lost order. With the key it can simply send again.
+  - >-
+    The database checks the key while it writes, so two presses at the same moment cannot both make an order.
+  - >-
+    A new order is one statement, so the minute the sale opens costs as little as it can.
+tradeoffs:
+  - >-
+    The index on request_key grows with every order and has to be written each time.
+  - >-
+    Splitting the table by order_id would make the unique key hard to keep, because a repeat only brings the
+    request_key.

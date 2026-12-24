@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-asr-01
+  title: One open request for each purchase
+  why: Two requests at the same moment may not both be opened.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /refunds }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-asr-02
+  title: Two agents and one request
+  why: A decision is final, so only one of them decides.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /refunds/{refund_id}/decision" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-asr-03
+  title: A decision survives the loss of a zone
+  why: A decision is final, so it must not vanish.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /refunds/{refund_id}/decision" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

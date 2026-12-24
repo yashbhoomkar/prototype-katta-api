@@ -1,0 +1,2 @@
+Wrong: Treats an equal basket as the same order.
+Otherwise as correct/sql-unique-key.

@@ -1,0 +1,225 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-eph-01
+  title: Newest first
+  why: A history is read from the top.
+  kind: example
+  catches: [ wrong/oldest-first ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-2, seller: s-1, placed_at: 200 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-3, seller: s-1, placed_at: 300 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 100 }, expect: { status: 201, body: { order_id: o-1 } } }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { orders: [ { order_id: o-3 }, { order_id: o-2 }, { order_id: o-1 } ], next: end } } }
+
+- id: L-S-eph-02
+  title: The 51st order is on the second page
+  why: A page has at most 50 orders.
+  kind: invariant
+  catches: [ wrong/no-pages, wrong/oldest-first ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 11 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-2, seller: s-1, placed_at: 12 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-3, seller: s-1, placed_at: 13 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-4, seller: s-1, placed_at: 14 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-5, seller: s-1, placed_at: 15 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-6, seller: s-1, placed_at: 16 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-7, seller: s-1, placed_at: 17 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-8, seller: s-1, placed_at: 18 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-9, seller: s-1, placed_at: 19 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-10, seller: s-1, placed_at: 110 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-11, seller: s-1, placed_at: 111 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-12, seller: s-1, placed_at: 112 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-13, seller: s-1, placed_at: 113 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-14, seller: s-1, placed_at: 114 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-15, seller: s-1, placed_at: 115 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-16, seller: s-1, placed_at: 116 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-17, seller: s-1, placed_at: 117 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-18, seller: s-1, placed_at: 118 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-19, seller: s-1, placed_at: 119 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-20, seller: s-1, placed_at: 120 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-21, seller: s-1, placed_at: 121 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-22, seller: s-1, placed_at: 122 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-23, seller: s-1, placed_at: 123 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-24, seller: s-1, placed_at: 124 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-25, seller: s-1, placed_at: 125 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-26, seller: s-1, placed_at: 126 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-27, seller: s-1, placed_at: 127 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-28, seller: s-1, placed_at: 128 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-29, seller: s-1, placed_at: 129 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-30, seller: s-1, placed_at: 130 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-31, seller: s-1, placed_at: 131 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-32, seller: s-1, placed_at: 132 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-33, seller: s-1, placed_at: 133 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-34, seller: s-1, placed_at: 134 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-35, seller: s-1, placed_at: 135 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-36, seller: s-1, placed_at: 136 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-37, seller: s-1, placed_at: 137 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-38, seller: s-1, placed_at: 138 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-39, seller: s-1, placed_at: 139 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-40, seller: s-1, placed_at: 140 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-41, seller: s-1, placed_at: 141 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-42, seller: s-1, placed_at: 142 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-43, seller: s-1, placed_at: 143 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-44, seller: s-1, placed_at: 144 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-45, seller: s-1, placed_at: 145 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-46, seller: s-1, placed_at: 146 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-47, seller: s-1, placed_at: 147 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-48, seller: s-1, placed_at: 148 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-49, seller: s-1, placed_at: 149 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-50, seller: s-1, placed_at: 150 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-51, seller: s-1, placed_at: 151 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: GET /customers/c-1/orders, query: { after: $n }, expect: { status: 200, body: { orders: [ { order_id: $last } ], next: end } } }
+  check: { name: equals, params: { values: [ $last, o-1 ] } }
+
+- id: L-S-eph-03
+  title: A new order between two pages moves nothing
+  why: "The rules: pages never repeat or skip."
+  kind: example
+  catches: [ wrong/no-pages, wrong/oldest-first, wrong/page-by-count ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 11 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-2, seller: s-1, placed_at: 12 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-3, seller: s-1, placed_at: 13 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-4, seller: s-1, placed_at: 14 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-5, seller: s-1, placed_at: 15 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-6, seller: s-1, placed_at: 16 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-7, seller: s-1, placed_at: 17 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-8, seller: s-1, placed_at: 18 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-9, seller: s-1, placed_at: 19 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-10, seller: s-1, placed_at: 110 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-11, seller: s-1, placed_at: 111 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-12, seller: s-1, placed_at: 112 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-13, seller: s-1, placed_at: 113 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-14, seller: s-1, placed_at: 114 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-15, seller: s-1, placed_at: 115 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-16, seller: s-1, placed_at: 116 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-17, seller: s-1, placed_at: 117 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-18, seller: s-1, placed_at: 118 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-19, seller: s-1, placed_at: 119 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-20, seller: s-1, placed_at: 120 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-21, seller: s-1, placed_at: 121 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-22, seller: s-1, placed_at: 122 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-23, seller: s-1, placed_at: 123 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-24, seller: s-1, placed_at: 124 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-25, seller: s-1, placed_at: 125 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-26, seller: s-1, placed_at: 126 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-27, seller: s-1, placed_at: 127 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-28, seller: s-1, placed_at: 128 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-29, seller: s-1, placed_at: 129 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-30, seller: s-1, placed_at: 130 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-31, seller: s-1, placed_at: 131 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-32, seller: s-1, placed_at: 132 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-33, seller: s-1, placed_at: 133 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-34, seller: s-1, placed_at: 134 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-35, seller: s-1, placed_at: 135 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-36, seller: s-1, placed_at: 136 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-37, seller: s-1, placed_at: 137 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-38, seller: s-1, placed_at: 138 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-39, seller: s-1, placed_at: 139 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-40, seller: s-1, placed_at: 140 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-41, seller: s-1, placed_at: 141 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-42, seller: s-1, placed_at: 142 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-43, seller: s-1, placed_at: 143 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-44, seller: s-1, placed_at: 144 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-45, seller: s-1, placed_at: 145 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-46, seller: s-1, placed_at: 146 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-47, seller: s-1, placed_at: 147 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-48, seller: s-1, placed_at: 148 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-49, seller: s-1, placed_at: 149 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-50, seller: s-1, placed_at: 150 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-51, seller: s-1, placed_at: 151 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-new, seller: s-1, placed_at: 9999 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/orders, query: { after: $n }, expect: { status: 200, body: { orders: [ { order_id: o-1 } ], next: end } } }
+
+- id: L-S-eph-04
+  title: A time that is not a number is refused
+  why: The endpoint lists 400 invalid_time.
+  kind: example
+  catches: [ wrong/no-time-check ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: -5 }, expect: { status: 400, body: { error: invalid_time } } }
+
+- id: L-S-eph-05
+  title: A page that was never given is refused
+  why: The endpoint lists 400 invalid_page.
+  kind: example
+  catches: [ wrong/bad-page-crash ]
+  steps:
+    - { send: GET /customers/c-1/orders, query: { after: not-a-page }, expect: { status: 400, body: { error: invalid_page } } }
+
+- id: L-S-eph-06
+  title: Everyone sees only their own orders
+  why: Two customers with one order each.
+  kind: example
+  catches: [ wrong/mixed-customers ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 100 }, expect: { status: 201 } }
+    - { send: POST /customers/c-2/orders, body: { order_id: o-2, seller: s-1, placed_at: 200 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { orders: [ { order_id: o-1 } ] } } }
+
+- id: L-S-eph-08
+  title: A customer without orders
+  why: The list is empty, and that is not an error.
+  kind: example
+  catches: [ wrong/empty-is-404 ]
+  steps:
+    - { send: GET /customers/c-9/orders, query: { after: start }, expect: { status: 200, body: { orders: [], next: end } } }
+
+- id: L-S-eph-09
+  title: Exactly 50 orders are one page
+  why: A full page that is also the last one says so.
+  kind: example
+  catches: [ wrong/full-page-has-next ]
+  steps:
+    - { send: POST /customers/c-1/orders, body: { order_id: o-1, seller: s-1, placed_at: 11 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-2, seller: s-1, placed_at: 12 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-3, seller: s-1, placed_at: 13 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-4, seller: s-1, placed_at: 14 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-5, seller: s-1, placed_at: 15 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-6, seller: s-1, placed_at: 16 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-7, seller: s-1, placed_at: 17 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-8, seller: s-1, placed_at: 18 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-9, seller: s-1, placed_at: 19 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-10, seller: s-1, placed_at: 110 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-11, seller: s-1, placed_at: 111 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-12, seller: s-1, placed_at: 112 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-13, seller: s-1, placed_at: 113 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-14, seller: s-1, placed_at: 114 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-15, seller: s-1, placed_at: 115 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-16, seller: s-1, placed_at: 116 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-17, seller: s-1, placed_at: 117 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-18, seller: s-1, placed_at: 118 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-19, seller: s-1, placed_at: 119 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-20, seller: s-1, placed_at: 120 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-21, seller: s-1, placed_at: 121 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-22, seller: s-1, placed_at: 122 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-23, seller: s-1, placed_at: 123 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-24, seller: s-1, placed_at: 124 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-25, seller: s-1, placed_at: 125 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-26, seller: s-1, placed_at: 126 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-27, seller: s-1, placed_at: 127 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-28, seller: s-1, placed_at: 128 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-29, seller: s-1, placed_at: 129 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-30, seller: s-1, placed_at: 130 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-31, seller: s-1, placed_at: 131 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-32, seller: s-1, placed_at: 132 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-33, seller: s-1, placed_at: 133 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-34, seller: s-1, placed_at: 134 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-35, seller: s-1, placed_at: 135 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-36, seller: s-1, placed_at: 136 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-37, seller: s-1, placed_at: 137 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-38, seller: s-1, placed_at: 138 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-39, seller: s-1, placed_at: 139 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-40, seller: s-1, placed_at: 140 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-41, seller: s-1, placed_at: 141 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-42, seller: s-1, placed_at: 142 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-43, seller: s-1, placed_at: 143 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-44, seller: s-1, placed_at: 144 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-45, seller: s-1, placed_at: 145 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-46, seller: s-1, placed_at: 146 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-47, seller: s-1, placed_at: 147 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-48, seller: s-1, placed_at: 148 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-49, seller: s-1, placed_at: 149 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/orders, body: { order_id: o-50, seller: s-1, placed_at: 150 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { next: end } } }

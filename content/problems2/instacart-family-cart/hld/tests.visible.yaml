@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ifc-01
+  title: The lock and the last items cannot cross
+  why: An item and the lock arrive together; one of them came first, and both answers must fit that order.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /group-carts/{cart_id}/lock" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ifc-02
+  title: An added item survives the loss of a zone
+  why: The count in the lock answer is final, so an item that was accepted may not vanish before it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /group-carts/{cart_id}/items" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

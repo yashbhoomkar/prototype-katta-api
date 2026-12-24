@@ -1,0 +1,1 @@
+Correct: a row for each home holds the sum and the count; one transaction locks it, saves the review and moves both.

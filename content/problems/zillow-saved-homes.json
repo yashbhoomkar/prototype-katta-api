@@ -1,0 +1,86 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/zillow-saved-homes/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "zillow-saved-homes",
+  "number": 34,
+  "title": "Design Zillow saved homes",
+  "difficulty": "easy",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You tap the heart on a house in **Zillow** and find it again in your saved homes, on every device."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the heart. It saves a home, takes it away again, and shows your saved homes, newest first."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Tapping twice is the same as once.",
+            "Newest first.",
+            "At most 50.",
+            "After a tap, the person's own next read shows it.",
+            "A home that was taken out and saved again is the newest one.",
+            "Homes that were taken out do not count towards the 50."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "12,000 requests a second",
+              "note": "Sunday evening. Most requests only show the list."
+            },
+            {
+              "label": "Save a home",
+              "value": "10 % of the requests",
+              "note": "`PUT /people/{person_id}/saved/{home_id}`"
+            },
+            {
+              "label": "Take a home out of the list",
+              "value": "5 % of the requests",
+              "note": "`DELETE /people/{person_id}/saved/{home_id}`"
+            },
+            {
+              "label": "Show the saved homes",
+              "value": "85 % of the requests",
+              "note": "`GET /people/{person_id}/saved`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

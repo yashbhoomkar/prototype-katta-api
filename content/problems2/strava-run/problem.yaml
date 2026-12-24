@@ -1,0 +1,250 @@
+# Problem 39, strava-run, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 39 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: strava-run
+title: Design Strava run distance
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A runner's watch counts metres and sends them to **Strava** in small parts, sometimes late after a tunnel.
+
+  Design the service that adds up each run.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: watch
+    name: Runner's watch
+    description: Starts a run, sends its parts and finishes it.
+  - id: app
+    name: Runner's app
+    description: Looks at the distance of a run.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Start a run
+    method: POST
+    path: /runs
+    called_by:
+      - watch
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          runner_id:
+            type: string
+            description: The runner
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          run_id:
+            type: string
+            description: The new run
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            runner_id: r-1
+        response:
+          status: 201
+          body:
+            run_id: n-7Qx
+    safe_to_retry: false
+    work_per_request:
+      - Make a run and save it so that it survives the loss of any one machine or zone.
+  - title: Send one part
+    method: POST
+    path: /runs/{run_id}/parts
+    called_by:
+      - watch
+    traffic_share: 0.9
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        run_id:
+          type: string
+          description: The run
+      body:
+        type: object
+        fields:
+          part_no:
+            type: integer
+            description: The number of the part in the run, from 1
+          metres:
+            type: integer
+            description: The metres of this part, 0 to 2000
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          part_no:
+            type: integer
+            description: The number of the saved part
+    errors:
+      - status: 400
+        code: invalid_part
+        when: metres is below 0 or above 2000, or part_no is below 1; nothing is saved
+      - status: 404
+        code: not_found
+        when: there is no run with this id
+      - status: 409
+        code: finished
+        when: the run is finished
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            run_id: n-7Qx
+          body:
+            part_no: 1
+            metres: 500
+        response:
+          status: 201
+          body:
+            part_no: 1
+    safe_to_retry: true
+    work_per_request:
+      - Check the run.
+      - Save the part so that it survives the loss of any one machine or zone.
+  - title: Finish a run
+    method: POST
+    path: /runs/{run_id}/finish
+    called_by:
+      - watch
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        run_id:
+          type: string
+          description: The run
+      body:
+        type: object
+        fields:
+          part_count:
+            type: integer
+            description: The number of parts the watch made
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          metres:
+            type: integer
+            description: The final distance
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no run with this id
+      - status: 409
+        code: parts_missing
+        when: a part with a number from 1 to part_count has not arrived
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            run_id: n-7Qx
+          body:
+            part_count: 2
+        response:
+          status: 200
+          body:
+            metres: 800
+    safe_to_retry: true
+    work_per_request:
+      - Check that all parts are there.
+      - Close the run and save its distance so that it survives the loss of any one machine or zone.
+  - title: Look at a run
+    method: GET
+    path: /runs/{run_id}
+    called_by:
+      - app
+    traffic_share: 0.06
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        run_id:
+          type: string
+          description: The run
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          metres:
+            type: integer
+            description: The distance of the parts that count
+          finished:
+            type: boolean
+            description: The run is closed
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no run with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            run_id: n-7Qx
+        response:
+          status: 200
+          body:
+            metres: 800
+            finished: false
+    safe_to_retry: true
+    work_per_request:
+      - Read the distance of one run.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 25000
+  note: Sunday morning, when everybody runs.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: run
+      record_bytes: 4000
+      initial_records: 500000000
+      growth_per_day: 1500000
+      note: One run with its parts.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.05
+  note: Few runs are looked at much more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1242
+  replicas: 5
+  nodes: 22
+  shards: 354
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Each part counts once, in any order. A part sent again has the same part_no and metres and gets the same answer.
+  - The distance of a run is the sum of the parts received for it.
+  - A run may finish as soon as parts 1 to part_count are there; other parts that came before the finish count too.
+  - After the finish the distance never changes, and every part is answered with finished. Finishing again gives the same answer.

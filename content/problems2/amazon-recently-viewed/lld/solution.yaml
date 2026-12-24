@@ -1,0 +1,32 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-list-version
+title: The whole list in one row, with a version
+summary: >-
+  Keep the list of a person as one row with a version and a mark of the last clear. A change reads the row,
+  edits it and writes it only if nobody was faster.
+how:
+  - >-
+    A new view reads the row in `views_server.py`. A view that is not newer than the last clear, or than the
+    same product in the list, changes nothing.
+  - >-
+    Otherwise the product gets its new time, the list is cut to the 20 newest and the row is written, on the
+    condition that the version is still the one that was read.
+  - >-
+    If another request was faster, the write changes nothing and the server starts again from the new row, up to
+    8 times.
+  - >-
+    Clearing empties the list and keeps the time of its newest view as the mark.
+why:
+  - >-
+    The list is short, so reading and writing it whole costs little, and showing it is one row.
+  - >-
+    Views can arrive late and in any order. Comparing their times, and not the order in which they come, gives
+    the same list each time.
+  - >-
+    Without the mark, a late view would bring back what the person has just cleared.
+tradeoffs:
+  - >-
+    Every view writes the whole list, also when only one product moved to the front.
+  - >-
+    Many devices of one person at the same moment cause tries that are thrown away.

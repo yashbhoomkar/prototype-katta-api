@@ -1,6 +1,6 @@
 'use strict'
 // Why this file exists: the statements and tests of the 128 new problems are written in the context repo as Markdown
-// (26-PROBLEM-BANK.md, 27-BIG-TECH-PROBLEMS.md, problem-tests/NNN-*.md). This reads them once, so nothing is copied by hand.
+// (25-MORE-PROBLEMS.md, 26-PROBLEM-BANK.md, 27-BIG-TECH-PROBLEMS.md, problem-tests/NNN-*.md). This reads them once, so nothing is copied by hand.
 const fs = require('fs')
 const path = require('path')
 const YAML = require('yaml')
@@ -93,13 +93,53 @@ function readTests(text) {
   }
 }
 
+// 25-MORE-PROBLEMS.md, the first 12 problems (numbers 13 to 24 in the list, 1 to 12 in the file), has everything in one file and
+// a layout of its own. Why read it into the same shape: the rest of the generator then need not know about it.
+const FIRST = { file: '25-MORE-PROBLEMS.md', no: 13, count: 12 }
+const table = (text) => text.split('\n').filter((l) => /^\| (\*\*|`)/.test(l)).map((l) => l.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim()))
+// Why these three: their designs are described in words, so hld.js grows a start of ours that differs in store and zones
+const STARTS = [{ store: 'kv', zones: 3 }, { store: 'sql', zones: 3 }, { store: 'wide', zones: 2 }]
+
+function readFirst(text, no) {
+  const s = text.split(/^(?=## \d+\. Design )/m).find((x) => x.startsWith(`## ${no - FIRST.no + 1}. Design `))
+  const [, title, slug] = /^## \d+\. (.+) \(`([a-z0-9-]+)`, tests/.exec(s)
+  const [page, hldText, lldText] = s.split(/^### (?:HLD|LLD)$/m)
+  // A yaml block follows the name of its file
+  const block = (part, file) => { const m = new RegExp(`^\`${file}\`:\\n\\n\`\`\`yaml\\n([\\s\\S]*?)\`\`\``, 'm').exec(part); return m ? YAML.parse(m[1]) : [] }
+  const hld = block(hldText, 'hld/hld.yaml')
+  const flaws = (part, judge) => table(part).map(([name, flaw, tests]) => ({ judge, name: name.replace(/`/g, ''), flaw, tests: tests.split(', ') }))
+  const endpoints = table(page).map(([name, body, success, errors, share]) => {
+    const [, method, urlPath] = /`([A-Z]+) ([^`]+)`/.exec(name)
+    return {
+      key: `${method} ${urlPath}`, method, path: urlPath, body, success, status: Number(/\d{3}/.exec(success)[0]),
+      errors: [...errors.matchAll(/(\d{3}) `([a-z0-9_]+)`/g)].map((m) => ({ status: Number(m[1]), code: m[2] })), share: Number(share),
+    }
+  })
+  const hit = (hld.hidden || {}).cache_hit_ratio, later = Object.values(hld.costs).flat().some((r) => r.role === 'worker'), peak = number(/peak ([\d,]+) requests/.exec(page)[1])
+  return {
+    no, title, slug, difficulty: /\*\*Level:\*\* (\w+)/.exec(page)[1], teaches: /\*\*Teaches:\*\* (.+)$/m.exec(page)[1], endpoints,
+    rules: [...page.matchAll(/^- Whole service: (.+)$/gm)].map((m) => m[1]).join(' '), numbers: /^\*\*Numbers:\*\* (.+)$/m.exec(page)[1],
+    hld: { visible: block(hldText, 'hld/tests.visible.yaml'), hidden: block(hldText, 'hld/tests.hidden.yaml') },
+    lld: { visible: block(lldText, 'lld/tests.visible.yaml'), hidden: block(lldText, 'lld/tests.hidden.yaml') },
+    flaws: [...flaws(hldText, 'hld'), ...flaws(lldText, 'lld')], peak, hitRatio: null, hidden: hld.hidden || {},
+    // Why without the server's own row: hldYaml adds it to every endpoint, and twice would charge each server double
+    work: Object.fromEntries(Object.entries(hld.costs).map(([key, rows]) => [key, rows.filter((r) => !(r.role === 'server' && r.op === 'handle'))])),
+    designs: STARTS.map((d) => ({
+      // Why these sizes: one partition for 500 requests a second and one server for 25 are near what the accepted designs of the other problems have; growing adds
+      ...d, text: `${d.store}, ${d.zones} zones`, shards: Math.ceil(peak / 500), replicas: d.store === 'sql' ? 1 : 0, cache: hit ? 2 : 0, cdn: 0,
+      workers: later ? Math.ceil(peak / 40 / d.zones) : 0, stream: later, servers: Math.ceil(peak / 25 / d.zones),
+    })),
+  }
+}
+
 // Everything the context repo says about problem `no`
 function readSource(contextDir, no) {
   const read = (f) => fs.readFileSync(path.join(contextDir, f), 'utf8')
+  if (no >= FIRST.no && no < FIRST.no + FIRST.count) return readFirst(read(FIRST.file), no)
   const statement = BANKS.map((f) => readStatement(read(f), no)).find(Boolean)
   if (!statement) throw new Error(`no statement ${no} in ${BANKS.join(' or ')}`)
   const file = fs.readdirSync(path.join(contextDir, 'problem-tests')).find((f) => f.startsWith(`${String(no).padStart(3, '0')}-`))
   return { ...statement, ...readTests(read(path.join('problem-tests', file))) }
 }
 
-module.exports = { readSource, readStatement, readTests, readDesign, readWork }
+module.exports = { readSource, readStatement, readFirst, readTests, readDesign, readWork }

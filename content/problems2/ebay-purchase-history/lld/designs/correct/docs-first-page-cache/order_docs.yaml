@@ -1,0 +1,6 @@
+# order_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  orders:
+    indexes:
+      # Why: a page is 50 documents of one customer in time order.
+      - keys: {customer_id: 1, placed_at: -1, order_id: -1}

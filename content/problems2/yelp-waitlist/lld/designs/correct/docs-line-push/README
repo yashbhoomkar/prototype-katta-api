@@ -1,0 +1,1 @@
+Correct: one document for each line; joining is one conditional push into it, so nothing is read first.

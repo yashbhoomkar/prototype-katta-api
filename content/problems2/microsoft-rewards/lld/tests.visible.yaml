@@ -1,0 +1,80 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-msr-01
+  title: Earned points are in the balance
+  why: The answer has the new balance.
+  kind: example
+  catches: [ wrong/last-only ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201, body: { balance: 100 } } }
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-2, points: 50, earned_on: 2026-02-10 }, expect: { status: 201, body: { balance: 150 } } }
+    - { send: GET /customers/c-1/points, query: { day: 2026-03-01 }, expect: { status: 200, body: { balance: 150 } } }
+
+- id: L-S-msr-02
+  title: One purchase counts once
+  why: The purchase service sends again.
+  kind: example
+  catches: [ wrong/purchase-twice ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201, body: { balance: 100 } } }
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201, body: { balance: 100 } } }
+    - { send: GET /customers/c-1/points, query: { day: 2026-03-01 }, expect: { status: 200, body: { balance: 100 } } }
+
+- id: L-S-msr-03
+  title: Points end after 365 days
+  why: Still there on the last day, gone the day after.
+  kind: example
+  catches: [ wrong/never-ends ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201 } }
+    - { send: GET /customers/c-1/points, query: { day: 2027-01-10 }, expect: { status: 200, body: { balance: 100 } } }
+    - { send: GET /customers/c-1/points, query: { day: 2027-01-11 }, expect: { status: 200, body: { balance: 0 } } }
+
+- id: L-S-msr-04
+  title: The points that end first are spent first
+  why: After the spending only the newer ones are left.
+  kind: example
+  catches: [ wrong/last-only, wrong/newest-first ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-2, points: 100, earned_on: 2026-06-10 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/spend, body: { spend_key: s-1, points: 100, on: 2026-07-01 }, expect: { status: 201, body: { balance: 100 } } }
+    - { send: GET /customers/c-1/points, query: { day: 2027-02-01 }, expect: { status: 200, body: { balance: 100 } } }
+
+- id: L-S-msr-05
+  title: Ended points cannot be spent
+  why: The endpoint lists 409 not_enough.
+  kind: example
+  catches: [ wrong/never-ends, wrong/spends-ended ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/spend, body: { spend_key: s-1, points: 1, on: 2027-02-01 }, expect: { status: 409, body: { error: not_enough } } }
+    - { send: POST /customers/c-1/spend, body: { spend_key: s-2, points: 100, on: 2026-12-01 }, expect: { status: 201, body: { balance: 0 } } }
+
+- id: L-S-msr-06
+  title: One spend_key spends once
+  why: The app sends again.
+  kind: example
+  catches: [ wrong/spend-twice ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 100, earned_on: 2026-01-10 }, expect: { status: 201 } }
+    - { send: POST /customers/c-1/spend, body: { spend_key: s-1, points: 60, on: 2026-02-01 }, expect: { status: 201, body: { balance: 40 } } }
+    - { send: POST /customers/c-1/spend, body: { spend_key: s-1, points: 60, on: 2026-02-01 }, expect: { status: 201, body: { balance: 40 } } }
+
+- id: L-S-msr-07
+  title: Wrong points and days are refused
+  why: The two 400 answers that are listed.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: b-1, points: 0, earned_on: 2026-01-10 }, expect: { status: 400, body: { error: invalid_points } } }
+    - { send: GET /customers/c-1/points, query: { day: 2026-13-45 }, expect: { status: 400, body: { error: invalid_day } } }
+
+- id: L-S-msr-09
+  title: Two customers do not mix
+  why: Each customer has their own points.
+  kind: example
+  catches: [ wrong/one-balance ]
+  steps:
+    - { send: POST /customers/c-1/points, body: { purchase_id: p-1, points: 50, earned_on: 2026-12-01 }, expect: { status: 201, body: { balance: 50 } } }
+    - { send: POST /customers/c-2/points, body: { purchase_id: p-2, points: 20, earned_on: 2026-12-01 }, expect: { status: 201, body: { balance: 20 } } }
+    - { send: POST /customers/c-2/spend, body: { spend_key: s-1, points: 30, on: 2026-12-02 }, expect: { status: 409, body: { error: not_enough } } }

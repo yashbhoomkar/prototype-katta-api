@@ -1,0 +1,5 @@
+# bills_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  groups:
+    # Why the group: it is always read and changed whole, and groups spread over the partitions.
+    partition_key: {name: group_id, type: S}

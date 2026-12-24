@@ -1,0 +1,5 @@
+# earning_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: both are only looked up by _id.
+  trips: {}
+  days: {}

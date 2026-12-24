@@ -1,0 +1,1 @@
+Correct: one row for each saved home; a save locks the person's row first, so the limit of 50 is checked by one request at a time.

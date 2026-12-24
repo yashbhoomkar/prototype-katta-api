@@ -1,0 +1,84 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-arv-01
+  title: Newest first
+  why: By the time of the view.
+  kind: example
+  catches: [ wrong/oldest-first ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 100 }, expect: { status: 201, body: { product_id: p-1 } } }
+    - { send: POST /people/ana/views, body: { product_id: p-2, at: 200 }, expect: { status: 201 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [ p-2, p-1 ] } } }
+
+- id: L-S-arv-02
+  title: A product seen again moves to the front
+  why: It is not there twice.
+  kind: example
+  catches: [ wrong/oldest-first, wrong/stays-back ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 100 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-2, at: 200 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 300 }, expect: { status: 201 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [ p-1, p-2 ] } } }
+
+- id: L-S-arv-03
+  title: At most 20
+  why: The oldest of 21 falls out.
+  kind: example
+  catches: [ wrong/no-limit, wrong/oldest-first ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 11 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-2, at: 12 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-3, at: 13 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-4, at: 14 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-5, at: 15 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-6, at: 16 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-7, at: 17 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-8, at: 18 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-9, at: 19 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-10, at: 110 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-11, at: 111 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-12, at: 112 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-13, at: 113 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-14, at: 114 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-15, at: 115 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-16, at: 116 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-17, at: 117 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-18, at: 118 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-19, at: 119 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-20, at: 120 }, expect: { status: 201 } }
+    - { send: POST /people/ana/views, body: { product_id: p-21, at: 121 }, expect: { status: 201 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [ p-21, p-20, p-19, p-18, p-17, p-16, p-15, p-14, p-13, p-12, p-11, p-10, p-9, p-8, p-7, p-6, p-5, p-4, p-3, p-2 ] } } }
+
+- id: L-S-arv-04
+  title: After a clear nothing old returns
+  why: An older view that arrives late stays out; a new one is shown.
+  kind: example
+  catches: [ wrong/late-view-returns ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 100 }, expect: { status: 201 } }
+    - { send: DELETE /people/ana/views, expect: { status: 200, body: { cleared: true } } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [] } } }
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: 100 }, expect: { status: 201 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [] } } }
+    - { send: POST /people/ana/views, body: { product_id: p-2, at: 200 }, expect: { status: 201 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [ p-2 ] } } }
+
+- id: L-S-arv-05
+  title: A time below zero is refused
+  why: The endpoint lists 400 invalid_time.
+  kind: example
+  catches: [ wrong/no-time-check ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: p-1, at: -1 }, expect: { status: 400, body: { error: invalid_time } } }
+
+- id: L-S-arv-07
+  title: Two people do not mix
+  why: Each person sees their own products, and clears only those.
+  kind: example
+  catches: [ wrong/one-list ]
+  steps:
+    - { send: POST /people/ana/views, body: { product_id: a, at: 100 }, expect: { status: 201 } }
+    - { send: POST /people/ben/views, body: { product_id: b, at: 200 }, expect: { status: 201 } }
+    - { send: DELETE /people/ana/views, expect: { status: 200 } }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [] } } }
+    - { send: GET /people/ben/views, expect: { status: 200, body: { product_ids: [ b ] } } }

@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-asn-01
+  title: Two visits never get one number
+  why: The rules say no number is given twice in one store and day.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /stores/{store_id}/days/numbers" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-asn-02
+  title: A given number survives the loss of a zone
+  why: A number that is forgotten is given again, and two visitors hold it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /stores/{store_id}/days/numbers" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

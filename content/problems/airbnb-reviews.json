@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/airbnb-reviews/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "airbnb-reviews",
+  "number": 57,
+  "title": "Design Airbnb reviews",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Guests give an **Airbnb** home one to five stars with a few words. The page of a home shows its average and the newest reviews."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that takes the reviews and shows the average and the reviews of a home."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One review for each guest and home; a new one replaces the old one, also in the average.",
+            "A change shows within 10 seconds.",
+            "The average is rounded down to a tenth.",
+            "A list shows the newest review first, 20 on a page."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "25,000 requests a second",
+              "note": "Everybody looks before a free weekend. Most requests show the average of a home."
+            },
+            {
+              "label": "Write a review",
+              "value": "2 % of the requests",
+              "note": "`PUT /homes/{home_id}/reviews/{guest_id}`"
+            },
+            {
+              "label": "Show the average",
+              "value": "78 % of the requests",
+              "note": "`GET /homes/{home_id}/rating`"
+            },
+            {
+              "label": "Show the reviews",
+              "value": "20 % of the requests",
+              "note": "`GET /homes/{home_id}/reviews`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

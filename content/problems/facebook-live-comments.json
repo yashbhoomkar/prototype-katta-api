@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/facebook-live-comments/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "facebook-live-comments",
+  "number": 60,
+  "title": "Design Facebook Live comments",
+  "difficulty": "hard",
+  "topics": [
+    "caching",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A band plays on **Facebook Live**. Hundreds of thousands watch and write, and the app asks for new comments every two seconds."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the comments. It takes a comment and gives each viewer what is new since the last time."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A viewer who keeps asking sees every comment once and in the same order as others.",
+            "A comment shows within 3 seconds.",
+            "An answer has at most 20. next can be used at any time later to ask for what is new, so it is never \"end\" here."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "150,000 requests a second",
+              "note": "150,000 requests a second, almost all for one show."
+            },
+            {
+              "label": "Write a comment",
+              "value": "3 % of the requests",
+              "note": "`POST /shows/{show_id}/comments`"
+            },
+            {
+              "label": "Show what is new",
+              "value": "97 % of the requests",
+              "note": "`GET /shows/{show_id}/comments`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

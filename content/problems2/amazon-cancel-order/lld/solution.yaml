@@ -1,0 +1,27 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-row-lock
+title: One row for each order, locked while its state changes
+summary: >-
+  Keep the state on the row of the order. A start or a cancel locks that row, looks at the state and writes the
+  new one, so only the first of the two can win.
+how:
+  - >-
+    Placing an order inserts one row in the state placed, under a random id.
+  - >-
+    To start or cancel, `order_server.py` locks the row. A placed order moves to the new state. An order that is
+    already there answers as before, and one in the other state is answered with 409.
+  - >-
+    Looking at an order reads one row.
+why:
+  - >-
+    The look and the write must be one step. Without the lock the packer and the customer could both see a placed
+    order, and both would be told they won.
+  - >-
+    A repeat of the winning call finds the order in the wanted state and gets the same answer.
+tradeoffs:
+  - >-
+    The lock holds for the two statements of a change. One update with the state in its condition would need no
+    lock, but then a second read is needed to tell 404 from 409.
+  - >-
+    The row keeps only the state now, not when it changed or who changed it.

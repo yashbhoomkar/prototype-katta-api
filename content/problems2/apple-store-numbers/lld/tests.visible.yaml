@@ -1,0 +1,62 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-asn-01
+  title: Numbers go up
+  why: A later visit has a higher number; the first visit of the day starts at 1.
+  kind: example
+  catches: [ wrong/random-number ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { visit_id: v-1, number: 1 } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 }, expect: { status: 201, body: { number: 2 } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-3 }, expect: { status: 201, body: { number: 3 } } }
+
+- id: L-S-asn-02
+  title: The same visit keeps its number
+  why: The tablet asks again when an answer is lost.
+  kind: example
+  catches: [ wrong/new-number-each-time ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: $n } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 }, expect: { status: 201 } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: $n } } }
+
+- id: L-S-asn-03
+  title: Each store and each day counts by itself
+  why: The rule is for one store and day.
+  kind: example
+  catches: [ wrong/one-counter, wrong/random-number ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /stores/s-2/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-02 }, body: { visit_id: v-3 }, expect: { status: 201, body: { number: 1 } } }
+
+- id: L-S-asn-04
+  title: The screen finds the visit of a number
+  why: The second endpoint, for a known and an unknown number.
+  kind: example
+  catches: [ wrong/unknown-crash, wrong/wrong-visit ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: $n } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 }, expect: { status: 201 } }
+    - { send: GET /stores/s-1/days/numbers/$n, query: { day: 2026-12-01 }, expect: { status: 200, body: { visit_id: v-1 } } }
+    - { send: GET /stores/s-1/days/numbers/99, query: { day: 2026-12-01 }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-asn-05
+  title: A day that does not exist is refused
+  why: The endpoint lists 400 invalid_day.
+  kind: example
+  catches: [ wrong/no-day-check ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-13-45 }, body: { visit_id: v-1 }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: tomorrow }, body: { visit_id: v-1 }, expect: { status: 400, body: { error: invalid_day } } }
+
+- id: L-S-asn-08
+  title: One visit in two stores
+  why: The visit_id belongs to its store and day.
+  kind: example
+  catches: [ wrong/one-counter, wrong/random-number, wrong/unknown-crash, wrong/visit-for-all-stores, wrong/wrong-visit ]
+  steps:
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-0 }, expect: { status: 201 } }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: 2 } } }
+    - { send: POST /stores/s-2/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: GET /stores/s-2/days/numbers/1, query: { day: 2026-12-01 }, expect: { status: 200, body: { visit_id: v-1 } } }
+    - { send: GET /stores/s-2/days/numbers/2, query: { day: 2026-12-01 }, expect: { status: 404, body: { error: not_found } } }

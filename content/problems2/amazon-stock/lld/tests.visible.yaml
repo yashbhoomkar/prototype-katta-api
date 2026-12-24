@@ -1,0 +1,73 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ams-01
+  title: A sale takes from the stock
+  why: The number a customer reads may be 5 seconds old.
+  kind: example
+  catches: [ wrong/not-counted, wrong/one-stock ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 10 }, expect: { status: 200, body: { product_id: p-1, left: 10 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-1, count: 3 }, expect: { status: 201, body: { left: 7 } } }
+    - { advance: 6s }
+    - { send: GET /products/p-1/stock, expect: { status: 200, body: { left: 7 } } }
+
+- id: L-S-ams-02
+  title: More than is left is refused
+  why: A refused sale takes nothing, also not a part.
+  kind: example
+  catches: [ wrong/not-counted, wrong/takes-the-rest ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 2 }, expect: { status: 200 } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-1, count: 3 }, expect: { status: 409, body: { error: sold_out } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-2, count: 2 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-3, count: 1 }, expect: { status: 409, body: { error: sold_out } } }
+
+- id: L-S-ams-03
+  title: One order takes stock once
+  why: The order service asks again when an answer is lost, also when nothing is left.
+  kind: example
+  catches: [ wrong/order-twice, wrong/repeat-refused ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 1 }, expect: { status: 200 } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-1, count: 1 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-1, count: 1 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-ams-04
+  title: A count outside 0 to 10,000 is refused
+  why: The endpoint lists 400 invalid_count.
+  kind: example
+  catches: [ wrong/no-count-check ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: -1 }, expect: { status: 400, body: { error: invalid_count } } }
+    - { send: PUT /products/p-1/stock, body: { count: 10001 }, expect: { status: 400, body: { error: invalid_count } } }
+    - { send: PUT /products/p-1/stock, body: { count: 0 }, expect: { status: 200, body: { left: 0 } } }
+
+- id: L-S-ams-05
+  title: An unknown product gives 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /products/no-product/sales, body: { order_id: o-1, count: 1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /products/no-product/stock, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ams-09
+  title: New stock replaces the old number
+  why: The warehouse says how many there are now.
+  kind: example
+  catches: [ wrong/stock-added ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 5 }, expect: { status: 200, body: { left: 5 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-1, count: 2 }, expect: { status: 201, body: { left: 3 } } }
+    - { send: PUT /products/p-1/stock, body: { count: 10 }, expect: { status: 200, body: { left: 10 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-2, count: 10 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-ams-10
+  title: Two products do not mix
+  why: Each product has its own stock.
+  kind: example
+  catches: [ wrong/one-stock ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 5 }, expect: { status: 200 } }
+    - { send: PUT /products/p-2/stock, body: { count: 1 }, expect: { status: 200 } }
+    - { send: POST /products/p-2/sales, body: { order_id: o-1, count: 1 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /products/p-1/sales, body: { order_id: o-2, count: 5 }, expect: { status: 201, body: { left: 0 } } }

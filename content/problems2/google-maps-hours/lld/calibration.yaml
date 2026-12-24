@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: owner
+      kind: client
+      caller: owner
+    - id: visitor
+      kind: client
+      caller: visitor
+    - id: lb
+      kind: load-balancer
+    - id: hours_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - owner
+      - lb
+    - - visitor
+      - lb
+    - - lb
+      - hours_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: hours_server
+        target_groups:
+          hours_server: {}
+  optional:
+    - file: hours_db.sql
+      part:
+        id: hours_db
+        kind: sql-database
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_table.yaml
+      part:
+        id: hours_table
+        kind: key-value-store
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_docs.yaml
+      part:
+        id: hours_docs
+        kind: document-database
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_rows.yaml
+      part:
+        id: hours_rows
+        kind: wide-column-database
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_cache.yaml
+      part:
+        id: hours_cache
+        kind: cache
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_jobs.yaml
+      part:
+        id: hours_jobs
+        kind: queue
+      from:
+        - hours_server
+        - hours_worker
+    - file: hours_worker.py
+      part:
+        id: hours_worker
+        kind: worker
+        settings:
+          source: hours_jobs
+      from:
+        - hours_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-gmh-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/closed-cuts-night: { verdict: "Wrong Answer", fails: [L-S-gmh-07] }
+  wrong/closed-day-ignored: { verdict: "Wrong Answer", fails: [L-S-gmh-03, L-S-gmh-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/end-included: { verdict: "Wrong Answer", fails: [L-S-gmh-01, L-S-gmh-02, L-G04, L-G06, L-G08, L-G12] }
+  wrong/night-lost: { verdict: "Wrong Answer", fails: [L-S-gmh-02, L-S-gmh-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-gmh-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-time-per-day: { verdict: "Wrong Answer", fails: [L-S-gmh-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-gmh-05, L-G06, L-G09, L-G11, L-G12] }

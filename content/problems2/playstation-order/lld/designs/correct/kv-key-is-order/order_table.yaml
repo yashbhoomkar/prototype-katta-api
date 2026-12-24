@@ -1,0 +1,5 @@
+# order_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  orders:
+    # Why this key: it is made from the request_key, so one press can only have one item.
+    partition_key: {name: order_id, type: S}

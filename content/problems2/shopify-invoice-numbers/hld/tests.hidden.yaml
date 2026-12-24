@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-sin-03
+  title: The sale starts in all shops
+  why: Invoices are written at 10 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "POST /shops/{shop_id}/invoices", multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-sin-04
+  title: A store node is lost
+  why: Shops keep selling; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database, wrong/one-cache-node-small-store ]

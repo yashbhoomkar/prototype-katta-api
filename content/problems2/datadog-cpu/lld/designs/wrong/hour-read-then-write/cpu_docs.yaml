@@ -1,0 +1,6 @@
+# cpu_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  buckets:
+    indexes:
+      # Why: a graph asks for the hours of one machine in order.
+      - keys: {machine: 1, hour: 1}

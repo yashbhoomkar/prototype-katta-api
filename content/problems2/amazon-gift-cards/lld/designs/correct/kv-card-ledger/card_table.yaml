@@ -1,0 +1,7 @@
+# card_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  ledger:
+    # Why the card: all its lines are read together, and no card is busy enough to need more than one partition.
+    partition_key: {name: card_code, type: S}
+    # Why a number: line 0 sells the card, each spending takes the next one, and only one writer can get it.
+    sort_key: {name: line, type: N}

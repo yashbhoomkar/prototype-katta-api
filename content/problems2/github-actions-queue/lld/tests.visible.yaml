@@ -1,0 +1,73 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gaq-01
+  title: Oldest first
+  why: The first job in is the first job out.
+  kind: example
+  catches: [ wrong/newest-first ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
+    - { advance: 1s }
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-2 }, expect: { status: 201, body: { job_id: $b } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 60 }, expect: { status: 200, body: { job_id: $a } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 60 }, expect: { status: 200, body: { job_id: $b } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-3, hold_seconds: 60 }, expect: { status: 404, body: { error: nothing_waiting } } }
+
+- id: L-S-gaq-02
+  title: A job that is not done in time comes back first
+  why: Before the jobs that came after it.
+  kind: example
+  catches: [ wrong/back-of-line, wrong/lost-with-runner, wrong/newest-first ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
+    - { advance: 1s }
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-2 }, expect: { status: 201, body: { job_id: $b } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 30 }, expect: { status: 200, body: { job_id: $a } } }
+    - { advance: 31s }
+    - { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 30 }, expect: { status: 200, body: { job_id: $a } } }
+
+- id: L-S-gaq-03
+  title: A done job never returns
+  why: Also long after the hold time.
+  kind: example
+  catches: [ wrong/done-comes-back ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 30 }, expect: { status: 200, body: { take_id: $t } } }
+    - { send: POST /takes/$t/done, expect: { status: 200, body: { done: true } } }
+    - { advance: 10m }
+    - { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 30 }, expect: { status: 404, body: { error: nothing_waiting } } }
+
+- id: L-S-gaq-04
+  title: A runner that was too slow hears it
+  why: The endpoint lists 409 taken_over.
+  kind: example
+  catches: [ wrong/lost-with-runner, wrong/old-take-counts ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 30 }, expect: { status: 200, body: { take_id: $s } } }
+    - { advance: 31s }
+    - { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 30 }, expect: { status: 200, body: { take_id: $t } } }
+    - { send: POST /takes/$s/done, expect: { status: 409, body: { error: taken_over } } }
+    - { send: POST /takes/$t/done, expect: { status: 200, body: { done: true } } }
+
+- id: L-S-gaq-05
+  title: One job_key is one job, and unknown takes give 404
+  why: GitHub sends the push again when an answer is lost.
+  kind: example
+  catches: [ wrong/job-twice, wrong/unknown-crash ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 60 }, expect: { status: 200 } }
+    - { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 60 }, expect: { status: 404, body: { error: nothing_waiting } } }
+    - { send: POST /takes/no-take/done, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-gaq-07
+  title: Two pools do not mix
+  why: A runner gets jobs of its own pool only.
+  kind: example
+  catches: [ wrong/one-line ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
+    - { send: POST /pools/p-2/take, body: { runner: r-2, hold_seconds: 60 }, expect: { status: 404, body: { error: nothing_waiting } } }
+    - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 60 }, expect: { status: 200, body: { job_id: $a } } }

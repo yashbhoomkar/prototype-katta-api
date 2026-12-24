@@ -1,0 +1,6 @@
+# order_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  orders:
+    # Why this key: the order and its outcome share one partition, so one query reads both.
+    partition_key: {name: order_id, type: S}
+    sort_key: {name: sk, type: S}

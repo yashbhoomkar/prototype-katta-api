@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-cancel-order/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-cancel-order",
+  "number": 32,
+  "title": "Design the Amazon cancel button",
+  "difficulty": "medium",
+  "topics": [
+    "concurrency",
+    "transactions"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You may cancel an **Amazon** order until the warehouse starts to pack it. Both can happen in the same second."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that keeps the state of each order."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A new order is placed. An order is started or cancelled, never both. The first one wins and stays.",
+            "Repeating the winning call gives the same answer.",
+            "A change is seen by the next look at the order."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "A sales day brings many new orders."
+            },
+            {
+              "label": "Place an order",
+              "value": "30 % of the requests",
+              "note": "`POST /orders`"
+            },
+            {
+              "label": "Start to pack",
+              "value": "25 % of the requests",
+              "note": "`POST /orders/{order_id}/start`"
+            },
+            {
+              "label": "Cancel an order",
+              "value": "5 % of the requests",
+              "note": "`POST /orders/{order_id}/cancel`"
+            },
+            {
+              "label": "Look at an order",
+              "value": "40 % of the requests",
+              "note": "`GET /orders/{order_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

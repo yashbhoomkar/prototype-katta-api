@@ -1,0 +1,70 @@
+# The LLD judge's own settings for github-actions-queue. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gaq
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /pools/{pool_id}/jobs
+    body:
+      job_key: k{n}
+    keep:
+      - job_id
+  endpoints:
+    POST /pools/{pool_id}/jobs:
+      - paths:
+          pool_id: add{n}
+        body:
+          job_key: a{n}
+    POST /pools/{pool_id}/take:
+      - before:
+          - send: POST /pools/{pool_id}/jobs
+            paths:
+              pool_id: take{n}
+            body:
+              job_key: t{n}
+        paths:
+          pool_id: take{n}
+        body:
+          runner: r-1
+          hold_seconds: 60
+    POST /takes/{take_id}/done:
+      - before:
+          - send: POST /pools/{pool_id}/jobs
+            paths:
+              pool_id: done{n}
+            body:
+              job_key: d{n}
+          - send: POST /pools/{pool_id}/take
+            paths:
+              pool_id: done{n}
+            body:
+              runner: r-1
+              hold_seconds: 60
+            keep:
+              - take_id
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A job is held for 5 to 600 seconds.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 31s
+        - 11m
+  skips:
+    - test: L-G01
+      reason: The example of done needs a take made one step before, which the generic test cannot do. The visible tests check the same answers.
+    - test: L-G12
+      reason: The wait it adds for the dead copy is taken from the later 31 seconds, but put before the job is taken, so the hold has not ended when the test says it has. The visible and hidden tests of the problem check the same answers.

@@ -1,0 +1,1 @@
+Correct: the cart is one item with a version; a change is written only if nobody changed it since it was read.

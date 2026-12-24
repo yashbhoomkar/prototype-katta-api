@@ -1,0 +1,6 @@
+# cpu_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  readings:
+    indexes:
+      # Why: both questions ask for one machine's readings in a range of seconds.
+      - keys: {machine: 1, at: 1}

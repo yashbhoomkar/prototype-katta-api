@@ -1,0 +1,76 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-flc-01
+  title: A viewer who keeps asking sees each comment once
+  why: Asking again with next gives only what is new.
+  kind: example
+  catches: [ wrong/gives-all-again ]
+  steps:
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: hi }, expect: { status: 201, body: { comment_id: $a } } }
+    - { advance: 4s }
+    - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a, text: hi } ], next: $n } } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-2, person: ben, text: ho }, expect: { status: 201, body: { comment_id: $b } } }
+    - { advance: 4s }
+    - { send: GET /shows/s-1/comments, query: { after: $n }, expect: { status: 200, body: { comments: [ { comment_id: $b } ], next: $m } } }
+    - { send: GET /shows/s-1/comments, query: { after: $m }, expect: { status: 200, body: { comments: [] } } }
+
+- id: L-S-flc-02
+  title: One key is one comment
+  why: The phone sends again.
+  kind: example
+  catches: [ wrong/comment-twice ]
+  steps:
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: hi }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: hi }, expect: { status: 201, body: { comment_id: $a } } }
+    - { advance: 4s }
+    - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a } ] } } }
+
+- id: L-S-flc-03
+  title: Empty texts are refused, and a wrong mark too
+  why: 400 invalid_text and 400 invalid_after are listed.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: "" }, expect: { status: 400, body: { error: invalid_text } } }
+    - { send: GET /shows/s-1/comments, query: { after: not-a-mark }, expect: { status: 400, body: { error: invalid_after } } }
+
+- id: L-S-flc-04
+  title: An answer has at most 20 comments
+  why: The rest comes with the next question, and nothing is skipped.
+  kind: example
+  catches: [ wrong/gives-all-again, wrong/no-limit, wrong/skips-rest, wrong/time-is-the-key ]
+  steps:
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: t1 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-2, person: ana, text: t2 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-3, person: ana, text: t3 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-4, person: ana, text: t4 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-5, person: ana, text: t5 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-6, person: ana, text: t6 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-7, person: ana, text: t7 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-8, person: ana, text: t8 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-9, person: ana, text: t9 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-10, person: ana, text: t10 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-11, person: ana, text: t11 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-12, person: ana, text: t12 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-13, person: ana, text: t13 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-14, person: ana, text: t14 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-15, person: ana, text: t15 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-16, person: ana, text: t16 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-17, person: ana, text: t17 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-18, person: ana, text: t18 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-19, person: ana, text: t19 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-20, person: ana, text: t20 }, expect: { status: 201 } }
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-21, person: ana, text: t21 }, expect: { status: 201 } }
+    - { advance: 4s }
+    - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: GET /shows/s-1/comments, query: { after: $n }, expect: { status: 200, body: { comments: [ { text: t21 } ] } } }
+
+- id: L-S-flc-05
+  title: Each show has its own comments
+  why: Two shows run at the same time.
+  kind: example
+  catches: [ wrong/one-list ]
+  steps:
+    - { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: hi }, expect: { status: 201 } }
+    - { send: POST /shows/s-2/comments, body: { comment_key: k-2, person: ben, text: ho }, expect: { status: 201 } }
+    - { advance: 4s }
+    - { send: GET /shows/s-2/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { text: ho } ] } } }

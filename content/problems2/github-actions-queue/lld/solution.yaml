@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-skip-locked
+title: One row for each job, taken with a lock that others skip
+summary: >-
+  Keep each job as a row with a serial number. A take locks the oldest free row, and other takes skip it instead of
+  waiting.
+how:
+  - >-
+    Adding a job inserts a row. A unique key on pool and job_key makes a repeat find the job it made before.
+  - >-
+    To take a job, `job_server.py` picks the row with the smallest number that is not done and not held, and locks
+    it with skip locked. It writes the time the hold ends and a new take.
+  - >-
+    A job whose hold has ended matches again, and its old number puts it before the jobs that came later.
+  - >-
+    Done changes the job only if this take is still its latest one.
+why:
+  - >-
+    Two runners can never hold one job, because the row is locked while it is marked.
+  - >-
+    Runners of one busy pool do not wait for each other; each takes the next row that nobody has locked.
+  - >-
+    No job is lost when a runner dies: nothing has to happen for the hold to end.
+tradeoffs:
+  - >-
+    Done jobs stay in the table so that a repeat of the job_key is found. They have to be moved or deleted later.
+  - >-
+    A pool with very many held jobs makes a take walk past all of them.

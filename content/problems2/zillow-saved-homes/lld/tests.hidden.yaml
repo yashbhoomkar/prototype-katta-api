@@ -1,0 +1,69 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-zsh-06
+  title: Two devices and one free place
+  why: The 50th place can be taken once.
+  kind: race
+  catches: [ wrong/no-limit, wrong/whole-list-write ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-2, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-3, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-4, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-5, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-6, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-7, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-8, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-9, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-10, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-11, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-12, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-13, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-14, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-15, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-16, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-17, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-18, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-19, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-20, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-21, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-22, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-23, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-24, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-25, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-26, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-27, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-28, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-29, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-30, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-31, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-32, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-33, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-34, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-35, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-36, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-37, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-38, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-39, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-40, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-41, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-42, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-43, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-44, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-45, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-46, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-47, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-48, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-49, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /people/p-1/saved/x-1 }, { send: PUT /people/p-1/saved/x-2 } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-zsh-07
+  title: Two devices save two homes at once
+  why: Both must stay.
+  kind: race
+  catches: [ wrong/whole-list-write ]
+  steps:
+    - { at_once: [ { send: PUT /people/p-1/saved/h-1 }, { send: PUT /people/p-1/saved/h-2 } ] }
+    - { send: DELETE /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: $ids } } }
+  check: { name: equals, params: { values: [ $ids, [ h-2 ] ] } }

@@ -1,0 +1,2 @@
+Wrong: Refuses to lock an empty cart.
+Otherwise as correct/sql-cart-row-lock.

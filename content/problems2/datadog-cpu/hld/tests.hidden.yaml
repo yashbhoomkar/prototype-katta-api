@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-dcp-02
+  title: All machines send at the full minute
+  why: Readings come at 4 times the peak.
+  kind: burst
+  load: { endpoint: "POST /machines/{machine_id}/readings", multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-dcp-03
+  title: Something is broken
+  why: "Every engineer opens the graphs: 20 times the usual reads."
+  kind: burst
+  load: { endpoint: "GET /machines/{machine_id}/hours", multiplier: 20, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database ]
+
+- id: H-S-dcp-04
+  title: A store node is lost
+  why: Machines keep sending; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database, wrong/half-the-servers ]

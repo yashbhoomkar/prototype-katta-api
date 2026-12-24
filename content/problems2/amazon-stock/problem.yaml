@@ -1,0 +1,227 @@
+# Problem 30, amazon-stock, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 30 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-stock
+title: Design the Amazon stock counter
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "Only 40 left in stock." **Amazon** must stop selling a product when the last one is gone.
+
+  Design the service behind it. The warehouse says how many there are, orders take pieces, and the product
+  page shows how many are left.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: warehouse
+    name: Warehouse system
+    description: Says how many pieces there are.
+  - id: orders
+    name: Order service
+    description: Takes pieces for an order.
+  - id: visitor
+    name: Visitor's browser
+    description: Looks at the product page.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set the stock
+    method: PUT
+    path: /products/{product_id}/stock
+    called_by:
+      - warehouse
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        product_id:
+          type: string
+          description: The product
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            min: 0
+            max: 10000
+            description: How many pieces there are now, 0 to 10,000
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          product_id:
+            type: string
+            description: The product
+          left:
+            type: integer
+            description: The pieces that can be sold now
+    errors:
+      - status: 400
+        code: invalid_count
+        when: count is below 0 or above 10000; the stock stays as it was
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            product_id: p-1
+          body:
+            count: 10
+        response:
+          status: 200
+          body:
+            product_id: p-1
+            left: 10
+    safe_to_retry: false
+    rules:
+      - The count replaces the number that was left; it is not added to it.
+    work_per_request:
+      - Check the count.
+      - Save the number so that it survives the loss of any one machine or zone.
+  - title: Take pieces for an order
+    method: POST
+    path: /products/{product_id}/sales
+    called_by:
+      - orders
+    traffic_share: 0.18
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        product_id:
+          type: string
+          description: The product
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The order; the order service sends the same one when it asks again
+          count:
+            type: integer
+            min: 1
+            max: 10000
+            description: How many pieces, at least 1
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          left:
+            type: integer
+            description: The pieces left right after this sale
+    errors:
+      - status: 404
+        code: not_found
+        when: the stock of this product was never set
+      - status: 409
+        code: sold_out
+        when: fewer than count pieces are left; nothing is taken
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            product_id: p-1
+          body:
+            order_id: o-1
+            count: 1
+        response:
+          status: 201
+          body:
+            left: 9
+    safe_to_retry: true
+    rules:
+      - An order_id that already took pieces of this product takes nothing more and gets the same 201 answer as the first time, also when nothing is left now or the stock was set again.
+      - A refused order is not remembered, so the same order_id may try again later.
+    work_per_request:
+      - Check and take the pieces in one step.
+      - Save the sale so that it survives the loss of any one machine or zone.
+  - title: Show how many are left
+    method: GET
+    path: /products/{product_id}/stock
+    called_by:
+      - visitor
+    traffic_share: 0.8
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        product_id:
+          type: string
+          description: The product
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          left:
+            type: integer
+            description: The pieces that can be sold
+    errors:
+      - status: 404
+        code: not_found
+        when: the stock of this product was never set
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            product_id: p-1
+        response:
+          status: 200
+          body:
+            left: 10
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of the product's number.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 10000
+  note: A deal starts. Most requests show how many are left.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: product
+      record_bytes: 100
+      initial_records: 5000000
+      growth_per_day: 5000
+      note: The number left of one product.
+    - name: order
+      record_bytes: 100
+      initial_records: 100000000
+      growth_per_day: 1000000
+      note: One order and the pieces it left.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.3
+  note: Products in a deal are looked at and bought far more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 100
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - All sales of a product together never take more than its stock, also when many orders arrive at the same moment.
+  - One order_id takes stock of a product once.
+  - The number that GET reads may be 5 seconds old; a sale always decides on the newest number.

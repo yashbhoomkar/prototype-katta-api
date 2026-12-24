@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-abr-01
+  title: A review survives the loss of a zone
+  why: A guest writes it once.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /homes/{home_id}/reviews/{guest_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

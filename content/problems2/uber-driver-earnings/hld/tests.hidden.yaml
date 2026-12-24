@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ude-03
+  title: New Year's night
+  why: Trips end at 8 times the peak.
+  kind: burst
+  load: { endpoint: "POST /drivers/{driver_id}/earnings", multiplier: 8, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-ude-04
+  title: Monday morning
+  why: "Every driver opens the week before the payment: 10 times the peak."
+  kind: burst
+  load: { endpoint: "GET /drivers/{driver_id}/weeks", multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers ]

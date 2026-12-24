@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: rider
+      kind: client
+      caller: rider
+    - id: friend
+      kind: client
+      caller: friend
+    - id: lb
+      kind: load-balancer
+    - id: share_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - rider
+      - lb
+    - - friend
+      - lb
+    - - lb
+      - share_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: share_server
+        target_groups:
+          share_server: {}
+  optional:
+    - file: share_db.sql
+      part:
+        id: share_db
+        kind: sql-database
+      from:
+        - share_server
+        - share_worker
+    - file: share_table.yaml
+      part:
+        id: share_table
+        kind: key-value-store
+      from:
+        - share_server
+        - share_worker
+    - file: share_docs.yaml
+      part:
+        id: share_docs
+        kind: document-database
+      from:
+        - share_server
+        - share_worker
+    - file: share_rows.cql
+      part:
+        id: share_rows
+        kind: wide-column-database
+      from:
+        - share_server
+        - share_worker
+    - file: share_cache.yaml
+      part:
+        id: share_cache
+        kind: cache
+      from:
+        - share_server
+        - share_worker
+    - file: share_jobs.yaml
+      part:
+        id: share_jobs
+        kind: queue
+      from:
+        - share_server
+        - share_worker
+    - file: share_worker.py
+      part:
+        id: share_worker
+        kind: worker
+        settings:
+          source: share_jobs
+      from:
+        - share_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/long-cache: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-07, L-G04, L-G06, L-G08] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-02, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-hours-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-04, L-G04, L-G08, L-G10, L-G11, L-G12] }
+  wrong/one-link-per-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G14] }
+  wrong/revoke-ignored: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-08, L-S-ust-07, L-G04, L-G06, L-G08, L-G11] }
+  wrong/revoke-twice-reopens: { verdict: "Wrong Answer", fails: [L-S-ust-07, L-G06, L-G11] }
+  wrong/revokes-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G14] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ust-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/wrong-trip: { verdict: "Wrong Answer", fails: [L-S-ust-01, L-G04, L-G06, L-G08, L-G12] }

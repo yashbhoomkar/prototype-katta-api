@@ -1,0 +1,33 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-card-lock
+title: A stored amount and a row for each spending, changed together
+summary: >-
+  Keep the money left on the row of the card, and one row for each order that spent from it. Both change in one
+  transaction that holds a lock on the card.
+how:
+  - >-
+    Selling a card checks the amount first, then picks a long random code and inserts one row.
+  - >-
+    To spend, `card_server.py` locks the row of the card. It then looks for the order in `spendings`; if it is
+    there, the answer is the one the first request got.
+  - >-
+    For a new order it compares the amount with the money left. If there is too little it answers 409. Otherwise
+    it writes the new amount and the row of the spending.
+  - >-
+    A look at a card reads one row.
+why:
+  - >-
+    Two shops can use one card at the same moment. The lock makes the second wait and see the money that is
+    really left.
+  - >-
+    A checkout that got no answer sends its request again. The key on card and order makes sure it pays once,
+    and the stored amount gives it the same answer.
+  - >-
+    The money left is on the card, so a look at it does not have to add up all spendings.
+tradeoffs:
+  - >-
+    The amount is stored twice, as a number and as the sum of the spendings. Both must always change in the same
+    transaction.
+  - >-
+    The rows of the spendings stay for as long as a repeat can come, so the table keeps growing.

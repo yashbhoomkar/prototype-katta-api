@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: watch
+      kind: client
+      caller: watch
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: run_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - watch
+      - lb
+    - - app
+      - lb
+    - - lb
+      - run_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: run_server
+        target_groups:
+          run_server: {}
+  optional:
+    - file: run_db.sql
+      part:
+        id: run_db
+        kind: sql-database
+      from:
+        - run_server
+        - run_worker
+    - file: run_table.yaml
+      part:
+        id: run_table
+        kind: key-value-store
+      from:
+        - run_server
+        - run_worker
+    - file: run_docs.yaml
+      part:
+        id: run_docs
+        kind: document-database
+      from:
+        - run_server
+        - run_worker
+    - file: run_rows.cql
+      part:
+        id: run_rows
+        kind: wide-column-database
+      from:
+        - run_server
+        - run_worker
+    - file: run_cache.yaml
+      part:
+        id: run_cache
+        kind: cache
+      from:
+        - run_server
+        - run_worker
+    - file: run_jobs.yaml
+      part:
+        id: run_jobs
+        kind: queue
+      from:
+        - run_server
+        - run_worker
+    - file: run_worker.py
+      part:
+        id: run_worker
+        kind: worker
+        settings:
+          source: run_jobs
+      from:
+        - run_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/counts-only: { verdict: "Wrong Response", fails: [L-G02, L-S-str-03, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/finish-anyway: { verdict: "Wrong Response", fails: [L-G02, L-S-str-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/last-part-only: { verdict: "Wrong Answer", fails: [L-S-str-01, L-S-str-03, L-S-str-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/late-part-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-str-04, L-S-str-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/one-run: { verdict: "Wrong Answer", fails: [L-S-str-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
+  wrong/part-twice: { verdict: "Wrong Answer", fails: [L-S-str-02, L-G04, L-G06, L-G10, L-G11, L-G12] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-str-06] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-str-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

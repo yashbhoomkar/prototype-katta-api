@@ -1,0 +1,31 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-restaurant-lock
+title: One table of groups, and a lock on the restaurant
+summary: >-
+  Keep every group as a row with a number that grows. Joining a line and calling a group lock the restaurant, so
+  the changes of one line happen one at a time.
+how:
+  - >-
+    To join, `line_server.py` locks the row of the restaurant, counts the waiting groups and inserts the new one
+    if there are fewer than 100. The count plus one is its place.
+  - >-
+    To call, it takes the same lock and picks the waiting group with the smallest number that fits the table.
+  - >-
+    Leaving changes the state only if the group is still waiting, so a group that was called stays called.
+  - >-
+    A look at a place is one statement: it reads the state and counts the waiting groups up to this one.
+why:
+  - >-
+    The place is counted and not stored. When a group leaves, nobody else has to be changed.
+  - >-
+    Two tables that become free at once must not call the same group. The lock on the restaurant makes the
+    second call see the first.
+  - >-
+    The index on restaurant, state and number in `line_db.sql` keeps the count and the search short.
+tradeoffs:
+  - >-
+    Every look at a place counts rows. With a line of at most 100 groups that is little work; for a much longer
+    line it would not be.
+  - >-
+    Groups that have left or were called stay in the table until somebody removes them.

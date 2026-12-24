@@ -1,0 +1,187 @@
+# Problem 60, facebook-live-comments, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 60 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: facebook-live-comments
+title: Design Facebook Live comments
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A band plays on **Facebook Live**. Hundreds of thousands watch and write, and the app asks for new comments every
+  two seconds.
+
+  Design the service behind the comments. It takes a comment and gives each viewer what is new since the last time.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: writer
+    name: Viewer who writes
+    description: Sends a comment.
+  - id: viewer
+    name: Viewer's app
+    description: Asks for new comments every two seconds.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Write a comment
+    method: POST
+    path: /shows/{show_id}/comments
+    called_by:
+      - writer
+    traffic_share: 0.03
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        show_id:
+          type: string
+          description: The live show
+      body:
+        type: object
+        fields:
+          comment_key:
+            type: string
+            description: Made by the app for one comment, the same when it is sent again
+          person:
+            type: string
+            description: Who writes
+          text:
+            type: string
+            description: The comment, 1 to 200 characters
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          comment_id:
+            type: string
+            description: The comment
+    errors:
+      - status: 400
+        code: invalid_text
+        when: text is empty or longer than 200 characters; nothing is saved
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            show_id: s-1
+          body:
+            comment_key: k-41
+            person: ana
+            text: hi
+        response:
+          status: 201
+          body:
+            comment_id: c8Lq2x
+    safe_to_retry: true
+    rules:
+      - "The same comment_key in the same show is the same comment: it answers the same comment_id and adds nothing."
+    work_per_request:
+      - Check the text.
+      - Save the comment so that it survives the loss of any one machine or zone.
+      - Give it its place in the show's order.
+  - title: Show what is new
+    method: GET
+    path: /shows/{show_id}/comments
+    called_by:
+      - viewer
+    traffic_share: 0.97
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        show_id:
+          type: string
+          description: The live show
+      query:
+        after:
+          type: string
+          description: start the first time, afterwards the next of the answer before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          comments:
+            type: list
+            description: The comments after that point, oldest first
+            items:
+              type: object
+              fields:
+                comment_id:
+                  type: string
+                  description: The comment
+                text:
+                  type: string
+                  description: Its text
+            max_items: 20
+          next:
+            type: string
+            description: The after of the next question; never end
+    errors:
+      - status: 400
+        code: invalid_after
+        when: after is neither start nor a next that the service gave
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            show_id: s-1
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            comments:
+              - comment_id: c8Lq2x
+                text: hi
+            next: c41
+    safe_to_retry: true
+    rules:
+      - With start the answer begins at the first comment of the show.
+      - When there is nothing new the list is empty and next asks again from the same point.
+    work_per_request:
+      - Read the comments after that point.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 150000
+  note: 150,000 requests a second, almost all for one show.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: comment
+      record_bytes: 300
+      initial_records: 100000000
+      growth_per_day: 2000000
+      note: One comment with its place in its show.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.9
+  note: One show is watched far more than all others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 4964
+  replicas: 5
+  nodes: 92
+  shards: 220
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A viewer who keeps asking sees every comment once and in the same order as others.
+  - A comment shows within 3 seconds.
+  - An answer has at most 20. next can be used at any time later to ask for what is new, so it is never "end" here.

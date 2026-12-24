@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-asn-03
+  title: The busiest shop on launch day
+  why: One shop takes 10 % of all requests at twice the peak.
+  kind: hot_key
+  load: { endpoint: "POST /stores/{store_id}/days/numbers", share: 0.1, multiplier: 2, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-asn-04
+  title: All shops open at ten
+  why: Visitors ask for numbers at 6 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "POST /stores/{store_id}/days/numbers", multiplier: 6, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/half-the-servers ]

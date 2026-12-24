@@ -22,7 +22,7 @@ maxmemory: 4gb
 # Why allkeys-lru: every entry is a copy of the database, so the least recently used can always go.
 maxmemory-policy: allkeys-lru
 `
-const FILE = { sql: '.sql', kv: '.yaml', docs: '.yaml', wide: '.yaml' }
+const FILE = { sql: '.sql', kv: '.yaml', docs: '.yaml', wide: '.cql' }
 
 // The canvas every sample is drawn on: a part appears when the sample has its file
 function calibrationYaml(spec, expected) {
@@ -94,12 +94,17 @@ function writeSamples(author, lldDir, source, spec, wrongs) {
   return names
 }
 
+const errorLine = (e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`
+
 // Why at most four: each lane is a thread with its own Python, and more would only wait for a processor
 const LANES = Math.min(4, os.availableParallelism())
 
 // Judges the named samples side by side -> Map(name, the LLD result)
 async function judgeAll(root, slug, names, log) {
   const f = checkProblemFiles(slug, { root })
+  // Why before judging, which takes minutes. Why these two files only: the tests' `catches` are filled in afterwards
+  const broken = f.errors.filter((e) => /(problem|lld)\.yaml$/.test(e.file))
+  if (broken.length) throw new Error(broken.map(errorLine).join('\n'))
   const data = { problem: f.problem, lld: f.lld, visible: f.visible, hidden: f.hidden, model: fs.readFileSync(path.join(root, slug, 'lld', 'model.py'), 'utf8') }
   const designs = loadDesigns(slug, { root })
   const results = new Map(), waiting = [...names]
@@ -159,7 +164,7 @@ async function fillLld({ root, author, source, spec, wrongs, hld, only, log }) {
     const write = (d) => fs.writeFileSync(path.join(dir, 'drawing.yaml'), sizesYaml(source, spec, name, d, files))
     let last
     const d = grow(start, (x) => { write(x); last = hldResult(hld.prepared, root, source.slug, `correct/${name}`, source); return last.verdict === 'design_accepted' })
-    if (!d) notes.push(`correct/${name} on the HLD judge: ${failsOf(last).map((t) => `${t.id} ${t.text || t.safe}`).join('; ')}`)
+    if (!d) notes.push(`correct/${name} on the HLD judge: ${failsOf(last).map((t) => `${t.id} ${t.summary}`).join('; ')}`)
   }
   const results = await judgeAll(root, source.slug, [...names.map((n) => `correct/${n}`), ...Object.keys(wrongs).map((n) => `wrong/${n}`)].filter(wanted), log)
   for (const [name, r] of results) if (name.startsWith('correct/') && r.verdict !== 'Accepted') notes.push(`${name}: ${r.verdict}`, ...reasons(r, true))
@@ -183,4 +188,7 @@ async function fillLld({ root, author, source, spec, wrongs, hld, only, log }) {
   return notes
 }
 
-module.exports = { fillLld, calibrationYaml }
+// What `npm run judge2:lld:check` says about the finished problem
+const fileErrors = (root, slug) => checkProblemFiles(slug, { root }).errors.map(errorLine)
+
+module.exports = { fileErrors, fillLld, calibrationYaml }

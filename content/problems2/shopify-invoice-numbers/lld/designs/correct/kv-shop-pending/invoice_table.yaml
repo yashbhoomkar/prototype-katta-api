@@ -1,0 +1,7 @@
+# invoice_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  invoices:
+    # Why the shop: its numbers are counted on one item, and 20 writes a second fit one partition.
+    partition_key: {name: shop_id, type: S}
+    # Why one table: "head" is the counter, "n#<number>" an invoice, "o#<order_id>" the number of an order.
+    sort_key: {name: key, type: S}

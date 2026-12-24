@@ -1,0 +1,215 @@
+# Problem 51, github-actions-queue, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 51 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: github-actions-queue
+title: Design the GitHub Actions job queue
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Jobs wait in line for **GitHub Actions** runners. A runner takes the next one. If the runner dies, another must get it.
+
+  Design the service behind the line. It puts jobs in, hands them to runners and hears when they are done.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: github
+    name: GitHub
+    description: Adds a job when somebody pushes code.
+  - id: runner
+    name: Runner
+    description: Takes a job, does it and says that it is done.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Put a job in the line
+    method: POST
+    path: /pools/{pool_id}/jobs
+    called_by:
+      - github
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        pool_id:
+          type: string
+          description: The pool of runners
+      body:
+        type: object
+        fields:
+          job_key:
+            type: string
+            description: GitHub's name for this job, the same when the request is sent again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          job_id:
+            type: string
+            description: The job
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            pool_id: linux
+          body:
+            job_key: push-81
+        response:
+          status: 201
+          body:
+            job_id: j7Kq2x
+    safe_to_retry: true
+    rules:
+      - "The same job_key in the same pool is the same job: it answers the job_id it got before, also after the job is done, and nothing is added."
+    work_per_request:
+      - Look for the job_key in the pool.
+      - Save the job so that it survives the loss of any one machine or zone.
+  - title: Take the next job
+    method: POST
+    path: /pools/{pool_id}/take
+    called_by:
+      - runner
+    traffic_share: 0.4
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        pool_id:
+          type: string
+          description: The pool of the runner
+      body:
+        type: object
+        fields:
+          runner:
+            type: string
+            description: The runner that asks
+          hold_seconds:
+            type: integer
+            description: How long the job is the runner's, 5 to 600
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          job_id:
+            type: string
+            description: The job handed out
+          take_id:
+            type: string
+            description: Names this hand out when the runner is done
+    errors:
+      - status: 400
+        code: invalid_hold
+        when: hold_seconds is below 5 or above 600; nothing is handed out
+      - status: 404
+        code: nothing_waiting
+        when: the pool has no job that is neither done nor held
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            pool_id: linux
+          body:
+            runner: r-1
+            hold_seconds: 60
+        response:
+          status: 200
+          body:
+            job_id: j7Kq2x
+            take_id: t9Lm4
+    safe_to_retry: false
+    rules:
+      - The job handed out is the one that was added first among those that are not done and not held. A job stays held for hold_seconds from the take.
+    work_per_request:
+      - Find the oldest free job of the pool.
+      - Mark it held so that no other runner gets it.
+  - title: Say that a job is done
+    method: POST
+    path: /takes/{take_id}/done
+    called_by:
+      - runner
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        take_id:
+          type: string
+          description: The take of the runner
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          done:
+            type: boolean
+            description: "Always true: the job is done"
+    errors:
+      - status: 404
+        code: not_found
+        when: no take has this take_id
+      - status: 409
+        code: taken_over
+        when: after this take, the job was handed out again, so this result does not count
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            take_id: t9Lm4
+        response:
+          status: 200
+          body:
+            done: true
+    safe_to_retry: false
+    rules:
+      - A runner that is late but whose job was not handed out again is still heard. Sending done again for the take that finished the job answers 200 again.
+    work_per_request:
+      - Check that this is the latest take of the job.
+      - Mark the job done.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: 3,000 requests a second, when a large team pushes.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: job
+      record_bytes: 300
+      initial_records: 10000000
+      growth_per_day: 1000000
+      note: One job with its state.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: A few large teams have most of the jobs.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 56
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Oldest first.
+  - Two runners never hold one job.
+  - A job that is not done in time goes back to the front.
+  - A done job never returns.

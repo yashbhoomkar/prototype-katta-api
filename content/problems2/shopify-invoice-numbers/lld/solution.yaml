@@ -1,0 +1,29 @@
+design: sql-shop-row
+title: A counter row for each shop, moved in the same transaction as the invoice
+summary: >-
+  Keep the last number of every shop in one row. One transaction locks that row, writes the invoice and moves the
+  number, so a number is used only if its invoice is saved.
+how:
+  - >-
+    A write first checks the amount in `invoice_server.py`, so a refused invoice never reaches the database and
+    uses no number.
+  - >-
+    In one transaction it makes the shop's row if it is missing, locks it and reads the last number.
+  - >-
+    If the order already has an invoice, that number is the answer and nothing is written.
+  - >-
+    Otherwise it inserts the invoice with the next number and moves the number in the shop's row. Both are saved
+    together or not at all.
+why:
+  - >-
+    The row lock makes the checkouts of one shop take turns, so two orders never get the same number, and other
+    shops do not wait.
+  - >-
+    A machine that stops in the middle rolls the whole transaction back, which leaves no gap. A database sequence
+    would skip a number there.
+tradeoffs:
+  - >-
+    One shop writes its invoices one after the other, so its speed is limited by one row lock.
+  - >-
+    The alternative without a counter reads the highest number and inserts the next one; it needs no lock but must
+    retry when two orders pick the same number.

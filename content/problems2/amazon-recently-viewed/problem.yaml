@@ -1,0 +1,197 @@
+# Problem 82, amazon-recently-viewed, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 82 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-recently-viewed
+title: Design Amazon recently viewed
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  The **Amazon** home page shows the last 20 products you looked at.
+
+  Design the service behind it. It hears of every product a person looks at, shows the list, and clears it when the person asks.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: app
+    name: Shopper's apps
+    description: Report each product looked at, show the list and clear it. A report can arrive late or twice.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: A product was looked at
+    method: POST
+    path: /people/{person_id}/views
+    called_by:
+      - app
+    traffic_share: 0.5
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person who looked
+      body:
+        type: object
+        fields:
+          product_id:
+            type: string
+            description: The product
+          at:
+            type: integer
+            description: When it was looked at, in seconds. A larger number is later
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          product_id:
+            type: string
+            description: The product of this view
+    errors:
+      - status: 400
+        code: invalid_time
+        when: at is below 0; nothing changes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+          body:
+            product_id: p-1
+            at: 100
+        response:
+          status: 201
+          body:
+            product_id: p-1
+    safe_to_retry: true
+    rules:
+      - A view that is ignored because of a clear is answered 201 like any other.
+    work_per_request:
+      - Check the time.
+      - Save the view so that it survives the loss of any one machine or zone.
+  - title: Show the recently viewed products
+    method: GET
+    path: /people/{person_id}/views
+    called_by:
+      - app
+    traffic_share: 0.45
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose list it is
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          product_ids:
+            type: list
+            description: The products, the one looked at last comes first
+            items:
+              type: string
+              description: A product
+            max_items: 20
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            product_ids:
+              - p-1
+    safe_to_retry: true
+    rules:
+      - A person with no views has an empty list.
+    work_per_request:
+      - Look up the list of this person.
+  - title: Clear the list
+    method: DELETE
+    path: /people/{person_id}/views
+    called_by:
+      - app
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose list it is
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          cleared:
+            type: boolean
+            description: Always true
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            cleared: true
+    safe_to_retry: true
+    rules:
+      - Clearing a list that is empty changes nothing and gives the same answer.
+    work_per_request:
+      - Save the clear so that it survives the loss of any one machine or zone.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 40000
+  note: Evening shopping. Half of the requests report a view.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: person
+      record_bytes: 800
+      initial_records: 50000000
+      growth_per_day: 30000
+      note: The last products of one person and their times.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.2
+  top_share: 0.6
+  note: People who are shopping right now look at one product after another.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1336
+  replicas: 5
+  nodes: 26
+  shards: 440
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Newest first, at most 20, no product twice.
+  - Seeing a product again moves it to the front.
+  - After a clear, nothing old returns.
+  - A clear drops every view up to the newest one that is there; a view that is not newer than that is ignored.
+  - The list is ordered by at, the largest first; views with the same at are ordered by product_id, smallest first.
+  - "A product is in the list with the largest at that was reported for it: an older view of it that arrives later does not move it back."
+  - The list shows every view and every clear that was already answered.

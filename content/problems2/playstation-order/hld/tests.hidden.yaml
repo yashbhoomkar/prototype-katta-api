@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-pso-03
+  title: A new console goes on sale
+  why: Orders come at 8 times the peak for two minutes, and every one gets an answer.
+  kind: burst
+  load: { endpoint: POST /orders, multiplier: 8, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-pso-04
+  title: Every fan looks at the order
+  why: "After pressing, everybody asks for the state again and again: 10 times the peak."
+  kind: burst
+  load: { endpoint: "GET /orders/{order_id}", multiplier: 10, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

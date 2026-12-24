@@ -1,0 +1,8 @@
+# order_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: only looked up by _id.
+  claims: {}
+  months:
+    indexes:
+      # Why: a page reads one customer's months from the newest.
+      - keys: {customer_id: 1, month: -1}

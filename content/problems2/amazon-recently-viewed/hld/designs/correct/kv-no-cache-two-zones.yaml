@@ -1,0 +1,48 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Key-value table with 220 partitions, no cache, 334 servers in each of 2 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: app
+    kind: client
+    name: Shopper's apps
+    caller: app
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 13
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 334
+    serves:
+      - POST /people/{person_id}/views
+      - GET /people/{person_id}/views
+      - DELETE /people/{person_id}/views
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 334
+    serves:
+      - POST /people/{person_id}/views
+      - GET /people/{person_id}/views
+      - DELETE /people/{person_id}/views
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 220
+arrows:
+  - { from: app, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }

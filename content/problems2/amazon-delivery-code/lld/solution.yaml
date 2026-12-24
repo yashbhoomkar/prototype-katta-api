@@ -1,0 +1,32 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-row-lock
+title: One row for each delivery, locked while a try is checked
+summary: >-
+  Keep the code, the number of wrong tries and the state of a delivery in one row. Each try locks that row, so
+  no try is lost and nobody gets more than 5.
+how:
+  - >-
+    Creating a delivery picks the id and the code with the `secrets` module and inserts one row.
+  - >-
+    A try reads the row with a lock. A delivery that is already done answers the right code with 200 again and
+    counts nothing.
+  - >-
+    After 5 wrong tries the answer is 423, also for the right code. Before that, the right code marks the
+    delivery as done, and a wrong one adds one to the count.
+  - >-
+    `code_server.py` sends the error only after the transaction has ended, because an error inside it would undo
+    the counted try.
+why:
+  - >-
+    A code of four digits is easy to guess with enough tries. The limit is what protects it, so the count must
+    hold also when many tries arrive at once.
+  - >-
+    The lock makes tries on one delivery take turns. Tries on other deliveries do not wait.
+  - >-
+    A plain random generator can be predicted from earlier codes. The `secrets` module cannot.
+tradeoffs:
+  - >-
+    Tries on one delivery wait for each other. That is fine here, since one courier types them.
+  - >-
+    All state is in the database: while it cannot be reached, no delivery can be confirmed.

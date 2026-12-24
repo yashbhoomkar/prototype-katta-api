@@ -1,0 +1,21 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-pso-07
+  title: Two presses at the same moment, two baskets
+  why: The key must be taken before the order is made; exactly one of the two may win.
+  kind: race
+  catches: [ wrong/key-ignored, wrong/key-not-compared, wrong/one-basket-one-order, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 } }, { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-2 ], request_key: k-1 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-pso-08
+  title: The same press twice at the same moment
+  why: Both answers are fine, and there is one order.
+  kind: race
+  catches: [ wrong/key-ignored, wrong/loses-products, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 } }, { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 } } ] }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $p } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { product_ids: [ p-1 ] } } }
+  check: { name: equals, params: { values: [ $o, $p ] } }

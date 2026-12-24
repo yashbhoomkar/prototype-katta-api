@@ -1,0 +1,14 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ifc-07
+  title: An item arrives together with the lock
+  why: Whoever wins, nothing is added after it and the count stays.
+  kind: race
+  catches: [ wrong/lock-ignored ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /group-carts/$c/items, body: { person: ben, product_id: eggs, item_key: k-2 } }, { send: POST /group-carts/$c/lock, body: { person: ana } } ] }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { item_count: $n } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: rice, item_key: k-3 }, expect: { status: 409, body: { error: locked } } }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { item_count: $m } } }
+  check: { name: equals, params: { values: [ $n, $m ] } }

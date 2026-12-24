@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/microsoft-rewards/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "microsoft-rewards",
+  "number": 46,
+  "title": "Design Microsoft Rewards points",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Purchases earn **Microsoft Rewards** points. Points end after 12 months, and the oldest are spent first."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the points. The shop adds the points of each purchase, customers spend them, and the app shows how many there are on a day."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Points of a purchase can be spent on the day they were earned and on the 365 days after it. They are not counted before that day or after it ends.",
+            "The balance of a day is what is left, after every spending so far, of the purchases that can be spent on that day.",
+            "A spending takes from the purchases that can be spent on its day, the one earned first (and so ending first) before the others. Ended points are never spent.",
+            "A purchase_id counts once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one.",
+            "A spend_key spends once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one, also if not enough is left now.",
+            "A spending that was refused is not remembered, so its spend_key may be used again.",
+            "ending_next is the number of points in the balance that were earned on the earliest day, so they end first; it is 0 when the balance is 0.",
+            "A customer with no purchases has balance 0.",
+            "earned_on and on are real dates written as YYYY-MM-DD; anything else is refused with status 422.",
+            "All balances of one customer are separate from every other customer, and a change is seen as soon as it is answered."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "5,000 requests a second",
+              "note": "A sale weekend. Most requests look at the balance."
+            },
+            {
+              "label": "Add the points of a purchase",
+              "value": "25 % of the requests",
+              "note": "`POST /customers/{customer_id}/points`"
+            },
+            {
+              "label": "Spend points",
+              "value": "5 % of the requests",
+              "note": "`POST /customers/{customer_id}/spend`"
+            },
+            {
+              "label": "Show the balance of a day",
+              "value": "70 % of the requests",
+              "note": "`GET /customers/{customer_id}/points`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

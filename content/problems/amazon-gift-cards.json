@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-gift-cards/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-gift-cards",
+  "number": 45,
+  "title": "Design Amazon gift cards",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "An **Amazon** gift card of 50 dollars is spent over several orders, sometimes by a whole family at the same time."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the card. The shop sells cards, takes money off them for orders, and shows what is left."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A card never goes below zero.",
+            "One order spends once.",
+            "The money left is always the start minus all spending."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "800 requests a second",
+              "note": "The 24th of December, ten times a normal day. Half of the requests only look at a card."
+            },
+            {
+              "label": "Sell a card",
+              "value": "10 % of the requests",
+              "note": "`POST /cards`"
+            },
+            {
+              "label": "Pay an order with a card",
+              "value": "40 % of the requests",
+              "note": "`POST /cards/{card_code}/spend`"
+            },
+            {
+              "label": "Look at a card",
+              "value": "50 % of the requests",
+              "note": "`GET /cards/{card_code}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: chat
+      kind: client
+      caller: chat
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: unread_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - chat
+      - lb
+    - - app
+      - lb
+    - - lb
+      - unread_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: unread_server
+        target_groups:
+          unread_server: {}
+  optional:
+    - file: unread_db.sql
+      part:
+        id: unread_db
+        kind: sql-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_table.yaml
+      part:
+        id: unread_table
+        kind: key-value-store
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_docs.yaml
+      part:
+        id: unread_docs
+        kind: document-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_rows.yaml
+      part:
+        id: unread_rows
+        kind: wide-column-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_cache.yaml
+      part:
+        id: unread_cache
+        kind: cache
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_jobs.yaml
+      part:
+        id: unread_jobs
+        kind: queue
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_worker.py
+      part:
+        id: unread_worker
+        kind: worker
+        settings:
+          source: unread_jobs
+      from:
+        - unread_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/below-zero: { verdict: "Wrong Answer", fails: [L-S-fbu-04, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/check-then-count: { verdict: "Wrong Answer", fails: [L-S-fbu-06, L-G10] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-fbu-05, L-G10] }
+  wrong/key-for-all: { verdict: "Wrong Answer", fails: [L-S-fbu-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/message-twice: { verdict: "Wrong Answer", fails: [L-S-fbu-02, L-S-fbu-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-not-counted: { verdict: "Wrong Answer", fails: [L-S-fbu-01, L-S-fbu-02, L-S-fbu-03, L-S-fbu-07, L-S-fbu-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/unread-again: { verdict: "Wrong Answer", fails: [L-S-fbu-03, L-G04, L-G06, L-G12] }

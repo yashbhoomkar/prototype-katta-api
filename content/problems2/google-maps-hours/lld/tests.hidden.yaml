@@ -1,0 +1,13 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gmh-07
+  title: The night before a closed day
+  why: "Friday's night ends on Saturday at 02:00, also when Saturday is closed: the night belongs to the day it starts on."
+  kind: example
+  catches: [ wrong/closed-cuts-night, wrong/closed-day-ignored, wrong/night-lost ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 4, from: 1080, to: 120 }, { day: 5, from: 1080, to: 120 } ] }, expect: { status: 200 } }
+    - { send: PUT /places/p-1/closed-days, query: { day: 2026-12-12 }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "60" }, expect: { status: 200, body: { open: true } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "1200" }, expect: { status: 200, body: { open: false } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-13, minute: "60" }, expect: { status: 200, body: { open: false } } }

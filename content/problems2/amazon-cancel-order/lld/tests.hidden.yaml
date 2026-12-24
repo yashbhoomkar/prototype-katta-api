@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-aco-06
+  title: The packer and the customer press together
+  why: Exactly one of the two may succeed.
+  kind: race
+  catches: [ wrong/cancel-always, wrong/cancel-not-saved, wrong/read-then-write, wrong/start-always ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { at_once: [ { send: POST /orders/$o/start }, { send: POST /orders/$o/cancel } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
