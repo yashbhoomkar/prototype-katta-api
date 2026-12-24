@@ -1,0 +1,111 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-cai-01
+  title: The friend pays and both get the reward
+  why: Not before the first payment.
+  kind: example
+  catches: [ wrong/reward-at-join ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /codes/$c/joins, body: { friend_id: ben }, expect: { status: 201, body: { joined: true } } }
+    - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: 0, friends: 0 } } }
+    - { send: POST /people/ben/first-payment, body: { payment_id: b-1 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: 500, friends: 1 } } }
+    - { send: GET /people/ben/rewards, expect: { status: 200, body: { cents: 500, friends: 0 } } }
+
+- id: L-S-cai-02
+  title: The reward is given once
+  why: The payment service sends again, and there is a second payment.
+  kind: example
+  catches: [ wrong/reward-twice ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /codes/$c/joins, body: { friend_id: ben }, expect: { status: 201 } }
+    - { send: POST /people/ben/first-payment, body: { payment_id: b-1 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/ben/first-payment, body: { payment_id: b-1 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/ben/first-payment, body: { payment_id: b-2 }, expect: { status: 200, body: { rewarded: false } } }
+    - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: 500, friends: 1 } } }
+    - { send: GET /people/ben/rewards, expect: { status: 200, body: { cents: 500 } } }
+
+- id: L-S-cai-03
+  title: A friend joins with one code only
+  why: 409 already_joined, 400 own_code and 404 not_found are listed.
+  kind: example
+  catches: [ wrong/joins-twice ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $a } } }
+    - { send: POST /people/eva/code, expect: { status: 201, body: { code: $e } } }
+    - { send: POST /codes/$a/joins, body: { friend_id: ben }, expect: { status: 201 } }
+    - { send: POST /codes/$e/joins, body: { friend_id: ben }, expect: { status: 409, body: { error: already_joined } } }
+    - { send: POST /codes/$a/joins, body: { friend_id: ana }, expect: { status: 400, body: { error: own_code } } }
+    - { send: POST /codes/no-code/joins, body: { friend_id: zoe }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-cai-04
+  title: A person has one code
+  why: It is printed on cards, so it must not change.
+  kind: invariant
+  catches: [ wrong/new-code-each-time ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /people/ben/code, expect: { status: 201, body: { code: $d } } }
+  check: { name: distinct, params: { values: [ $c, $d ] } }
+
+- id: L-S-cai-05
+  title: Somebody who joined without a code gets nothing
+  why: The first payment of a normal customer.
+  kind: example
+  catches: [ wrong/rewards-everyone ]
+  steps:
+    - { send: POST /people/zoe/first-payment, body: { payment_id: b-1 }, expect: { status: 200, body: { rewarded: false } } }
+    - { send: GET /people/zoe/rewards, expect: { status: 200, body: { cents: 0, friends: 0 } } }
+
+- id: L-S-cai-06
+  title: At most 20 friends
+  why: The 21st gives no reward.
+  kind: example
+  catches: [ wrong/no-limit, wrong/rewards-everyone ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-1 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-2 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-3 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-4 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-5 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-6 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-7 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-8 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-9 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-10 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-11 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-12 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-13 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-14 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-15 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-16 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-17 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-18 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-19 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-20 }, expect: { status: 201 } }
+    - { send: POST /codes/$c/joins, body: { friend_id: f-21 }, expect: { status: 201 } }
+    - { send: POST /people/f-1/first-payment, body: { payment_id: b-1 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-2/first-payment, body: { payment_id: b-2 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-3/first-payment, body: { payment_id: b-3 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-4/first-payment, body: { payment_id: b-4 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-5/first-payment, body: { payment_id: b-5 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-6/first-payment, body: { payment_id: b-6 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-7/first-payment, body: { payment_id: b-7 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-8/first-payment, body: { payment_id: b-8 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-9/first-payment, body: { payment_id: b-9 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-10/first-payment, body: { payment_id: b-10 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-11/first-payment, body: { payment_id: b-11 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-12/first-payment, body: { payment_id: b-12 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-13/first-payment, body: { payment_id: b-13 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-14/first-payment, body: { payment_id: b-14 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-15/first-payment, body: { payment_id: b-15 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-16/first-payment, body: { payment_id: b-16 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-17/first-payment, body: { payment_id: b-17 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-18/first-payment, body: { payment_id: b-18 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-19/first-payment, body: { payment_id: b-19 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-20/first-payment, body: { payment_id: b-20 }, expect: { status: 200, body: { rewarded: true } } }
+    - { send: POST /people/f-21/first-payment, body: { payment_id: b-21 }, expect: { status: 200, body: { rewarded: false } } }
+    - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: 10000, friends: 20 } } }

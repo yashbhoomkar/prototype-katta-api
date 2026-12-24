@@ -1,0 +1,13 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-msl-06
+  title: Tries at the same moment all count
+  why: "3 wrong ones, then two at once: the account is locked."
+  kind: race
+  catches: [ wrong/count-read-then-write, wrong/never-locks ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false } }, { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false } } ] }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: $a } } }
+  check: { name: equals, params: { values: [ $a, false ] } }

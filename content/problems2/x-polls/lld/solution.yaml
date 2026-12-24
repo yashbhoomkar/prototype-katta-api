@@ -1,0 +1,26 @@
+design: sql-split-counts
+title: One row for each vote, and the count of an option split over 64 rows
+summary: >-
+  A vote is a row whose key is the poll and the person. In the same transaction one of 64 count rows of the chosen
+  option goes up by one. The result adds the rows up and is kept in a cache for 3 seconds.
+how:
+  - >-
+    A vote first looks at the poll, which `poll_server.py` keeps in the cache because it never changes, and refuses
+    an unknown poll, an unknown option or a closed poll.
+  - >-
+    It then inserts the vote. If the person already has a row, nothing is inserted and the answer is 409.
+  - >-
+    A new vote adds one to the count row that the person's id picks.
+  - >-
+    A look takes the result from the cache, or sums the rows of the poll and keeps the sum for 3 seconds.
+why:
+  - >-
+    The votes come in one short wave on one poll. With 64 rows they do not wait in line for one number.
+  - >-
+    The vote and the count change together, so the result is exact as soon as the cached copy has run out.
+tradeoffs:
+  - >-
+    A sum over up to 64 rows for each option is more work than reading one number; the cache makes it rare.
+  - >-
+    The alternative counts afterwards from a queue: a vote is then one write, but each message must be counted
+    exactly once.

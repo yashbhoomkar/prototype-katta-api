@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-msl-02
+  title: An attack
+  why: Tries come at 20 times the normal load and real people can still sign in.
+  kind: burst
+  load: { endpoint: POST /attempts, multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-msl-03
+  title: One computer tries many accounts
+  why: One address sends 1 % of all tries during an attack.
+  kind: hot_key
+  load: { endpoint: POST /attempts, share: 0.01, multiplier: 6, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/far-too-few-partitions ]
+
+- id: H-S-msl-04
+  title: A store node is lost
+  why: Nobody can sign in without this answer; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database ]

@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-flex-shifts/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-flex-shifts",
+  "number": 38,
+  "title": "Design Amazon Flex shifts",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Amazon Flex** drivers pick their own delivery shifts. Next week's open on Sunday at 18:00, and good ones fill in seconds."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the shifts. Planners put shifts up, drivers take a place or give it back, and anyone looks."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A shift never has more drivers than places.",
+            "A driver never has two shifts that overlap.",
+            "A place that is given back can be taken again.",
+            "Two shifts overlap if each starts before the other ends. A shift that starts when another ends does not overlap it."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "300 requests a second",
+              "note": "Sunday at 18:00, for ten minutes."
+            },
+            {
+              "label": "Put a shift up",
+              "value": "1 % of the requests",
+              "note": "`POST /shifts`"
+            },
+            {
+              "label": "Take a place",
+              "value": "39 % of the requests",
+              "note": "`POST /shifts/{shift_id}/drivers`"
+            },
+            {
+              "label": "Give a place back",
+              "value": "5 % of the requests",
+              "note": "`DELETE /shifts/{shift_id}/drivers/{driver_id}`"
+            },
+            {
+              "label": "Look at a shift",
+              "value": "55 % of the requests",
+              "note": "`GET /shifts/{shift_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

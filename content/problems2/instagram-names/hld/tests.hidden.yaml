@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ign-03
+  title: People try names while typing
+  why: Checks come at 6 times the peak.
+  kind: burst
+  load: { endpoint: "GET /names/{name}", multiplier: 6, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
+
+- id: H-S-ign-04
+  title: The app opens in a new country
+  why: People take names at 15 times the peak.
+  kind: burst
+  load: { endpoint: "PUT /names/{name}", multiplier: 15, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/small-store-behind-cache, wrong/far-too-few-partitions ]

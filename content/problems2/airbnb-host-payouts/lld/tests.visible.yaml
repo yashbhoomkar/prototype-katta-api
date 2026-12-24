@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ahp-01
+  title: A payout is the sum of the day
+  why: Entries may be negative, for a refund.
+  kind: example
+  catches: [ wrong/drops-negative ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201, body: { entry_key: e-1 } } }
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-2, day: 2026-12-01, cents: -2000 }, expect: { status: 201 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202, body: { day: 2026-12-01 } } }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { status: ready, cents: 7000 } } }
+
+- id: L-S-ahp-02
+  title: An entry counts once
+  why: The booking service sends again.
+  kind: example
+  catches: [ wrong/entry-twice ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: 9000 } } }
+
+- id: L-S-ahp-03
+  title: After the close no entry joins
+  why: The endpoint lists 409 day_closed; the next day is open.
+  kind: example
+  catches: [ wrong/close-ignored ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202 } }
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-2, day: 2026-12-01, cents: 500 }, expect: { status: 409, body: { error: day_closed } } }
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-3, day: 2026-12-02, cents: 500 }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: 9000 } } }
+
+- id: L-S-ahp-04
+  title: Closing twice pays once
+  why: The close is sent again by the night job.
+  kind: example
+  catches: [ wrong/pays-per-close ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: 9000 } } }
+
+- id: L-S-ahp-05
+  title: No payout and no such day
+  why: 404 not_found and 400 invalid_day are listed.
+  kind: example
+  catches: [ wrong/no-day-check, wrong/unknown-crash ]
+  steps:
+    - { send: GET /hosts/h-9/payouts/2026-12-01, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /days/2026-13-45/close, expect: { status: 400, body: { error: invalid_day } } }
+
+- id: L-S-ahp-08
+  title: Two hosts do not mix
+  why: Each host gets their own payment.
+  kind: example
+  catches: [ wrong/one-payout ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 500 }, expect: { status: 201 } }
+    - { send: POST /hosts/h-2/entries, body: { entry_key: e-2, day: 2026-12-01, cents: 900 }, expect: { status: 201 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 202 } }
+    - { advance: 60s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { status: ready, cents: 500 } } }
+    - { send: GET /hosts/h-2/payouts/2026-12-01, expect: { status: 200, body: { status: ready, cents: 900 } } }

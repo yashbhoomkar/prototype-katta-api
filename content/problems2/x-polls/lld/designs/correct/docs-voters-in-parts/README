@@ -1,0 +1,1 @@
+Correct: a poll has 256 documents that each hold some voters and their counts; one conditional update writes both.

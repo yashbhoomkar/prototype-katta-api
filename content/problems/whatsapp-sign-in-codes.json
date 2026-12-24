@@ -1,0 +1,85 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/whatsapp-sign-in-codes/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "whatsapp-sign-in-codes",
+  "number": 67,
+  "title": "Design WhatsApp sign-in codes",
+  "difficulty": "easy",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You sign in to **WhatsApp** with a six-digit code from an SMS. Every SMS costs money, and bots know that."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the codes. It texts a code to a phone and checks the code that is typed in."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A code lives 5 minutes and works once.",
+            "At most 3 codes for one phone in 10 minutes.",
+            "5 wrong tries end the code.",
+            "GET /sms stands for the phone in the tests and lists the texts of the last 10 minutes, oldest first, with the code of the newest one as code.",
+            "It is not part of the real product."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,000 requests a second",
+              "note": "1,000 requests a second; in an attack 10 times that."
+            },
+            {
+              "label": "Text a code to a phone",
+              "value": "50 % of the requests",
+              "note": "`POST /codes`"
+            },
+            {
+              "label": "Check a typed code",
+              "value": "45 % of the requests",
+              "note": "`POST /codes/{request_id}/check`"
+            },
+            {
+              "label": "The texts of a phone",
+              "value": "5 % of the requests",
+              "note": "`GET /sms/{phone}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

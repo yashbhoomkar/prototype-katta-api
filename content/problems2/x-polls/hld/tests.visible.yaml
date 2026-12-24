@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-xpl-01
+  title: One person votes on two devices
+  why: One person has one vote, and the first one stays.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /polls/{poll_id}/votes" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-xpl-02
+  title: A vote survives the loss of a zone
+  why: The result must be exact after the close.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /polls/{poll_id}/votes" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

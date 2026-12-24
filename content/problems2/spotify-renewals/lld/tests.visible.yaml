@@ -1,0 +1,60 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-spr-01
+  title: A new member has a month
+  why: paid_until is one month after the start.
+  kind: example
+  catches: [ wrong/thirty-days ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201, body: { member_id: $m, paid_until: 2027-01-10 } } }
+    - { send: GET /members/$m, expect: { status: 200, body: { active: true, paid_until: 2027-01-10 } } }
+
+- id: L-S-spr-02
+  title: The run renews who is due
+  why: Only members whose month ends that day.
+  kind: example
+  catches: [ wrong/renews-all, wrong/thirty-days ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201, body: { member_id: $a } } }
+    - { send: POST /members, body: { customer_id: c-2, starts_on: 2026-12-20 }, expect: { status: 201, body: { member_id: $b } } }
+    - { send: POST /renewals/run, body: { day: 2027-01-10 }, expect: { status: 202, body: { day: 2027-01-10 } } }
+    - { advance: 61s }
+    - { send: GET /members/$a, expect: { status: 200, body: { paid_until: 2027-02-10 } } }
+    - { send: GET /members/$b, expect: { status: 200, body: { paid_until: 2027-01-20 } } }
+
+- id: L-S-spr-03
+  title: A run that starts twice renews once
+  why: The rules.
+  kind: example
+  catches: [ wrong/renews-twice, wrong/thirty-days ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201, body: { member_id: $m } } }
+    - { send: POST /renewals/run, body: { day: 2027-01-10 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: POST /renewals/run, body: { day: 2027-01-10 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /members/$m, expect: { status: 200, body: { paid_until: 2027-02-10 } } }
+
+- id: L-S-spr-04
+  title: A cancelled member keeps the paid days
+  why: And is not renewed.
+  kind: example
+  catches: [ wrong/cancel-at-once, wrong/thirty-days ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201, body: { member_id: $m } } }
+    - { send: DELETE /members/$m, expect: { status: 200, body: { ends_on: 2027-01-10 } } }
+    - { send: GET /members/$m, expect: { status: 200, body: { active: true, paid_until: 2027-01-10 } } }
+    - { send: POST /renewals/run, body: { day: 2027-01-10 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /members/$m, expect: { status: 200, body: { active: false, paid_until: 2027-01-10 } } }
+
+- id: L-S-spr-05
+  title: Listed errors
+  why: One membership for each customer, a real day, and unknown members.
+  kind: example
+  catches: [ wrong/joins-twice, wrong/no-day-check ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201 } }
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-11 }, expect: { status: 409, body: { error: already_member } } }
+    - { send: POST /renewals/run, body: { day: 2027-13-45 }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: DELETE /members/no-member, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /members/no-member, expect: { status: 404, body: { error: not_found } } }

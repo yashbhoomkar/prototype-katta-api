@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-afs-01
+  title: The last place of a shift
+  why: A shift never has more drivers than places, and a driver never has two shifts that overlap.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /shifts/{shift_id}/drivers" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-afs-02
+  title: A taken place survives the loss of a zone
+  why: The driver plans the week with it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /shifts/{shift_id}/drivers" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

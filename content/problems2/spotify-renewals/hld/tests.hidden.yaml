@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-spr-04
+  title: A free month is on offer
+  why: New members come at 20 times the peak for a minute. None is refused, and work that waits is done five minutes later.
+  kind: burst
+  load: { endpoint: POST /members, multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01, queue_drain_within_s: 300 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/far-too-few-partitions ]

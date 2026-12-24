@@ -1,0 +1,1 @@
+Correct: the store adds to the count in one conditional update; a full count is then turned into a lock.

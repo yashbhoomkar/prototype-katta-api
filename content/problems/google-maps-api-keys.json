@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-maps-api-keys/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-maps-api-keys",
+  "number": 71,
+  "title": "Design Google Maps API keys",
+  "difficulty": "medium",
+  "topics": [
+    "rate-limiting",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Apps call the **Google Maps** API with a key. Here each key may make a fixed number of requests a day, and the uses of each day are the base of the bill."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that hands out keys, checks every use and shows the usage."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "No more than daily_limit uses of a key are ever allowed for one day. Each value of day is counted by itself, and two uses at the same moment both count.",
+            "A refused use is not counted.",
+            "A revoked key stops within 10 seconds. Revoking it again gives the same answer.",
+            "The usage of a key can still be read after it was revoked, and is kept for 90 days for the bill. A day without uses has used 0.",
+            "Every use that was allowed is kept; the bill is made from it."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "40,000 requests a second",
+              "note": "One partner makes a fifth of the requests."
+            },
+            {
+              "label": "Make a key",
+              "value": "1 % of the requests",
+              "note": "`POST /keys`"
+            },
+            {
+              "label": "Use a key once",
+              "value": "95 % of the requests",
+              "note": "`POST /keys/{key}/use`"
+            },
+            {
+              "label": "Revoke a key",
+              "value": "1 % of the requests",
+              "note": "`DELETE /keys/{key}`"
+            },
+            {
+              "label": "Show the uses of a day",
+              "value": "3 % of the requests",
+              "note": "`GET /keys/{key}/days`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

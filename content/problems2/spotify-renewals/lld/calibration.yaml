@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: customer
+      kind: client
+      caller: customer
+    - id: timer
+      kind: client
+      caller: timer
+    - id: lb
+      kind: load-balancer
+    - id: renew_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - customer
+      - lb
+    - - timer
+      - lb
+    - - lb
+      - renew_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: renew_server
+        target_groups:
+          renew_server: {}
+  optional:
+    - file: renew_db.sql
+      part:
+        id: renew_db
+        kind: sql-database
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_table.yaml
+      part:
+        id: renew_table
+        kind: key-value-store
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_docs.yaml
+      part:
+        id: renew_docs
+        kind: document-database
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_rows.cql
+      part:
+        id: renew_rows
+        kind: wide-column-database
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_cache.yaml
+      part:
+        id: renew_cache
+        kind: cache
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_jobs.yaml
+      part:
+        id: renew_jobs
+        kind: queue
+      from:
+        - renew_server
+        - renew_worker
+    - file: renew_worker.py
+      part:
+        id: renew_worker
+        kind: worker
+        settings:
+          source: renew_jobs
+      from:
+        - renew_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/cancel-at-once: { verdict: "Wrong Answer", fails: [L-S-spr-04, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-S-spr-07, L-G04, L-G06, L-G07, L-G08, L-G10, L-G12] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-spr-06] }
+  wrong/renews-all: { verdict: "Wrong Answer", fails: [L-S-spr-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G14] }
+  wrong/renews-twice: { verdict: "Wrong Answer", fails: [L-S-spr-03, L-S-spr-06, L-G04, L-G06, L-G07, L-G12] }
+  wrong/thirty-days: { verdict: "Wrong Answer", fails: [L-S-spr-01, L-S-spr-02, L-S-spr-03, L-S-spr-04, L-S-spr-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }

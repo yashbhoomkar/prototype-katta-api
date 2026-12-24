@@ -1,0 +1,105 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-msl-01
+  title: 5 wrong tries lock the account
+  why: Then even the right password must wait.
+  kind: example
+  catches: [ wrong/never-locks ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { allowed: false, wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { allowed: false, wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { allowed: false, wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { allowed: false, wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { allowed: false, wait_seconds: 900 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-msl-02
+  title: The lock ends after 15 minutes
+  why: Locked after 14, open after 15.
+  kind: example
+  catches: [ wrong/locked-for-ever, wrong/never-locks ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { advance: 14m }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: false } } }
+    - { advance: 61s }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: true, wait_seconds: 0 } } }
+
+- id: L-S-msl-03
+  title: A right one starts the count again
+  why: 4 wrong, 1 right and 4 wrong do not lock.
+  kind: example
+  catches: [ wrong/count-goes-on ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: true } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200, body: { wait_seconds: 0 } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: true } } }
+
+- id: L-S-msl-04
+  title: 20 wrong tries block an address
+  why: On 100 different accounts, so no account is locked; another address still gets in.
+  kind: example
+  catches: [ wrong/one-count, wrong/right-one-frees-address ]
+  steps:
+    - { send: POST /attempts, body: { account: a-1, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-2, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-3, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-4, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-5, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-6, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-7, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-8, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-9, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: a-10, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: mine, address: 10.0.0.9, ok: true }, expect: { status: 200, body: { allowed: true } } }
+    - { send: POST /attempts, body: { account: b-1, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-2, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-3, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-4, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-5, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-6, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-7, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-8, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-9, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: b-10, address: 10.0.0.9, ok: false }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: zoe, address: 10.0.0.9, ok: true }, expect: { status: 200, body: { allowed: false } } }
+    - { send: POST /attempts, body: { account: zoe, address: 10.0.0.2, ok: true }, expect: { status: 200, body: { allowed: true } } }
+
+- id: L-S-msl-05
+  title: Help opens a lock
+  why: And the listed errors.
+  kind: example
+  catches: [ wrong/no-address-check, wrong/one-count, wrong/unlock-ignored ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: DELETE /accounts/ana/lock, expect: { status: 200, body: { unlocked: true } } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: true } } }
+    - { send: POST /attempts, body: { account: ana, address: home, ok: true }, expect: { status: 400, body: { error: invalid_address } } }
+    - { send: DELETE /accounts/nobody/lock, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-msl-07
+  title: Two accounts do not mix
+  why: Four wrong tries on one account say nothing about another.
+  kind: example
+  catches: [ wrong/one-count ]
+  steps:
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ben, address: 10.0.0.2, ok: false }, expect: { status: 200 } }
+    - { send: POST /attempts, body: { account: ben, address: 10.0.0.2, ok: true }, expect: { status: 200, body: { allowed: true, wait_seconds: 0 } } }

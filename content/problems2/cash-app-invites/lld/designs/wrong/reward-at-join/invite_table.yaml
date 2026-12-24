@@ -1,0 +1,8 @@
+# invite_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  people:
+    # Why the person: everything but the code is looked up by the person.
+    partition_key: {name: person_id, type: S}
+  codes:
+    # Why a second table: a join knows only the code.
+    partition_key: {name: code, type: S}

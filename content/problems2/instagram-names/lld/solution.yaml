@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-person-lock
+title: One row for each name, claimed with a condition
+summary: >-
+  Keep one row for each name, so the key allows only one owner. Take the new name and close the old one in one
+  transaction.
+how:
+  - >-
+    Checking a name turns it into small letters and reads one row by its key.
+  - >-
+    To take a name, `name_server.py` locks the row of the person, then inserts the name. If the row is there, it is
+    changed only if it is already theirs or its closed time is over.
+  - >-
+    The same transaction closes the old name of the person for 30 days.
+  - >-
+    Giving a name up empties its owner and writes the time from which it is free.
+why:
+  - >-
+    Two people who want one name meet on the same row, and only one can pass the condition.
+  - >-
+    The lock on the person makes two requests of one person take turns, so nobody ends up with two names.
+  - >-
+    Most requests only check a name, and each of them is one read by the key.
+tradeoffs:
+  - >-
+    A change writes up to three rows and holds a lock while it does. That is fine because few requests change names.
+  - >-
+    A read copy of the database could answer a check a little late, so the checks here ask the main database.

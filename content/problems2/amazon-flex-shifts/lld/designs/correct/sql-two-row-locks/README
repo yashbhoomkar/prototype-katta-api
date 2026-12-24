@@ -1,0 +1,1 @@
+Correct: one transaction locks the driver's row and the shift's row, then checks both limits and writes.
