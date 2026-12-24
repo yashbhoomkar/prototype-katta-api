@@ -1,5 +1,5 @@
-# NOTHING INSTALLS THIS FILE YET (31-SYSCODE-PLAN step L7 adds that to the syscode deploy; ops/DEPLOY.md, "syscode judge
-# runner"). Why this file exists: syscode's own sandbox for reader code on the shared server, with its own user, group and
+# Installed and removed by .github/workflows/deploy-syscode.yml (ops/DEPLOY.md, "syscode judge runner").
+# Why this file exists: syscode's own sandbox for reader code on the shared server, with its own user, group and
 # socket folder, so it shares nothing with the other deployment's runner. The sandbox directives are the same as in the
 # other unit in this folder, and backend/test/judgeRunnerChild.test.js fails when the two drift apart.
 [Unit]

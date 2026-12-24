@@ -11,12 +11,15 @@ name: Deploy syscode API
 #   settings       /etc/prototype-syscode
 #   service        prototype-syscode-api :5400
 #   Nginx site     syscode-api
+#   judge runner   syscode-judge-runner@1, user syscode-judge-runner, group syscode-judge-socket, /run/syscode-judge-runner
 #
 # Nothing here touches another API's path, service or Nginx site. The Nginx configuration is checked (nginx -t) before every
 # reload; if the check fails, this site is put back as it was and Nginx is not reloaded.
 #
-# HLD only: this file installs no sandbox runner for reader code, so LLD Submit is not served here. JUDGE_SOCKET_DIR points at a
-# folder that never exists, so this API cannot reach another deployment's runner sockets.
+# LLD Submit: with LLD_RUNNER=on (below) this file also runs syscode's own sandbox for reader code, syscode-judge-runner@1
+# (ops/syscode-judge-runner@.service, ops/DEPLOY.md "syscode judge runner"). The runner is optional: it is handled after the API
+# is proved healthy and ends either installed and healthy, or completely off with a warning. Without it JUDGE_SOCKET_DIR points
+# at a folder that never exists. Either way this API cannot reach another deployment's runner sockets.
 #
 # Secrets (repository level, Settings -> Secrets and variables -> Actions; there is no GitHub environment):
 #   VPS_SSH_KEY (secret, required)     the deploy key
@@ -30,10 +33,10 @@ name: Deploy syscode API
 # never leaves it. Until a Cloudflare Origin certificate for it is committed as ops/syscode-api-origin.pem, Nginx uses a
 # self-signed stand-in and the run prints the certificate request (public) as one "syscode-api CSR" notice (base64).
 on:
-  # deploy whenever the backend, the content, the certificate or this file changes on the branch
+  # deploy whenever the backend, the content, the certificate, the runner's unit or this file changes on the branch
   push:
     branches: [claude/local-workspace]
-    paths: ['backend/**', 'content/**', 'ops/syscode-api-origin.pem', '.github/workflows/deploy-syscode.yml']
+    paths: ['backend/**', 'content/**', 'ops/syscode-api-origin.pem', 'ops/syscode-judge-runner@.service', '.github/workflows/deploy-syscode.yml']
   # lets the owner redeploy by hand (for example after changing a secret)
   workflow_dispatch:
 
@@ -76,12 +79,16 @@ jobs:
     # only this branch may deploy, even when the workflow is started by hand from another one (there is no environment to limit the secrets)
     if: github.ref == 'refs/heads/claude/local-workspace'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 20 rather than 15: the runner's own checks and, when they fail, its removal come after the API's deploy
+    timeout-minutes: 20
     env:
       # Why these two come in as env and not as ${{ }} inside the script: any expression makes the whole script one expression,
       # and GitHub refuses a workflow whose expression is over its length limit (the script outgrew it on 2026-12-17)
       DEPLOY_SHA: ${{ github.sha }}
       DEPLOY_REPO: ${{ github.repository }}
+      # Why a constant here: the one switch for the LLD judge runner. 'off' removes it (unit, API settings, drop-in group, user,
+      # group) on the next run and leaves the API serving
+      LLD_RUNNER: 'on'
     steps:
       # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
       - name: Prepare API settings
@@ -129,13 +136,13 @@ jobs:
       - name: Set up and deploy on the VPS
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
-          envs: API_ENV_B64,DEPLOY_SHA,DEPLOY_REPO
+          envs: API_ENV_B64,DEPLOY_SHA,DEPLOY_REPO,LLD_RUNNER
           host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
           username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
           key: ${{ secrets.VPS_SSH_KEY }}
           fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
           port: 22
-          command_timeout: 12m
+          command_timeout: 16m
           script_stop: false # the script sets -eu itself and rolls back on any failure
           script: |
             set -eu
@@ -154,13 +161,24 @@ jobs:
             SITE=/etc/nginx/sites-available/syscode-api
             LINK=/etc/nginx/sites-enabled/syscode-api
             DROPIN=/etc/systemd/system/$SVC.service.d/prototype.conf
+            # the LLD judge runner's own names (ops/syscode-judge-runner@.service); nothing is shared with another deployment's runner
+            RUNNER_SVC=syscode-judge-runner@1
+            RUNNER_UNIT=/etc/systemd/system/syscode-judge-runner@.service
+            RUNNER_USER=syscode-judge-runner
+            RUNNER_GROUP=syscode-judge-socket
+            SOCK_DIR=/run/syscode-judge-runner
+            # where the free memory is read, and the least there must be to install the runner beside production
+            MEMINFO=/proc/meminfo
+            RUNNER_NEEDS_MB=700
+            # anything but 'on' means off
+            LLD_RUNNER=${LLD_RUNNER:-off}
             # runs a command as the service user, so files in the app and data folders keep one owner
             app() { sudo -u techkatta "$@"; }
             # switches the content release atomically (new symlink, then rename), so the API never sees a half-switched folder
             point() { app ln -sfn "$1" "$BASE/current.next" && app mv -Tf "$BASE/current.next" "$BASE/current"; }
             # waits up to 30 s for /health to answer ok AND name release $1, proving the new version (not the old one) is serving
             # (its own temp file name, so another API's deploy running at the same time cannot overwrite it)
-            # No judge requirement: this API has no sandbox runner, so /health reports none reachable and that is expected.
+            # No judge requirement: the runner is optional and is checked on its own after the deploy, so it can never fail the API.
             healthy() { for attempt in $(seq 1 30); do
                 if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/syscode-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/syscode-health.json; then cat /tmp/syscode-health.json; echo; return 0; fi
                 sleep 1; done
@@ -170,10 +188,28 @@ jobs:
               return 1; }
             # writes the systemd drop-in that points the service at the entry file and the settings file
             # InaccessiblePaths hides the other deployment's runner sockets (the shared service user could open them); the dash ignores a missing folder
-            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo 'InaccessiblePaths=-/run/judge-runner'; } | sudo -n tee "$DROPIN" >/dev/null; }
+            # $1 = 1 adds the runner's socket group to this service only: the service user is never added to the group itself, because
+            # the other APIs run as the same user
+            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo 'InaccessiblePaths=-/run/judge-runner'; if [ "${1:-0}" = 1 ]; then echo "SupplementaryGroups=$RUNNER_GROUP"; fi; } | sudo -n tee "$DROPIN" >/dev/null; }
+            # the API's judge settings: $1 = 1 points it at the runner; otherwise at a folder that is never created, because the default
+            # (/run/judge-runner) is where another deployment's sockets live
+            judge_settings() { if [ "$1" = 1 ]; then printf '%s\n' "JUDGE_SOCKET_DIR=\"$SOCK_DIR\"" 'JUDGE_WORKERS="1"'; else printf '%s\n' "JUDGE_SOCKET_DIR=\"$DATA/no-runner\""; fi; }
+            # true when the runner is installed and up (the group must exist too, or a drop-in naming it would stop the API)
+            runner_running() { sudo -n systemctl is-active --quiet "$RUNNER_SVC" && getent group "$RUNNER_GROUP" >/dev/null && sudo -n test -f "$RUNNER_UNIT"; }
+            # restarts the runner on the code now on disk and waits for its socket (mode 0660); then lets the group into the parent folder
+            restart_runner() {
+              sudo -n systemctl restart "$RUNNER_SVC" || return 1
+              for attempt in $(seq 1 30); do
+                if sudo -n test -S "$SOCK_DIR/1/sock" && [ "$(sudo -n stat -c %a "$SOCK_DIR/1/sock" 2>/dev/null)" = 660 ]; then
+                  sudo -n chgrp "$RUNNER_GROUP" "$SOCK_DIR" && sudo -n chmod 0750 "$SOCK_DIR"; return
+                fi
+                sleep 1; done
+              return 1; }
 
             # Never touch another deployment: refuse if any of our paths or names looks like one of theirs.
             for p in "$APP" "$DATA" "$BASE" "$ETC" "$TLS" "$SVC" "$HOST_NAME" "$SITE" "$LINK" "$DROPIN"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
+            # the runner's names too: never the other deployment's unit, user, group or socket folder
+            for p in "$RUNNER_SVC" "$RUNNER_UNIT" "$RUNNER_USER" "$RUNNER_GROUP" "$SOCK_DIR"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*|judge-*|*/judge-*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
             # the same for ports: each of these already serves another API on this server
             [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
             [ "$PORT" != 5200 ] || { echo 'refusing: port 5200 is the prototype API'; exit 1; }
@@ -247,6 +283,9 @@ jobs:
             PREV_REL=$(app readlink "$BASE/current" || true)
             echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
             STARTED=0; DEPLOYED=0; T=''; N=''
+            # a runner that is already up stays wired through the API's restart, so a redeploy has no long time without it
+            WIRE=0
+            if [ "$LLD_RUNNER" = on ] && runner_running; then WIRE=1; fi
             # puts back the previous code, release, settings and service entry when this deploy fails after changing the server
             rollback() {
               rc=$?
@@ -268,6 +307,8 @@ jobs:
               # the service is stopped instead of being started on code that was never meant to run here.
               # It is also disabled (no restart on reboot) and the release link is removed, so the next deploy is again treated as the first.
               if [ -z "$PREV_REL" ]; then sudo -n systemctl disable --now "$SVC" >/dev/null 2>&1; app rm -f "$BASE/current"; echo 'First deploy failed; the service is stopped and disabled.'; exit 1; fi
+              # a runner that was up goes back to the previous code with the API; the restored settings say whether the API uses it
+              if sudo -n systemctl is-active --quiet "$RUNNER_SVC"; then restart_runner || echo '::warning::The judge runner did not come back on the previous code.'; fi
               sudo -n systemctl restart "$SVC"
               if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
               exit 1
@@ -299,9 +340,8 @@ jobs:
             T=$(umask 077; mktemp)
             printf %s "$API_ENV_B64" | base64 -d > "$T"
             sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> "$T"
-            # no runner for reader code here: without this the API would default to /run/judge-runner, where another deployment's sockets
-            # live (the service user may open them); this folder is never created
-            printf '%s\n' "JUDGE_SOCKET_DIR=\"$DATA/no-runner\"" >> "$T"
+            # where the judge looks for its runner: the runner's folder only when it is already up (see WIRE above)
+            judge_settings "$WIRE" >> "$T"
             # where the articles, problems, new-judge problem files (problems2, with the hidden HLD tests), judge files, solution files, site file and components file are (all inside this release, so a rollback covers them too) and which release this is (/health echoes it), known only on the server
             printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "COMPONENTS_FILE=\"$BASE/current/components.json\"" "JUDGES_DIR=\"$BASE/current/judges\"" "SOLUTIONS_DIR=\"$BASE/current/solutions\"" "PROBLEMS2_DIR=\"$BASE/current/problems2\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
             sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat '$T' > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
@@ -309,7 +349,7 @@ jobs:
             # service entry: keep the old drop-in for rollback, then point systemd at backend/server.js
             sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
             if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi
-            write_dropin
+            write_dropin "$WIRE"
             sudo -n systemctl daemon-reload
             # enabled on every deploy, because a failed first deploy disables it
             sudo -n systemctl enable "$SVC" >/dev/null 2>&1
@@ -322,6 +362,98 @@ jobs:
             # keeps the five newest releases and removes older ones
             app bash -c "ls -1d $BASE/releases/*/ | sort -r | tail -n +6 | xargs -r rm -rf --" || true
             echo "deployed $SHA, content $NAME"
+
+            # >>> LLD runner
+            # The API is deployed and proved healthy, and nothing below may undo or fail that (DEPLOYED=1). The runner ends installed
+            # and healthy, or completely off with a warning. set +e: every step is checked by hand instead of ending the script.
+            set +e
+            # free memory in MB; empty when it cannot be read
+            mem_mb() { awk '/^MemAvailable:/{print int($2/1024)}' "$MEMINFO" 2>/dev/null; }
+            # prints the HTTP status of another API's /health (000 when nothing answers) and keeps the body for other_reachable
+            other_code() { rm -f "/tmp/syscode-other-$1.json"; curl -s -o "/tmp/syscode-other-$1.json" -w '%{http_code}' --max-time 5 "http://127.0.0.1:$1/health" 2>/dev/null; }
+            # how many judge runners that answer reported as reachable (0 when it says nothing)
+            other_reachable() { n=$(sed -n 's/.*"reachable":\([0-9]*\).*/\1/p' "/tmp/syscode-other-$1.json" 2>/dev/null); echo "${n:-0}"; }
+            # does the API use the runner now (either half of the wiring counts)
+            api_wired() { sudo -n grep -qs '^SupplementaryGroups=' "$DROPIN" || sudo -n grep -qs '^JUDGE_WORKERS=' "$ETC/api.env"; }
+            # is anything of the runner on the server
+            runner_present() { api_wired || sudo -n test -e "$RUNNER_UNIT" || id "$RUNNER_USER" >/dev/null 2>&1 || getent group "$RUNNER_GROUP" >/dev/null; }
+            # points the API at the runner ($1 = 1) or away from it and restarts it; only the judge lines of api.env are replaced,
+            # and an empty or missing file is left alone rather than rewritten with nothing but those lines
+            wire_api() {
+              sudo -n sh -c 'umask 077; test -s "$1" || exit 1; { grep -v "^JUDGE_" "$1"; printf "%s\n" "$2"; } > "$1.next" && mv -f "$1.next" "$1"' sh "$ETC/api.env" "$(judge_settings "$1")" \
+                && write_dropin "$1" && sudo -n systemctl daemon-reload && sudo -n systemctl restart "$SVC"; }
+            # group, user, unit, then a (re)start on this checkout; every step is skipped when already done
+            install_runner() {
+              getent group "$RUNNER_GROUP" >/dev/null || sudo -n groupadd --system "$RUNNER_GROUP" || return 1
+              id "$RUNNER_USER" >/dev/null 2>&1 || sudo -n useradd --system --no-create-home --shell /usr/sbin/nologin --gid "$RUNNER_GROUP" "$RUNNER_USER" || return 1
+              sudo -n cmp -s "$APP/ops/syscode-judge-runner@.service" "$RUNNER_UNIT" || sudo -n install -m 644 "$APP/ops/syscode-judge-runner@.service" "$RUNNER_UNIT" || return 1
+              sudo -n systemctl daemon-reload || return 1
+              sudo -n systemctl enable "$RUNNER_SVC" >/dev/null 2>&1 || return 1
+              restart_runner; }
+            # takes the runner off. The API lets go of the group first: a drop-in naming a deleted group would stop it from starting.
+            # An API that does not come back without the runner is the one thing that fails the run: it is down.
+            remove_runner() {
+              if api_wired; then
+                wire_api 0 || { echo '::error::The API settings could not be taken off the judge runner; nothing of it was deleted.'; exit 1; }
+                healthy "$NAME" || { echo '::error::The syscode API did not come back after the judge runner was taken off.'; exit 1; }
+              fi
+              sudo -n systemctl disable --now "$RUNNER_SVC" >/dev/null 2>&1
+              sudo -n rm -f "$RUNNER_UNIT"
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl reset-failed "$RUNNER_SVC" >/dev/null 2>&1
+              if id "$RUNNER_USER" >/dev/null 2>&1; then sudo -n userdel "$RUNNER_USER"; fi
+              if getent group "$RUNNER_GROUP" >/dev/null; then sudo -n groupdel "$RUNNER_GROUP"; fi
+              sudo -n rm -rf "$SOCK_DIR"
+              if runner_present; then echo '::warning::Parts of the syscode judge runner are still on the server; see ops/DEPLOY.md to remove them by hand.'; fi; }
+            # within 30 s the API must report its one runner and reach it
+            judge_healthy() { for attempt in $(seq 1 30); do
+                if curl --fail --silent --max-time 5 "http://127.0.0.1:$PORT/health" >/tmp/syscode-health.json 2>/dev/null && grep -q "\"release\":\"$NAME\"" /tmp/syscode-health.json && grep -q '"judge":{"runners":1,"reachable":1}' /tmp/syscode-health.json; then return 0; fi
+                sleep 1; done; return 1; }
+            # production and renovate must answer as they did before this block, renovate with no fewer reachable runners. Waits up to
+            # a minute, because renovate deploys from the same push and may be restarting; one that did not answer before cannot be judged.
+            others_unchanged() { for attempt in $(seq 1 30); do
+                prod=$(other_code 5000); ren=$(other_code 5300)
+                if { [ "$PROD_BEFORE" = 000 ] || [ "$prod" = "$PROD_BEFORE" ]; } && { [ "$REN_BEFORE" = 000 ] || { [ "$ren" = "$REN_BEFORE" ] && [ "$(other_reachable 5300)" -ge "$REACH_BEFORE" ]; }; }; then return 0; fi
+                sleep 2; done; return 1; }
+
+            echo '=== LLD judge runner ==='
+            # the state everything is compared with, read before the first change
+            MEM_BEFORE=$(mem_mb)
+            PROD_BEFORE=$(other_code 5000); REN_BEFORE=$(other_code 5300); REACH_BEFORE=$(other_reachable 5300)
+            if [ "$LLD_RUNNER" != on ]; then
+              if runner_present; then remove_runner; fi
+              echo "LLD runner is off (LLD_RUNNER=$LLD_RUNNER)."
+            elif ! runner_running && [ "${MEM_BEFORE:-0}" -lt "$RUNNER_NEEDS_MB" ]; then
+              # not running yet and too little room beside production: nothing is installed (leftovers of an earlier run are cleared)
+              if runner_present; then remove_runner; fi
+              echo "::warning::LLD judge runner not installed: ${MEM_BEFORE:-unreadable} MB of memory available, $RUNNER_NEEDS_MB MB needed."
+            else
+              FAILED=''
+              if ! install_runner; then FAILED='the runner did not install or open its socket'
+              # an API that was wired before its restart needs no second one
+              elif [ "$WIRE" = 0 ] && ! wire_api 1; then FAILED='the API could not be pointed at the runner'
+              elif ! judge_healthy; then FAILED='/health did not report 1 of 1 judge runners reachable within 30 s'
+              elif ! others_unchanged; then FAILED='production or renovate no longer answers as before'
+              fi
+              if [ -n "$FAILED" ]; then
+                # state only, no journal: nothing a reader sent may reach this log
+                sudo -n systemctl show -p ActiveState -p SubState -p Result "$RUNNER_SVC"
+                remove_runner
+                if healthy "$NAME" >/dev/null; then echo "::warning::LLD judge runner taken off: $FAILED. The API serves without it."
+                else echo '::error::The syscode API is not healthy after the judge runner was taken off.'; exit 1; fi
+              fi
+            fi
+            # the figures for the run's log, one line each
+            echo "memory available before: ${MEM_BEFORE:-unreadable} MB"
+            echo "memory available after: $(mem_mb) MB"
+            used=$(sudo -n systemctl show -p MemoryCurrent --value "$RUNNER_SVC" 2>/dev/null)
+            case "$used" in ''|*[!0-9]*) echo 'runner memory: none' ;; *) echo "runner memory: $((used / 1048576)) MB" ;; esac
+            for one in "syscode:$PORT" production:5000 renovate:5300; do
+              body=$(curl -s --max-time 5 "http://127.0.0.1:${one#*:}/health" 2>/dev/null | tr -d '\n' | head -c 200)
+              echo "health ${one%:*}: ${body:-no answer}"
+            done
+            set -e
+            # <<< LLD runner
 
             echo '=== Certificate ==='
             # the API is already serving; a certificate problem fails this run but never rolls the API back (DEPLOYED=1)
