@@ -261,6 +261,31 @@ const AWS_ROWS = Object.freeze({
     needs: [['metrics']],
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.athena': aws({
+    kind: 'Athena workgroup',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("athena")`,
+    rows: (v) => [
+      [`${v}.start_query_execution(QueryString="SELECT count(*) AS n FROM events")["QueryExecutionId"]`, 'then get_query_execution until SUCCEEDED, and get_query_results; rows go in with warehouse("name").load_rows of katta'],
+    ],
+    declares: () => true,
+    needs: [['events']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.redshift': aws({
+    kind: 'Redshift warehouse',
+    // Why: a workgroup name is at least 3 characters
+    name: (stem) => (stem.length < 3 ? `${stem}_dw` : stem),
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("redshift-data")`,
+    rows: (v, name) => [
+      [`${v}.execute_statement(WorkgroupName="${name}", Database="dev", Sql="SELECT count(*) AS n FROM events")["Id"]`, 'then describe_statement until FINISHED, and get_statement_result'],
+    ],
+    declares: () => true,
+    needs: [['events']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

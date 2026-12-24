@@ -18,7 +18,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring", "FromEmailAddress": "notify", "Source": "notify", "OriginationIdentity": "notify", "indexName": "vector"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring", "FromEmailAddress": "notify", "Source": "notify", "OriginationIdentity": "notify", "indexName": "vector", "WorkGroup": "warehouse", "WorkgroupName": "warehouse", "ClusterIdentifier": "warehouse"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -47,7 +47,7 @@ _REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
 # Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "send_email": "notify", "send_text_message": "notify", "get_metric_data": "monitoring", "list_metrics": "monitoring", "describe_alarms": "monitoring", "describe_log_groups": "monitoring", "put_trace_segments": "monitoring", "put_telemetry_records": "monitoring", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "start_query_execution": "warehouse", "execute_statement": "warehouse", "send_email": "notify", "send_text_message": "notify", "get_metric_data": "monitoring", "list_metrics": "monitoring", "describe_alarms": "monitoring", "describe_log_groups": "monitoring", "put_trace_segments": "monitoring", "put_telemetry_records": "monitoring", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
           "list_secrets": "secrets_manager", "batch_get_secret_value": "secrets_manager"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
@@ -193,6 +193,7 @@ NOUNS["monitoring"] = "namespace or log group"
 NOUNS["notify"] = "sender"
 NOUNS["vector"] = "vector index"
 NOUNS["timeseries"] = "time-series table"
+NOUNS["warehouse"] = "warehouse"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -224,5 +225,6 @@ OWNERS["monitoring"] = _named_or_only("monitoring")
 OWNERS["notify"] = _named_or_only("notification")
 OWNERS["vector"] = _of("vector-database", "collections")
 OWNERS["timeseries"] = _of("time-series-database", "buckets")
+OWNERS["warehouse"] = _named_or_only("data-warehouse")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

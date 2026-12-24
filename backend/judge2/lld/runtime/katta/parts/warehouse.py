@@ -17,6 +17,7 @@ from .managed import ManagedPart, refusal
 from .registry import register
 from .sql import SqlPart
 from .sql_tx import ALONE
+from .warehouse_native import WarehouseNative
 
 # Why refused: a real warehouse would take the duplicate, so enforcing the key would pass a design that breaks at work
 _KEYS = re.compile(r"\b(PRIMARY\s+KEY|UNIQUE)\b", re.I)
@@ -40,7 +41,7 @@ def _size(value):
 
 
 @register("data-warehouse")
-class WarehousePart(ManagedPart):
+class WarehousePart(WarehouseNative, ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = lat = env.latency
         super().__init__(name, env, lat["query_ms"])
@@ -56,6 +57,7 @@ class WarehousePart(ManagedPart):
         self._columns = {t: [r[1] for r in self._sql._db.execute(f'PRAGMA table_info("{t}")')]
                          for t in self._sql._tables}
         self._bytes = {t: dict.fromkeys(cols, 0) for t, cols in self._columns.items()}
+        self._runs, self._asked = {}, 0      # queries started by boto3 (warehouse_native.py)
         self._stats = {"queries": 0, "loads": 0, "rows_loaded": 0, "bytes_scanned": 0}
 
     def handle(self, request, ctx):
@@ -122,7 +124,8 @@ class WarehousePart(ManagedPart):
         reply = self._run(query, params)
         self._stats["queries"] += 1
         self._stats["bytes_scanned"] += scanned
-        return {"rows": [dict(zip(reply["columns"], row)) for row in reply["rows"]], "total_bytes_processed": scanned}
+        return {"rows": [dict(zip(reply["columns"], row)) for row in reply["rows"]], "columns": list(reply["columns"]),
+                "total_bytes_processed": scanned}
 
     def meter_bytes(self, request, reply):
         if reply is not None and "total_bytes_processed" in reply:
@@ -131,6 +134,7 @@ class WarehousePart(ManagedPart):
 
     def flush(self):
         self._sql.flush()
+        self._runs.clear()
         self._bytes = {t: dict.fromkeys(cols, 0) for t, cols in self._columns.items()}
 
     def snapshot(self):

@@ -318,3 +318,35 @@ def handle():
   assert.strictEqual(theirs.response, true)
   assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
 })
+
+const store = (component) => drawn(K.warehousePart('dwh', 'CREATE TABLE events (name text, user_id text);'), component)
+const LOAD = 'warehouse("dwh").load_rows("events", [{"name": "view", "user_id": "u1"}, {"name": "view", "user_id": "u2"}])'
+
+test('every listed Athena and Redshift operation exists or says where to set it', () => {
+  listed(['aws.athena', 'aws.redshift'], [store('aws.athena')])
+})
+
+test('Athena and the Redshift Data API start a SELECT, then read the rows warehouse() reads', async () => {
+  const { response, trace } = await run(`import time
+from katta import warehouse
+def handle():
+    ${LOAD}
+    a = boto3.client("athena")
+    one = a.start_query_execution(QueryString="SELECT name, user_id FROM events WHERE user_id = ?", ExecutionParameters=["'u2'"])["QueryExecutionId"]
+    time.sleep(1)
+    state = a.get_query_execution(QueryExecutionId=one)["QueryExecution"]["Status"]["State"]
+    rows = [[d.get("VarCharValue") for d in r["Data"]] for r in a.get_query_results(QueryExecutionId=one)["ResultSet"]["Rows"]]
+    bad = a.start_query_execution(QueryString="DELETE FROM events")["QueryExecutionId"]
+    time.sleep(1)
+    failed = a.get_query_execution(QueryExecutionId=bad)["QueryExecution"]["Status"]["State"]
+    r = boto3.client("redshift-data")
+    two = r.execute_statement(WorkgroupName="dwh", Database="dev", Sql="SELECT count(*) AS n FROM events WHERE name = :name", Parameters=[{"name": "name", "value": "view"}])["Id"]
+    time.sleep(1)
+    try:
+        r.describe_statement(Id="nope")
+    except r.exceptions.ResourceNotFoundException:
+        gone = True
+    return [state, rows, failed, r.describe_statement(Id=two)["Status"], r.get_statement_result(Id=two)["Records"], gone]`, [store('aws.athena')])
+  assert.deepStrictEqual(response, ['SUCCEEDED', [['name', 'user_id'], ['view', 'u2']], 'FAILED', 'FINISHED', [[{ longValue: 2 }]], true])
+  assert.ok(trace.hops.some((h) => h.operation === 'query_start'))
+})
