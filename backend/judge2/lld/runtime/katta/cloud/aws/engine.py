@@ -78,6 +78,8 @@ def validate(table, at, value, name, problems):
         for key, item in value.items():
             if key in members:
                 validate(table, members[key], item, f"{name}.{key}" if name else key, problems)
+    elif kind == "d":
+        return None   # Why: a document is free JSON; the service that reads it checks it
     elif kind == "l":
         if not isinstance(value, (list, tuple)):
             return _wrong(problems, name, value, ["<class 'list'>", "<class 'tuple'>"])

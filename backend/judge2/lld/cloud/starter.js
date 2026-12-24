@@ -236,6 +236,31 @@ const AWS_ROWS = Object.freeze({
     declares: () => true,
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.s3-vectors': aws({
+    kind: 'S3 Vectors store',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("s3vectors")`,
+    rows: (v) => [
+      [`${v}.put_vectors(indexName="articles", vectors=[{"key": "a1", "data": {"float32": [0.1, 0.2, 0.3]}, "metadata": {"lang": "en"}}])`, 'adds or replaces; a collection the .yaml lists'],
+      [`${v}.query_vectors(indexName="articles", queryVector={"float32": [0.1, 0.2, 0.3]}, topK=3, returnDistance=True)["vectors"]`, 'key and distance, nearest first'],
+    ],
+    declares: (text) => /^collections:/m.test(text),
+    needs: [['articles']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.timestream': aws({
+    kind: 'Timestream database',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("timestream-write")`,
+    rows: (v) => [
+      [`${v}.write_records(DatabaseName="app", TableName="metrics", Records=[{"MeasureName": "cpu", "MeasureValue": "0.5", "Dimensions": [{"Name": "host", "Value": "a"}]}])`, 'a bucket the .yaml lists is the table; read with timeseries("name").query of katta'],
+    ],
+    declares: (text) => /^buckets:/m.test(text),
+    needs: [['metrics']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

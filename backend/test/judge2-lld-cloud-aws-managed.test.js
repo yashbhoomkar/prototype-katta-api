@@ -271,3 +271,50 @@ test('a mail to several is one request; a bad address and the rate raise the ser
   assert.deepStrictEqual(response, ['BadRequestException', 'ThrottlingException'])
   assert.strictEqual(trace.hops.filter((h) => h.operation === 'send_mail').length, 2)
 })
+
+const vectors = () => drawn(K.vectorPart('store', 'collections:\n  articles: {dimension: 2, metric: cosine}\n'), 'aws.s3-vectors')
+const series = () => drawn(K.timeseriesPart('metrics', 'buckets:\n  cpu_table: {}\n'), 'aws.timestream')
+
+test('every listed S3 Vectors and Firehose operation exists or says where to set it', () => {
+  listed(['aws.s3-vectors', 'aws.data-firehose'], [vectors()])
+})
+
+test('boto3 puts and queries vectors as vector() does, at the same cost; an unknown index raises NotFoundException', async () => {
+  const theirs = await run(`def handle():
+    s = boto3.client("s3vectors")
+    at = {"vectorBucketName": "store", "indexName": "articles"}
+    s.put_vectors(vectors=[{"key": "a", "data": {"float32": [1.0, 0.0]}, "metadata": {"lang": "en"}}], **at)
+    r = s.query_vectors(topK=1, queryVector={"float32": [1.0, 0.0]}, returnDistance=True, returnMetadata=True, **at)
+    return [r["vectors"], r["distanceMetric"]]`, [vectors()])
+  const ours = await run(`from katta import vector
+def handle():
+    v = vector("store").Index("articles")
+    v.upsert([{"id": "a", "values": [1.0, 0.0], "metadata": {"lang": "en"}}])
+    return v.query(vector=[1.0, 0.0], top_k=1, include_metadata=True)["matches"][0]["metadata"]`, [vectors()])
+  assert.deepStrictEqual(theirs.response, [[{ key: 'a', distance: 0, metadata: { lang: 'en' } }], 'cosine'])
+  assert.deepStrictEqual(ours.response, { lang: 'en' })
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+  const more = await run(`def handle():
+    s = boto3.client("s3vectors")
+    s.put_vectors(indexName="articles", vectors=[{"key": "b", "data": {"float32": [0.0, 1.0]}}])
+    names = [v["key"] for v in s.list_vectors(indexName="articles")["vectors"]]
+    try:
+        s.get_vectors(indexName="nope", keys=["a"])
+    except s.exceptions.NotFoundException:
+        return names`, [vectors()])
+  assert.deepStrictEqual(more.response, ['b'])
+})
+
+test('a Timestream record is a point of timeseries(), at the same cost; a query says where to read', async () => {
+  const theirs = await run(`def handle():
+    boto3.client("timestream-write").write_records(DatabaseName="app", TableName="cpu_table", CommonAttributes={"Dimensions": [{"Name": "host", "Value": "a"}]}, Records=[{"MeasureName": "cpu", "MeasureValue": "0.5"}])
+    try:
+        boto3.client("timestream-query").query(QueryString="SELECT 1")
+    except ClientError as e:
+        return "timeseries" in str(e)`, [series()])
+  const ours = await run(`from katta import timeseries, Point
+def handle():
+    timeseries("metrics").write("cpu_table", Point("cpu").tag("host", "a").field("value", 0.5))`, [series()])
+  assert.strictEqual(theirs.response, true)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+})

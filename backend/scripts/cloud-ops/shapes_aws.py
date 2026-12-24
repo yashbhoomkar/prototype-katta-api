@@ -36,6 +36,10 @@ SERVICES = {
     'cloudfront': 'GetInvalidation ListInvalidations',
     'secretsmanager': '',
     'kms': '',
+    's3vectors': '',
+    'firehose': '',
+    'timestream-write': 'CancelBatchLoadTask DescribeEndpoints WriteRecords',
+    'timestream-query': 'Query',
     'sesv2': '',
     'ses': '',
     'pinpoint-sms-voice-v2': '',
@@ -78,7 +82,10 @@ def compact(service_model, roots):
         at = index[shape.name] = len(table)
         table.append(None)
         kind, low = shape.type_name, shape.metadata.get('min')
-        if kind == 'structure':
+        if kind == 'structure' and shape.is_document_type:
+            # WHY its own letter: a document (S3 Vectors metadata, a tool's JSON schema) takes any JSON value
+            entry = 'd'
+        elif kind == 'structure':
             # WHY "u" apart: botocore refuses two members of a tagged union before sending
             entry = ['u' if shape.is_tagged_union else '{', list(shape.metadata.get('required', [])),
                      {n: ref(m) for n, m in shape.members.items()}]

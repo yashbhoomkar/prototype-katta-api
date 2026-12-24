@@ -17,6 +17,7 @@ from ..errors import PineconeNotFoundException, PineconeApiException, ServiceExc
 from .base import PartConfigError, approx_bytes, config_line
 from .managed import ManagedPart, settings
 from .registry import register
+from .vector_native import VectorNative
 
 METRICS = ("cosine", "dot", "euclidean")
 # Why a set: the filter operators of the client's library that are modelled; another one is refused by name
@@ -66,7 +67,7 @@ def _matches(meta, flt):
 
 
 @register("vector-database")
-class VectorPart(ManagedPart):
+class VectorPart(VectorNative, ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = env.latency
         super().__init__(name, env, self._lat["write_ms"])
@@ -112,6 +113,8 @@ class VectorPart(ManagedPart):
             ids = self._ids(args[0], self._lat["get_max"])
             ctx.latency_us += (self._lat["read_ms"] - self._lat["write_ms"]) * 1000
             return {i: self._record(i, rows[i]) for i in ids if i in rows}
+        if request.op == "fetch_list":
+            return self._list(ctx, spaces, namespace, *args)
         if request.op == "delete":
             return self._delete(ctx, rows, *args)
         if request.op == "describe_index_stats":

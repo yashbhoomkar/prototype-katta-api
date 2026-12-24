@@ -51,8 +51,10 @@ const GENERIC = {
   'ml-model': () => '',
   monitoring: () => '',
   notification: () => '',
+  'vector-database': () => 'collections:\n  articles: {dimension: 3, metric: cosine}\n',
+  'time-series-database': () => 'buckets:\n  metrics: {retention: 30d}\n',
 }
-const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }), secrets: K.secretsPart, workflow: K.workflowPart, identity: K.identityPart, 'ml-model': K.mlPart, monitoring: K.monitoringPart, notification: K.notificationPart }
+const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }), secrets: K.secretsPart, workflow: K.workflowPart, identity: K.identityPart, 'ml-model': K.mlPart, monitoring: K.monitoringPart, notification: K.notificationPart, 'vector-database': K.vectorPart, 'time-series-database': K.timeseriesPart }
 const fixture = (component) => {
   const block = blockOf(component)
   const notes = graph(component)
@@ -125,7 +127,7 @@ for (const component of SERVICES) {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
     const key = component.startsWith('azure.') ? '{"PartitionKey": "a", "RowKey": "1"}' : '{"id": "a"}'
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")', secrets: 'get_secret_value(SecretId="db_password")', workflow: 'start_execution()', identity: 'sign_up("asha", "sample-password")', 'ml-model': 'generate("hi")', monitoring: 'gauge("g", 1)', notification: 'send_sms("+14155550100", "x")' }[blockOf(component)]
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")', secrets: 'get_secret_value(SecretId="db_password")', workflow: 'start_execution()', identity: 'sign_up("asha", "sample-password")', 'ml-model': 'generate("hi")', monitoring: 'gauge("g", 1)', notification: 'send_sms("+14155550100", "x")', 'vector-database': 'Index("articles").describe_index_stats()', 'time-series-database': 'write("metrics", {"measurement": "cpu", "fields": {"value": 1}})' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })

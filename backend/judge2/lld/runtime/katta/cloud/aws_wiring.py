@@ -18,7 +18,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring", "FromEmailAddress": "notify", "Source": "notify", "OriginationIdentity": "notify"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring", "FromEmailAddress": "notify", "Source": "notify", "OriginationIdentity": "notify", "indexName": "vector"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -127,6 +127,9 @@ def calls(node, names, consts, bound):
     for keyword, client in _KEYWORDS.items():
         if keyword in keywords:
             name = _named(keyword, keywords[keyword], consts)
+            # Why: Timestream also says TableName, and its table is a bucket of the time-series part
+            if how == "write_records" and keyword == "TableName":
+                client = "timeseries"
             if name is not None or keyword not in _GIVEN:
                 out.append((client, name, how))
     if how in _SCHEDULES and "Name" in keywords:
@@ -188,6 +191,8 @@ NOUNS["identity"] = "user pool"
 NOUNS["ml_model"] = "model"
 NOUNS["monitoring"] = "namespace or log group"
 NOUNS["notify"] = "sender"
+NOUNS["vector"] = "vector index"
+NOUNS["timeseries"] = "time-series table"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -217,5 +222,7 @@ OWNERS["identity"] = _named_or_only("identity")
 OWNERS["ml_model"] = _named_or_only("ml-model")
 OWNERS["monitoring"] = _named_or_only("monitoring")
 OWNERS["notify"] = _named_or_only("notification")
+OWNERS["vector"] = _of("vector-database", "collections")
+OWNERS["timeseries"] = _of("time-series-database", "buckets")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}
