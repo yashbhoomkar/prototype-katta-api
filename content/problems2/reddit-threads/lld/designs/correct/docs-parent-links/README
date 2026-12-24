@@ -1,0 +1,1 @@
+Correct: each comment only names its parent; the read takes all comments of the post and builds the tree.

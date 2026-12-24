@@ -4,5 +4,5 @@ collections:
     indexes:
       # Why unique: no name twice in a folder; a page of a folder is read in the order of this index.
       - keys: {parent_id: 1, name: 1}
-  # Why no index: the one lock is found by its _id.
+  # Why no index: a lock is found by its _id, the top folder it guards.
   locks: {}

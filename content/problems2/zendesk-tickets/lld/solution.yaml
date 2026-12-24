@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-board-lock
+title: One locked row, so tickets are shared one request at a time
+summary: >-
+  Keep agents and tickets in SQL. Every change that shares out tickets first locks the same row, then gives waiting
+  tickets to free agents.
+how:
+  - >-
+    Every change runs in one transaction that locks the single row of `board`.
+  - >-
+    A new ticket is saved as waiting. Then the oldest waiting ticket goes to the free agent with the fewest open
+    tickets, until there is no such pair.
+  - >-
+    Closing a ticket or changing an agent does the same, so a free place is filled at once.
+  - >-
+    A list of an agent reads the tickets without a lock.
+why:
+  - >-
+    Sharing looks at many agents and tickets at once. With one lock no two requests can give away the same place.
+  - >-
+    A new ticket and a new free place cannot miss each other, so no ticket waits while an agent has room.
+  - >-
+    The key of the form is unique, so a form that is sent again makes no second ticket.
+tradeoffs:
+  - >-
+    All changes wait for each other. That limits how many tickets a second the database can share out.
+  - >-
+    Without the one lock, short transactions that look again after each save would do more at once, but are harder to get right.

@@ -18,8 +18,10 @@ def on_message(msg):
         if n >= doc["chunks"]:
             return
         rows = chunks.find_one({"_id": f"{doc['upload']}.{n}"})["rows"]
-        # Why one write for each product: each has its own values; the later row of a product wins.
-        good = {r["product_id"]: {"name": r["name"], "cents": r["cents"]} for r in rows if r["cents"] >= 0}
+        # Why one write for each product: each has its own values. Why the mark: a row that a later row of the list
+        # overrides is never written, so a slow second delivery cannot put it back after the later one.
+        good = {r["product_id"]: {"name": r["name"], "cents": r["cents"]}
+                for r in rows if r["cents"] >= 0 and not r.get("skip")}
         for product_id, value in good.items():
             products.update_one({"_id": product_id}, {"$set": value}, upsert=True)
         # Why: every chunk before this one is full, except that the last one is found from the end.

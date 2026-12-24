@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/zendesk-tickets/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "zendesk-tickets",
+  "number": 75,
+  "title": "Design Zendesk ticket sharing",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "consistency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Customers of a shop write to support. **Zendesk** gives each ticket to the agent with the least work."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that shares the tickets. No agent may get more than they can hold, and no ticket may be left while an agent has room."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "An agent never has more than \"most\" open tickets.",
+            "If all are full, the ticket waits, and the oldest goes to the first free agent.",
+            "Equal work: the lowest agent_id. agent_id is left out while a ticket waits.",
+            "The agent with the least work is the one with the fewest open tickets, among those who are online and hold fewer than most. Equal work: the lowest agent_id.",
+            "Oldest means the ticket that was sent first."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "500 requests a second",
+              "note": "A payment problem. Tickets come in and are closed all the time."
+            },
+            {
+              "label": "Set an agent online or offline",
+              "value": "5 % of the requests",
+              "note": "`PUT /agents/{agent_id}`"
+            },
+            {
+              "label": "Send a new ticket",
+              "value": "35 % of the requests",
+              "note": "`POST /tickets`"
+            },
+            {
+              "label": "Close a ticket",
+              "value": "30 % of the requests",
+              "note": "`POST /tickets/{ticket_id}/close`"
+            },
+            {
+              "label": "List an agent's open tickets",
+              "value": "30 % of the requests",
+              "note": "`GET /agents/{agent_id}/tickets`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

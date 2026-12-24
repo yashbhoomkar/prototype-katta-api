@@ -13,10 +13,12 @@ locks = docs("locks")
 PAGE = 100
 # Why: the folder at the top has no document; it can never be moved or deleted.
 ROOT = "root"
-# Why 10 s: a folder move takes milliseconds; a server that dies holds the other folder moves up no longer than this.
+# Why 10 s: a folder move takes milliseconds; a server that dies holds up others in its top folder no longer than this.
 LEASE_S = 10
 # Why 2 s: far below the lease, so a waiting move gives up and never overtakes one that is only slow.
 WAIT_S = 2
+# Why 5: the folders may change between the look and the locks; five times in a row do not happen by chance.
+TRIES = 5
 
 
 def fail(status, code):
@@ -44,47 +46,105 @@ def folder_chain(folder_id):
     return rows
 
 
-def take_lock(owner):
-    """Why a lock with an end: only one folder moves at a time, so two moves cannot make a ring together."""
+def take_lock(key, owner):
+    """Why a lock with an end: a server that dies must not hold a top folder for good."""
     deadline = time.time() + WAIT_S
     pause = 0.01
     while True:
         now = time.time()
-        if locks.update_one({"_id": "moves", "until": {"$lt": now}}, {"$set": {"owner": owner, "until": now + LEASE_S}}).matched_count:
-            return now
         try:
-            locks.insert_one({"_id": "moves", "owner": owner, "until": now + LEASE_S})
+            locks.insert_one({"_id": key, "owner": owner, "until": now + LEASE_S})
             return now
         except DuplicateKeyError:
-            pass  # Why: somebody else holds it
+            pass  # Why: somebody else holds it, or left it behind
+        if locks.update_one({"_id": key, "until": {"$lt": now}}, {"$set": {"owner": owner, "until": now + LEASE_S}}).matched_count:
+            return now
         if now > deadline:
             fail(503, "unavailable")
-        # Why a pause that doubles: many moves may wait, and each look costs the store.
+        # Why a pause that doubles: many requests may wait, and each look costs the store.
         time.sleep(pause)
         pause *= 2
 
 
-def free_lock(owner):
-    """Why the owner in the filter: a lock that ran out may belong to another move by now."""
-    locks.update_one({"_id": "moves", "owner": owner}, {"$set": {"until": 0}})
+def free_lock(key, owner):
+    """Why the owner in the filter: a lock that ran out may belong to another request by now."""
+    try:
+        locks.delete_one({"_id": key, "owner": owner})
+    except (ConnectionFailure, ClientError, BotoCoreError):
+        pass  # Why: the work is done or refused already; the lock ends by itself
+
+
+def tops(entry_id, folder_id):
+    """The top folders (directly under root) that hold the entry and the target, sorted. Why these are the locks: two
+    changes that could meet, a move and a delete or two moves making a ring, always share one of them. Why sorted: all
+    take them in one order and cannot block each other for good."""
+    own = chain(entry_id)
+    if own is None:
+        fail(404, "not_found")
+    above = folder_chain(folder_id) if folder_id is not None else []
+    return sorted({rows[-1]["_id"] for rows in (own, above) if rows})
+
+
+def locked(entry_id, folder_id, action):
+    """Runs action under the locks. Why looked again under them: a folder may have been moved to another top folder
+    before the locks were taken."""
+    for _ in range(TRIES):
+        keys = tops(entry_id, folder_id)
+        owner = uuid.uuid4().hex
+        try:
+            locked_at = min([take_lock(key, owner) for key in keys], default=time.time())
+            if tops(entry_id, folder_id) == keys:
+                return action(locked_at)
+        finally:
+            for key in keys:
+                free_lock(key, owner)
+    fail(503, "unavailable")
 
 
 def move(entry_id, folder_id, name, locked_at=None):
-    """Why checked and written in one go: the caller holds the lock if the entry is a folder."""
+    """Why the target is looked at again after the write: a delete of it may have come in between. Then the entry goes
+    back, unless that delete has already counted it, which puts this move before the delete."""
+    doc = entries.find_one({"_id": entry_id})
     if chain(entry_id) is None:
         fail(404, "not_found")
     above = folder_chain(folder_id)
-    if entry_id in [doc["_id"] for doc in above]:
+    if entry_id in [d["_id"] for d in above]:
         fail(409, "into_itself")
     # Why: a server that stalled for half its lease must not write, another move may soon hold the lock.
     if locked_at is not None and time.time() - locked_at > LEASE_S / 2:
         fail(503, "unavailable")
+    new = {"parent_id": folder_id, "name": name}
     try:
-        if not entries.update_one({"_id": entry_id, "gone": False}, {"$set": {"parent_id": folder_id, "name": name}}).matched_count:
+        if not entries.update_one({"_id": entry_id, "gone": False}, {"$set": new}).matched_count:
             fail(404, "not_found")
     except DuplicateKeyError:
         fail(409, "name_taken")
-    return "".join("/" + doc["name"] for doc in reversed(above)) + "/" + name
+    path = "".join("/" + d["name"] for d in reversed(above)) + "/" + name
+    if chain(folder_id) is None:
+        old = {"parent_id": doc["parent_id"], "name": doc["name"]}
+        try:
+            # Why gone False: the delete that counts an entry marks it, so only one of the two gets it.
+            if entries.update_one({"_id": entry_id, "gone": False, **new}, {"$set": old}).matched_count:
+                fail(404, "not_found")
+        except DuplicateKeyError:
+            pass  # Why: the old name was taken meanwhile; the entry stays and goes with the deleted folder
+    return path
+
+
+def remove_below(entry_id):
+    """Marks everything below a deleted entry and counts it. Why a mark on each: a move or a make that looks again can
+    then tell whether this delete has taken its entry. Why the next level is what was marked: an entry that was taken
+    back meanwhile is neither counted nor entered."""
+    level, count = [entry_id], 1
+    while level:
+        found = [d["_id"] for d in entries.find({"parent_id": {"$in": level}}, {"_id": 1})]
+        if not found:
+            break
+        entries.update_many({"_id": {"$in": found}, "parent_id": {"$in": level}, "gone": False},
+                            {"$set": {"gone": True, "by": entry_id}})
+        level = [d["_id"] for d in entries.find({"_id": {"$in": found}, "by": entry_id}, {"_id": 1})]
+        count += len(level)
+    return count
 
 
 @router.patch("/entries/{entry_id}")
@@ -97,12 +157,7 @@ def move_entry(entry_id: str, body: dict):
             fail(404, "not_found")
         if doc["kind"] != "folder":
             return {"path": move(entry_id, folder_id, name)}
-        owner = uuid.uuid4().hex
-        locked_at = take_lock(owner)
-        try:
-            return {"path": move(entry_id, folder_id, name, locked_at)}
-        finally:
-            free_lock(owner)
+        return {"path": locked(entry_id, folder_id, lambda at: move(entry_id, folder_id, name, at))}
     except (ConnectionFailure, ClientError, BotoCoreError):
         fail(503, "unavailable")
 
@@ -119,8 +174,8 @@ def make_entry(folder_id: str, body: dict):
         if entries.find_one({"parent_id": folder_id, "name": str(body.get("name"))}):
             fail(409, "name_taken")
         entries.insert_one({"_id": entry_id, "parent_id": folder_id, "name": str(body.get("name")), "kind": kind, "gone": False})
-        if chain(folder_id) is None:
-            entries.delete_one({"_id": entry_id})
+        # Why gone False: an entry that the delete has already counted stays; it was made before the delete.
+        if chain(folder_id) is None and entries.delete_one({"_id": entry_id, "gone": False}).deleted_count:
             fail(404, "not_found")
     except DuplicateKeyError:
         fail(409, "name_taken")
@@ -132,17 +187,14 @@ def make_entry(folder_id: str, body: dict):
 @router.delete("/entries/{entry_id}")
 def delete_entry(entry_id: str):
     """Why one mark first: with it the entry and everything below it are gone for every request. The mark also gives the
-    name free. The rest only counts."""
+    name free."""
     try:
         if chain(entry_id) is None:
             fail(404, "not_found")
         mark = {"gone": True, "parent_id": "gone." + entry_id}
         if not entries.update_one({"_id": entry_id, "gone": False}, {"$set": mark}).matched_count:
             fail(404, "not_found")
-        level, count = [entry_id], 1
-        while level:
-            level = [d["_id"] for d in entries.find({"parent_id": {"$in": level}}, {"_id": 1})]
-            count += len(level)
+        count = remove_below(entry_id)
     except (ConnectionFailure, ClientError, BotoCoreError):
         fail(503, "unavailable")
     return {"deleted_count": count}

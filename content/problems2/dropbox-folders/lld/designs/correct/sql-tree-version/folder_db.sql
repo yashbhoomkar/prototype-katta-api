@@ -8,8 +8,9 @@ CREATE TABLE entries (
     -- Why: no name twice in a folder, and the index that a page of a folder is read from.
     UNIQUE (parent_id, name)
 );
--- Why one row: every move and delete counts it up, so two that overlap cannot both be written.
-CREATE TABLE tree (
-    id       INTEGER  PRIMARY KEY,
-    version  BIGINT   NOT NULL
+-- Why a row for each top folder (directly under root): a move or delete counts up those it touches, so two that
+-- overlap cannot both be written, and changes in other top folders do not wait for each other.
+CREATE TABLE trees (
+    top_id   TEXT    PRIMARY KEY,
+    version  BIGINT  NOT NULL
 );

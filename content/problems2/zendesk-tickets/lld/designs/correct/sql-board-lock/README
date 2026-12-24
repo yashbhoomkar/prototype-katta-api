@@ -1,0 +1,1 @@
+Correct: every change locks one row first, so one request at a time shares out tickets.

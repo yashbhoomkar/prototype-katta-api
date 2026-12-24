@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-rdt-01
+  title: Answers stand under their parent, oldest first
+  why: A later answer to the first comment comes before the second comment.
+  kind: example
+  catches: [ wrong/by-time-only ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { advance: 1s }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-2, text: two }, expect: { status: 201, body: { comment_id: $b } } }
+    - { advance: 1s }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-3, parent_id: $a, text: three }, expect: { status: 201, body: { comment_id: $c } } }
+    - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $c, parent_id: $a }, { comment_id: $b } ] } } }
+
+- id: L-S-rdt-02
+  title: A deleted comment keeps its answers
+  why: It shows no text any more.
+  kind: example
+  catches: [ wrong/deletes-below, wrong/text-stays ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: $a, text: two }, expect: { status: 201, body: { comment_id: $b } } }
+    - { send: DELETE /comments/$a, expect: { status: 200, body: { deleted: true } } }
+    - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a, text: "" }, { comment_id: $b, text: two } ] } } }
+
+- id: L-S-rdt-03
+  title: The 9th level is refused
+  why: At most 8 levels.
+  kind: example
+  catches: [ wrong/no-depth-check ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: l1 }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: $a, text: l2 }, expect: { status: 201, body: { comment_id: $b } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-3, parent_id: $b, text: l3 }, expect: { status: 201, body: { comment_id: $c } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-4, parent_id: $c, text: l4 }, expect: { status: 201, body: { comment_id: $d } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-5, parent_id: $d, text: l5 }, expect: { status: 201, body: { comment_id: $e } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-6, parent_id: $e, text: l6 }, expect: { status: 201, body: { comment_id: $f } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-7, parent_id: $f, text: l7 }, expect: { status: 201, body: { comment_id: $g } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-8, parent_id: $g, text: l8 }, expect: { status: 201, body: { comment_id: $h } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-9, parent_id: $h, text: l9 }, expect: { status: 400, body: { error: too_deep } } }
+
+- id: L-S-rdt-04
+  title: A parent must be in the same post
+  why: 404 parent_not_found and 404 not_found are listed.
+  kind: example
+  catches: [ wrong/any-parent, wrong/unknown-crash ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: no-comment, text: two }, expect: { status: 404, body: { error: parent_not_found } } }
+    - { send: POST /posts/p-2/comments, body: { comment_key: k-3, parent_id: $a, text: three }, expect: { status: 404, body: { error: parent_not_found } } }
+    - { send: DELETE /comments/no-comment, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-rdt-05
+  title: One key is one comment
+  why: The app sends again.
+  kind: example
+  catches: [ wrong/comment-twice, wrong/thread-read-then-write ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a } ] } } }
+
+- id: L-S-rdt-07
+  title: Deleting twice is fine for the answers
+  why: The parent is empty, and new answers can still come.
+  kind: example
+  catches: [ wrong/deleted-is-gone, wrong/deletes-below, wrong/text-stays ]
+  steps:
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-1, text: one }, expect: { status: 201, body: { comment_id: $a } } }
+    - { send: DELETE /comments/$a, expect: { status: 200 } }
+    - { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: $a, text: two }, expect: { status: 201, body: { comment_id: $b } } }
+    - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a, text: "" }, { comment_id: $b, parent_id: $a, text: two } ] } } }

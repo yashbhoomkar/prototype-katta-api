@@ -1,0 +1,222 @@
+# Problem 63, reddit-threads, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 63 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: reddit-threads
+title: Design Reddit comment threads
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Under each **Reddit** post people answer each other, and the answers get answers.
+
+  Design the service behind the comments. It saves a comment, deletes one, and shows the whole thread of a post as a tree.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: writer
+    name: Writer's app
+    description: Posts answers and deletes them.
+  - id: reader
+    name: Reader's app
+    description: Opens the thread of a post.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Post a comment or an answer
+    method: POST
+    path: /posts/{post_id}/comments
+    called_by:
+      - writer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        post_id:
+          type: string
+          description: The post
+      body:
+        type: object
+        fields:
+          comment_key:
+            type: string
+            description: Made by the app; a repeat sends the same one
+          parent_id:
+            type: string
+            description: The comment that is answered; left out for a comment on the post itself
+            optional: true
+          text:
+            type: string
+            description: The text
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          comment_id:
+            type: string
+            description: The comment
+    errors:
+      - status: 404
+        code: parent_not_found
+        when: parent_id is not a comment of this post
+      - status: 400
+        code: too_deep
+        when: the answer would be at level 9; a comment on the post is at level 1
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            post_id: p-1
+          body:
+            comment_key: k-1
+            parent_id: c1
+            text: nice
+        response:
+          status: 201
+          body:
+            comment_id: c1
+    safe_to_retry: true
+    rules:
+      - A repeat of a comment_key on the same post makes no second comment and answers with the same comment_id.
+      - A deleted comment can still be answered.
+    work_per_request:
+      - Check the parent and the level.
+      - Save the comment so that it survives the loss of any one machine or zone.
+  - title: Delete a comment
+    method: DELETE
+    path: /comments/{comment_id}
+    called_by:
+      - writer
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        comment_id:
+          type: string
+          description: The comment
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          deleted:
+            type: boolean
+            description: "Always true: the comment shows no text now"
+    errors:
+      - status: 404
+        code: not_found
+        when: no comment has this comment_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            comment_id: c1
+        response:
+          status: 200
+          body:
+            deleted: true
+    safe_to_retry: true
+    rules:
+      - Deleting a deleted comment gives the same answer.
+    work_per_request:
+      - Empty the text of the comment.
+  - title: Show the thread of a post
+    method: GET
+    path: /posts/{post_id}/comments
+    called_by:
+      - reader
+    traffic_share: 0.94
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        post_id:
+          type: string
+          description: The post
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          comments:
+            type: list
+            description: The whole thread, each comment followed by its answers
+            items:
+              type: object
+              fields:
+                comment_id:
+                  type: string
+                  description: The comment
+                parent_id:
+                  type: string
+                  description: The comment it answers; left out on the first level
+                  optional: true
+                text:
+                  type: string
+                  description: The text, empty if deleted
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            post_id: p-1
+        response:
+          status: 200
+          body:
+            comments:
+              - comment_id: c1
+                parent_id: c0
+                text: nice
+    safe_to_retry: true
+    rules:
+      - The comments of one level under one parent come in the order they were saved, the oldest first, and the answers of a comment come right after it, before the next one.
+      - A post nobody has commented on has an empty list.
+      - The list shows every change that was already answered.
+    work_per_request:
+      - Read all comments of the post in thread order.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 10000
+  note: A match or a big story. Almost all requests open a thread.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: comment
+      record_bytes: 400
+      initial_records: 2000000000
+      growth_per_day: 3000000
+      note: The text of one comment and its place. The longest thread has 20000 comments.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.4
+  note: A few posts are read by everybody.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 160
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - At most 8 levels.
+  - Answers stand under their parent, oldest first.
+  - A deleted comment shows no text, but its answers stay.
+  - A deleted comment has an empty text.

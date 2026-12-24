@@ -107,7 +107,6 @@ endpoints:
           body:
             ids:
               - ana
-              - ben
         response:
           status: 200
           body:

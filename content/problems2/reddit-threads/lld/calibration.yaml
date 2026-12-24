@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: writer
+      kind: client
+      caller: writer
+    - id: reader
+      kind: client
+      caller: reader
+    - id: lb
+      kind: load-balancer
+    - id: thread_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - writer
+      - lb
+    - - reader
+      - lb
+    - - lb
+      - thread_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: thread_server
+        target_groups:
+          thread_server: {}
+  optional:
+    - file: thread_db.sql
+      part:
+        id: thread_db
+        kind: sql-database
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_table.yaml
+      part:
+        id: thread_table
+        kind: key-value-store
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_docs.yaml
+      part:
+        id: thread_docs
+        kind: document-database
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_rows.cql
+      part:
+        id: thread_rows
+        kind: wide-column-database
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_cache.yaml
+      part:
+        id: thread_cache
+        kind: cache
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_jobs.yaml
+      part:
+        id: thread_jobs
+        kind: queue
+      from:
+        - thread_server
+        - thread_worker
+    - file: thread_worker.py
+      part:
+        id: thread_worker
+        kind: worker
+        settings:
+          source: thread_jobs
+      from:
+        - thread_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/any-parent: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/by-time-only: { verdict: "Wrong Answer", fails: [L-S-rdt-01, L-G04, L-G06] }
+  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/deleted-is-gone: { verdict: "Wrong Answer", fails: [L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/deletes-below: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14] }
+  wrong/no-depth-check: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-03, L-G04, L-G06, L-G12] }
+  wrong/text-stays: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G11, L-G12] }
+  wrong/thread-read-then-write: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-S-rdt-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G11, L-G12] }

@@ -17,9 +17,10 @@ def on_message(msg):
     if results.get_item(Key=key, ConsistentRead=True).get("Item"):
         return
     rows = chunks.get_item(Key=key, ConsistentRead=True)["Item"]["rows"]
-    # Why a dict: the later row of a product wins. One write for each product: the store takes one item at a time here.
-    good = {r["product_id"]: r for r in rows if r["cents"] >= 0}
-    for row in good.values():
+    # Why the mark: a row that a later row of the list overrides is never written, so chunks may run in any order.
+    # One write for each product: the store takes one item at a time here.
+    good = [r for r in rows if r["cents"] >= 0 and not r.get("skip")]
+    for row in good:
         products.put_item(Item={"product_id": row["product_id"], "name": row["name"], "cents": row["cents"]})
     bad = [job["n"] * job["size"] + i for i, r in enumerate(rows, 1) if r["cents"] < 0]
     results.put_item(Item={**key, "done": len(rows) - len(bad), "bad": bad})

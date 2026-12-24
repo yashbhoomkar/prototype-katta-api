@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-zdt-01
+  title: The last free place of an agent
+  why: An agent never has more than "most" open tickets.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /tickets }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-zdt-02
+  title: A ticket survives the loss of a zone
+  why: A customer waits for the answer.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /tickets }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

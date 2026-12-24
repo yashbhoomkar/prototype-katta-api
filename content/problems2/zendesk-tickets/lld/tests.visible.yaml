@@ -1,0 +1,65 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-zdt-01
+  title: The agent with the least work gets the ticket
+  why: "Equal work: the lowest agent_id."
+  kind: example
+  catches: [ wrong/always-first ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 5 }, expect: { status: 200, body: { agent_id: a-1 } } }
+    - { send: PUT /agents/a-2, body: { online: true, most: 5 }, expect: { status: 200 } }
+    - { send: POST /tickets, body: { ticket_key: k-1, text: help }, expect: { status: 201, body: { agent_id: a-1 } } }
+    - { send: POST /tickets, body: { ticket_key: k-2, text: help }, expect: { status: 201, body: { agent_id: a-2 } } }
+    - { send: POST /tickets, body: { ticket_key: k-3, text: help }, expect: { status: 201, body: { agent_id: a-1 } } }
+
+- id: L-S-zdt-02
+  title: When all are full the ticket waits
+  why: And the oldest goes to the first free agent.
+  kind: example
+  catches: [ wrong/newest-first, wrong/over-full ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 1 }, expect: { status: 200 } }
+    - { send: POST /tickets, body: { ticket_key: k-1, text: one }, expect: { status: 201, body: { ticket_id: $a, agent_id: a-1 } } }
+    - { send: POST /tickets, body: { ticket_key: k-2, text: two }, expect: { status: 201, body: { ticket_id: $b } } }
+    - { advance: 1s }
+    - { send: POST /tickets, body: { ticket_key: k-3, text: three }, expect: { status: 201, body: { ticket_id: $c } } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $a ] } } }
+    - { send: POST /tickets/$a/close, expect: { status: 200, body: { closed: true } } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $b ] } } }
+
+- id: L-S-zdt-03
+  title: An agent who is offline gets nothing
+  why: A waiting ticket goes to the first who comes online.
+  kind: example
+  catches: [ wrong/offline-too ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: false, most: 5 }, expect: { status: 200 } }
+    - { send: POST /tickets, body: { ticket_key: k-1, text: one }, expect: { status: 201, body: { ticket_id: $a } } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [] } } }
+    - { send: PUT /agents/a-1, body: { online: true, most: 5 }, expect: { status: 200 } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $a ] } } }
+
+- id: L-S-zdt-04
+  title: One ticket_key is one ticket, closed once
+  why: The form is sent again, and the button is pressed twice.
+  kind: example
+  catches: [ wrong/newest-first, wrong/over-full, wrong/ticket-twice ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 1 }, expect: { status: 200 } }
+    - { send: POST /tickets, body: { ticket_key: k-1, text: one }, expect: { status: 201, body: { ticket_id: $a } } }
+    - { send: POST /tickets, body: { ticket_key: k-1, text: one }, expect: { status: 201, body: { ticket_id: $a } } }
+    - { send: POST /tickets, body: { ticket_key: k-2, text: two }, expect: { status: 201, body: { ticket_id: $b } } }
+    - { send: POST /tickets, body: { ticket_key: k-3, text: three }, expect: { status: 201, body: { ticket_id: $c } } }
+    - { send: POST /tickets/$a/close, expect: { status: 200 } }
+    - { send: POST /tickets/$a/close, expect: { status: 200 } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $b ] } } }
+
+- id: L-S-zdt-05
+  title: Listed errors
+  why: A "most" of 0 or 21, and unknown names.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 0 }, expect: { status: 400, body: { error: invalid_most } } }
+    - { send: PUT /agents/a-1, body: { online: true, most: 21 }, expect: { status: 400, body: { error: invalid_most } } }
+    - { send: POST /tickets/no-ticket/close, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /agents/no-agent/tickets, expect: { status: 404, body: { error: not_found } } }

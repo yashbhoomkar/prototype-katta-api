@@ -1,0 +1,264 @@
+# Problem 75, zendesk-tickets, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 75 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: zendesk-tickets
+title: Design Zendesk ticket sharing
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Customers of a shop write to support. **Zendesk** gives each ticket to the agent with the least work.
+
+  Design the service that shares the tickets. No agent may get more than they can hold, and no ticket may be left while an agent has room.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: agent
+    name: Agent's app
+    description: Says if the agent is online, lists and closes tickets.
+  - id: customer
+    name: Contact form
+    description: Sends a new ticket.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set an agent online or offline
+    method: PUT
+    path: /agents/{agent_id}
+    called_by:
+      - agent
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        agent_id:
+          type: string
+          description: The agent
+      body:
+        type: object
+        fields:
+          online:
+            type: boolean
+            description: True if the agent can get new tickets
+          most:
+            type: integer
+            min: 1
+            max: 20
+            description: How many open tickets the agent can hold, 1 to 20
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          agent_id:
+            type: string
+            description: The agent
+    errors:
+      - status: 400
+        code: invalid_most
+        when: most is below 1 or above 20; nothing changes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            agent_id: a-1
+          body:
+            online: true
+            most: 5
+        response:
+          status: 200
+          body:
+            agent_id: a-1
+    safe_to_retry: true
+    rules:
+      - An agent who comes online or gets a higher most takes the oldest waiting tickets, up to most.
+      - An agent who goes offline or gets a lower most keeps the open tickets, and gets no new one until there is room.
+    work_per_request:
+      - Check most.
+      - Save the agent so that it survives the loss of any one machine or zone.
+      - Give waiting tickets to the agent.
+  - title: Send a new ticket
+    method: POST
+    path: /tickets
+    called_by:
+      - customer
+    traffic_share: 0.35
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          ticket_key:
+            type: string
+            description: Made by the form; a repeat sends the same one
+          text:
+            type: string
+            description: What the customer wrote
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          ticket_id:
+            type: string
+            description: The ticket
+          agent_id:
+            type: string
+            description: The agent who has it; left out while it waits
+            optional: true
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            ticket_key: k-1
+            text: help
+        response:
+          status: 201
+          body:
+            ticket_id: t1
+            agent_id: a-1
+    safe_to_retry: true
+    rules:
+      - A repeat of a ticket_key makes no second ticket. It answers with the same ticket_id and with the agent_id as it is then.
+    work_per_request:
+      - Save the ticket so that it survives the loss of any one machine or zone.
+      - Find the online agent with room and the least open tickets.
+      - Give the ticket to that agent or let it wait.
+  - title: Close a ticket
+    method: POST
+    path: /tickets/{ticket_id}/close
+    called_by:
+      - agent
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        ticket_id:
+          type: string
+          description: The ticket
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          closed:
+            type: boolean
+            description: "Always true: the ticket is closed now"
+    errors:
+      - status: 404
+        code: not_found
+        when: no ticket has this ticket_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            ticket_id: t1
+        response:
+          status: 200
+          body:
+            closed: true
+    safe_to_retry: true
+    rules:
+      - Closing a closed ticket gives the same answer and frees no second place.
+      - A waiting ticket can be closed; it is then given to nobody.
+    work_per_request:
+      - Mark the ticket closed.
+      - Give the oldest waiting ticket to the free place.
+  - title: List an agent's open tickets
+    method: GET
+    path: /agents/{agent_id}/tickets
+    called_by:
+      - agent
+    traffic_share: 0.3
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        agent_id:
+          type: string
+          description: The agent
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          ticket_ids:
+            type: list
+            description: The open tickets of the agent, the oldest ticket first
+            items:
+              type: string
+              description: An open ticket
+            max_items: 20
+    errors:
+      - status: 404
+        code: not_found
+        when: no agent has this agent_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            agent_id: a-1
+        response:
+          status: 200
+          body:
+            ticket_ids:
+              - t1
+    safe_to_retry: true
+    rules:
+      - The list shows every change that was already answered.
+    work_per_request:
+      - One lookup of the agent's open tickets.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 500
+  note: A payment problem. Tickets come in and are closed all the time.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: ticket
+      record_bytes: 2000
+      initial_records: 10000000
+      growth_per_day: 50000
+      note: The text of a ticket and who has it.
+    - name: agent
+      record_bytes: 100
+      initial_records: 20000
+      growth_per_day: 10
+      note: Online or not and the limit.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.2
+  top_share: 0.5
+  note: The busiest agents open their lists more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - An agent never has more than "most" open tickets.
+  - If all are full, the ticket waits, and the oldest goes to the first free agent.
+  - "Equal work: the lowest agent_id. agent_id is left out while a ticket waits."
+  - "The agent with the least work is the one with the fewest open tickets, among those who are online and hold fewer than most. Equal work: the lowest agent_id."
+  - Oldest means the ticket that was sent first.

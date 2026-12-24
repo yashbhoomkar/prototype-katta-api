@@ -1,0 +1,22 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-zdt-06
+  title: Two tickets and one place
+  why: The agent has one of them, the other waits until the first is closed.
+  kind: race
+  catches: [ wrong/over-full, wrong/read-then-write ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 1 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /tickets, body: { ticket_key: k-1, text: one } }, { send: POST /tickets, body: { ticket_key: k-2, text: two } } ] }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $a ] } } }
+    - { send: POST /tickets/$a/close, expect: { status: 200 } }
+    - { send: GET /agents/a-1/tickets, expect: { status: 200, body: { ticket_ids: [ $b ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-zdt-07
+  title: The largest allowed values are fine
+  why: 20 tickets for one agent.
+  kind: example
+  catches: [ wrong/limit-off-by-one ]
+  steps:
+    - { send: PUT /agents/a-1, body: { online: true, most: 20 }, expect: { status: 200 } }
+    - { send: PUT /agents/a-1, body: { online: true, most: 21 }, expect: { status: 400, body: { error: invalid_most } } }

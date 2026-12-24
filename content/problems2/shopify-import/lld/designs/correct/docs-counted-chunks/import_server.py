@@ -28,12 +28,20 @@ def checked(body):
     return hashlib.sha256(str(body.get("import_key")).encode()).hexdigest()[:32], rows
 
 
+def marked(rows):
+    """The rows, with "skip" on each good row that a later good row of the same product overrides. Why here, before the
+    chunks are cut: the later row counts, whichever chunk is written last. The row stays, so it is still counted."""
+    last = {r["product_id"]: i for i, r in enumerate(rows) if r["cents"] >= 0}
+    return [{**r, "skip": True} if r["cents"] >= 0 and last[r["product_id"]] != i else r for i, r in enumerate(rows)]
+
+
 def keep(import_id, rows):
     """Stores the list once. Why the chunks first, under a new name: the import's document then points at a whole
     list, and a repeat cannot mix its rows with the first one's."""
     if imports.find_one({"_id": import_id}):
         return
     upload = uuid.uuid4().hex
+    rows = marked(rows)
     pieces = [rows[i:i + CHUNK] for i in range(0, len(rows), CHUNK)]
     chunks.insert_many([{"_id": f"{upload}.{n}", "rows": piece} for n, piece in enumerate(pieces)])
     try:

@@ -42,17 +42,38 @@ def answer(ids, seen):
     return {"people": people}
 
 
+def save(person_id, now):
+    """Why IF: `now` is taken before the write, so a slow report could land after a newer one; only a newer time is
+    written. Why the insert: the condition is never met for a person without a row."""
+    newer = "UPDATE seen SET at_ms = %s WHERE person_id = %s IF at_ms < %s"
+    row = db.execute(newer, (now, person_id, now)).one()
+    if row.applied or getattr(row, "at_ms", None) is not None:
+        return
+    if not db.execute("INSERT INTO seen (person_id, at_ms) VALUES (%s, %s) IF NOT EXISTS", (person_id, now)).one().applied:
+        # Why again: another first report made the row in between, and ours may be the newer one.
+        db.execute(newer, (now, person_id, now))
+
+
+def put_newest(person_id, at):
+    """Writes the time to the cache and keeps the newest one. Why get: the write answers with what it replaced, and a
+    newer time replaced by ours is written back, again until nothing newer was replaced."""
+    while True:
+        old = cache.set("seen:" + person_id, at, ex=CACHE_S, get=True)
+        if old is None or int(old) <= at:
+            return
+        at = int(old)
+
+
 @router.put("/people/{person_id}/here")
 def report_here(person_id: str):
     """Why the table first: the cache may be emptied at any time, and the table must then hold the truth."""
     now = int(time.time() * 1000)
     try:
-        # Why no read: of two writes the later one stays, which is the newer report.
-        db.execute("INSERT INTO seen (person_id, at_ms) VALUES (%s, %s)", (person_id, now))
+        save(person_id, now)
     except (DriverException, NoHostAvailable):
         fail(503, "unavailable")
     try:
-        cache.set("seen:" + person_id, now, ex=CACHE_S)
+        put_newest(person_id, now)
     except RedisError:
         pass  # Why: the report is saved; an old entry in the cache runs out by itself
     return {"online": True}

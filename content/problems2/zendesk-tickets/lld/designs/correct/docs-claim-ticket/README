@@ -1,0 +1,1 @@
+Correct: no lock; a ticket is first marked for an agent, then put on the agent's document, each by a conditional write.

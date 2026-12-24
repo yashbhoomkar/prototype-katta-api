@@ -83,5 +83,5 @@ expected:
   wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-tod-05, L-G06, L-G11, L-G12] }
   wrong/one-dot: { verdict: "Wrong Answer", fails: [L-S-tod-01, L-S-tod-08, L-G04, L-G06, L-G10, L-G11, L-G12] }
   wrong/seen-is-now: { verdict: "Wrong Answer", fails: [L-S-tod-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/sorted-by-name: { verdict: "Wrong Answer", fails: [L-S-tod-04, L-S-tod-08, L-G04, L-G06, L-G11, L-G12] }
+  wrong/sorted-by-name: { verdict: "Wrong Answer", fails: [L-S-tod-04, L-S-tod-08, L-G04, L-G06, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-tod-01, L-S-tod-04, L-S-tod-08, L-S-tod-07, L-G04, L-G06, L-G10, L-G11, L-G12] }

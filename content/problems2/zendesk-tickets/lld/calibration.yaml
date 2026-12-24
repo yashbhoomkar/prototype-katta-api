@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: agent
+      kind: client
+      caller: agent
+    - id: customer
+      kind: client
+      caller: customer
+    - id: lb
+      kind: load-balancer
+    - id: ticket_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - agent
+      - lb
+    - - customer
+      - lb
+    - - lb
+      - ticket_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: ticket_server
+        target_groups:
+          ticket_server: {}
+  optional:
+    - file: ticket_db.sql
+      part:
+        id: ticket_db
+        kind: sql-database
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_table.yaml
+      part:
+        id: ticket_table
+        kind: key-value-store
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_docs.yaml
+      part:
+        id: ticket_docs
+        kind: document-database
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_rows.cql
+      part:
+        id: ticket_rows
+        kind: wide-column-database
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_cache.yaml
+      part:
+        id: ticket_cache
+        kind: cache
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_jobs.yaml
+      part:
+        id: ticket_jobs
+        kind: queue
+      from:
+        - ticket_server
+        - ticket_worker
+    - file: ticket_worker.py
+      part:
+        id: ticket_worker
+        kind: worker
+        settings:
+          source: ticket_jobs
+      from:
+        - ticket_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/always-first: { verdict: "Wrong Answer", fails: [L-S-zdt-01, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-zdt-07] }
+  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-zdt-02, L-S-zdt-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/offline-too: { verdict: "Wrong Answer", fails: [L-S-zdt-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/over-full: { verdict: "Wrong Answer", fails: [L-S-zdt-02, L-S-zdt-04, L-S-zdt-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-zdt-06, L-G10] }
+  wrong/ticket-twice: { verdict: "Wrong Answer", fails: [L-S-zdt-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-S-zdt-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

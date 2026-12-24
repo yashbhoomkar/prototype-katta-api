@@ -6,7 +6,8 @@ summary: >-
   Save only when each person last reported. Nobody has to notice that an app crashed: its time simply gets old.
 how:
   - >-
-    A report writes the time to the person's row and then to the cache, without reading first.
+    A report writes the time to the person's row, only if it is newer than the one there, and then to the cache, which
+    also keeps the newer one.
   - >-
     A question asks the cache for all ids at once. Only the people missing there are read from the table.
   - >-
@@ -20,6 +21,7 @@ why:
     No timer and no cleaning job is needed to turn a dot grey.
 tradeoffs:
   - >-
-    Every report is written twice, to the table and to the cache.
+    Every report is written twice, to the table and to the cache, and the table's write is a conditional one, which
+    costs the store more than a plain write.
   - >-
     The age of a report is measured with the servers' clocks, so these must be kept close together.
