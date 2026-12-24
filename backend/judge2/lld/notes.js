@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow', 'coordination-service': 'coordination service (etcd)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -171,6 +171,19 @@ const CLIENTS = Object.freeze({
     ],
     tip: () => 'Write a temporary file and rename it, so a reader never sees half a file.',
     down: ['OSError'], slow: ['TimeoutError'], builtinErrors: true,
+  },
+  'coordination-service': {
+    call: 'coordination',
+    rows: (v) => [
+      [`${v}.put("config/limit", "10")`, 'a new revision; values are stored as bytes'],
+      [`value, meta = ${v}.get("config/limit")`, 'value b"10" (None if absent); meta.version, meta.mod_revision'],
+      [`${v}.replace("config/limit", "10", "20")`, 'compare-and-set: False if it is no longer "10"'],
+      [`${v}.put("workers/w1", "up", lease=${v}.lease(10))`, 'gone after 10 s unless the lease is refreshed'],
+      [`got = ${v}.lock("report", ttl=30).acquire(timeout=0)`, 'True for one caller; release() when done, or it expires'],
+      [`leader = ${v}.election("sender", ttl=10).campaign("w1")`, 'True for the one leader; refresh() keeps it'],
+    ],
+    tip: () => 'Keep small facts here (locks, the leader, settings), not the data of the service. It needs a majority of its members.',
+    down: ['ConnectionFailedError'], slow: ['ConnectionTimeoutError'],
   },
   queue: {
     call: 'queue',
@@ -560,6 +573,7 @@ const FILES = Object.freeze({
     does: 'where the file system is mounted.',
     lines: [`mount: /mnt/${self.stem}   # the default`],
   }),
+  'coordination-service': () => ({ does: 'nothing to set: the members are set on the canvas.', lines: ['{}'] }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
     lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],
@@ -602,6 +616,12 @@ const FILES = Object.freeze({
 // The file type of each kind; every other kind has a .yaml file
 const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'wide-column-database': 'cql' })
 
+// A starting file that is the same as the note's example. Why shared: one text, so the two cannot disagree
+const fromFiles = (block) => (self) => {
+  const { does, lines } = FILES[block](self)
+  return { about: does, lines }
+}
+
 // The kinds whose starting file, client line and words the page takes from here and not from its own tables (owner, 2026-12-23: a further kind needs no web
 // change). A row: `start(self, targets)` -> { about, lines } of its starting .yaml file; `words` the trace's operation names as a reader reads them;
 // `socket` when an arrow from a caller is an open connection and not the way requests come in (build/canvas.js entryArrows)
@@ -629,6 +649,30 @@ const MANAGED = Object.freeze({
       }
     },
     words: { start_execution: 'start a run', describe_execution: 'read a run', get_execution_history: 'read the history of a run', stop_execution: 'stop a run' },
+  },
+  // Why these rows: the page has no table of its own for the data kinds either, so their file, client line and words come from here
+  'vector-database': {
+    start: fromFiles('vector-database'),
+    words: { upsert: 'store vectors', query: 'search the nearest vectors', fetch: 'read vectors', delete: 'delete vectors', describe_index_stats: 'count vectors' },
+  },
+  'time-series-database': { start: fromFiles('time-series-database'), words: { write: 'write points', query: 'query a time range' } },
+  'graph-database': {
+    start: fromFiles('graph-database'),
+    words: { MATCH: 'read the graph', RETURN: 'compute a value', CREATE: 'add to the graph', MERGE: 'find or add', SET: 'change properties', DELETE: 'delete from the graph' },
+  },
+  'file-storage': {
+    start: fromFiles('file-storage'),
+    words: {
+      open: 'open a file', create: 'create a file', read: 'read from a file', write: 'write to a file', close: 'close a file', flock: 'lock a file',
+      listdir: 'list a folder', stat: 'look at a file', mkdir: 'make a folder', rmdir: 'remove a folder', remove: 'remove a file', rename: 'rename a file',
+    },
+  },
+  'coordination-service': {
+    start: fromFiles('coordination-service'),
+    words: {
+      get: 'read a key', get_prefix: 'read the keys under a prefix', put: 'write a key', delete: 'delete a key', txn: 'compare and write',
+      lease_grant: 'take a lease', lease_refresh: 'keep a lease alive', lease_revoke: 'give a lease up', lease_info: 'ask about a lease', watch_once: 'wait for a change',
+    },
   },
 })
 

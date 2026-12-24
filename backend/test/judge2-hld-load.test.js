@@ -26,7 +26,7 @@ const has = (lines, ...parts) => lines.some((l) => parts.every((p) => l.includes
 // Intent: a kind or pool missing from the lookup would make a whole component invisible to the engine
 test('capacity.yaml builds into a frozen lookup with every kind, canvas kind and pool', () => {
   // Why: a kind missing from the lookup would make a whole component invisible to the judge
-  assert.strictEqual(Object.keys(capacity.kinds).length, 22)
+  assert.strictEqual(Object.keys(capacity.kinds).length, 27)
   assert.strictEqual(capacity.byCanvasKind['sql-database'], 'sql_database')
   assert.strictEqual(capacity.byCanvasKind['search-engine'], 'search')
   assert.ok(Object.isFrozen(capacity) && Object.isFrozen(capacity.kinds.cache.limits.ops_per_second))

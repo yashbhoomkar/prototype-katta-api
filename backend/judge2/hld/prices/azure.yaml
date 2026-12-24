@@ -279,3 +279,49 @@ kinds:
     lines:
       - { id: starts, bill: ops, ops: [start], per_ops: 1, unit: "action execution (one for each run started)", usd: 0.000025 }
       - { id: more_steps, bill: not_counted, unit: "further action execution", usd: 0.000025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-23"
+    note: "Azure sells no managed graph database that matches this part, so it is not priced."
+    lines: []
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: Azure Data Explorer
+    source: https://azure.microsoft.com/en-us/pricing/details/data-explorer/
+    read_on: "2026-12-23"
+    note: "A 2 vCPU E2a v4 engine node and the Data Explorer markup of $0.11 per vCore-hour, East US, read in Azure's retail price list. Storage is not counted."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour (virtual machine)", usd: 0.126 }
+      - { id: markup_hours, bill: unit_hour, unit: "node-hour (markup, 2 vCores)", usd: 0.22 }
+
+  vector_database:
+    canvas_kind: vector-database
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-23"
+    note: "Azure sells no managed vector database that matches this part, so it is not priced."
+    lines: []
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Azure Files
+    source: https://azure.microsoft.com/en-us/pricing/details/storage/files/
+    read_on: "2026-12-23"
+    note: "Files v2 Hot, locally redundant, East US, read in Azure's retail price list."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.0287 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 10000, unit: "10,000 read operations", usd: 0.0052 }
+      - { id: writes, bill: ops, ops: [write], per_ops: 10000, unit: "10,000 write operations", usd: 0.065 }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Azure Virtual Machines)
+    source: https://azure.microsoft.com/en-us/pricing/details/virtual-machines/linux/
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one D2s v5, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.096 }

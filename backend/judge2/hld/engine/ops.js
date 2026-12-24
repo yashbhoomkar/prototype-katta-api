@@ -73,6 +73,19 @@ const KIND_OPS = Object.freeze({
   },
   // the call that starts a run; its steps go on after the request
   workflow: { keyed: false, ops: { '*': { limit: 'starts_per_second', ms: 50 } } },
+  // the times are the figures of the LLD judge's study for the same block, rounded up to a whole millisecond
+  graph_database: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 10 }, write: { limit: 'writes_per_second', ms: 20 } } },
+  time_series_database: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 5 }, query: { limit: 'queries_per_second', ms: 5 }, write: { limit: 'points_per_second', ms: 5 } },
+  },
+  vector_database: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 100 }, query: { limit: 'queries_per_second', ms: 100 }, write: { limit: 'vectors_written_per_second', ms: 10 } },
+  },
+  file_storage: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 1 }, write: { limit: 'writes_per_second', ms: 3 } } },
+  // the loaded averages of etcd's benchmark, the only figures for a busy cluster
+  coordination: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 6 }, write: { limit: 'writes_per_second', ms: 22 } } },
 })
 
 // Why a time of its own for a call to an outside service: it is not a part the engine sizes (no limit, no queue), but a request

@@ -274,3 +274,54 @@ kinds:
     lines:
       - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 state transitions (one for each run started)", usd: 0.025 }
       - { id: more_steps, bill: not_counted, unit: "1,000 further state transitions", usd: 0.025, why: "the drawing does not say how many steps a run has" }
+
+  graph_database:
+    canvas_kind: graph-database
+    service: Amazon Neptune
+    source: https://aws.amazon.com/neptune/pricing/
+    read_on: "2026-12-23"
+    note: "db.r6g.large Standard, US East, read in AWS's price list for Neptune; the read replicas are priced as more instances."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.3287 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.10 }
+      - { id: io, bill: not_counted, unit: "million I/O requests", usd: 0.20, why: "the drawing does not say how many pages a query reads" }
+
+  time_series_database:
+    canvas_kind: time-series-database
+    service: Amazon Timestream for InfluxDB
+    source: https://aws.amazon.com/timestream/pricing/
+    read_on: "2026-12-23"
+    note: "db.influx.large Single-AZ with IO included storage, US East, read in AWS's price list for Timestream."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.239 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.10 }
+
+  vector_database:
+    canvas_kind: vector-database
+    service: Amazon S3 Vectors
+    source: https://aws.amazon.com/s3/pricing/
+    read_on: "2026-12-23"
+    note: "S3 Vectors, US East, read in AWS's price list for Amazon S3. It bills storage and requests, not nodes."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.06 }
+      - { id: queries, bill: ops, ops: [query, read], per_ops: 1000000, unit: "million query requests", usd: 2.50 }
+      - { id: data, bill: not_counted, unit: "GB written or processed", usd: null, why: "charged by the bytes written and scanned, which the drawing does not say" }
+
+  file_storage:
+    canvas_kind: file-storage
+    service: Amazon EFS
+    source: https://aws.amazon.com/efs/pricing/
+    read_on: "2026-12-23"
+    note: "EFS Standard with Elastic Throughput, US East, read in AWS's price list for EFS."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.30 }
+      - { id: traffic, bill: not_counted, unit: "GB read or written", usd: null, why: "Elastic Throughput charges by bytes, $0.03 a GB read and $0.06 written, which the drawing does not say" }
+
+  coordination:
+    canvas_kind: coordination-service
+    service: etcd on your own servers (Amazon EC2)
+    source: https://aws.amazon.com/ec2/pricing/on-demand/
+    read_on: "2026-12-23"
+    note: "No cloud sells ZooKeeper or etcd, so each member is priced as one m6i.large, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
+    lines:
+      - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.096 }

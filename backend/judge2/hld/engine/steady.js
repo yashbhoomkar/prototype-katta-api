@@ -134,7 +134,8 @@ function analyseLoad(input, scenario) {
   for (const part of design.parts) {
     if (part.route === 'source' || part.capKind === null) continue
     const removed = sc.removed[part.id] ?? 0
-    const down = part.units - removed <= 0
+    // Why the majority for a quorum kind: 2 of 3 members go on serving, 1 of 3 cannot
+    const down = part.units - removed <= (capacity.kinds[part.capKind].quorum ? Math.floor(part.units / 2) : 0)
     // null for a part in one piece, so a database with 1 shard takes the very same path as before shards counted
     const shards = shardsOf(capacity, part.capKind, part.sizes)
     const alive = shards > 1 ? aliveByShard(shards, part.units / shards, removed) : null

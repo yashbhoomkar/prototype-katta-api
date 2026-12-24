@@ -485,6 +485,7 @@ def _resolvers(world):
         "graph": _by_part_name(world, "graph-database", "graph database"),
         "timeseries": _by_part_name(world, "time-series-database", "time-series database"),
         "vector": _by_part_name(world, "vector-database", "vector database"),
+        "coordination": _by_part_name(world, "coordination-service", "coordination service"),
     }
 
 

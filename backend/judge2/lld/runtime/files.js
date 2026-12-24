@@ -218,6 +218,8 @@ const RUNTIME_FILES = [
   'katta/clients/graph.py',
   'katta/parts/files.py',
   'katta/clients/files.py',
+  'katta/parts/coordination.py',
+  'katta/clients/coordination.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

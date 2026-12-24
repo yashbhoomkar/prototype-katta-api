@@ -21,6 +21,7 @@ const KINDS = [
   'workflow',
   'notification',
   'realtime-gateway',
+  'coordination-service',
 ]
 
 // official docs only (owner rule for L1); the one GitHub host is the OpenSearch project's own documentation source,
@@ -28,6 +29,8 @@ const KINDS = [
 const SOURCE_HOSTS = new Set([
   'docs.aws.amazon.com', 'learn.microsoft.com', 'cloud.google.com', 'docs.cloud.google.com',
   'redis.io', 'www.postgresql.org', 'raw.githubusercontent.com',
+  // the etcd project's own documentation: coordination-service is run by the reader, no cloud documents it
+  'etcd.io',
 ])
 const GROUPS_REQUIRED = ['throughput', 'latency', 'limits']
 const LEAF_KEYS = new Set(['value', 'unit', 'source', 'read', 'estimate', 'why', 'reasoning', 'others'])
@@ -64,7 +67,8 @@ test('every kind defines its unit, its chosen cloud and the groups the engine re
     const k = data.kinds[kind]
     // the definition is what makes "one unit" mean something; without it a number has no size to scale by
     assert.ok(typeof k.unit?.definition === 'string' && k.unit.definition.length > 30, `${kind}: unit.definition`)
-    assert.ok(['aws', 'azure', 'gcp'].includes(k.chosen_cloud), `${kind}: chosen_cloud`)
+    // self-run only for the one kind no cloud sells; every other kind still names the cloud its numbers come from
+    assert.ok(kind === 'coordination-service' ? k.chosen_cloud === 'self-run' : ['aws', 'azure', 'gcp'].includes(k.chosen_cloud), `${kind}: chosen_cloud`)
     assert.ok(leavesOf(k.unit.size).length >= 1, `${kind}: unit.size needs at least one number`)
     for (const g of GROUPS_REQUIRED) assert.ok(leavesOf(k[g]).length >= 1, `${kind}: group ${g} needs at least one number`)
   }

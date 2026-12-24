@@ -758,3 +758,35 @@ class ServiceUnavailable(Exception):
 
 
 PUBLIC_ERRORS.update({c.__name__: c for c in (Neo4jError, CypherSyntaxError, ConstraintError, ServiceUnavailable)})
+
+
+# ---- coordination service: the python-etcd3 client's names (L16b) ------------------------------------------------
+
+class Etcd3Exception(Exception):
+    pass
+
+
+class ConnectionFailedError(Etcd3Exception):
+    pass
+
+
+class ConnectionTimeoutError(Etcd3Exception):
+    pass
+
+
+class WatchTimedOut(Etcd3Exception):
+    pass
+
+
+# Why one class for refused input: the library raises gRPC's own error there, which the reader cannot import
+class InvalidArgumentError(Etcd3Exception):
+    pass
+
+
+# Why ours: the library goes on silently without a lock it did not get; here that is an error
+class LockNotAcquiredError(Etcd3Exception):
+    pass
+
+
+PUBLIC_ERRORS.update({c.__name__: c for c in (Etcd3Exception, ConnectionFailedError, ConnectionTimeoutError,
+                                              WatchTimedOut, InvalidArgumentError, LockNotAcquiredError)})

@@ -21,6 +21,7 @@ from .clients.realtime import make_realtime_client
 from .clients.notification import make_notification_client
 from .clients.workflow import make_workflow_client
 from .clients.vector import make_vector_client
+from .clients.coordination import make_coordination_client
 from .clients.timeseries import make_timeseries_client, Point
 from .clients.graph import make_graph_client
 from .clients.files import make_files_client
@@ -253,6 +254,7 @@ class World:
         self.sandbox.bind_public("notify", make_notification_client(self))
         self.sandbox.bind_public("workflow", make_workflow_client(self))
         self.sandbox.bind_public("vector", make_vector_client(self))
+        self.sandbox.bind_public("coordination", make_coordination_client(self))
         self.sandbox.bind_public("timeseries", make_timeseries_client(self))
         self.sandbox.bind_public("Point", Point)
         self.sandbox.bind_public("graph", make_graph_client(self))

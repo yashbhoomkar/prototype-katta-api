@@ -26,3 +26,43 @@ test('every cloud lists the three kinds in its price table', () => {
     for (const kind of Object.keys(ROLE)) assert.ok(kinds[kind], `${cloud} ${kind}`)
   }
 })
+
+// Why: the four data kinds and the coordination service take load and are listed in every price table, priced or said not to be
+const DATA = { graph_database: 'graph', time_series_database: 'timeseries', vector_database: 'vector', file_storage: 'file_store', coordination: 'coordination' }
+
+test('each data kind has a role and a limit for each operation, and a row in every cloud', () => {
+  for (const [kind, role] of Object.entries(DATA)) {
+    assert.equal(capacity.kinds[kind].role, role)
+    assert.ok(JSON.stringify(schema).includes(`"${role}"`), role)
+    for (const op of Object.values(KIND_OPS[kind].ops)) assert.ok(capacityOf(capacity, kind, op.limit, { nodes: 3 }).total > 0, `${kind} ${op.limit}`)
+  }
+  for (const cloud of ['aws', 'azure', 'gcp']) {
+    const { kinds } = YAML.parse(fs.readFileSync(path.join(__dirname, `../judge2/hld/prices/${cloud}.yaml`), 'utf8'))
+    for (const kind of Object.keys(DATA)) assert.ok(kinds[kind] && (kinds[kind].lines.length > 0 || kinds[kind].service === null), `${cloud} ${kind}`)
+    // no cloud sells etcd: its members are priced as that cloud's server
+    assert.equal(kinds.coordination.lines[0].usd, kinds.server.lines[0].usd)
+  }
+})
+
+// Why: the point of a quorum on the HLD side too: 1 of 3 lost changes nothing in the steady load, 2 of 3 stop it, and losing
+// the leader stops it only for one election
+test('a coordination service serves only with a majority of its members', () => {
+  const { runSteady, runTimeline } = require('../judge2/hld/engine')
+  const { tinySpec, client, server, part, arrows, design, inputOf } = require('./judge2-hld-kit')
+  const spec = tinySpec((p, h) => h.costs['POST /items'].push({ role: 'coordination', op: 'write', count: 1 }))
+  const input = inputOf(spec, design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 4 }), server('srv', 8), part('db', 'sql-database', { replicas: 1 }), part('zk', 'coordination-service', { nodes: 3 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'db'], ['srv', 'zk']),
+  ))
+  const at = (lost) => runSteady(input, { removed: { zk: lost } })
+  const post = (report) => report.endpoints.find((e) => e.key === 'POST /items').errorRate
+  assert.equal(post(at(0)), 0)
+  assert.equal(post(at(1)), 0)
+  assert.equal(post(at(2)), 1)
+  assert.equal(at(2).parts.find((p) => p.id === 'zk').down, true)
+  const { FAULTS } = require('../judge2/hld/faults')
+  const { events } = runTimeline(input, { faults: [{ fault: 'kill', at: 5, params: { part: 'zk' } }] }, { faults: FAULTS })
+  const seen = (type) => events.find((e) => e.part === 'zk' && e.type === type)
+  // one election of about a second, not the tens of seconds of a database failover
+  assert.ok(seen('failover') && seen('failover').atS - seen('units_lost').atS <= 2, JSON.stringify(events))
+})

@@ -250,6 +250,9 @@ MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', '
 // L16b: file-storage
 MANAGED['file-storage'] = (data) => ({ read_ms: leaf(data, 'file-storage', 'latency', 'read_ms'), write_ms: leaf(data, 'file-storage', 'latency', 'write_ms'), name_max_bytes: leaf(data, 'file-storage', 'limits', 'name_max_bytes'), locks_max: leaf(data, 'file-storage', 'limits', 'locks_max') })
 
+// L16b: coordination-service
+MANAGED['coordination-service'] = (data) => ({ read_ms: leaf(data, 'coordination-service', 'latency', 'read_ms'), write_ms: leaf(data, 'coordination-service', 'latency', 'write_ms'), failover_ms: leaf(data, 'coordination-service', 'latency', 'failover_s') * 1000, request_max_bytes: leaf(data, 'coordination-service', 'limits', 'request_max_mib') * 1024 * 1024, storage_max_bytes: leaf(data, 'coordination-service', 'limits', 'storage_max_gib') * 1024 ** 3 })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
