@@ -150,3 +150,7 @@ _add("realtime", "realtime-gateway", "realtime gateway", classes=[("WebPubSubSer
 
 
 _add("notify", "notification", "sender", classes=[("EmailClient SmsClient", 0, "endpoint")])
+
+
+_add("monitoring", "monitoring", "workspace", classes=[("LogsIngestionClient", 0, "endpoint")],
+     named=[("query_workspace", "LogsQueryClient", 0, "workspace_id")])

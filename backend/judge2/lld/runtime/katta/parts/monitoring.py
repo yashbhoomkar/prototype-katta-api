@@ -53,6 +53,7 @@ class MonitoringPart(ManagedPart):
         self._history = collections.defaultdict(lambda: collections.deque(maxlen=kept))
         self._lines = collections.deque(maxlen=kept)
         self._streams, self._segments = set(), 0
+        self._tables = {}          # what only Azure's log clients upload (monitoring_azure.py)
 
     def handle(self, request, ctx):
         ctx.operation = request.op
@@ -99,6 +100,7 @@ class MonitoringPart(ManagedPart):
         self._history.clear()
         self._lines.clear()
         self._streams.clear()
+        self._tables.clear()
         for points in self._points.values():
             points.clear()
 

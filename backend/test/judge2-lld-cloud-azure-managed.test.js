@@ -130,3 +130,26 @@ test('EmailClient and SmsClient send as notify() does, at the same cost; a bad n
   const out = await run(`from katta.azure import SmsClient\ndef handle():\n    r = SmsClient("https://mail.communication.azure.com", None).send("+14155550100", ["+14155550101", "nope"], "x")\n    one = SmsClient("https://mail.communication.azure.com", None).send("+14155550100", "bad", "x")\n    return [r[0].successful, r[1].successful, one[0].http_status_code]`, [sender()])
   assert.deepStrictEqual(out.response, [true, false, 400])
 })
+
+const logs = () => drawn(K.monitoringPart('obs'), 'azure.monitor')
+
+test('every listed Azure Monitor operation exists', () => {
+  listed(['azure.monitor'], [logs()])
+})
+
+test('rows uploaded are queried with KQL, one upload costs what one log line does, and an unknown table is a 400', async () => {
+  const theirs = await run(`from katta.azure import LogsIngestionClient\ndef handle():\n    LogsIngestionClient("https://obs.ingest.monitor.azure.com", None).upload("r", "Custom-E_CL", [{"a": 1}])`, [logs()])
+  const ours = await run(`from katta import monitoring\ndef handle():\n    monitoring("obs").log("x")`, [logs()])
+  assert.deepStrictEqual(theirs.trace.hops.map((h) => [h.part, h.latency_us]), ours.trace.hops.map((h) => [h.part, h.latency_us]))
+  const out = await run(`from datetime import timedelta
+from katta.azure import LogsIngestionClient, LogsQueryClient, HttpResponseError
+def handle():
+    LogsIngestionClient("https://obs.ingest.monitor.azure.com", None).upload("r", "Custom-E_CL", [{"k": "a", "n": 1}, {"k": "a", "n": 3}, {"k": "b", "n": 5}])
+    q = LogsQueryClient(None)
+    table = q.query_workspace("obs", "E_CL | where TimeGenerated > ago(1h) and n > 0 | summarize total=sum(n), count() by k | order by total desc", timespan=timedelta(days=1)).tables[0]
+    try:
+        q.query_workspace("obs", "Nope | count", timespan=None)
+    except HttpResponseError as e:
+        return [table.columns, [list(r) for r in table.rows], e.status_code]`, [logs()])
+  assert.deepStrictEqual(out.response, [['k', 'total', 'count_'], [['b', 5, 1], ['a', 4, 2]], 400])
+})

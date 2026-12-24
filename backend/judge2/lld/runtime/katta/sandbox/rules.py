@@ -209,6 +209,8 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "APITimeoutError APIStatusError BadRequestError NotFoundError RateLimitError "
     "WebPubSubServiceClient WebPubSubGroupMember "
     "EmailClient SmsClient SmsSendResult ChatClient ChatThreadClient CommunicationIdentityClient "
+    "LogsIngestionClient LogsQueryClient LogsQueryStatus LogsTableRow LogsTable LogsQueryResult LogsQueryError "
+    "LogsBatchQuery "
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((

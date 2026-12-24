@@ -531,6 +531,17 @@ const AZURE_ROWS = Object.freeze({
     ],
     down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
   }),
+  'azure.monitor': azure({
+    kind: 'Azure Monitor workspace',
+    uses: () => ['LogsIngestionClient', 'LogsQueryClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = LogsIngestionClient("https://${id(name)}.eastus-1.ingest.monitor.azure.com", ${CREDENTIAL})`,
+    rows: (v, name) => [
+      [`${v}.upload(rule_id="dcr-1", stream_name="Custom-Events_CL", logs=[{"Level": "Error", "Message": "boom"}])`, 'rows of the table Events_CL'],
+      [`found = LogsQueryClient(DefaultAzureCredential()).query_workspace("${name}", "Events_CL | where Level == 'Error' | count", timespan=None).tables[0].rows`,
+        'found[0][0] is the number; a small part of KQL is available'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -811,6 +822,8 @@ const NO_CLIENT = Object.freeze({
   'azure.machine-learning': 'No Azure ML client here: a handler posts to the scoring URL, so code uses ml_model("name") of katta.',
   'azure.signalr-service': 'No SignalR client here: Azure has no Python one for sending (handlers use its REST API), so code uses realtime("name") of katta.',
   'azure.notification-hubs': 'No Notification Hubs client here: Azure has no Python one for sending (handlers use its REST API), so code uses notify("name") of katta.',
+  'azure.application-insights': 'No Application Insights client here: it is fed through OpenTelemetry, so code uses monitoring("name") of katta.',
+  'azure.managed-grafana': 'No Azure calls here: Grafana reads metrics for dashboards; code uses monitoring("name") of katta.',
   'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
   'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
   'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
