@@ -325,3 +325,53 @@ kinds:
     note: "No cloud sells ZooKeeper or etcd, so each member is priced as one D2s v5, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
     lines:
       - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.096 }
+
+  identity:
+    canvas_kind: identity
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-24"
+    note: "Priced per monthly active user, which the problem does not give, so it is not priced."
+    lines: []
+
+  secrets:
+    canvas_kind: secrets
+    service: Azure Key Vault (Standard)
+    source: https://azure.microsoft.com/en-us/pricing/details/key-vault/
+    read_on: "2026-12-24"
+    note: "East US, $0.03 per 10,000 operations, read from the Azure Retail Prices API."
+    lines:
+      - { id: calls, bill: ops, ops: [read, write], per_ops: 10000, unit: "10,000 operations", usd: 0.03 }
+
+  ml_model:
+    canvas_kind: ml-model
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/
+    read_on: "2026-12-24"
+    note: "Priced per token of the chosen model, so it is not priced."
+    lines: []
+
+  monitoring:
+    canvas_kind: monitoring
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/details/monitor/
+    read_on: "2026-12-24"
+    note: "Priced by the data taken in, which the problem does not give, so it is not priced."
+    lines: []
+
+  data_warehouse:
+    canvas_kind: data-warehouse
+    service: null
+    source: https://azure.microsoft.com/en-us/pricing/details/synapse-analytics/
+    read_on: "2026-12-24"
+    note: "The price could not be read from the official page, so it is not priced."
+    lines: []
+
+  data_pipeline:
+    canvas_kind: data-pipeline
+    service: Azure Stream Analytics (Standard V2)
+    source: https://azure.microsoft.com/en-us/pricing/details/stream-analytics/
+    read_on: "2026-12-24"
+    note: "East US, $0.33 per streaming unit hour, read from the Azure Retail Prices API; one copy is counted as one streaming unit."
+    lines:
+      - { id: su, bill: unit_hour, unit: "streaming unit hour", usd: 0.33 }

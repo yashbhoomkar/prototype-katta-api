@@ -71,6 +71,19 @@ const KIND_OPS = Object.freeze({
     keyed: false,
     ops: { push: { limit: 'push_per_second', ms: 10 }, email: { limit: 'emails_per_second', ms: 10 }, sms: { limit: 'sms_per_second', ms: 10 } },
   },
+  // Why the times: the LLD judge's study for the same blocks (lld/capacity.yaml), which marks them as estimates
+  identity: {
+    keyed: false,
+    ops: { sign_up: { limit: 'sign_ups_per_second', ms: 50 }, sign_in: { limit: 'sign_ins_per_second', ms: 50 }, read: { limit: 'user_reads_per_second', ms: 50 } },
+  },
+  secrets: { keyed: false, ops: { read: { limit: 'reads_per_second', ms: 50 }, write: { limit: 'writes_per_second', ms: 50 } } },
+  ml_model: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 2500 } } },
+  monitoring: { keyed: false, ops: { metric: { limit: 'metric_calls_per_second', ms: 50 }, log: { limit: 'log_calls_per_second', ms: 50 } } },
+  data_warehouse: {
+    keyed: false,
+    ops: { read: { limit: 'queries_per_second', ms: 1000 }, query: { limit: 'queries_per_second', ms: 1000 }, write: { limit: 'loads_per_second', ms: 1000 } },
+  },
+  data_pipeline: { keyed: false, ops: { '*': { limit: 'records_per_second', ms: 1 } } },
   // the call that starts a run; its steps go on after the request
   workflow: { keyed: false, ops: { '*': { limit: 'starts_per_second', ms: 50 } } },
   // the times are the figures of the LLD judge's study for the same block, rounded up to a whole millisecond

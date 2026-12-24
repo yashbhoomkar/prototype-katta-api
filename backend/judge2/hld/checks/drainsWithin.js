@@ -6,7 +6,7 @@
 // "Equal passes": a queue empty exactly `within_s` seconds after the burst passes.
 
 // Why these roles: a queue holds messages, and a worker or function holds the messages it has not got to yet
-const QUEUE_LIKE = new Set(['queue', 'topic', 'stream', 'worker', 'function'])
+const QUEUE_LIKE = new Set(['queue', 'topic', 'stream', 'worker', 'function', 'pipeline'])
 // Why 1 request: the queue is a fluid number; under one whole request it is empty for every practical purpose
 const EMPTY_BELOW = 1
 const EPS = 1e-9

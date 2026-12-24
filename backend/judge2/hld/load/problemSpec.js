@@ -21,8 +21,8 @@ const HIT_RATIO_RE = /^([a-z_]+)_hit_ratio$/
 const NO_ALTERNATIVE = new Set(['server', 'cache', 'cdn'])
 // Why these two may not be `later`: the serving part and the CDN in front of it are what the caller waits for
 const NEVER_LATER = new Set(['server', 'cdn'])
-// Why these two: later work is taken off a queue, topic or stream by a worker or a function; all other later work is passed on by them
-const READER_ROLES = new Set(['worker', 'function'])
+// Why these: later work is taken off a queue, topic or stream by a worker, a function or a pipeline; all other later work is passed on by them
+const READER_ROLES = new Set(['worker', 'function', 'pipeline'])
 // Why one name in one place: the memory the hot set needs, a hidden number that costs/ reads to shrink the cache's hit ratio
 const HOT_SET = 'cache_hot_set_gb'
 

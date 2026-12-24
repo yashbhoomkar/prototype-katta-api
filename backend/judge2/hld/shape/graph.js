@@ -8,12 +8,12 @@ const { hasLaterWork, costRowsFor } = require('../load/problemSpec')
 // Why a closed table here: these are the canvas kinds that count as a queue, topic or stream for H-G04 (a thing that holds
 // messages until somebody reads them); the capacity file's `role` says the same, so the roles are the single source.
 const QUEUE_ROLES = new Set(['queue', 'topic', 'stream'])
-// Why these two: the row roles that mean "read the message and do the work" in a problem's costs (hld.yaml `worker`, `function`),
+// Why these: the row roles that mean "read the message and do the work" in a problem's costs (hld.yaml `worker`, `function`, `pipeline`),
 // and the parts that read on their own when they are wired to a store or a queue
-const READER_ROLES = new Set(['worker', 'function'])
+const READER_ROLES = new Set(['worker', 'function', 'pipeline'])
 // Why the server too: any part that runs code may take messages off a queue; a design whose servers consume their own queue
 // meets the same requirements as one with a separate fleet, and the judge judges requirements only
-const CODE_ROLES = new Set(['worker', 'function', 'server'])
+const CODE_ROLES = new Set(['worker', 'function', 'server', 'pipeline'])
 // Why these two: a part that keeps a record until somebody changes it, so work written there can be picked up again later
 const STORE_ROLES = new Set(['db', 'object_store'])
 // Why only these two: a queue hands a message out again when it is not deleted in time (visibility timeout), and an event stream
@@ -49,7 +49,7 @@ function pollersOf(design) {
   const called = new Set(design.parts.filter((p) => p.serves?.length > 0).map((p) => p.id))
   // a Set grows while it is walked, so this reaches everything forward of the serving parts, each part once
   for (const id of called) for (const next of out.get(id)) called.add(next)
-  pollers = new Set(design.parts.filter((p) => p.role === 'worker' || (p.role === 'server' && !called.has(p.id))).map((p) => p.id))
+  pollers = new Set(design.parts.filter((p) => p.role === 'worker' || p.role === 'pipeline' || (p.role === 'server' && !called.has(p.id))).map((p) => p.id))
   pollersCache.set(design, pollers)
   return pollers
 }

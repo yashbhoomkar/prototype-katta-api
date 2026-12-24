@@ -315,3 +315,57 @@ kinds:
     note: "No cloud sells ZooKeeper or etcd, so each member is priced as one n2-standard-2, the judge's server size. etcd's benchmark used larger 8 vCPU machines; storage and network are not counted."
     lines:
       - { id: member_hours, bill: unit_hour, unit: "member-hour", usd: 0.097118 }
+
+  identity:
+    canvas_kind: identity
+    service: null
+    source: https://cloud.google.com/identity-platform/pricing
+    read_on: "2026-12-24"
+    note: "Priced per monthly active user, which the problem does not give, so it is not priced."
+    lines: []
+
+  secrets:
+    canvas_kind: secrets
+    service: Secret Manager
+    source: https://cloud.google.com/secret-manager/pricing
+    read_on: "2026-12-24"
+    note: "$0.03 per 10,000 access operations and about $0.06 a month for each active secret version."
+    lines:
+      - { id: calls, bill: ops, ops: [read], per_ops: 10000, unit: "10,000 access operations", usd: 0.03 }
+      - { id: stored, bill: not_counted, unit: "active secret version per month", usd: 0.06, why: "the drawing does not say how many secrets are kept" }
+
+  ml_model:
+    canvas_kind: ml-model
+    service: null
+    source: https://cloud.google.com/vertex-ai/generative-ai/pricing
+    read_on: "2026-12-24"
+    note: "Priced per token of the chosen model, so it is not priced."
+    lines: []
+
+  monitoring:
+    canvas_kind: monitoring
+    service: null
+    source: https://cloud.google.com/stackdriver/pricing
+    read_on: "2026-12-24"
+    note: "Priced by the data taken in, which the problem does not give, so it is not priced."
+    lines: []
+
+  data_warehouse:
+    canvas_kind: data-warehouse
+    service: BigQuery (on demand)
+    source: https://cloud.google.com/bigquery/pricing
+    read_on: "2026-12-24"
+    note: "$6.25 per TiB a query reads and about $0.023 per GiB of active storage a month."
+    lines:
+      - { id: scanned, bill: not_counted, unit: "TiB read by queries", usd: 6.25, why: "the problem does not give how much data a query reads" }
+      - { id: stored, bill: not_counted, unit: "GiB stored per month", usd: 0.023, why: "the history a warehouse keeps is not given" }
+
+  data_pipeline:
+    canvas_kind: data-pipeline
+    service: Dataflow (streaming)
+    source: https://cloud.google.com/dataflow/pricing
+    read_on: "2026-12-24"
+    note: "us-central1: $0.069 per vCPU-hour and $0.003557 per GiB-hour of memory; one copy is one vCPU."
+    lines:
+      - { id: vcpu, bill: unit_hour, unit: "vCPU-hour", usd: 0.069 }
+      - { id: memory, bill: not_counted, unit: "GiB-hour of memory", usd: 0.003557, why: "the memory of a copy's worker is not in the drawing" }
