@@ -122,7 +122,8 @@ for (const component of SERVICES) {
 
   for (const [word, action, names] of [['down', { part: NAME, action: 'kill' }, row.down], ['too slow', { part: NAME, action: 'slow', args: { extra_ms: 200000 } }, row.slow]].filter((f) => f[2])) {
     test(`${component}: when it is ${word}, each call raises an error the note names`, async () => {
-      const body = rows.flatMap((line, i) => ['try:', `    ${line}`, `    r${i} = "no error"`, `except (${names.join(', ')}) as e:`, `    r${i} = type(e).__name__`])
+      // Why the raise after a report: the SDK's send_each calls put a failure into each message's response instead of raising
+      const body = rows.flatMap((line, i) => ['try:', `    ${line}`, ...(line.startsWith('report = ') ? ['    if report.failure_count: raise report.responses[0].exception'] : []), `    r${i} = "no error"`, `except (${names.join(', ')}) as e:`, `    r${i} = type(e).__name__`])
       const trace = await inWorld(component, [...body, `return [${rows.map((_, i) => `r${i}`).join(', ')}]`], [action])
       assert.equal(trace.error, null, trace.error?.message)
       assert.equal(trace.response.filter((r) => r === 'no error').length, 0, JSON.stringify(trace.response))

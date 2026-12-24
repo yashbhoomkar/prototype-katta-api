@@ -201,9 +201,9 @@ const CANVAS_SIZES = {
   'wide-column-database': { shards: 7 }, 'event-stream': { shards: 7 }, 'search-engine': { shards: 7, replicas: 2 },
   'realtime-gateway': { nodes: 7 },
   // a graph database's canvas box sends replicas only, and a coordination service has 3 or 5 members
-  'graph-database': { replicas: 2 }, 'time-series-database': { nodes: 7 }, 'vector-database': { nodes: 7 }, 'coordination-service': { nodes: 5 },
+  'graph-database': { replicas: 2 }, 'time-series-database': { nodes: 7 }, 'vector-database': { nodes: 7 }, 'coordination-service': { nodes: 5 }, 'data-pipeline': { copies: 7 },
 }
-const MANAGED = ['api-gateway', 'dns', 'function', 'key-value-store', 'notification', 'object-storage', 'pubsub', 'queue', 'scheduler', 'waf', 'workflow', 'file-storage']
+const MANAGED = ['api-gateway', 'dns', 'function', 'key-value-store', 'notification', 'object-storage', 'pubsub', 'queue', 'scheduler', 'waf', 'workflow', 'file-storage', 'identity', 'secrets', 'ml-model', 'monitoring', 'data-warehouse']
 
 // Why: a reader passed the HLD judge with a wide-column part's size, which the canvas sends as shards, and the LLD judge
 // read `nodes`, found none and judged one node
