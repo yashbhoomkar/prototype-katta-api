@@ -46,8 +46,9 @@ const GENERIC = {
   'wide-column-database': (n) => `CREATE TABLE ${n} (row_key text PRIMARY KEY, cf text);\n`,
   'sql-database': () => 'CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT);\n',
   secrets: () => 'secrets:\n  db_password: sample-password\n',
+  workflow: () => 'StartAt: Start\nStates:\n  Start: {Type: Pass, End: true}\n',
 }
-const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }), secrets: K.secretsPart }
+const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }), secrets: K.secretsPart, workflow: K.workflowPart }
 const fixture = (component) => {
   const block = blockOf(component)
   const notes = graph(component)
@@ -120,7 +121,7 @@ for (const component of SERVICES) {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
     const key = component.startsWith('azure.') ? '{"PartitionKey": "a", "RowKey": "1"}' : '{"id": "a"}'
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")', secrets: 'get_secret_value(SecretId="db_password")' }[blockOf(component)]
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")', secrets: 'get_secret_value(SecretId="db_password")', workflow: 'start_execution()' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })

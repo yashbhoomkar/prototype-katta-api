@@ -17,7 +17,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -25,6 +25,8 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
+        "stateMachineArn": lambda text: text.rsplit(":", 1)[-1],
+        "executionArn": lambda text: (text.split(":") * 2)[-2],
         "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1],
         "SecretId": lambda text: text.split(":secret:", 1)[-1].removesuffix("-AbCdEf"),
         "KeyId": lambda text: _key(text), "SourceKeyId": lambda text: _key(text),
@@ -174,6 +176,7 @@ def _of(kind, attr):
 
 NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
          "scheduler": "schedule", "stream": "stream", "cdn": "distribution", "secrets_manager": "secret"}
+NOUNS["workflow"] = "state machine"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -182,5 +185,11 @@ OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store",
           "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],
           "scheduler": lambda world, name: [n for n, p in world.parts_of_kind("scheduler")
                                             if any(s == name for s, _, _ in p.targets())]}
+# Why: a state machine, a user pool or a model is named after its part
+def _itself(kind):
+    return lambda world, name: [n for n, _ in world.parts_of_kind(kind) if n == name]
+
+
+OWNERS["workflow"] = _itself("workflow")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

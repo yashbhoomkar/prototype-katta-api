@@ -146,6 +146,17 @@ const AWS_ROWS = Object.freeze({
     needs: [['db_password']],
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.step-functions': aws({
+    kind: 'Step Functions state machine',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("stepfunctions")`,
+    rows: (v, name) => [
+      [`${v}.start_execution(stateMachineArn="arn:aws:states:us-east-1:000000000000:stateMachine:${name}", input="{}")`, 'a dict with "executionArn"; describe_execution reads its "status"'],
+      [`${v}.list_executions(stateMachineArn="arn:aws:states:us-east-1:000000000000:stateMachine:${name}")["executions"]`, 'the runs, newest first'],
+    ],
+    declares: (text) => /^StartAt:/m.test(text),
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

@@ -36,6 +36,7 @@ SERVICES = {
     'cloudfront': 'GetInvalidation ListInvalidations',
     'secretsmanager': '',
     'kms': '',
+    'stepfunctions': '',
 }
 
 # WHY by hand: SQS's JSON model names no error codes, yet the service still answers the codes of its query protocol

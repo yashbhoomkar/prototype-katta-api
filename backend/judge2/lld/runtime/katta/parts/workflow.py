@@ -27,6 +27,7 @@ import re
 from .base import CLOCK, PartConfigError, config_line
 from .managed import ManagedPart, refusal
 from .registry import register
+from .workflow_native import WorkflowNative
 
 # Why these: the types of the subset; the others are refused by name
 _TYPES = ("Task", "Wait", "Pass", "Succeed", "Fail")
@@ -94,7 +95,7 @@ def _matches(entry, error):
 
 
 @register("workflow")
-class WorkflowPart(ManagedPart):
+class WorkflowPart(WorkflowNative, ManagedPart):
     def __init__(self, name, spec, env):
         lat = env.latency
         super().__init__(name, env, lat["call_ms"])
@@ -125,7 +126,8 @@ class WorkflowPart(ManagedPart):
         self._stats = {"requests": 0, "started": 0, "succeeded": 0, "failed": 0, "task_attempts": 0, "retries": 0,
                        "transitions": 0}
         self._ops = {"start_execution": self._start, "describe_execution": self._describe,
-                     "get_execution_history": self._history, "stop_execution": self._stop}
+                     "get_execution_history": self._history, "stop_execution": self._stop,
+                     "list_executions": self._list_executions}
 
     def targets(self):
         """[(state, part, method, path)] of every Task, for the wiring checks."""
