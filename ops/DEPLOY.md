@@ -107,3 +107,37 @@ Check the unit with `systemd-analyze security judge-runner@1` (the exposure shou
 `UMask=`, is the group-writable socket the API needs). `backend/test/judgeRunner.test.js` checks that every directive of
 6.1 is still in the file. Python's allowed modules run inside Pyodide, which `npm ci --omit=dev` installs into
 `backend/node_modules/pyodide` (pinned to an exact version; the runner loads it from there and never from the network).
+
+## syscode API
+
+Why this section exists: `.github/workflows/deploy-syscode.yml` puts `claude/local-workspace` on a second API on the same
+server, one where Google sign-in stays required for personal data.
+
+| Thing | Value |
+|---|---|
+| Address | `https://syscode-api.katta.cc` |
+| Service and port | `prototype-syscode-api`, 5400 |
+| Code | `/opt/prototype-syscode` |
+| Content releases | `/var/lib/prototype-syscode/content` |
+| Settings and TLS key | `/etc/prototype-syscode` |
+| Nginx site | `syscode-api` |
+| Database | `techkatta_syscode` |
+
+It runs on push to that branch (backend, content, its certificate, the workflow) and by hand. The mechanics are the renovate
+deploy's (release folders, env file, drop-in, health wait, rollback, certificate, Nginx site). What differs, and why:
+
+- `AUTH_DISABLED` is not set: personal data needs Google sign-in, which is the reason this API exists apart from renovate.
+  `SIGNIN_REQUIRED=0` only leaves articles open.
+- `SESSION_SECRET` is not passed from GitHub: the server makes and keeps its own, so no secret is shared with another API.
+- HLD only: no judge runner is installed. `JUDGE_SOCKET_DIR` is `/var/lib/prototype-syscode/no-runner` (never created), so the
+  API cannot reach the renovate runners in `/run/judge-runner`. `/health` shows no reachable runner, and an LLD Submit ends as
+  Judge Error.
+- A run stops before changing the server if the service is not running and less than 400 MB of memory is available, because
+  production shares this 2 GB server.
+
+The owner sets three things:
+
+1. A proxied (orange cloud) DNS record for `syscode-api.katta.cc` pointing at the server.
+2. A Cloudflare Origin certificate made from the "syscode-api CSR" notice of a run (base64 of the request), committed as
+   `ops/syscode-api-origin.pem`. Until then Nginx uses a self-signed stand-in.
+3. `https://prototype.katta.cc` as an authorised JavaScript origin of the Google client.
