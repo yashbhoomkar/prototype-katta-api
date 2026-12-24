@@ -1,0 +1,30 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-lock-row
+title: Shares and memberships as rows, and a check that walks up from the person
+summary: >-
+  Store who a file is shared with and who is in which group. A check starts at the person and goes up through
+  their groups until it meets a share of the file.
+how:
+  - >-
+    A share is one row in `shares`. Taking it away deletes that row and nothing else.
+  - >-
+    A person goes into a group with one insert into `members`.
+  - >-
+    A group goes into a group inside a transaction that first locks the row in `locks`. It walks up from the
+    outer group to find a loop, walks down from the inner one to measure the chain, and then inserts.
+  - >-
+    A check reads the shares of the file, then the person's groups one level at a time, at most 5 levels.
+why:
+  - >-
+    Nothing is copied or worked out in advance, so a share that is taken away is gone with the next check.
+  - >-
+    A person is in few groups, while a group can hold thousands of people, so the walk goes up.
+  - >-
+    The lock makes two changes of the group tree take turns, so they cannot close a loop together.
+tradeoffs:
+  - >-
+    Each check costs several reads. With more traffic you would keep the groups of a person in a cache for a
+    few seconds.
+  - >-
+    All changes of the group tree wait on one lock. That is fine only because they are rare.

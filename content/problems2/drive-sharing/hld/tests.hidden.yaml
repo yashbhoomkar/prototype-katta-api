@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-drs-03
+  title: A group with a whole company
+  why: One file takes 5 % of the checks at twice the peak.
+  kind: hot_key
+  load: { endpoint: "GET /files/{file_id}/access/{person_id}", share: 0.05, multiplier: 2, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/few-sql-shards, wrong/half-the-servers ]
+
+- id: H-S-drs-04
+  title: The fast copy is lost
+  why: Every open asks first, so the checks must go on.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
