@@ -144,3 +144,6 @@ CLASSES["CryptographyClient"] = ("secrets_manager", 0, "key")
 _add("ml_model", "ml-model", "model",
      classes=[("OpenAI AzureOpenAI", None, "base_url"), ("ChatCompletionsClient EmbeddingsClient "
               "ImageEmbeddingsClient AIProjectClient", 0, "endpoint")])
+
+
+_add("realtime", "realtime-gateway", "realtime gateway", classes=[("WebPubSubServiceClient", 0, "endpoint")])

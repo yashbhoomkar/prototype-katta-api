@@ -102,3 +102,17 @@ def handle():
         return [said, e.status_code]`, [drawn(K.mlPart('brain', 'answers:\n  - {contains: refund, text: Five days.}\nrequests_per_minute: 3\n'), 'azure.foundry')])
   assert.deepStrictEqual(out.response, ['Five days.', 429])
 })
+
+const gateway = () => drawn(K.realtimePart('live'), 'azure.web-pubsub')
+
+test('every listed Web PubSub operation exists', () => {
+  listed(['azure.web-pubsub'], [gateway()])
+})
+
+test('WebPubSubServiceClient sends as realtime() does, at the same cost, and a connection that is gone is a 404', async () => {
+  await same(gateway,
+    `from katta.azure import WebPubSubServiceClient\ndef handle():\n    c = WebPubSubServiceClient("https://live.webpubsub.azure.com", hub="h", credential=None)\n    c.send_to_all("a")\n    c.send_to_group("g", {"n": 1})\n    c.send_to_user("u", "b")\n    return c.connection_exists("x")`,
+    `from katta import realtime\ndef handle():\n    c = realtime("live")\n    c.send_to_all("a")\n    c.send_to_group("g", {"n": 1})\n    c.send_to_user("u", "b")\n    return c.connection_exists("x")`)
+  const out = await run(`from katta.azure import WebPubSubServiceClient, ResourceNotFoundError\ndef handle():\n    c = WebPubSubServiceClient.from_connection_string("Endpoint=https://live.webpubsub.azure.com;AccessKey=k", hub="h")\n    c.add_user_to_group("g", "u")\n    c.close_all_connections()\n    try:\n        c.add_connection_to_group("g", "gone")\n    except ResourceNotFoundError as e:\n        return [c.group_exists("g"), e.status_code]`, [gateway()])
+  assert.deepStrictEqual(out.response, [false, 404])
+})

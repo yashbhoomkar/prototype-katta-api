@@ -35,6 +35,8 @@ class RealtimePart(ManagedPart, ClientFacing):
         self._connections = {}
         self._groups = {}
         self._inbox = {}
+        # Why kept here though only Azure's client adds to it: a connection made later joins its user's groups
+        self._user_groups = {}
         # Why one window: the quota is per second of the simulated clock
         self._window = (-1, 0)
         self._stats = {"requests": 0, "delivered": 0, "dropped": 0, "throttled": 0, "refused_connections": 0}
@@ -47,7 +49,8 @@ class RealtimePart(ManagedPart, ClientFacing):
         ctx.operation = request.op
         self._open(ctx)
         self._stats["requests"] += 1
-        return self._ops[request.op](ctx, *request.args)
+        # Why the fallback: realtime_native.py adds operations that only a cloud's client calls
+        return (self._ops.get(request.op) or getattr(self, "_do_" + request.op))(ctx, *request.args)
 
     # ---- sending ----------------------------------------------------------------------------------------------
     def _deliver(self, ctx, ids, message):
@@ -104,7 +107,7 @@ class RealtimePart(ManagedPart, ClientFacing):
         self.disconnect(id)
         self._connections[id] = user
         self._inbox[id] = []
-        for group in self._auto_join:
+        for group in (*self._auto_join, *self._user_groups.get(user, ())):
             self._groups.setdefault(group, {})[id] = True
         return {"connected": True}
 
@@ -129,6 +132,7 @@ class RealtimePart(ManagedPart, ClientFacing):
         self._connections.clear()
         self._groups.clear()
         self._inbox.clear()
+        self._user_groups.clear()
 
     def snapshot(self):
         return {"connections": dict(self._connections), "groups": {g: sorted(m) for g, m in self._groups.items() if m},

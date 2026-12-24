@@ -148,6 +148,7 @@ const RUNTIME_FILES = [
   'katta/cloud/azure/managed.py',
   'katta/cloud/azure/keyvault.py',
   'katta/cloud/azure/foundry.py',
+  'katta/cloud/azure/webpubsub.py',
   'katta/parts/blob_native.py',
   'katta/parts/kv_native.py',
   // L16: Cosmos DB's operations and query language on the document part
@@ -238,6 +239,7 @@ const RUNTIME_FILES = [
   'katta/clients/identity.py',
   'katta/parts/secrets.py',
   'katta/parts/secrets_native.py',
+  'katta/parts/realtime_native.py',
   'katta/parts/warehouse_native.py',
   'katta/parts/vector_native.py',
   'katta/parts/notification_native.py',

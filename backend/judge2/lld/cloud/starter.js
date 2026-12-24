@@ -510,6 +510,17 @@ const AZURE_ROWS = Object.freeze({
     ],
     down: ['APIConnectionError'], slow: ['APITimeoutError'],
   }),
+  'azure.web-pubsub': azure({
+    kind: 'Web PubSub hub',
+    uses: () => ['WebPubSubServiceClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = WebPubSubServiceClient("https://${id(name)}.webpubsub.azure.com", hub="app", credential=${CREDENTIAL})`,
+    rows: (v) => [
+      [`${v}.send_to_group("room-1", "hello")`, 'every open connection of the group gets it; none is not an error'],
+      [`${v}.send_to_user("asha", {"text": "hello"})`, 'a dict is sent as JSON'],
+      [`seen = ${v}.connection_exists("c1")`, 'whether that client is still connected'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -788,6 +799,7 @@ const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 const NO_CLIENT = Object.freeze({
   // Azure ML's scoring is an HTTPS call with the endpoint's key; azure-ai-ml sets endpoints up and reads requests from files
   'azure.machine-learning': 'No Azure ML client here: a handler posts to the scoring URL, so code uses ml_model("name") of katta.',
+  'azure.signalr-service': 'No SignalR client here: Azure has no Python one for sending (handlers use its REST API), so code uses realtime("name") of katta.',
   'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
   'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
   'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
