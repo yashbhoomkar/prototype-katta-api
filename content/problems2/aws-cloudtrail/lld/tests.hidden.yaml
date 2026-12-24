@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-act-06
+  title: Two changes at the same second
+  why: Both must be found.
+  kind: race
+  catches: [ wrong/time-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /changes, body: { change_key: k-1, who: ana, what: made, item_id: i-1, at: 100 } }, { send: POST /changes, body: { change_key: k-2, who: ben, what: opened, item_id: i-1, at: 100 } } ] }
+    - { advance: 31s }
+    - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { changes: [ { change_id: $a }, { change_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

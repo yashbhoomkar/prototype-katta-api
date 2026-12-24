@@ -1,0 +1,86 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/aws-cloudtrail/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "aws-cloudtrail",
+  "number": 72,
+  "title": "Design AWS CloudTrail",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "messaging"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"Who deleted that server?\" In **AWS CloudTrail** every change in an account is written down and can never be edited."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. It takes in changes, and lists them by the thing they touched or by the person and day."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A change that was answered is never lost and never altered.",
+            "Changes are listed oldest first, by at, also when they arrive in another order.",
+            "A change can be found in both lists at the latest 30 seconds after it was answered.",
+            "A day is a number from 0 and has 86400 seconds, so day 1 starts at second 86400.",
+            "A page has 50 changes.",
+            "A thing or a person without changes has an empty list and next end."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "15,000 requests a second",
+              "note": "A large roll-out. Almost every request writes a change."
+            },
+            {
+              "label": "Write down a change",
+              "value": "97 % of the requests",
+              "note": "`POST /changes`"
+            },
+            {
+              "label": "The changes of one thing",
+              "value": "2 % of the requests",
+              "note": "`GET /items/{item_id}/changes`"
+            },
+            {
+              "label": "The changes of one person on one day",
+              "value": "1 % of the requests",
+              "note": "`GET /people/{who}/changes`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

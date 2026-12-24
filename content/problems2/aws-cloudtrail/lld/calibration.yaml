@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: service
+      kind: client
+      caller: service
+    - id: auditor
+      kind: client
+      caller: auditor
+    - id: lb
+      kind: load-balancer
+    - id: change_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - service
+      - lb
+    - - auditor
+      - lb
+    - - lb
+      - change_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: change_server
+        target_groups:
+          change_server: {}
+  optional:
+    - file: change_db.sql
+      part:
+        id: change_db
+        kind: sql-database
+      from:
+        - change_server
+        - change_worker
+    - file: change_table.yaml
+      part:
+        id: change_table
+        kind: key-value-store
+      from:
+        - change_server
+        - change_worker
+    - file: change_docs.yaml
+      part:
+        id: change_docs
+        kind: document-database
+      from:
+        - change_server
+        - change_worker
+    - file: change_rows.cql
+      part:
+        id: change_rows
+        kind: wide-column-database
+      from:
+        - change_server
+        - change_worker
+    - file: change_cache.yaml
+      part:
+        id: change_cache
+        kind: cache
+      from:
+        - change_server
+        - change_worker
+    - file: change_jobs.yaml
+      part:
+        id: change_jobs
+        kind: queue
+      from:
+        - change_server
+        - change_worker
+    - file: change_worker.py
+      part:
+        id: change_worker
+        kind: worker
+        settings:
+          source: change_jobs
+      from:
+        - change_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/by-arrival: { verdict: "Wrong Answer", fails: [L-S-act-04, L-G04, L-G06, L-G12] }
+  wrong/change-twice: { verdict: "Wrong Answer", fails: [L-S-act-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-act-01, L-S-act-04, L-S-act-07, L-G04, L-G06, L-G12] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-act-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/page-twice: { verdict: "Wrong Answer", fails: [L-S-act-07, L-G04, L-G06, L-G12] }
+  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-act-06, L-G11] }
+  wrong/wrong-day: { verdict: "Wrong Answer", fails: [L-S-act-02, L-G04, L-G06, L-G08, L-G12] }

@@ -1,0 +1,6 @@
+# area_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  areas:
+    indexes:
+      # Why an index on the list: it has one entry for each square, so a square finds its restaurants.
+      - keys: {squares: 1, _id: 1}

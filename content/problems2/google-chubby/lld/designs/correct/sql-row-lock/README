@@ -1,0 +1,1 @@
+Correct: one row for each name; every request locks the row, looks at it and changes it in one transaction.

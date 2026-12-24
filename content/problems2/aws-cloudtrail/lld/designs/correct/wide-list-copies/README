@@ -1,0 +1,1 @@
+Correct: the request saves the change under its key and then writes a row into a table for each list.

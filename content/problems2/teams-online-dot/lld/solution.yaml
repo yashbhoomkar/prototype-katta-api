@@ -1,0 +1,25 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: wide-cache-write-through
+title: The time of the last report, in a wide-column table with a cache in front
+summary: >-
+  Save only when each person last reported. Nobody has to notice that an app crashed: its time simply gets old.
+how:
+  - >-
+    A report writes the time to the person's row and then to the cache, without reading first.
+  - >-
+    A question asks the cache for all ids at once. Only the people missing there are read from the table.
+  - >-
+    `dot_server.py` says online when the time is less than 60 seconds old, at the moment of the question.
+why:
+  - >-
+    Reports are most of the traffic and each is a small write to its own row, so they spread over the partitions.
+  - >-
+    People who are asked about are in the cache, so a list of up to 100 people is one round trip.
+  - >-
+    No timer and no cleaning job is needed to turn a dot grey.
+tradeoffs:
+  - >-
+    Every report is written twice, to the table and to the cache.
+  - >-
+    The age of a report is measured with the servers' clocks, so these must be kept close together.

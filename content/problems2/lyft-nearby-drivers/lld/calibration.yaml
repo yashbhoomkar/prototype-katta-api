@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: driver
+      kind: client
+      caller: driver
+    - id: rider
+      kind: client
+      caller: rider
+    - id: lb
+      kind: load-balancer
+    - id: square_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - driver
+      - lb
+    - - rider
+      - lb
+    - - lb
+      - square_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: square_server
+        target_groups:
+          square_server: {}
+  optional:
+    - file: square_db.sql
+      part:
+        id: square_db
+        kind: sql-database
+      from:
+        - square_server
+        - square_worker
+    - file: square_table.yaml
+      part:
+        id: square_table
+        kind: key-value-store
+      from:
+        - square_server
+        - square_worker
+    - file: square_docs.yaml
+      part:
+        id: square_docs
+        kind: document-database
+      from:
+        - square_server
+        - square_worker
+    - file: square_rows.cql
+      part:
+        id: square_rows
+        kind: wide-column-database
+      from:
+        - square_server
+        - square_worker
+    - file: square_cache.yaml
+      part:
+        id: square_cache
+        kind: cache
+      from:
+        - square_server
+        - square_worker
+    - file: square_jobs.yaml
+      part:
+        id: square_jobs
+        kind: queue
+      from:
+        - square_server
+        - square_worker
+    - file: square_worker.py
+      part:
+        id: square_worker
+        kind: worker
+        settings:
+          source: square_jobs
+      from:
+        - square_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/busy-shown: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-G04, L-G06, L-G11] }
+  wrong/free-ignored: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-S-lnd-06, L-G04, L-G06] }
+  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lnd-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/old-square-stays: { verdict: "Wrong Answer", fails: [L-S-lnd-02, L-S-lnd-05, L-G04, L-G06, L-G08] }
+  wrong/only-own-square: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06] }
+  wrong/read-then-move: { verdict: "Wrong Answer", fails: [L-S-lnd-05] }
+  wrong/too-far: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06] }

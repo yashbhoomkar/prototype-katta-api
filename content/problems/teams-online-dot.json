@@ -1,0 +1,79 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/teams-online-dot/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "teams-online-dot",
+  "number": 76,
+  "title": "Design the Microsoft Teams online dot",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A green dot in **Microsoft Teams** shows who is there. An app that crashes never says goodbye."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the dot. Each app reports that it is there, and asks which people of a list are online."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The app reports every 20 seconds.",
+            "Without a report for 60 seconds the dot is grey. last_seen is never in the future and never goes back.",
+            "A person is online if the last report arrived less than 60 seconds ago.",
+            "Several apps of one person count for the same dot."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "100,000 requests a second",
+              "note": "The start of a working day. Most requests are reports."
+            },
+            {
+              "label": "Report that the person is here",
+              "value": "60 % of the requests",
+              "note": "`PUT /people/{person_id}/here`"
+            },
+            {
+              "label": "Who is online",
+              "value": "40 % of the requests",
+              "note": "`POST /people/online`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

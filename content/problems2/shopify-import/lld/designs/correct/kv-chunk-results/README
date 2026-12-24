@@ -1,0 +1,1 @@
+Correct: one message for each chunk, each writes its own result; the progress is the sum of the results.

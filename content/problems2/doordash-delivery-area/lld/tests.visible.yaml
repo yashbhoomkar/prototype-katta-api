@@ -1,0 +1,55 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-dda-01
+  title: A restaurant delivers to its squares
+  why: Shown within 60 seconds.
+  kind: example
+  catches: [ wrong/only-first-square ]
+  steps:
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 1_1, 1_2 ] }, expect: { status: 200, body: { square_count: 2 } } }
+    - { advance: 61s }
+    - { send: GET /squares/1_1/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-1 ] } } }
+    - { send: GET /squares/1_2/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-1 ] } } }
+    - { send: GET /squares/1_3/restaurants, expect: { status: 200, body: { restaurant_ids: [] } } }
+
+- id: L-S-dda-02
+  title: A new area replaces the old one
+  why: Squares that are not in the new area stop.
+  kind: example
+  catches: [ wrong/adds-to-old, wrong/only-first-square ]
+  steps:
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 1_1, 1_2 ] }, expect: { status: 200 } }
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 1_2, 1_3 ] }, expect: { status: 200, body: { square_count: 2 } } }
+    - { advance: 61s }
+    - { send: GET /squares/1_1/restaurants, expect: { status: 200, body: { restaurant_ids: [] } } }
+    - { send: GET /squares/1_2/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-1 ] } } }
+    - { send: GET /squares/1_3/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-1 ] } } }
+
+- id: L-S-dda-03
+  title: A square that is there twice counts once
+  why: square_count is the number of different squares.
+  kind: example
+  catches: [ wrong/counts-doubles ]
+  steps:
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 1_1, 1_1 ] }, expect: { status: 200, body: { square_count: 1 } } }
+    - { advance: 61s }
+    - { send: GET /squares/1_1/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-1 ] } } }
+
+- id: L-S-dda-04
+  title: A square that is not a square is refused
+  why: The endpoint lists 400 invalid_square.
+  kind: example
+  catches: [ wrong/no-square-check ]
+  steps:
+    - { send: GET /squares/here/restaurants, expect: { status: 400, body: { error: invalid_square } } }
+
+- id: L-S-dda-06
+  title: Two restaurants share a square
+  why: Both are in the answer, and one leaves without the other.
+  kind: example
+  catches: [ wrong/adds-to-old, wrong/one-per-square ]
+  steps:
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 5_5 ] }, expect: { status: 200 } }
+    - { send: PUT /restaurants/r-2/area, body: { square_ids: [ 5_5 ] }, expect: { status: 200 } }
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 6_6 ] }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /squares/5_5/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-2 ] } } }

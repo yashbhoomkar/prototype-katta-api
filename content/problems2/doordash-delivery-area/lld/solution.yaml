@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: docs-area-array
+title: One document for each restaurant, indexed by every square in it
+summary: >-
+  Keep the whole area of a restaurant as one list in one document. An index on the list answers which restaurants have
+  a square.
+how:
+  - >-
+    A change replaces the list in one write. The squares are checked and doubles removed before it.
+  - >-
+    The index on `squares` has an entry for every square of every restaurant, and the database keeps it up to date.
+  - >-
+    `area_server.py` answers a square with one search of that index, sorted by restaurant.
+why:
+  - >-
+    One document changes in one step, so two changes at once leave one whole area and a failed change leaves the old
+    one.
+  - >-
+    Almost all requests are questions about a square, and each reads only the matching restaurants.
+tradeoffs:
+  - >-
+    A change of a large area rewrites many index entries. Changes are rare here.
+  - >-
+    The documents are spread by restaurant, so a question about a square asks every shard. A cache for some seconds
+    would take that load away, since a change may show up to 60 seconds late.

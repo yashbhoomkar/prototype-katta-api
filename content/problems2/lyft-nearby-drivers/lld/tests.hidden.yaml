@@ -1,0 +1,15 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-lnd-05
+  title: One driver, two moves at the same moment
+  why: "The driver may be in either square, but not in both: a third move must leave both empty."
+  kind: race
+  catches: [ wrong/old-square-stays, wrong/read-then-move ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: 1_1, free: true }, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /drivers/d-1/square, body: { square_id: 5_5, free: true } }, { send: PUT /drivers/d-1/square, body: { square_id: 9_9, free: true } } ] }
+    - { send: PUT /drivers/d-1/square, body: { square_id: 20_20, free: true }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /squares/5_5/drivers, expect: { status: 200, body: { driver_ids: $a } } }
+    - { send: GET /squares/9_9/drivers, expect: { status: 200, body: { driver_ids: $b } } }
+    - { send: GET /squares/1_1/drivers, expect: { status: 200, body: { driver_ids: $c } } }
+  check: { name: equals, params: { values: [ $a, $b, $c, [] ] } }

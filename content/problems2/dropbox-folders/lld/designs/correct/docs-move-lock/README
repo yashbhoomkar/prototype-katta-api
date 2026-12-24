@@ -1,0 +1,1 @@
+Correct: one document for each entry; folder moves take turns through a lock document, and a delete only marks the top entry.

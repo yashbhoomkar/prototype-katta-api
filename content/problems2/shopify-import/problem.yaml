@@ -1,0 +1,275 @@
+# Problem 78, shopify-import, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 78 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: shopify-import
+title: Design Shopify product import
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A shop moves to **Shopify** with a list of 50,000 products. The import takes minutes, and the owner wants to see
+  how far it is.
+
+  Design the service behind the import. It takes the list, imports it in the background, shows the progress and the
+  bad rows, and shows the products.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: owner
+    name: Shop owner's browser
+    description: Uploads the list and watches the import.
+  - id: buyer
+    name: Buyer's browser
+    description: Looks at a product.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Start an import
+    method: POST
+    path: /imports
+    called_by:
+      - owner
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          import_key:
+            type: string
+            description: Made by the browser, the same when it sends the list again
+          rows:
+            type: list
+            description: The products to import
+            items:
+              type: object
+              fields:
+                product_id:
+                  type: string
+                  description: The product
+                name:
+                  type: string
+                  description: Its name
+                cents:
+                  type: integer
+                  description: Its price in cents
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          import_id:
+            type: string
+            description: The import
+    errors:
+      - status: 400
+        code: empty_list
+        when: rows has no entry
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            import_key: k-1
+            rows:
+              - product_id: p-1
+                name: cup
+                cents: 500
+        response:
+          status: 202
+          body:
+            import_id: i1
+    safe_to_retry: true
+    rules:
+      - An import_key that was used before answers the same import_id and imports nothing again.
+    work_per_request:
+      - Save the list so that it survives the loss of any one machine or zone.
+      - Answer at once and import the rows afterwards.
+  - title: How far is the import
+    method: GET
+    path: /imports/{import_id}
+    called_by:
+      - owner
+    traffic_share: 0.55
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        import_id:
+          type: string
+          description: The import
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            enum:
+              - running
+              - finished
+            description: running or finished
+          done:
+            type: integer
+            description: Rows imported so far
+          failed:
+            type: integer
+            description: Bad rows so far
+          total:
+            type: integer
+            description: All rows of the list
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no import with this import_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            import_id: i1
+        response:
+          status: 200
+          body:
+            status: finished
+            done: 2
+            failed: 0
+            total: 2
+    safe_to_retry: true
+    work_per_request:
+      - Read the state of one import.
+  - title: The bad rows
+    method: GET
+    path: /imports/{import_id}/errors
+    called_by:
+      - owner
+    traffic_share: 0.05
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        import_id:
+          type: string
+          description: The import
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          errors:
+            type: list
+            description: The bad rows found so far, sorted by row
+            items:
+              type: object
+              fields:
+                row:
+                  type: integer
+                  description: The number of the row, from 1
+                reason:
+                  type: string
+                  description: Why it was not imported
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no import with this import_id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            import_id: i1
+        response:
+          status: 200
+          body:
+            errors:
+              - row: 2
+                reason: invalid_cents
+    safe_to_retry: true
+    work_per_request:
+      - Read the bad rows of one import.
+  - title: Look at a product
+    method: GET
+    path: /products/{product_id}
+    called_by:
+      - buyer
+    traffic_share: 0.35
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        product_id:
+          type: string
+          description: The product
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            description: Its name
+          cents:
+            type: integer
+            description: Its price in cents
+    errors:
+      - status: 404
+        code: not_found
+        when: no import has saved this product
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            product_id: p-1
+        response:
+          status: 200
+          body:
+            name: cup
+            cents: 500
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of the product.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 300
+  note: Many shops move on a Monday morning.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: import
+      record_bytes: 20000
+      initial_records: 100000
+      growth_per_day: 2000
+      note: One list with its state; the largest has 50,000 rows.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: Imports that are running and popular products are asked for more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+  queue_drain_within_s: 300
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 40
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Rows are numbered from 1. A row whose cents is below 0 is bad, with the reason invalid_cents. A bad row is not imported and does not stop the others.
+  - The status is running until every row is imported or counted as failed, then finished, with done + failed = total.
+  - An import of up to 1,000 rows is finished within 60 seconds after it was accepted. Larger ones take minutes.
+  - A product shows as soon as its row is imported, which can be before the import is finished.
+  - A later import changes a product that is there. In one list the later row of a product counts. Of two imports that run at the same time either may count.
+  - After a crash an import goes on. No product is there twice and no row is counted twice.

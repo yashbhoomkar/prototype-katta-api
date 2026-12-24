@@ -1,0 +1,30 @@
+# import_worker.py -- the worker that imports the chunks of one list. Copies are set on the canvas.
+# Sample (correct): a chunk is counted only if it is still the next one, so a repeated message counts nothing twice.
+import json
+
+from katta import docs
+
+imports = docs("imports")
+chunks = docs("chunks")
+products = docs("products")
+
+
+def on_message(msg):
+    """Why no catch: a failed write leaves the message in the queue, and the work goes on at the next chunk."""
+    import_id = json.loads(msg["Body"])["import_id"]
+    while True:
+        doc = imports.find_one({"_id": import_id})
+        n = doc["next"]
+        if n >= doc["chunks"]:
+            return
+        rows = chunks.find_one({"_id": f"{doc['upload']}.{n}"})["rows"]
+        # Why one write for each product: each has its own values; the later row of a product wins.
+        good = {r["product_id"]: {"name": r["name"], "cents": r["cents"]} for r in rows if r["cents"] >= 0}
+        for product_id, value in good.items():
+            products.update_one({"_id": product_id}, {"$set": value}, upsert=True)
+        # Why: every chunk before this one is full, except that the last one is found from the end.
+        first = doc["total"] - len(rows) if n + 1 == doc["chunks"] else n * len(rows)
+        bad = [first + i for i, r in enumerate(rows, 1) if r["cents"] < 0]
+        # Why next in the filter: only one delivery counts this chunk.
+        imports.update_one({"_id": import_id, "next": n},
+                           {"$inc": {"next": 1, "done": len(rows) - len(bad), "failed": len(bad)}, "$push": {"errors": bad}})

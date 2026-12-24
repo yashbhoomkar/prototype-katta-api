@@ -1,0 +1,268 @@
+# Problem 72, aws-cloudtrail, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 72 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: aws-cloudtrail
+title: Design AWS CloudTrail
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "Who deleted that server?" In **AWS CloudTrail** every change in an account is written down and can never be
+  edited.
+
+  Design the service behind it. It takes in changes, and lists them by the thing they touched or by the person and day.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: service
+    name: Cloud service
+    description: Writes down each change it makes.
+  - id: auditor
+    name: Auditor's browser
+    description: Looks up who did what.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Write down a change
+    method: POST
+    path: /changes
+    called_by:
+      - service
+    traffic_share: 0.97
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          change_key:
+            type: string
+            description: Made by the caller, the same when it sends the change again
+          who:
+            type: string
+            description: Who did it
+          what:
+            type: string
+            description: What was done
+          item_id:
+            type: string
+            description: The thing it was done to
+          at:
+            type: integer
+            min: 0
+            max: 9999999999
+            description: When it happened, in seconds counted from 0
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          change_id:
+            type: string
+            description: The id of the written change
+    errors:
+      - status: 400
+        code: invalid_time
+        when: at is not a whole number from 0 to 9999999999
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            change_key: k-1
+            who: ana
+            what: deleted
+            item_id: i-1
+            at: 100
+        response:
+          status: 201
+          body:
+            change_id: c1
+    safe_to_retry: true
+    rules:
+      - A change_key that was written before answers the change_id of the first time and changes nothing, also when the rest differs.
+    work_per_request:
+      - Check at.
+      - Save the change so that it survives the loss of any one machine or zone.
+      - Make it findable by its item and by its person and day.
+  - title: The changes of one thing
+    method: GET
+    path: /items/{item_id}/changes
+    called_by:
+      - auditor
+    traffic_share: 0.02
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        item_id:
+          type: string
+          description: The thing
+      query:
+        after:
+          type: string
+          description: start for the first page, afterwards the next of the page before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          changes:
+            type: list
+            description: Oldest first, at most 50
+            items:
+              type: object
+              fields:
+                change_id:
+                  type: string
+                  description: The id
+                who:
+                  type: string
+                  description: Who
+                what:
+                  type: string
+                  description: What
+            max_items: 50
+          next:
+            type: string
+            description: The after of the next page, or end when no change follows
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            item_id: i-1
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            changes:
+              - change_id: c1
+                who: ana
+                what: deleted
+            next: end
+    safe_to_retry: true
+    rules:
+      - next is end on the last page
+      - also when that page is full.
+    work_per_request:
+      - Read one page of the changes of the thing.
+  - title: The changes of one person on one day
+    method: GET
+    path: /people/{who}/changes
+    called_by:
+      - auditor
+    traffic_share: 0.01
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        who:
+          type: string
+          description: The person
+      query:
+        day:
+          type: string
+          description: The day, 0 is the first 86400 seconds
+        after:
+          type: string
+          description: start or left out for the first page, afterwards the next of the page before
+          optional: true
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          changes:
+            type: list
+            description: Oldest first, at most 50
+            items:
+              type: object
+              fields:
+                change_id:
+                  type: string
+                  description: The id
+                who:
+                  type: string
+                  description: Who
+                what:
+                  type: string
+                  description: What
+            max_items: 50
+          next:
+            type: string
+            description: The after of the next page, or end when no change follows
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a whole number from 0 to 999999
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            who: ana
+          query:
+            day: "0"
+            after: start
+        response:
+          status: 200
+          body:
+            changes:
+              - change_id: c1
+                who: ana
+                what: deleted
+            next: end
+    safe_to_retry: true
+    rules:
+      - next is end on the last page
+      - also when that page is full.
+    work_per_request:
+      - Check the day.
+      - Read one page of the person's changes of that day.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 15000
+  note: A large roll-out. Almost every request writes a change.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 2555
+  entities:
+    - name: change
+      record_bytes: 300
+      initial_records: 100000000000
+      growth_per_day: 500000000
+      note: One change, kept 7 years.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: A few things and a few automated accounts change far more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+  queue_drain_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 18
+  shards: 800
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A change that was answered is never lost and never altered.
+  - Changes are listed oldest first, by at, also when they arrive in another order.
+  - A change can be found in both lists at the latest 30 seconds after it was answered.
+  - A day is a number from 0 and has 86400 seconds, so day 1 starts at second 86400.
+  - A page has 50 changes.
+  - A thing or a person without changes has an empty list and next end.

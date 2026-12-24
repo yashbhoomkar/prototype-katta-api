@@ -1,0 +1,25 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-newest-row
+title: One row for each driver, replaced only by a newer place
+summary: >-
+  Keep only the newest place of each driver. One statement writes it and decides in the same step whether it is newer.
+how:
+  - >-
+    A message is an insert that turns into an update if the driver already has a row. The update happens only for a
+    higher `sent_at`, or when the saved place is over 2 minutes old.
+  - >-
+    The row also holds when the place came in, by the server's clock.
+  - >-
+    `place_server.py` answers not found when there is no row or the row is too old.
+why:
+  - >-
+    No message needs a read first, so two messages of one driver at the same moment cannot undo each other.
+  - >-
+    The table does not grow with the traffic: there is one row for each driver.
+tradeoffs:
+  - >-
+    Every message is a durable write, although a lost place would be fine. A memory store would be cheaper and could
+    lose more.
+  - >-
+    Writes are far more than one database machine takes, so the rows have to be spread over shards by driver.

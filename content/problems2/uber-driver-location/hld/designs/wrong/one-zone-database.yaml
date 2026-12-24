@@ -1,0 +1,73 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "The database is one small group in one zone, without a copy in a second. Otherwise as correct/kv-cache-three-zones: Key-value table with 53 partitions in one zone, a cache of 4 nodes, 698 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-udl-02]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: driver
+    kind: client
+    name: Driver's phone
+    caller: driver
+  - id: passenger
+    kind: client
+    name: Passenger's app
+    caller: passenger
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 39
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 698
+    serves:
+      - PUT /drivers/{driver_id}/location
+      - GET /drivers/{driver_id}/location
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 698
+    serves:
+      - PUT /drivers/{driver_id}/location
+      - GET /drivers/{driver_id}/location
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 698
+    serves:
+      - PUT /drivers/{driver_id}/location
+      - GET /drivers/{driver_id}/location
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 4
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: zone-a
+    sizes:
+      shards: 53
+arrows:
+  - { from: driver, to: lb }
+  - { from: passenger, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

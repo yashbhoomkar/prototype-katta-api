@@ -1,0 +1,14 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-dda-05
+  title: Two changes at the same moment
+  why: "The area is one of the two, never a mix: a last change must leave no square of either behind."
+  kind: race
+  catches: [ wrong/adds-to-old, wrong/read-then-replace ]
+  steps:
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 1_1 ] }, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /restaurants/r-1/area, body: { square_ids: [ 2_2 ] } }, { send: PUT /restaurants/r-1/area, body: { square_ids: [ 3_3 ] } } ] }
+    - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 4_4 ] }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /squares/2_2/restaurants, expect: { status: 200, body: { restaurant_ids: $a } } }
+    - { send: GET /squares/3_3/restaurants, expect: { status: 200, body: { restaurant_ids: $b } } }
+  check: { name: equals, params: { values: [ $a, $b, [] ] } }

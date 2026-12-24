@@ -1,0 +1,1 @@
+Correct: moves and deletes take no lock while they check; they count one version up and succeed only if nobody else did.

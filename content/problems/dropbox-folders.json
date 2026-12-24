@@ -1,0 +1,93 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/dropbox-folders/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "dropbox-folders",
+  "number": 77,
+  "title": "Design Dropbox folders",
+  "difficulty": "hard",
+  "topics": [
+    "databases",
+    "consistency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A team keeps contracts and photos in **Dropbox** folders. Folders are moved and renamed, with everything in them."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the folders. It makes files and folders, moves and renames them, deletes them and lists a folder."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "No name twice in a folder.",
+            "A folder never moves into itself or below itself.",
+            "Moving a folder of a million files takes no longer than moving an empty one.",
+            "Entries are listed by name.",
+            "The folder \"root\" always exists, and a path starts with /.",
+            "Names are compared as they are written, and entries are listed by the order of their characters' Unicode numbers.",
+            "The folder \"root\" is not an entry. It cannot be moved or deleted, which answers not_found.",
+            "The path of work/plan is /work/plan: it starts with / and does not name root."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "6,000 requests a second",
+              "note": "Working hours. Most requests list a folder."
+            },
+            {
+              "label": "Make a file or a folder",
+              "value": "10 % of the requests",
+              "note": "`POST /folders/{folder_id}/entries`"
+            },
+            {
+              "label": "Move or rename",
+              "value": "5 % of the requests",
+              "note": "`PATCH /entries/{entry_id}`"
+            },
+            {
+              "label": "Delete a file or a folder",
+              "value": "2 % of the requests",
+              "note": "`DELETE /entries/{entry_id}`"
+            },
+            {
+              "label": "List a folder",
+              "value": "83 % of the requests",
+              "note": "`GET /folders/{folder_id}/entries`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

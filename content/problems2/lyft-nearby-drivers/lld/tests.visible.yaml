@@ -1,0 +1,54 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-lnd-01
+  title: The square and the 8 around it
+  why: Square ids are "x_y"; 5_5 touches 6_6 and not 7_5.
+  kind: example
+  catches: [ wrong/only-own-square, wrong/too-far ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: 6_6, free: true }, expect: { status: 200, body: { square_id: 6_6 } } }
+    - { send: PUT /drivers/d-2/square, body: { square_id: 7_5, free: true }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /squares/5_5/drivers, expect: { status: 200, body: { driver_ids: [ d-1 ] } } }
+
+- id: L-S-lnd-02
+  title: A driver who moved is in one place
+  why: "The rules: a driver is in one square only."
+  kind: example
+  catches: [ wrong/old-square-stays ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: 1_1, free: true }, expect: { status: 200 } }
+    - { send: PUT /drivers/d-1/square, body: { square_id: 9_9, free: true }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /squares/1_1/drivers, expect: { status: 200, body: { driver_ids: [] } } }
+    - { send: GET /squares/9_9/drivers, expect: { status: 200, body: { driver_ids: [ d-1 ] } } }
+
+- id: L-S-lnd-03
+  title: A driver with a rider is not shown
+  why: Only free drivers can come.
+  kind: example
+  catches: [ wrong/busy-shown, wrong/free-ignored ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: 1_1, free: true }, expect: { status: 200 } }
+    - { send: PUT /drivers/d-1/square, body: { square_id: 1_1, free: false }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /squares/1_1/drivers, expect: { status: 200, body: { driver_ids: [] } } }
+
+- id: L-S-lnd-04
+  title: A square that is not a square is refused
+  why: Both endpoints list 400 invalid_square.
+  kind: example
+  catches: [ wrong/no-square-check ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: here, free: true }, expect: { status: 400, body: { error: invalid_square } } }
+    - { send: GET /squares/here/drivers, expect: { status: 400, body: { error: invalid_square } } }
+
+- id: L-S-lnd-06
+  title: A driver becomes free again
+  why: The ride is over and the driver has not moved.
+  kind: example
+  catches: [ wrong/free-ignored ]
+  steps:
+    - { send: PUT /drivers/d-1/square, body: { square_id: 5_5, free: false }, expect: { status: 200 } }
+    - { send: PUT /drivers/d-1/square, body: { square_id: 5_5, free: true }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /squares/5_5/drivers, expect: { status: 200, body: { driver_ids: [ d-1 ] } } }

@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-driver-row
+title: One row for each driver, with an index by square
+summary: >-
+  Keep one row for each driver with the square and whether the driver is free. Nearby drivers are a lookup of 9 squares
+  in an index.
+how:
+  - >-
+    A report writes the driver's row. Moving to another square changes that one row, so the driver leaves the old
+    square in the same step.
+  - >-
+    The squares near the rider are worked out from the two numbers in `square_id`.
+  - >-
+    `square_server.py` asks for the free drivers of those squares in one query, sorted and cut at 100.
+why:
+  - >-
+    A square is an exact value, so finding by place is an ordinary index lookup.
+  - >-
+    A driver can never be in two squares, also when two reports arrive at the same moment.
+tradeoffs:
+  - >-
+    Every report is a durable write, and every question searches the database. Keeping answers in a cache for a few
+    seconds would take load off it, because a move may show up to 5 seconds late.
+  - >-
+    With the rows spread over shards by driver, a question has to ask every shard.

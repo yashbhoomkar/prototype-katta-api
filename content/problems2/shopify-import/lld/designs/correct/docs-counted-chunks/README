@@ -1,0 +1,1 @@
+Correct: the list is stored in chunks; a chunk is counted by one conditional update of the import's document.
