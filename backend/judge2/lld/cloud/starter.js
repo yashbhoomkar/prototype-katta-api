@@ -191,6 +191,29 @@ const AWS_ROWS = Object.freeze({
     declares: () => true,
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.cloudwatch': aws({
+    kind: 'CloudWatch',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("cloudwatch")`,
+    rows: (v) => [
+      [`${v}.put_metric_data(Namespace="app", MetricData=[{"MetricName": "errors", "Value": 1}])`, 'counts one; log lines go through boto3.client("logs")'],
+      [`${v}.describe_alarms()["MetricAlarms"]`, 'the alarms of the .yaml with "StateValue"'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.x-ray': aws({
+    kind: 'X-Ray',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("xray")`,
+    rows: (v) => [
+      [`${v}.put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "app", "trace_id": "1-a", "start_time": 1}'])`, 'segments are taken and counted; none can be read back'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

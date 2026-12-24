@@ -18,7 +18,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model", "Namespace": "monitoring", "logGroupName": "monitoring"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -30,6 +30,7 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "executionArn": lambda text: (text.split(":") * 2)[-2],
         "UserPoolId": lambda text: _REGION.sub("", text),
         "ClientId": lambda text: text,
+        "logGroupName": lambda text: text.rsplit("/", 1)[-1],
         "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1],
         "SecretId": lambda text: text.split(":secret:", 1)[-1].removesuffix("-AbCdEf"),
         "KeyId": lambda text: _key(text), "SourceKeyId": lambda text: _key(text),
@@ -46,7 +47,7 @@ _REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
 # Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "get_metric_data": "monitoring", "list_metrics": "monitoring", "describe_alarms": "monitoring", "describe_log_groups": "monitoring", "put_trace_segments": "monitoring", "put_telemetry_records": "monitoring", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
           "list_secrets": "secrets_manager", "batch_get_secret_value": "secrets_manager"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
@@ -185,6 +186,7 @@ NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "f
 NOUNS["workflow"] = "state machine"
 NOUNS["identity"] = "user pool"
 NOUNS["ml_model"] = "model"
+NOUNS["monitoring"] = "namespace or log group"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -212,5 +214,6 @@ def _named_or_only(kind):
 
 OWNERS["identity"] = _named_or_only("identity")
 OWNERS["ml_model"] = _named_or_only("ml-model")
+OWNERS["monitoring"] = _named_or_only("monitoring")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

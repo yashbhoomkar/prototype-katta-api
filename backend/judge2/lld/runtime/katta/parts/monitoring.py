@@ -13,14 +13,15 @@ no value. Not modelled: tags as separate series (they are accepted), evaluation 
 import collections
 
 from .base import PartConfigError, config_line
-from .managed import ManagedPart, settings
+from .managed import ManagedPart, refusal, settings
+from .monitoring_native import MonitoringNative
 from .registry import register
 
 _STATS = {"sum": sum, "average": lambda v: sum(v) / len(v), "max": max, "min": min, "count": len}
 
 
 @register("monitoring")
-class MonitoringPart(ManagedPart):
+class MonitoringPart(MonitoringNative, ManagedPart):
     def __init__(self, name, spec, env):
         self._lat = env.latency
         super().__init__(name, env, self._lat["call_ms"])
@@ -48,6 +49,11 @@ class MonitoringPart(ManagedPart):
         self._totals = {}          # metric -> [how many values, their sum, the last one]
         self._logs = collections.deque(maxlen=self._lat["log_lines_kept"])
         self._stats = {"metrics": 0, "log_lines": 0}
+        # what only boto3 reads back (monitoring_native.py)
+        kept = self._lat["log_lines_kept"]
+        self._history = collections.defaultdict(lambda: collections.deque(maxlen=kept))
+        self._lines = collections.deque(maxlen=kept)
+        self._streams, self._segments = set(), 0
 
     def handle(self, request, ctx):
         ctx.operation = request.op
@@ -58,6 +64,7 @@ class MonitoringPart(ManagedPart):
         total = self._totals.setdefault(metric, [0, 0, 0])
         total[0], total[1], total[2] = total[0] + 1, total[1] + value, value
         self._stats["metrics"] += 1
+        self._history[metric].append((self._clock.now_ms, value))
         points = self._points.get(metric)
         if points is not None:
             now = self._clock.now_ms
@@ -67,6 +74,7 @@ class MonitoringPart(ManagedPart):
 
     def _do_log(self, level, message):
         self._logs.append(f"{level} {message}")
+        self._lines.append(("default", self._clock.epoch_ms, f"{level} {message}", self._clock.epoch_ms))
         self._stats["log_lines"] += 1
 
     def _state(self, name):
@@ -78,6 +86,9 @@ class MonitoringPart(ManagedPart):
         got = _STATS[stat](values)
         return "ALARM" if (got > limit if above else got < limit) else "OK"
 
+    def _refuse(self, code, message, op):
+        raise refusal(code, message, op)
+
     def _do_alarm_state(self, name):
         if name not in self._alarms:
             raise ValueError(f"there is no alarm called {name!r} in {self.name}.yaml")
@@ -86,6 +97,9 @@ class MonitoringPart(ManagedPart):
     def flush(self):
         self._totals.clear()
         self._logs.clear()
+        self._history.clear()
+        self._lines.clear()
+        self._streams.clear()
         for points in self._points.values():
             points.clear()
 

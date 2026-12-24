@@ -194,3 +194,45 @@ test('the last message chooses the answer; invoke_model speaks each family\'s bo
     return [later["stopReason"], later["usage"]["outputTokens"], claude["content"][0]["text"], titan["results"][0]["outputText"], codes]`, [model('aws.bedrock')])
   assert.deepStrictEqual(response, ['end_turn', 1, 'Refunds take five days.', 'Refunds take five days.', ['ValidationException', 'ValidationException', 'NotImplemented']])
 })
+
+const MONITOR = 'alarms:\n  too_many_errors: {metric: errors, stat: sum, above: 2, period_seconds: 60}\n'
+const monitor = (component) => drawn(K.monitoringPart('watch', MONITOR), component)
+
+test('every listed CloudWatch, Logs and X-Ray operation exists or says where to set it', () => {
+  listed(['aws.cloudwatch', 'aws.x-ray'], [monitor('aws.cloudwatch')], ['cloudwatch.DescribeAlarms'])
+})
+
+test('one value put with boto3 is a count of monitoring(), at the same cost, and raises the same alarm', async () => {
+  const theirs = await run(`def handle():
+    c = boto3.client("cloudwatch")
+    c.put_metric_data(Namespace="app", MetricData=[{"MetricName": "errors", "Value": 3}])
+    return c.describe_alarms(AlarmNames=["too_many_errors"])["MetricAlarms"][0]["StateValue"]`, [monitor('aws.cloudwatch')])
+  const ours = await run(`from katta import monitoring
+def handle():
+    m = monitoring("watch")
+    m.increment("errors", 3)
+    return m.alarm_state("too_many_errors")`, [monitor('aws.cloudwatch')])
+  assert.deepStrictEqual([theirs.response, ours.response], ['ALARM', 'ALARM'])
+  assert.deepStrictEqual(cost(theirs.trace)[0], cost(ours.trace)[0])
+})
+
+test('metrics and log lines are read back; a stream made twice raises ResourceAlreadyExistsException', async () => {
+  const { response } = await run(`import datetime, time
+def handle():
+    c, logs = boto3.client("cloudwatch"), boto3.client("logs")
+    c.put_metric_data(Namespace="app", MetricData=[{"MetricName": "ms", "Values": [2, 4], "Counts": [1, 2]}])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    window = {"StartTime": now - datetime.timedelta(minutes=5), "EndTime": now + datetime.timedelta(minutes=5)}
+    stats = c.get_metric_statistics(Namespace="app", MetricName="ms", Period=3600, Statistics=["Sum", "SampleCount"], **window)["Datapoints"]
+    data = c.get_metric_data(MetricDataQueries=[{"Id": "m", "MetricStat": {"Metric": {"Namespace": "app", "MetricName": "ms"}, "Period": 3600, "Stat": "Maximum"}}], **window)
+    logs.create_log_stream(logGroupName="/app/watch", logStreamName="s1")
+    try:
+        logs.create_log_stream(logGroupName="watch", logStreamName="s1")
+    except logs.exceptions.ResourceAlreadyExistsException:
+        twice = True
+    logs.put_log_events(logGroupName="watch", logStreamName="s1", logEvents=[{"timestamp": int(time.time() * 1000), "message": "order a1 failed"}, {"timestamp": int(time.time() * 1000), "message": "order a2 ok"}])
+    found = [e["message"] for e in logs.filter_log_events(logGroupName="watch", filterPattern="failed")["events"]]
+    sent = boto3.client("xray").put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "a", "trace_id": "1-x", "start_time": 1}', "no"])
+    return [stats[0]["Sum"], stats[0]["SampleCount"], data["MetricDataResults"][0]["Values"], twice, found, len(sent["UnprocessedTraceSegments"])]`, [monitor('aws.cloudwatch')])
+  assert.deepStrictEqual(response, [10, 3, [4], true, ['order a1 failed'], 1])
+})
