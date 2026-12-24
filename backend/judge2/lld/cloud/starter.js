@@ -854,6 +854,19 @@ const GOOGLE = Object.freeze({
     ...DOWN,
     settings: () => settings('the keys, by name, with sample key material. Never write a real one.', ['secrets:', '  app_key: sample-key-material', '  db_password: sample-password']),
   }),
+  'gcp.bigquery': gcp({
+    kind: 'BigQuery warehouse',
+    uses: () => ['bigquery', 'exceptions'],
+    open: (v) => `${v} = bigquery.Client()`,
+    rows: (v, name) => [
+      [`failed = ${v}.insert_rows_json("p.${name}.events", [{"name": "click"}])`, 'a list, empty when every row went in'],
+      [`rows = list(${v}.query_and_wait("SELECT name, COUNT(*) AS n FROM \`p.${name}.events\` GROUP BY name"))`, 'rows: row.name, row["n"]'],
+    ],
+    declares: (text) => /create table/i.test(text),
+    needs: [['events']],
+    ...DOWN,
+    settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -865,7 +878,7 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
-    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms',
+    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has

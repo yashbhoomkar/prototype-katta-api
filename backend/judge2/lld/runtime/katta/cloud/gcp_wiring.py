@@ -161,6 +161,34 @@ def task_urls(tree, consts):
                 yield text.split(_UNKNOWN, 1)[0], value
 
 
+# ---- calls that name no part -------------------------------------------------------------------------------------------
+# method -> (what one of which must be imported, client). Why: these calls reach the account's only part of a kind
+ACCOUNT = {}
+KINDS = {}
+
+
+def _account(client, kind, imports, methods):
+    """One service's nameless calls. Why one maker: each service names the same four things."""
+    KINDS[client] = kind
+    for method in methods.split():
+        ACCOUNT[method] = (frozenset(imports.split()), client)
+
+
+def account_call(node, imported):
+    """[(client, method)] of a call that names nothing, for a file that imports its library."""
+    func = node.func
+    if not isinstance(func, ast.Attribute) or func.attr not in ACCOUNT:
+        return []
+    if isinstance(func.value, ast.Name) and func.value.id in ("self", "cls"):
+        return []
+    imports, client = ACCOUNT[func.attr]
+    return [(client, func.attr)] if imports & imported else []
+
+
+_account("warehouse", "data-warehouse", "bigquery",
+         "query query_and_wait insert_rows_json insert_rows load_table_from_json list_rows")
+
+
 # ---- who holds a name -------------------------------------------------------------------------------------------------
 def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]

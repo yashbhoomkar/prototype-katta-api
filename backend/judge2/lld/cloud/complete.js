@@ -76,7 +76,7 @@ module.exports = {
   }
  },
  "katta.gcp": {
-  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1",
+  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1 discoveryengine_v1 secretmanager secretmanager_v1 kms kms_v1 bigquery",
   "methods": {
    "batch_v1": "BatchServiceClient",
    "batch_v1.BatchServiceClient": "cancel_job create_job delete_job get_job get_task list_jobs list_tasks",
@@ -114,6 +114,8 @@ module.exports = {
    "storage.Blob": "compose create_resumable_upload_session delete download_as_bytes download_as_string download_as_text download_to_file download_to_filename exists generate_signed_url open patch reload rewrite update upload_from_file upload_from_filename upload_from_string",
    "storage.Bucket": "blob copy_blob delete_blob delete_blobs generate_signed_url generate_upload_policy get_blob list_blobs move_blob rename_blob restore_blob",
    "storage.Client": "batch bucket download_blob_to_file generate_signed_post_policy_v4 get_hmac_key_metadata get_service_account_email list_blobs list_hmac_keys",
+   "bigquery": "Client",
+   "bigquery.Client": "cancel_job copy_table create_job dataset delete_job_metadata extract_table get_dataset get_job get_routine get_service_account_email insert_rows insert_rows_from_dataframe insert_rows_json job_from_resource list_datasets list_jobs list_partitions list_routines list_rows load_table_from_dataframe load_table_from_file load_table_from_json load_table_from_uri query query_and_wait schema_from_json schema_to_json",
    "tasks_v2": "CloudTasksClient",
    "tasks_v2.CloudTasksClient": "batch_create_tasks batch_delete_tasks create_task delete_task get_task list_tasks run_task",
    "pubsub_v1": "PublisherClient SubscriberClient",
@@ -171,6 +173,7 @@ module.exports = {
    "storage.Blob": "storage.Blob",
    "storage.Bucket": "storage.Bucket",
    "storage.Client": "storage.Client",
+   "bigquery.Client": "bigquery.Client",
    "tasks_v2.CloudTasksClient": "tasks_v2.CloudTasksClient",
    "pubsub_v1.PublisherClient": "pubsub_v1.PublisherClient",
    "pubsub_v1.SubscriberClient": "pubsub_v1.SubscriberClient",

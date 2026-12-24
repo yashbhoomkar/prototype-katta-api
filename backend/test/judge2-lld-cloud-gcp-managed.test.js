@@ -98,3 +98,26 @@ def handle():
     return [sealed.name.endswith("cryptoKeyVersions/1"), plain.decode(), refused, c.mac_verify(name=version, data=b"m", mac=mac).success, len(c.generate_random_bytes(length_bytes=16).data)]`, [keys()])
   assert.deepStrictEqual(out.response, [true, 'hello', [400, 400], true, 16])
 })
+
+const lake = () => drawn(K.warehousePart('sales', 'CREATE TABLE events (name text, n int);'), 'gcp.bigquery')
+
+test('every listed BigQuery operation exists or says where to set it', () => {
+  listed(['gcp.bigquery'], [lake()], 'EXTRA["Client"] = names["bigquery"].Client')
+})
+
+test('BigQuery inserts and queries as warehouse() does, at the same cost; a bad row is reported, a missing table is NotFound', async () => {
+  await same(lake,
+    `from katta.gcp import bigquery\ndef handle():\n    c = bigquery.Client()\n    c.insert_rows_json("p.sales.events", [{"name": "a", "n": 1}, {"name": "b", "n": 2}])\n    cfg = bigquery.QueryJobConfig(query_parameters=[bigquery.ScalarQueryParameter("min", "INT64", 0)])\n    return [[r.name, r["n"]] for r in c.query("SELECT name, n FROM \`p.sales.events\` WHERE n > @min ORDER BY n", job_config=cfg).result()]`,
+    `from katta import warehouse\ndef handle():\n    w = warehouse("sales")\n    w.load_rows("events", [{"name": "a", "n": 1}, {"name": "b", "n": 2}])\n    return [[r["name"], r["n"]] for r in w.query("SELECT name, n FROM events WHERE n > %s ORDER BY n", [0])]`)
+  const out = await run(`from katta.gcp import bigquery, exceptions
+def handle():
+    c = bigquery.Client()
+    bad = c.insert_rows_json("p.sales.events", [{"name": "a"}, {"nope": 1}])
+    c.load_table_from_json([{"name": "x", "n": 3}], c.dataset("sales").table("events")).result()
+    listed = c.query_and_wait("SELECT COUNT(*) AS n FROM sales.events WHERE name IN UNNEST(@names)", job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("names", "STRING", ["x", "a"])]))
+    try:
+        c.query("SELECT * FROM sales.nope").result()
+    except exceptions.NotFound as e:
+        return [[x["errors"][0]["reason"] for x in bad], [r.n for r in listed], e.code]`, [lake()])
+  assert.deepStrictEqual(out.response, [['stopped', 'invalid'], [1], 404])
+})

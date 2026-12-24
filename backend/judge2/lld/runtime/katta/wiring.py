@@ -340,7 +340,8 @@ def _sdk_calls(node, clouds, consts, bound):
     for cloud, names in clouds.items():
         if cloud == "gcp":
             sdk = _gcp().call(node, names, consts)
-            found = [sdk] if sdk else []
+            found = [sdk] if sdk else [(client, _FIRST, how)
+                                       for client, how in _gcp().account_call(node, set(names.values()))]
         elif cloud == "aws":
             found = _aws().calls(node, names, consts, bound)
         else:
@@ -559,7 +560,7 @@ def _check_calls(world, specs, sources, found):
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
             if name in (_EVERY, _FIRST):
-                kind = _ACCOUNT_KINDS[client] if client in _ACCOUNT_KINDS else _azure().kinds()[client]
+                kind = _ACCOUNT_KINDS.get(client) or (_gcp().KINDS if provider == "gcp" else _azure().kinds())[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]
                 # Why the same choice as the runtime (cloud/azure gateway and road): the arrow needed is the one used
                 for target in mine if name is _EVERY else mine[:1]:

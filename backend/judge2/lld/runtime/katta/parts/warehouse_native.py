@@ -1,4 +1,5 @@
-"""What the warehouse does only for boto3's Athena and Redshift Data clients (cloud/aws/analytics.py): a query that is
+"""What the warehouse does only for cloud libraries (cloud/aws/analytics.py, cloud/gcp/bigquery.py): streaming
+inserts, and a query that is
 started, watched and read afterwards. It runs as `query` does, and its result is ready after the time the scan takes.
 
 Every op starts with `query_`, so the meter and the engine count each as a read request.
@@ -7,10 +8,38 @@ Every op starts with `query_`, so the meter and the engine count each as a read 
 from .managed import extends
 from .warehouse import WarehousePart
 
+_LOAD = WarehousePart._do_load_rows
+
 
 @extends(WarehousePart)
 class WarehouseNative:
     """Added to WarehousePart; uses its `_do_query`."""
+
+    def _do_load_rows(self, ctx, table, rows, streaming=None):
+        """`load_rows`, or with `streaming` = (skip invalid, ignore unknown) BigQuery's streaming insert: a row with a
+        column the table lacks is reported by its index, and without `skip invalid` it stops the others."""
+        if streaming is None:
+            return _LOAD(self, ctx, table, rows)
+        skip, ignore = streaming
+        known = set(self._columns.get(table, ()))
+        if not known:
+            return _LOAD(self, ctx, table, rows)
+        good, errors = [], []
+        for at, row in enumerate(rows):
+            if ignore:
+                row = {k: v for k, v in row.items() if k in known}
+            extra = sorted(set(row) - known)
+            if extra or not row:
+                what = f"no such field: {extra[0]}." if extra else "empty row"
+                errors.append({"index": at, "errors": [{"reason": "invalid", "message": what}]})
+            else:
+                good.append((at, row))
+        if errors and not skip:
+            errors += [{"index": at, "errors": [{"reason": "stopped", "message": ""}]} for at, _ in good]
+            good = []
+        if good:
+            _LOAD(self, ctx, table, [row for _, row in good])
+        return {"rows": len(good), "errors": sorted(errors, key=lambda e: e["index"])}
 
     def _do_query_start(self, ctx, query, params):
         call_us = ctx.latency_us
