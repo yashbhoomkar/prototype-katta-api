@@ -7,6 +7,9 @@ summary: >-
   row. Writers lock the site's row; customers are served from a cache.
 how:
   - >-
+    `page_server.py` holds the routes and status codes; `sites.py` holds the site's row (`Site`), the queries and the
+    cache (`SiteStore`) and the rules of saving, publishing and restoring (`SiteService`).
+  - >-
     A save locks the row of the site and compares `based_on` with the draft's version. If they differ, it is refused.
   - >-
     A publish locks the same row, checks the version the editor saw, inserts the page as a new version and points the
@@ -14,7 +17,7 @@ how:
   - >-
     A restore copies the old version as a new one in the same way.
   - >-
-    Customers read the live version with one query, and `page_server.py` keeps it in the cache for 30 seconds.
+    Customers read the live version with one query, and `SiteStore` keeps it in the cache for 30 seconds.
 why:
   - >-
     The lock makes two editors take turns, so the second one sees that the draft has changed.

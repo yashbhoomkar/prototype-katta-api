@@ -5,6 +5,9 @@ summary: >-
   purchases that end first and saves its key, all in one transaction.
 how:
   - >-
+    `points_server.py` holds the routes and status codes; `points.py` holds the rules of when points end (`Lots`), the
+    queries (`PointStore`) and the rules of earning and spending (`PointService`).
+  - >-
     A purchase locks the customer's row with `FOR UPDATE`, inserts its row under `purchase_id`, and adds up
     the balance. A second copy of the purchase inserts nothing.
   - >-

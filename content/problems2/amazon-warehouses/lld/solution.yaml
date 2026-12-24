@@ -7,13 +7,16 @@ summary: >-
   update that only changes rows with enough pieces. If one row is missing, undo the whole transaction.
 how:
   - >-
+    `picking_server.py` holds the routes and status codes; `reservations.py` holds what an order needs (`Needs`), the
+    queries (`StockStore`) and the rules of reserving and releasing (`ReservationService`).
+  - >-
     One query finds the first `warehouse_id` that has enough of every product.
   - >-
     A transaction saves the reservation under its `order_key`, which is unique, so a second request of the same order
     stops there.
   - >-
     One update takes all products, with the condition that each row still has enough. If it changed fewer rows than
-    the order has products, the transaction is rolled back and `picking_server.py` looks for a warehouse again.
+    the order has products, the transaction is rolled back and `ReservationService` looks for a warehouse again.
   - >-
     A release turns the mark `released` only if it was not set, and gives the pieces back in the same transaction.
 why:

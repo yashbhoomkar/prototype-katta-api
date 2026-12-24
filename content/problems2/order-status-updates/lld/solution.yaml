@@ -7,18 +7,20 @@ summary: >-
   cache, and pushes go through a queue.
 how:
   - >-
+    `order_server.py` holds the routes and status codes; `orders.py` holds the queries (`OrderStore`), the cache
+    (`StatusCache`), the queue message (`Changes`) and the rules (`OrderService`).
+  - >-
     A new order is one insert. The unique `idempotency_key` in `orders_db.sql` makes a repeat return the same
     order.
   - >-
-    A status read in `order_server.py` looks in `status_cache` first. The cached step can only move forward.
+    A status read (`OrderService.status`) looks in `status_cache` first. The cached step can only move forward.
+    The history needs no table of its own: an order at a step has passed every step before it.
   - >-
     A change runs an update that succeeds only while the row is still at the step before. It then updates the
     cache and puts a message on the queue.
   - >-
     `push_worker.py` sends the push with the order and step as the idempotency key. A failed push stays on the
     queue and is tried again.
-  - >-
-    The history needs no table of its own: an order at a step has passed every step before it.
 why:
   - >-
     Two changes can arrive together. The check inside the update lets only one of them move the order, with no
