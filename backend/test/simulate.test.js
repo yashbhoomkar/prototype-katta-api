@@ -45,7 +45,7 @@ test('400 names the path of the problem, for a bad canvas, a bad setting and a m
   const a = await post(url, { canvas: badProps })
   assert.strictEqual(a.status, 400)
   assert.strictEqual(a.headers.get('cache-control'), 'no-store')
-  assert.deepStrictEqual(await a.json(), { error: 'canvas.nodes[1].props.instances must be a whole number from 1 to 1000' })
+  assert.deepStrictEqual(await a.json(), { error: 'canvas.nodes[1].props.instances must be a whole number from 1 to 5000' })
   const unknown = canvas()
   unknown.nodes[0].component = 'quantum-database'
   assert.match((await (await post(url, { canvas: unknown })).json()).error, /^canvas\.nodes\[0\]\.component is not a known component/)

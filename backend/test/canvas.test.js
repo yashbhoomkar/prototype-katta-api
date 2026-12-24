@@ -418,7 +418,7 @@ test('an unknown setting is dropped from the stored copy', () => {
 
 // Intent: the kind of each setting is enforced exactly, so the engine never sees "2" for a count or 1 for a switch
 test('settings must have the right kind', () => {
-  refuses(withProps('server', { instances: 2.5 }), /^canvas\.nodes\[1\]\.props\.instances must be a whole number from 1 to 1000/)
+  refuses(withProps('server', { instances: 2.5 }), /^canvas\.nodes\[1\]\.props\.instances must be a whole number from 1 to 5000/)
   refuses(withProps('server', { instances: Infinity }), /props\.instances must be a whole number/)
   refuses(withProps('server', { instances: '2' }), /props\.instances must be a whole number/)
   refuses(withProps('server', { instances: null }), /props\.instances must be a whole number/)
@@ -441,7 +441,7 @@ test('settings out of range are clamped, ends included', () => {
   assert.deepStrictEqual(props('client', { rps: 0 }), { rps: 1 })
   assert.deepStrictEqual(props('cdn', { hitRatio: 1 }), { hitRatio: 0.99 })
   assert.deepStrictEqual(props('cdn', { hitRatio: -3 }), { hitRatio: 0 })
-  assert.deepStrictEqual(props('server', { instances: 1e30 }), { instances: 1000 })
+  assert.deepStrictEqual(props('server', { instances: 1e30 }), { instances: 5000 })
   // clamped to the default, a value is dropped like any default
   assert.strictEqual(check(withProps('cdn', { hitRatio: 0.8 })).doc.nodes[1].props, undefined)
   // a stale maximum from an older file, simulated with a trimmed copy of the block
@@ -528,18 +528,18 @@ test('the serves key pattern is the HLD judge\'s own', () => {
 
 // ---- gap 2 of issue #145: the sizes the correct drawings use can be set on the canvas ----
 
-// Intent: a reader can set the number of load-balancer nodes and of CDN or function copies; each setting keeps what the judge reads (1 to 1000, default 1) and passes
+// Intent: a reader can set the number of load-balancer nodes and of CDN or function copies; each setting keeps what the judge reads (1 to 5000, default 1) and passes
 // through a vendor service of the block, so aws.cloudfront and aws.lambda have it too
 test('load-balancer nodes and cdn / function copies are settings, kept on a block and on its vendor services', () => {
   const props = (component, p) => check(withProps(component, p)).doc.nodes[1].props
   for (const [block, key, vendor] of [['load-balancer', 'nodes', 'aws.application-load-balancer'], ['cdn', 'copies', 'aws.cloudfront'], ['function', 'copies', 'aws.lambda']]) {
     for (const component of [block, vendor]) {
-      assert.deepStrictEqual(LOOKUP.get(component).props.find((p) => p.key === key), { key, title: key === 'nodes' ? 'Nodes' : 'Copies', kind: 'int', min: 1, max: 1000, default: 1, unit: key }, component)
+      assert.deepStrictEqual(LOOKUP.get(component).props.find((p) => p.key === key), { key, title: key === 'nodes' ? 'Nodes' : 'Copies', kind: 'int', min: 1, max: 5000, default: 1, unit: key }, component)
       assert.deepStrictEqual(props(component, { [key]: 3 }), { [key]: 3 }, component)
       // the default is dropped and a value over the range is clamped, like every other setting
       assert.strictEqual(check(withProps(component, { [key]: 1 })).doc.nodes[1].props, undefined, component)
-      assert.deepStrictEqual(props(component, { [key]: 5000 }), { [key]: 1000 }, component)
-      refuses(withProps(component, { [key]: 2.5 }), new RegExp(`props\\.${key} must be a whole number from 1 to 1000`))
+      assert.deepStrictEqual(props(component, { [key]: 9000 }), { [key]: 5000 }, component)
+      refuses(withProps(component, { [key]: 2.5 }), new RegExp(`props\\.${key} must be a whole number from 1 to 5000`))
     }
   }
   // the CDN keeps its older setting beside the new one
@@ -548,7 +548,7 @@ test('load-balancer nodes and cdn / function copies are settings, kept on a bloc
 
 // Intent: every size a calibration drawing uses is a setting the canvas has, with a value inside the setting's range, and each setting is the size its block's capacity row reads
 // (units_from); so no correct drawing needs a number the reader cannot enter. The map mirrors SIZE_PROPS in the web's src/judge2/hld/design.js.
-test('every size in the HLD calibration drawings can be set on the canvas', () => {
+test('every size in the HLD drawings and the correct LLD designs can be set on the canvas', () => {
   const { capacity } = require('./judge2-hld-kit')
   const { parseYaml, blocksFromComponents } = require('../judge2/hld/load')
   const blocks = blocksFromComponents(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'content', 'components.json'), 'utf8')))
@@ -558,23 +558,30 @@ test('every size in the HLD calibration drawings can be set on the canvas', () =
     'wide-column-database': { shards: 'nodes' }, 'event-stream': { shards: 'partitions' }, 'search-engine': { shards: 'nodes', replicas: 'replicas' }, cache: { nodes: 'nodes' },
   }
   const root = path.join(__dirname, '..', '..', 'content', 'problems2')
+  const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(dir, name)) : [])
+  const hld = list(root).flatMap((problem) => list(path.join(problem, 'hld', 'designs')).flatMap(list)).map((full) => {
+    const file = path.relative(root, full)
+    return { file, parts: parseYaml(fs.readFileSync(full, 'utf8'), file).parts }
+  })
+  // Why the LLD's correct designs too: 17 live solutions once needed more copies or shards than the canvas took, and only HLD drawings were checked here
+  const { loadDesigns } = require('../judge2/lld/calibrate/designs')
+  const lld = fs.readdirSync(root).filter((slug) => fs.existsSync(path.join(root, slug, 'lld', 'designs', 'correct'))).flatMap((slug) => {
+    const designs = loadDesigns(slug, { root })
+    return designs.listed('correct').map((name) => ({ file: `${slug}/lld/${name}`, parts: designs.design(`correct/${name}`).canvas.parts }))
+  })
+  assert.ok(lld.length > 50, 'the LLD designs were really read')
   let seen = 0
-  for (const slug of fs.readdirSync(root).filter((d) => fs.statSync(path.join(root, d)).isDirectory())) {
-    const dir = path.join(root, slug, 'hld', 'designs')
-    if (!fs.existsSync(dir)) continue
-    for (const folder of fs.readdirSync(dir)) {
-      for (const file of fs.readdirSync(path.join(dir, folder))) {
-        const design = parseYaml(fs.readFileSync(path.join(dir, folder, file), 'utf8'), file)
-        for (const p of design.parts) {
-          for (const [size, value] of Object.entries(p.sizes ?? {})) {
-            const block = Object.hasOwn(blocks, p.kind) ? blocks[p.kind] : p.kind
-            const key = PROP_OF[block]?.[size]
-            const def = LOOKUP.get(p.kind).props.find((d) => d.key === key)
-            assert.ok(def, `${slug}/${folder}/${file}: ${p.id} (${p.kind}) has no setting for ${size}`)
-            assert.ok(value >= def.min && value <= def.max, `${file}: ${p.id}.${size}=${value} is outside ${def.key} ${def.min}..${def.max}`)
-            seen += 1
-          }
-        }
+  for (const { file, parts } of [...hld, ...lld]) {
+    for (const p of parts) {
+      for (const [size, value] of Object.entries(p.sizes ?? {})) {
+        const block = Object.hasOwn(blocks, p.kind) ? blocks[p.kind] : p.kind
+        // Why passed over: the canvas has no such setting, and the designs that name it pass the HLD judge without it
+        if (block === 'cache' && size === 'replicas') continue
+        const key = PROP_OF[block]?.[size]
+        const def = LOOKUP.get(p.component ?? p.kind).props.find((d) => d.key === key)
+        assert.ok(def, `${file}: ${p.id} (${p.kind}) has no setting for ${size}`)
+        assert.ok(value >= def.min && value <= def.max, `${file}: ${p.id}.${size}=${value} is outside ${def.key} ${def.min}..${def.max}`)
+        seen += 1
       }
     }
   }
