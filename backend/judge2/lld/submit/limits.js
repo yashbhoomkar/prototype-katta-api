@@ -34,6 +34,11 @@ module.exports = Object.freeze({
   LOAD_BACKSTOP_MS: 30 * 1000,
   // Why 130 s: load and judging backstops plus the trip, so the API never gives up on a run the runner will still answer
   RUNNER_TIMEOUT_MS: 130 * 1000,
+  // Why 125 s: a runner that judges in a child process (JUDGE_CHILD=1) kills one that is still alive after this: past
+  // both backstops, so they decide first, and short of the API's timeout, so the API still gets an answer
+  CHILD_LIMIT_MS: 125 * 1000,
+  // Why 2 s: an answered child only has to exit
+  CHILD_GRACE_MS: 2000,
   // Why longer than the call: a healthy run never expires; a vanished one is noticed within a lease and one sweep
   LEASE_MS: 150 * 1000,
   SWEEP_MS: 15 * 1000,

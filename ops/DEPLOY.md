@@ -141,3 +141,29 @@ The owner sets three things:
 2. A Cloudflare Origin certificate made from the "syscode-api CSR" notice of a run (base64 of the request), committed as
    `ops/syscode-api-origin.pem`. Until then Nginx uses a self-signed stand-in.
 3. `https://prototype.katta.cc` as an authorised JavaScript origin of the Google client.
+
+## syscode judge runner (written, NOT installed)
+
+Why this section exists: syscode needs its own sandbox for reader code on the shared 2 GB server, and no deploy does any of
+this yet (31-SYSCODE-PLAN step L7). `ops/syscode-judge-runner@.service` has the sandbox directives of
+`ops/judge-runner@.service` (a test fails when they differ), its own user `syscode-judge-runner`, group
+`syscode-judge-socket` and socket `/run/syscode-judge-runner/<n>/sock`, and shares nothing with the renovate runners. With
+`JUDGE_CHILD=1` each Submit runs in a child process, so the memory returns to the server afterwards: the runner stays
+small when idle. `MemoryMax=640M`, no swap, a low CPU weight. A kill for memory takes the child only (`OOMPolicy=continue`
+and the child's `oom_score_adj`), and that Submit ends as Judge Error.
+
+What the deploy step must do later, in this order:
+
+1. Before its first change: stop unless at least 700 MB of memory is available. Below that nothing is installed.
+2. Create the group `syscode-judge-socket` and the user `syscode-judge-runner` (system, no home, no shell), add the API's
+   user to the group, and put `SupplementaryGroups=syscode-judge-socket` in the syscode API's drop-in.
+3. Install the unit (its code path is already `/opt/prototype-syscode`), `daemon-reload`, then enable and restart
+   `syscode-judge-runner@1` after every checkout.
+4. In the API's settings set `JUDGE_SOCKET_DIR=/run/syscode-judge-runner` (now a folder that is never created) and
+   `JUDGE_WORKERS=1`, and keep `InaccessiblePaths=-/run/judge-runner` in the drop-in.
+5. Wait until `/health` shows `judge: { runners: 1, reachable: 1 }`; otherwise roll back. Check that renovate still shows 1 of 1.
+
+To remove it: `systemctl disable --now syscode-judge-runner@1`, delete `/etc/systemd/system/syscode-judge-runner@.service`,
+`daemon-reload`, put `JUDGE_SOCKET_DIR` back to the never-created folder, remove `SupplementaryGroups=` from the drop-in,
+restart the API, then `userdel syscode-judge-runner` and `groupdel syscode-judge-socket`.
+
