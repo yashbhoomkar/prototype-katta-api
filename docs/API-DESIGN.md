@@ -38,7 +38,7 @@ From tech.katta.cc and the owner (2026-12-15):
    plus, when signed in, two small `/me` reads: its workspace and its status. Lists get ticks from one `/me/progress`
    call, not one call per row.
 7. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
-   404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `canvas`, is `400` with a message), 429 too many writes.
+   404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `canvas`, is `400` with a message), 429 too many requests.
 8. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
    `FRONTEND_ORIGIN`, and are rate limited per user.
 
@@ -100,6 +100,9 @@ From tech.katta.cc and the owner (2026-12-15):
 - The state-changing ones (`POST /auth/google`, `/auth/signout`, `/auth/signout-all`, `DELETE /me`) need an
   `Origin` equal to `FRONTEND_ORIGIN`, else `403 bad_origin`; with no `FRONTEND_ORIGIN` set they are refused. The
   session cookie is `SameSite=Lax`, which does not stop a request from a sibling subdomain.
+- `POST /auth/google` has its own limiter by client IP (keyed like `/simulate`'s): 120 a minute, so a shared office or
+  college address fits, then `429 too_many_requests` with `Retry-After`. The other sign-in routes are not limited.
+- A `tk_session` cookie that does not parse to a string (a `j:` value) counts as no cookie.
 - Renovate only: `AUTH_DISABLED=renovate` (set by `deploy-renovate.yml`, nowhere else; exactly that value) makes a signed-out request run as the fixed
   test user `katta-test` (`test: true`), so Submit for HLD can be tried without Google. Production and the prototype never set it.
 - Responses that carry the user (`/auth/me`, `/auth/google`, the sign-outs) are `no-store`. `/auth/config` holds
