@@ -1,0 +1,5 @@
+# refund_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: both are found by their _id, which comes from the purchase.
+  requests: {}
+  decisions: {}

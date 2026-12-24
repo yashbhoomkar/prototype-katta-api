@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-link-item
+title: One item for each link, read on every open
+summary: >-
+  Keep each link as one item under its random token. An open reads it and checks the mark and the time, so a
+  revoke counts at once.
+how:
+  - >-
+    Making a link picks a token of 16 random bytes and saves the trip and the end time under it.
+  - >-
+    A revoke sets a mark on the item, on the condition that the item is there. Without an item the answer is 404.
+  - >-
+    For an open, `share_server.py` reads the item with a consistent read. A marked link, or one past its end, is
+    answered with 410.
+why:
+  - >-
+    The token is random, so nobody can work it out from other tokens, and it spreads the links evenly.
+  - >-
+    Reading the store on every open needs no copy that could keep a revoked link open.
+tradeoffs:
+  - >-
+    A link in a large chat group is read again and again. A cache with a life of a few seconds would take that
+    load, at the price of a revoke that takes those seconds.
+  - >-
+    Ended links stay in the store until something deletes them.

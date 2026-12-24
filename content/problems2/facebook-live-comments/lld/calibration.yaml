@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: writer
+      kind: client
+      caller: writer
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: lb
+      kind: load-balancer
+    - id: comment_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - writer
+      - lb
+    - - viewer
+      - lb
+    - - lb
+      - comment_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: comment_server
+        target_groups:
+          comment_server: {}
+  optional:
+    - file: comment_db.sql
+      part:
+        id: comment_db
+        kind: sql-database
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_table.yaml
+      part:
+        id: comment_table
+        kind: key-value-store
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_docs.yaml
+      part:
+        id: comment_docs
+        kind: document-database
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_rows.cql
+      part:
+        id: comment_rows
+        kind: wide-column-database
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_cache.yaml
+      part:
+        id: comment_cache
+        kind: cache
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_jobs.yaml
+      part:
+        id: comment_jobs
+        kind: queue
+      from:
+        - comment_server
+        - comment_worker
+    - file: comment_worker.py
+      part:
+        id: comment_worker
+        kind: worker
+        settings:
+          source: comment_jobs
+      from:
+        - comment_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-flc-02, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12] }
+  wrong/gives-all-again: { verdict: "Wrong Answer", fails: [L-S-flc-01, L-S-flc-04, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-flc-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-G04, L-G05, L-G06, L-G09] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-flc-05, L-G04, L-G05, L-G06, L-G09, L-G11] }
+  wrong/skips-rest: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-G04, L-G05, L-G06, L-G09] }
+  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11] }

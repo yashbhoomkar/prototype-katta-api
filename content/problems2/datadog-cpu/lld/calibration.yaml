@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: agent
+      kind: client
+      caller: agent
+    - id: engineer
+      kind: client
+      caller: engineer
+    - id: lb
+      kind: load-balancer
+    - id: cpu_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - agent
+      - lb
+    - - engineer
+      - lb
+    - - lb
+      - cpu_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: cpu_server
+        target_groups:
+          cpu_server: {}
+  optional:
+    - file: cpu_db.sql
+      part:
+        id: cpu_db
+        kind: sql-database
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_table.yaml
+      part:
+        id: cpu_table
+        kind: key-value-store
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_docs.yaml
+      part:
+        id: cpu_docs
+        kind: document-database
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_rows.yaml
+      part:
+        id: cpu_rows
+        kind: wide-column-database
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_cache.yaml
+      part:
+        id: cpu_cache
+        kind: cache
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_jobs.yaml
+      part:
+        id: cpu_jobs
+        kind: queue
+      from:
+        - cpu_server
+        - cpu_worker
+    - file: cpu_worker.py
+      part:
+        id: cpu_worker
+        kind: worker
+        settings:
+          source: cpu_jobs
+      from:
+        - cpu_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/arrival-hour: { verdict: "Wrong Answer", fails: [L-S-dcp-03, L-G04, L-G06, L-G12] }
+  wrong/busy-at-arrival: { verdict: "Wrong Answer", fails: [L-S-dcp-07] }
+  wrong/hour-mixed: { verdict: "Wrong Answer", fails: [L-S-dcp-01, L-G04, L-G06, L-G12] }
+  wrong/hour-read-then-write: { verdict: "Wrong Answer", fails: [L-S-dcp-06] }
+  wrong/ninety-counts: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-dcp-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-graph: { verdict: "Wrong Answer", fails: [L-S-dcp-08, L-G04, L-G06, L-G12, L-G14] }
+  wrong/reading-twice: { verdict: "Wrong Answer", fails: [L-S-dcp-02, L-G04, L-G06, L-G11, L-G12] }
+  wrong/two-are-enough: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12] }

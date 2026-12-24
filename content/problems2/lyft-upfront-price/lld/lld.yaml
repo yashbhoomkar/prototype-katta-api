@@ -1,0 +1,58 @@
+# The LLD judge's own settings for lyft-upfront-price. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: lup
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /areas/{area_id}/fee
+    body:
+      cents: 300
+    keep:
+      - area_id
+  endpoints:
+    PUT /areas/{area_id}/fee:
+      - body:
+          cents: 400
+    POST /quotes:
+      - body:
+          area_id: area_id-0
+          ride_cents: 1200
+      - body:
+          area_id: area_id-1
+          ride_cents: 900
+    POST /quotes/{quote_id}/use:
+      - before:
+          - send: POST /quotes
+            body:
+              area_id: area_id-2
+              ride_cents: 500
+            keep:
+              - quote_id
+        body:
+          ride_id: r-1
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of POST /quotes needs the fee of the area set one request before, which the generic test cannot do. The visible tests check the same answers.
+    - test: L-G12
+      reason: The wait it adds for the dead copy is put before the quotes are made and taken from the later 299 seconds, so a quote that must have ended is still young. The visible and hidden tests of the problem check the same answers.

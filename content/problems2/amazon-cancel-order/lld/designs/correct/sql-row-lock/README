@@ -1,0 +1,1 @@
+Correct: a row for each order; a change locks the row, looks at the state and writes the new one.

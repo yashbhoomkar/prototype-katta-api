@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: parent
+      kind: client
+      caller: parent
+    - id: agent
+      kind: client
+      caller: agent
+    - id: lb
+      kind: load-balancer
+    - id: refund_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - parent
+      - lb
+    - - agent
+      - lb
+    - - lb
+      - refund_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: refund_server
+        target_groups:
+          refund_server: {}
+  optional:
+    - file: refund_db.sql
+      part:
+        id: refund_db
+        kind: sql-database
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_table.yaml
+      part:
+        id: refund_table
+        kind: key-value-store
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_docs.yaml
+      part:
+        id: refund_docs
+        kind: document-database
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_rows.cql
+      part:
+        id: refund_rows
+        kind: wide-column-database
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_cache.yaml
+      part:
+        id: refund_cache
+        kind: cache
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_jobs.yaml
+      part:
+        id: refund_jobs
+        kind: queue
+      from:
+        - refund_server
+        - refund_worker
+    - file: refund_worker.py
+      part:
+        id: refund_worker
+        kind: worker
+        settings:
+          source: refund_jobs
+      from:
+        - refund_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/always-waits: { verdict: "Wrong Answer", fails: [L-S-asr-01, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/approves-all: { verdict: "Wrong Response", fails: [L-G02, L-S-asr-02, L-S-asr-03, L-S-asr-06, L-G04, L-G06, L-G08, L-G10, L-G12, L-G14] }
+  wrong/asks-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-asr-04, L-S-asr-07, L-G04, L-G08, L-G10, L-G11, L-G12] }
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-asr-07, L-G08, L-G10] }
+  wrong/edge-waits: { verdict: "Wrong Answer", fails: [L-S-asr-01, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/no-amount-check: { verdict: "Wrong Response", fails: [L-G02, L-S-asr-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-asr-06, L-G10] }
+  wrong/second-agent-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-asr-03, L-S-asr-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Wrong Response", fails: [L-G02, L-S-asr-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

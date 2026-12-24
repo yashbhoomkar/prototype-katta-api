@@ -1,0 +1,236 @@
+# Problem 44, app-store-refunds, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 44 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: app-store-refunds
+title: Design App Store refunds
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A child buys a game by accident and a parent asks **Apple** for the money. Small refunds are paid at once.
+  A support agent decides the others.
+
+  Design the service behind the requests. It takes them, lets an agent decide and shows where each one stands.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: parent
+    name: Parent's phone
+    description: Asks for a refund and looks at its state.
+  - id: agent
+    name: Support agent
+    description: Approves or refuses the requests that wait.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Ask for a refund
+    method: POST
+    path: /refunds
+    called_by:
+      - parent
+    traffic_share: 0.4
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          purchase_id:
+            type: string
+            description: The purchase
+          cents:
+            type: integer
+            description: How much to pay back, 1 to 1000000
+          reason:
+            type: string
+            description: Why
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          refund_id:
+            type: string
+            description: The request
+          status:
+            type: string
+            enum:
+              - waiting
+              - approved
+              - refused
+            description: approved up to 500 cents, else waiting
+    errors:
+      - status: 400
+        code: invalid_amount
+        when: cents is below 1 or above 1000000; nothing is saved
+      - status: 409
+        code: already_asked
+        when: the purchase already has a request, whatever its state
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            purchase_id: p-77
+            cents: 300
+            reason: bought by accident
+        response:
+          status: 201
+          body:
+            refund_id: r7Kq2x
+            status: approved
+    safe_to_retry: false
+    rules:
+      - Of two requests for one purchase at the same moment exactly one is opened.
+    work_per_request:
+      - Check the amount.
+      - Save the request only if the purchase has none, so that it survives the loss of any one machine or zone.
+  - title: Approve or refuse a request
+    method: POST
+    path: /refunds/{refund_id}/decision
+    called_by:
+      - agent
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        refund_id:
+          type: string
+          description: The request
+      body:
+        type: object
+        fields:
+          agent:
+            type: string
+            description: The agent
+          approve:
+            type: boolean
+            description: True to approve, false to refuse
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            enum:
+              - waiting
+              - approved
+              - refused
+            description: approved or refused, as decided
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no such request
+      - status: 409
+        code: already_decided
+        when: the request is not waiting any more, also when it was approved at once
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            refund_id: r7Kq2x
+          body:
+            agent: a-1
+            approve: true
+        response:
+          status: 200
+          body:
+            status: approved
+    safe_to_retry: false
+    rules:
+      - Of two decisions at the same moment exactly one counts.
+    work_per_request:
+      - Change the state only if the request still waits.
+  - title: Show a request
+    method: GET
+    path: /refunds/{refund_id}
+    called_by:
+      - parent
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        refund_id:
+          type: string
+          description: The request
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            enum:
+              - waiting
+              - approved
+              - refused
+            description: Where the request stands
+          cents:
+            type: integer
+            description: How much was asked
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no such request
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            refund_id: r7Kq2x
+        response:
+          status: 200
+          body:
+            status: approved
+            cents: 300
+    safe_to_retry: true
+    rules:
+      - A decision shows as soon as it was answered.
+    work_per_request:
+      - One lookup of the request.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 400
+  note: A popular game breaks and many parents ask on the same evening.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: refund
+      record_bytes: 300
+      initial_records: 100000000
+      growth_per_day: 150000
+      note: One request with its state.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.05
+  note: A parent looks at a new request a few times.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Up to 500 cents is approved at once, above that it waits.
+  - One open request for each purchase.
+  - A decision is final.
+  - The status is waiting, approved or refused.
+  - One purchase has one request, also after the decision.

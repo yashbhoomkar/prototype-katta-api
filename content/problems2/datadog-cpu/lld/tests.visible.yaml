@@ -1,0 +1,66 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-dcp-01
+  title: An hour has its lowest, highest and count
+  why: Hour 0 is the seconds 0 to 3,599.
+  kind: example
+  catches: [ wrong/hour-mixed ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 0, percent: 20 }, expect: { status: 201, body: { at: 0 } } }
+    - { send: POST /machines/m-1/readings, body: { at: 3599, percent: 80 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 3600, percent: 50 }, expect: { status: 201 } }
+    - { send: GET /machines/m-1/hours, query: { first: "0", last: "1" }, expect: { status: 200, body: { hours: [ { hour: 0, min: 20, max: 80, count: 2 }, { hour: 1, min: 50, max: 50, count: 1 } ] } } }
+
+- id: L-S-dcp-02
+  title: A reading sent twice counts once
+  why: The agent sends again.
+  kind: example
+  catches: [ wrong/reading-twice ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 20 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 20 }, expect: { status: 201 } }
+    - { send: GET /machines/m-1/hours, query: { first: "0", last: "0" }, expect: { status: 200, body: { hours: [ { hour: 0, count: 1 } ] } } }
+
+- id: L-S-dcp-03
+  title: A late reading changes its own hour
+  why: It arrives after a newer one.
+  kind: example
+  catches: [ wrong/arrival-hour ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 7300, percent: 50 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 100, percent: 95 }, expect: { status: 201 } }
+    - { send: GET /machines/m-1/hours, query: { first: "0", last: "2" }, expect: { status: 200, body: { hours: [ { hour: 0, max: 95, count: 1 }, { hour: 2, max: 50, count: 1 } ] } } }
+
+- id: L-S-dcp-04
+  title: Busy is 3 readings in a row above 90
+  why: Two are not enough, 90 is not above 90, and a low one ends the period.
+  kind: example
+  catches: [ wrong/ninety-counts, wrong/two-are-enough ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 95 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 20, percent: 95 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 30, percent: 90 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 40, percent: 91 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 50, percent: 99 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 60, percent: 92 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 70, percent: 10 }, expect: { status: 201 } }
+    - { send: GET /machines/m-1/busy, query: { day: "0" }, expect: { status: 200, body: { periods: [ { from: 40, to: 60 } ] } } }
+
+- id: L-S-dcp-05
+  title: Listed errors
+  why: A percent above 100, a range that ends before it starts and a day below zero.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 101 }, expect: { status: 400, body: { error: invalid_reading } } }
+    - { send: GET /machines/m-1/hours, query: { first: "5", last: "2" }, expect: { status: 400, body: { error: invalid_range } } }
+    - { send: GET /machines/m-1/busy, query: { day: "-1" }, expect: { status: 400, body: { error: invalid_day } } }
+
+- id: L-S-dcp-08
+  title: Two machines do not mix
+  why: Each graph shows one machine.
+  kind: example
+  catches: [ wrong/one-graph ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 20 }, expect: { status: 201 } }
+    - { send: POST /machines/m-2/readings, body: { at: 10, percent: 80 }, expect: { status: 201 } }
+    - { send: GET /machines/m-2/hours, query: { first: "0", last: "0" }, expect: { status: 200, body: { hours: [ { hour: 0, min: 80, max: 80, count: 1 } ] } } }

@@ -1,0 +1,1 @@
+Correct: a comment is inserted at the next free number; the newest 100 comments of a show are kept in a cache and in each server.

@@ -1,0 +1,182 @@
+# Problem 27, playstation-order, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 27 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: playstation-order
+title: Design PlayStation order placing
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A new **PlayStation** goes on sale. A fan presses "Place order" on a weak train connection, and the app sends the
+  order again when no answer comes back.
+
+  Design the service behind the button. It takes orders and shows them.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: fan
+    name: Fan's app
+    description: Places the order, again if needed, and looks at it.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Place an order
+    method: POST
+    path: /orders
+    called_by:
+      - fan
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            description: The fan
+          store_id:
+            type: string
+            description: The store
+          product_ids:
+            type: list
+            description: What is ordered, at least 1
+            items:
+              type: string
+              description: A product
+          request_key:
+            type: string
+            description: Made by the app for one press of the button, the same when it is sent again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order
+          status:
+            type: string
+            description: Always accepted
+    errors:
+      - status: 400
+        code: empty_order
+        when: product_ids is empty; nothing is saved and the request_key is still unused
+      - status: 409
+        code: key_reused
+        when: the request_key made an order with another customer, store or list of products
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            customer_id: c-1
+            store_id: s-1
+            product_ids:
+              - p-1
+            request_key: k-7f3a
+        response:
+          status: 201
+          body:
+            order_id: o9Lm4x
+            status: accepted
+    safe_to_retry: true
+    rules:
+      - Sending the same request again answers 201 with the same order_id and makes nothing new.
+      - Two lists of products are the same if they hold the same ids in the same order.
+    work_per_request:
+      - Check that the order has products.
+      - Save the order only if the request_key is new, so that it survives the loss of any one machine or zone.
+  - title: Show an order
+    method: GET
+    path: /orders/{order_id}
+    called_by:
+      - fan
+    traffic_share: 0.7
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        order_id:
+          type: string
+          description: The order
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order
+          status:
+            type: string
+            description: Always accepted
+          product_ids:
+            type: list
+            description: As they were ordered
+            items:
+              type: string
+              description: A product
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no such order
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            order_id: o9Lm4x
+        response:
+          status: 200
+          body:
+            order_id: o9Lm4x
+            status: accepted
+            product_ids:
+              - p-1
+    safe_to_retry: true
+    rules:
+      - An order can be read as soon as it was answered.
+    work_per_request:
+      - One lookup of the order.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: The minute the sale opens.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: order
+      record_bytes: 1000
+      initial_records: 100000000
+      growth_per_day: 2000000
+      note: One order with its products and its request_key.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: A fan looks at the new order again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One request_key makes one order, however often it is sent.
+  - The same key with other products is refused.
+  - An accepted order is never lost.

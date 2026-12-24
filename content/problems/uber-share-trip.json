@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/uber-share-trip/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "uber-share-trip",
+  "number": 42,
+  "title": "Design Uber trip sharing",
+  "difficulty": "easy",
+  "topics": [
+    "security",
+    "caching"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"I'm on my way home, here is the link.\" You share your **Uber** trip with a friend who has no account."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the link. It makes a link for a trip, opens it while it is valid, and takes it back."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A link ends at its time or when it is revoked, whichever is first.",
+            "A revoked link stops within 5 seconds.",
+            "Tokens cannot be guessed from other tokens.",
+            "An ended or revoked link answers 410, not 404, for at least 30 days after it was made."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "6,000 requests a second",
+              "note": "Late evening, when people travel home. Most requests are friends who look at the link again."
+            },
+            {
+              "label": "Share a trip",
+              "value": "10 % of the requests",
+              "note": "`POST /trips/{trip_id}/links`"
+            },
+            {
+              "label": "Take a link back",
+              "value": "2 % of the requests",
+              "note": "`DELETE /links/{token}`"
+            },
+            {
+              "label": "Open a link",
+              "value": "88 % of the requests",
+              "note": "`GET /links/{token}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

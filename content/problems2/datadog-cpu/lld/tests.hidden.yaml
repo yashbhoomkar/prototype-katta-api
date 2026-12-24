@@ -1,0 +1,21 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-dcp-06
+  title: Two readings of one hour at the same moment
+  why: Both must be in the hour.
+  kind: race
+  catches: [ wrong/hour-read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /machines/m-1/readings, body: { at: 10, percent: 20 } }, { send: POST /machines/m-1/readings, body: { at: 20, percent: 80 } } ] }
+    - { send: GET /machines/m-1/hours, query: { first: "0", last: "0" }, expect: { status: 200, body: { hours: [ { hour: 0, min: $a, max: $b, count: $c } ] } } }
+  check: { name: equals, params: { values: [ $c, 2 ] } }
+
+- id: L-S-dcp-07
+  title: A late reading joins two busy halves
+  why: The missing one in the middle arrives last.
+  kind: example
+  catches: [ wrong/busy-at-arrival ]
+  steps:
+    - { send: POST /machines/m-1/readings, body: { at: 10, percent: 95 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 30, percent: 95 }, expect: { status: 201 } }
+    - { send: POST /machines/m-1/readings, body: { at: 20, percent: 95 }, expect: { status: 201 } }
+    - { send: GET /machines/m-1/busy, query: { day: "0" }, expect: { status: 200, body: { periods: [ { from: 10, to: 30 } ] } } }

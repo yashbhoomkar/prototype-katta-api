@@ -1,0 +1,64 @@
+# The LLD judge's own settings for strava-run. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: str
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /runs
+    body:
+      runner_id: r-1
+    keep:
+      - run_id
+  endpoints:
+    POST /runs:
+      - body:
+          runner_id: r-1
+    POST /runs/{run_id}/parts:
+      - body:
+          part_no: 1
+          metres: 500
+      - body:
+          part_no: 2
+          metres: 300
+      - body:
+          part_no: 3
+          metres: 200
+    POST /runs/{run_id}/finish:
+      - before:
+          - send: POST /runs
+            body:
+              runner_id: r-1
+            keep:
+              - run_id
+          - send: POST /runs/{run_id}/parts
+            body:
+              part_no: 1
+              metres: 500
+        body:
+          part_count: 1
+    GET /runs/{run_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of finish needs the parts of the run sent before it, which the generic test cannot do. The visible tests check the same answers.

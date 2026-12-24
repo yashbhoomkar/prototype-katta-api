@@ -1,0 +1,1 @@
+Correct: the request is one item named after the purchase, created only if absent and changed only while it waits.

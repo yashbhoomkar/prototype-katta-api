@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-dcp-01
+  title: A reading survives the loss of a zone
+  why: A graph with holes hides the problem somebody looks for.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /machines/{machine_id}/readings" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

@@ -1,0 +1,25 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-str-06
+  title: Two parts at the same moment
+  why: Both must be in the sum.
+  kind: race
+  catches: [ wrong/last-part-only, wrong/sum-read-then-write ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { at_once: [ { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 } }, { send: POST /runs/$r/parts, body: { part_no: 2, metres: 300 } } ] }
+    - { send: POST /runs/$r/finish, body: { part_count: 2 }, expect: { status: 200, body: { metres: $m } } }
+  check: { name: equals, params: { values: [ $m, 800 ] } }
+
+- id: L-S-str-07
+  title: A late part and the finish at the same moment
+  why: Whoever wins, the distance after the finish stays the same.
+  kind: race
+  catches: [ wrong/late-part-counts ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /runs/$r/parts, body: { part_no: 2, metres: 200 } }, { send: POST /runs/$r/finish, body: { part_count: 1 } } ] }
+    - { send: GET /runs/$r, expect: { status: 200, body: { finished: true, metres: $m } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 3, metres: 100 }, expect: { status: 409, body: { error: finished } } }
+    - { send: GET /runs/$r, expect: { status: 200, body: { metres: $n } } }
+  check: { name: equals, params: { values: [ $m, $n ] } }

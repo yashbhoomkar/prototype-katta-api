@@ -1,0 +1,1 @@
+Correct: a unique index on the request_key; orders never change, so reads are served from a cache.

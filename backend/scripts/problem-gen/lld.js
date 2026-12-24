@@ -164,7 +164,7 @@ async function fillLld({ root, author, source, spec, wrongs, hld, only, log }) {
     const write = (d) => fs.writeFileSync(path.join(dir, 'drawing.yaml'), sizesYaml(source, spec, name, d, files))
     let last
     const d = grow(start, (x) => { write(x); last = hldResult(hld.prepared, root, source.slug, `correct/${name}`, source); return last.verdict === 'design_accepted' })
-    if (!d) notes.push(`correct/${name} on the HLD judge: ${failsOf(last).map((t) => `${t.id} ${t.text || t.safe}`).join('; ')}`)
+    if (!d) notes.push(`correct/${name} on the HLD judge: ${failsOf(last).map((t) => `${t.id} ${t.summary}`).join('; ')}`)
   }
   const results = await judgeAll(root, source.slug, [...names.map((n) => `correct/${n}`), ...Object.keys(wrongs).map((n) => `wrong/${n}`)].filter(wanted), log)
   for (const [name, r] of results) if (name.startsWith('correct/') && r.verdict !== 'Accepted') notes.push(`${name}: ${r.verdict}`, ...reasons(r, true))

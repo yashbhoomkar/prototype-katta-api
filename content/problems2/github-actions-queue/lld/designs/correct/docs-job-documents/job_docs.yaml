@@ -1,0 +1,8 @@
+# job_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the pool is the document's _id.
+  pools: {}
+  jobs:
+    indexes:
+      # Why: a take walks the open jobs of one pool, oldest first.
+      - keys: {pool_id: 1, done: 1, seq: 1}

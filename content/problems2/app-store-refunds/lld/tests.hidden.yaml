@@ -1,0 +1,19 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-asr-06
+  title: Two agents decide at the same moment
+  why: Exactly one decision counts.
+  kind: race
+  catches: [ wrong/approves-all, wrong/read-then-write, wrong/second-agent-wins ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 900, reason: broken }, expect: { status: 201, body: { refund_id: $r } } }
+    - { at_once: [ { send: POST /refunds/$r/decision, body: { agent: a-1, approve: true } }, { send: POST /refunds/$r/decision, body: { agent: a-2, approve: false } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-asr-07
+  title: Two small requests at the same moment
+  why: The purchase must not be paid back twice.
+  kind: race
+  catches: [ wrong/asks-twice, wrong/check-then-write ]
+  steps:
+    - { at_once: [ { send: POST /refunds, body: { purchase_id: p-1, cents: 300, reason: broken } }, { send: POST /refunds, body: { purchase_id: p-1, cents: 300, reason: slow } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

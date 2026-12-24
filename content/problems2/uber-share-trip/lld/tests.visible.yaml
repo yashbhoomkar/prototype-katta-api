@@ -1,0 +1,80 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ust-01
+  title: A link opens the trip
+  why: The simplest use.
+  kind: example
+  catches: [ wrong/wrong-trip ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 2 }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /trips/t-2/links, body: { hours: 2 }, expect: { status: 201, body: { token: $b } } }
+    - { send: GET /links/$a, expect: { status: 200, body: { trip_id: t-1 } } }
+    - { send: GET /links/$b, expect: { status: 200, body: { trip_id: t-2 } } }
+
+- id: L-S-ust-02
+  title: A link ends at its time
+  why: Open after 59 minutes, ended after 61.
+  kind: example
+  catches: [ wrong/never-ends ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 1 }, expect: { status: 201, body: { token: $a } } }
+    - { advance: 59m }
+    - { send: GET /links/$a, expect: { status: 200, body: { trip_id: t-1 } } }
+    - { advance: 2m }
+    - { send: GET /links/$a, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-ust-03
+  title: A revoked link stops within 5 seconds
+  why: Also when it was opened just before.
+  kind: example
+  catches: [ wrong/long-cache, wrong/revoke-ignored ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 24 }, expect: { status: 201, body: { token: $a } } }
+    - { send: GET /links/$a, expect: { status: 200 } }
+    - { send: DELETE /links/$a, expect: { status: 200, body: { revoked: true } } }
+    - { advance: 6s }
+    - { send: GET /links/$a, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-ust-04
+  title: Hours outside 1 to 24 are refused
+  why: The endpoint lists 400 invalid_hours.
+  kind: example
+  catches: [ wrong/no-hours-check ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 0 }, expect: { status: 400, body: { error: invalid_hours } } }
+    - { send: POST /trips/t-1/links, body: { hours: 25 }, expect: { status: 400, body: { error: invalid_hours } } }
+    - { send: POST /trips/t-1/links, body: { hours: 24 }, expect: { status: 201 } }
+
+- id: L-S-ust-05
+  title: Unknown links give 404
+  why: Both link endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: DELETE /links/no-token, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /links/no-token, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ust-06
+  title: Two links of one trip are different
+  why: Revoking one leaves the other.
+  kind: invariant
+  catches: [ wrong/one-link-per-trip, wrong/revokes-trip ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 2 }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /trips/t-1/links, body: { hours: 2 }, expect: { status: 201, body: { token: $b } } }
+    - { send: DELETE /links/$a, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /links/$b, expect: { status: 200, body: { trip_id: t-1 } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-ust-08
+  title: One link ends, the other stays
+  why: Two people got their own link of one trip.
+  kind: example
+  catches: [ wrong/one-link-per-trip, wrong/revoke-ignored, wrong/revokes-trip ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 2 }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /trips/t-1/links, body: { hours: 2 }, expect: { status: 201, body: { token: $b } } }
+    - { send: DELETE /links/$a, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /links/$a, expect: { status: 410, body: { error: ended } } }
+    - { send: GET /links/$b, expect: { status: 200, body: { trip_id: t-1 } } }

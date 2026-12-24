@@ -1,0 +1,2 @@
+Wrong: Reads the state first and writes later.
+Otherwise as correct/sql-row-lock.

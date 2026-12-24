@@ -1,0 +1,246 @@
+# Problem 54, datadog-cpu, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 54 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: datadog-cpu
+title: Design Datadog CPU graphs
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Every machine sends its CPU load to **Datadog** each 10 seconds. An engineer looks at the last day and must see
+  every time a machine was too busy.
+
+  Design the service that takes the readings and shows the graphs.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: agent
+    name: Agent on a machine
+    description: Sends the CPU load of its machine.
+  - id: engineer
+    name: Engineer's browser
+    description: Looks at the graph of a machine.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Send one reading
+    method: POST
+    path: /machines/{machine_id}/readings
+    called_by:
+      - agent
+    traffic_share: 0.95
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        machine_id:
+          type: string
+          description: The machine
+      body:
+        type: object
+        fields:
+          at:
+            type: integer
+            description: The second of the reading, counted from 0
+          percent:
+            type: integer
+            description: The CPU load, 0 to 100
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          at:
+            type: integer
+            description: The second of the reading
+    errors:
+      - status: 400
+        code: invalid_reading
+        when: at is below 0, or percent is below 0 or above 100
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            machine_id: m-1
+          body:
+            at: 10
+            percent: 20
+        response:
+          status: 201
+          body:
+            at: 10
+    safe_to_retry: true
+    work_per_request:
+      - Check the reading.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Show the graph by hour
+    method: GET
+    path: /machines/{machine_id}/hours
+    called_by:
+      - engineer
+    traffic_share: 0.04
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        machine_id:
+          type: string
+          description: The machine
+      query:
+        first:
+          type: integer
+          description: The first hour of the range
+        last:
+          type: integer
+          description: The last hour of the range, also shown
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          hours:
+            type: list
+            description: The hours with readings, the oldest first
+            items:
+              type: object
+              fields:
+                hour:
+                  type: integer
+                  description: The hour
+                min:
+                  type: integer
+                  description: The lowest load
+                max:
+                  type: integer
+                  description: The highest load
+                count:
+                  type: integer
+                  description: The number of readings
+            max_items: 168
+    errors:
+      - status: 400
+        code: invalid_range
+        when: first is below 0, last is below first, or the range has more than 168 hours
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            machine_id: m-1
+          query:
+            first: 0
+            last: 1
+        response:
+          status: 200
+          body:
+            hours:
+              - hour: 0
+                min: 20
+                max: 80
+                count: 2
+    safe_to_retry: true
+    work_per_request:
+      - Read the readings of one machine in the range.
+      - Work out each hour.
+  - title: Show when the machine was busy
+    method: GET
+    path: /machines/{machine_id}/busy
+    called_by:
+      - engineer
+    traffic_share: 0.01
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        machine_id:
+          type: string
+          description: The machine
+      query:
+        day:
+          type: integer
+          description: The day
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          periods:
+            type: list
+            description: The busy periods of the day, the oldest first
+            items:
+              type: object
+              fields:
+                from:
+                  type: integer
+                  description: The second of the first busy reading
+                to:
+                  type: integer
+                  description: The second of the last busy reading
+            max_items: 2880
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is below 0
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            machine_id: m-1
+          query:
+            day: 0
+        response:
+          status: 200
+          body:
+            periods:
+              - from: 40
+                to: 60
+    safe_to_retry: true
+    work_per_request:
+      - Read the readings of one machine for one day.
+      - Find the busy periods.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 50000
+  note: 500,000 machines send all day; engineers look much more often when something is broken.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: reading
+      record_bytes: 50
+      initial_records: 120000000000
+      growth_per_day: 10000000
+      note: 30 days of readings; new machines add a little each day.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: The graphs of important machines are opened more.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 2128
+  replicas: 5
+  nodes: 42
+  shards: 1000
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - '"at" counts seconds from 0. An hour is 3,600 seconds and a day 86,400. Hours and days are numbers that start at 0.'
+  - A reading sent twice counts once. Two readings of one machine with the same "at" are one reading, and the one saved last holds.
+  - A late reading counts in the hour and day of its "at".
+  - A range includes both its ends. Hours without readings are left out. A machine without readings has an empty list.
+  - A busy period is 3 or more readings in a row above 90 percent. In a row means next to each other in the order of "at" among the readings received; a missing reading does not end a period.
+  - from and to are the "at" of the first and last reading of the period. A period does not cross midnight; each day is looked at by itself.
+  - Every reading is kept for at least 30 days.

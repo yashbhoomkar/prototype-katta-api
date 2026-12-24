@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: github
+      kind: client
+      caller: github
+    - id: runner
+      kind: client
+      caller: runner
+    - id: lb
+      kind: load-balancer
+    - id: job_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - github
+      - lb
+    - - runner
+      - lb
+    - - lb
+      - job_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: job_server
+        target_groups:
+          job_server: {}
+  optional:
+    - file: job_db.sql
+      part:
+        id: job_db
+        kind: sql-database
+      from:
+        - job_server
+        - job_worker
+    - file: job_table.yaml
+      part:
+        id: job_table
+        kind: key-value-store
+      from:
+        - job_server
+        - job_worker
+    - file: job_docs.yaml
+      part:
+        id: job_docs
+        kind: document-database
+      from:
+        - job_server
+        - job_worker
+    - file: job_rows.cql
+      part:
+        id: job_rows
+        kind: wide-column-database
+      from:
+        - job_server
+        - job_worker
+    - file: job_cache.yaml
+      part:
+        id: job_cache
+        kind: cache
+      from:
+        - job_server
+        - job_worker
+    - file: job_jobs.yaml
+      part:
+        id: job_jobs
+        kind: queue
+      from:
+        - job_server
+        - job_worker
+    - file: job_worker.py
+      part:
+        id: job_worker
+        kind: worker
+        settings:
+          source: job_jobs
+      from:
+        - job_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/back-of-line: { verdict: "Wrong Answer", fails: [L-S-gaq-02, L-G04, L-G06] }
+  wrong/done-comes-back: { verdict: "Wrong Answer", fails: [L-S-gaq-03, L-G04, L-G06] }
+  wrong/job-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G08, L-G11] }
+  wrong/lost-with-runner: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-02, L-S-gaq-04, L-G04, L-G06, L-G08] }
+  wrong/newest-first: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-01, L-S-gaq-02, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/old-take-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-gaq-04, L-G04, L-G06, L-G08] }
+  wrong/one-line: { verdict: "Wrong Answer", fails: [L-S-gaq-07, L-G04, L-G06, L-G08, L-G11, L-G14] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-gaq-06, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gaq-05, L-G04, L-G06, L-G11] }

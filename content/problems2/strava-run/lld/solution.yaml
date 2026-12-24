@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-running-total
+title: A running sum on the run, raised once for each new part
+summary: >-
+  Keep each part on its own row and the sum on the row of the run. Both change in one transaction that holds a
+  lock on the run.
+how:
+  - >-
+    Starting a run inserts one row with a sum of 0.
+  - >-
+    For a part, `run_server.py` locks the run. A finished run is answered with 409. Otherwise it inserts the part,
+    and only if the part is new it adds its metres to the sum.
+  - >-
+    The finish takes the same lock, counts the parts with a number from 1 to part_count and marks the run.
+  - >-
+    Looking at a run reads one row.
+why:
+  - >-
+    The part's key is the run and its number, so a part that is sent again is not added twice.
+  - >-
+    A part and the finish take turns on the lock. After the finish the sum cannot change.
+tradeoffs:
+  - >-
+    Each part writes two rows. Working out the sum only at the finish writes one, but then a look at a running run
+    must read all its parts.
+  - >-
+    One run is changed by one request at a time. A watch sends its parts one after the other, so this costs little.

@@ -13,17 +13,18 @@ const failsOf = (r) => r.tests.filter((t) => t.status === 'fail')
 // (the large ones are for the first 12 problems, whose sizes are not in the context repo)
 const LARGER = [1, 1.25, 1.5, 2, 3, 4, 6, 9, 13]
 
-// The most units of a store that the page's canvas can set, from the same file the canvas reads
+// The most units of a store and copies of a server that the page's canvas can set, from the same file the canvas reads
 const COMPONENTS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'content', 'components.json'), 'utf8')).components
 const UNITS = { sql: 'shards', docs: 'shards', kv: 'partitions', wide: 'nodes' }
-const most = (store) => COMPONENTS.find((c) => c.id === KINDS[store]).props.find((p) => p.key === UNITS[store]).max
+const limit = (block, key) => COMPONENTS.find((c) => c.id === block).props.find((p) => p.key === key).max
+const drawable = (d) => d.shards <= limit(KINDS[d.store], UNITS[d.store]) && d.servers <= limit('server', 'instances')
 
 // The smallest step up from `d` that `accepted` says yes to, or null
 function grow(d, accepted) {
   for (const by of LARGER) {
     const bigger = { ...d, shards: up(d.shards, by), servers: up(d.servers, Math.min(by, 1.5)), cache: d.cache && Math.max(2, up(d.cache, by)), workers: d.workers && up(d.workers, by) }
     // Why refused: a design that a reader cannot draw shows nobody that the problem can be solved
-    if (bigger.shards <= most(bigger.store) && accepted(bigger)) return bigger
+    if (drawable(bigger) && accepted(bigger)) return bigger
   }
   return null
 }
@@ -57,7 +58,7 @@ async function writeHld(root, source, spec) {
     // Why others are tried: the checker needs three good designs, and a judge that changed since may refuse one of the given ones
     if (given === listed.at(-1) && designs.length + (d ? 1 : 0) < 3) tries.push(...othersOf(d || (designs[0] || {}).d || given))
     // Why no note while others are left to try: only fewer than three good designs is something to fix
-    if (!d && given.shards > most(given.store)) continue
+    if (!d && !drawable(given)) continue
     if (!d && !listed.includes(given)) continue
     if (!d) {
       notes.push(`HLD ${nameOf(given)} (${given.text}): not accepted: ${failsOf(judge(given)).map((t) => `${t.id} ${t.summary}`).join('; ')}`)
