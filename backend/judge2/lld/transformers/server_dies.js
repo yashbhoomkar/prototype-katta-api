@@ -2,7 +2,7 @@
 // notices, only the balancer's own errors; after that, every answer right.
 'use strict'
 
-const { isSend, sourceSteps, faultStep, waitStep, tolerate, absorbWaits, withSteps } = require('./common')
+const { isSend, sourceSteps, faultStep, waitStep, tolerate, absorbWaits, waitsBeforeRequests, withSteps } = require('./common')
 
 module.exports = {
   id: 'server_dies',
@@ -20,7 +20,12 @@ module.exports = {
     const now = withSteps(test, [...source.slice(0, at), die, ...source.slice(at).map((s) => (isSend(s) ? tolerate(s, settings.fault_statuses) : s))])
     // Why right after the first request: still before the second, and any clock move between the two can hold the wait
     const early = sends.length > 1 ? sends[0] + 1 : sends[0]
-    const later = absorbWaits([...source.slice(0, early), die, waitStep(recover * 1000), ...source.slice(early)])
+    const cutAt = (i) => [...source.slice(0, i), die, waitStep(recover * 1000), ...source.slice(i)]
+    let cut = cutAt(early)
+    // Why the death moves to right before the clock move when a request lies between (#216): that wait cannot be taken
+    // back, and here nothing is sent between it and the move, so every age stays as the test says
+    if (waitsBeforeRequests(cut).size) cut = cutAt(source.findIndex((s, i) => i >= early && s.type === 'advance'))
+    const later = absorbWaits(cut)
     // Why the second run may be left out: there is no clock move to take the recovery time from
     return later ? [now, withSteps(test, later)] : [now]
   },
