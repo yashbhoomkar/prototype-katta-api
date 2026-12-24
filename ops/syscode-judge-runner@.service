@@ -1,0 +1,87 @@
+# NOTHING INSTALLS THIS FILE YET (31-SYSCODE-PLAN step L7 adds that to the syscode deploy; ops/DEPLOY.md, "syscode judge
+# runner"). Why this file exists: syscode's own sandbox for reader code on the shared server, with its own user, group and
+# socket folder, so it shares nothing with the other deployment's runner. The sandbox directives are the same as in the
+# other unit in this folder, and backend/test/judgeRunnerChild.test.js fails when the two drift apart.
+[Unit]
+Description=syscode judge runner instance %i (runs reader code in a sandbox)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/prototype-syscode/backend/judge/runner/main.js %i
+Restart=on-failure
+RestartSec=2
+
+# Why these two: each job runs in a child process so its memory returns to the server after every Submit, and the socket
+# is in this unit's own folder, not the entry point's default. Neither is a secret, and there is no EnvironmentFile.
+Environment=JUDGE_CHILD=1
+Environment=JUDGE_SOCKET=/run/syscode-judge-runner/%i/sock
+
+# Why a user and group of its own: it owns nothing and reads no secret, and only the syscode API shares the group, so
+# only that API reaches the socket (mode 0660).
+User=syscode-judge-runner
+Group=syscode-judge-socket
+UMask=0007
+
+# Why: the one place the instance can write; 0750 so only the shared group can look inside.
+RuntimeDirectory=syscode-judge-runner/%i
+RuntimeDirectoryMode=0750
+
+# Why: no network at all. An empty network namespace, a second lock if that is ever removed, and only AF_UNIX sockets
+# (the runner's socket and the channel to its child).
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+
+# Why: a read-only file system, a private /tmp, no home directories and no view of other users' processes, so reader code
+# that reached Node can read little and write almost nowhere.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+
+# Why: a process can never gain privileges, and holds none to begin with.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# Why: only the calls a normal program needs; starting the child process (clone, execve, wait) is in @system-service.
+# MemoryDenyWriteExecute is deliberately not set: V8 and WebAssembly (Pyodide) need writable-and-executable memory.
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @privileged @raw-io
+SystemCallArchitectures=native
+
+# Why 640 MB and no swap: the runner and one child peaked far below it, and the server has 2 GB for several APIs; a
+# runaway Submit must end here and not push production into swap. TasksMax stops a fork bomb (two Node processes and a
+# worker need far fewer than 64).
+MemoryMax=640M
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=64
+
+# Why continue: systemd's default stops the whole unit when the kernel kills any process in it. Only the child should die
+# (it raises its own oom_score_adj, so it is the one chosen); the runner answers Judge Error and takes the next job.
+OOMPolicy=continue
+# Why: a crashed child's core dump would hold reader code and hidden tests.
+LimitCORE=0
+
+# Why both: under load production's API gets the CPU first (default weight 100). A template's instances otherwise sit in
+# a slice of their own, where the weight would be compared with nothing.
+Slice=system.slice
+CPUWeight=20
+
+[Install]
+WantedBy=multi-user.target
