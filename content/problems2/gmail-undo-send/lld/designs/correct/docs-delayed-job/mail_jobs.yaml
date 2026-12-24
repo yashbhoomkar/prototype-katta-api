@@ -1,0 +1,5 @@
+# mail_jobs.yaml -- the queue of mails that wait.
+queues:
+  mail_jobs:
+    # Why 3 s: a job takes milliseconds, and a failed one must be done again while the 5 seconds still run.
+    visibility_timeout_seconds: 3

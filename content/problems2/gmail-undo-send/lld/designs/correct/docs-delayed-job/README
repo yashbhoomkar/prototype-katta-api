@@ -1,0 +1,1 @@
+Correct: a queue hands each mail to a worker when its wait is over; the worker marks it sent unless it was taken back.

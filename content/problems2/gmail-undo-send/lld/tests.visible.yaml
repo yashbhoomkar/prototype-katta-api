@@ -1,0 +1,55 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gus-01
+  title: A mail arrives after its wait
+  why: Not before, and within 5 seconds after.
+  kind: example
+  catches: [ wrong/never-sends, wrong/sends-at-once ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 10 }, expect: { status: 202, body: { mail_id: $m, status: waiting } } }
+    - { advance: 9s }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [] } } }
+    - { advance: 7s }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [ { mail_id: $m, text: hi } ] } } }
+
+- id: L-S-gus-02
+  title: An undone mail never arrives
+  why: And undo can be pressed twice.
+  kind: example
+  catches: [ wrong/sends-at-once, wrong/undo-ignored, wrong/undo-twice-refused ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 10 }, expect: { status: 202, body: { mail_id: $m } } }
+    - { send: POST /mails/$m/undo, expect: { status: 200, body: { status: undone } } }
+    - { send: POST /mails/$m/undo, expect: { status: 200, body: { status: undone } } }
+    - { advance: 1h }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [] } } }
+
+- id: L-S-gus-03
+  title: Too late to undo
+  why: The endpoint lists 409 already_sent.
+  kind: example
+  catches: [ wrong/never-sends, wrong/undo-after-sending ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 }, expect: { status: 202, body: { mail_id: $m } } }
+    - { advance: 11s }
+    - { send: POST /mails/$m/undo, expect: { status: 409, body: { error: already_sent } } }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [ { mail_id: $m } ] } } }
+
+- id: L-S-gus-04
+  title: One key is one mail
+  why: The app sends the request again.
+  kind: example
+  catches: [ wrong/mail-twice, wrong/never-sends ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 }, expect: { status: 202, body: { mail_id: $m } } }
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 }, expect: { status: 202, body: { mail_id: $m } } }
+    - { advance: 11s }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [ { mail_id: $m } ] } } }
+
+- id: L-S-gus-05
+  title: Listed errors
+  why: A text that is not an address, and an unknown mail.
+  kind: example
+  catches: [ wrong/no-address-check, wrong/unknown-crash ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben, text: hi, wait_seconds: 5 }, expect: { status: 400, body: { error: invalid_address } } }
+    - { send: POST /mails/no-mail/undo, expect: { status: 404, body: { error: not_found } } }

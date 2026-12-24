@@ -1,0 +1,6 @@
+# mail_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  mails:
+    # Why the receiver first: one query reads an inbox.
+    partition_key: {name: recipient, type: S}
+    sort_key: {name: mail_id, type: S}
