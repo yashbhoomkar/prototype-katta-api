@@ -1,9 +1,12 @@
 # page_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
 tables:
   sites:
-    # Why the site: draft and live page change together in one item.
+    # Why the site: the pointers to draft and live page change together in one item.
     partition_key: {name: site_id, type: S}
   history:
-    # Why the version as sort key: an old page is one read.
+    # Why the version as sort key: an old version's pointer is one read.
     partition_key: {name: site_id, type: S}
     sort_key: {name: page_version, type: N}
+  contents:
+    # Why an id of its own for each save: the blocks of one version are one item, written once.
+    partition_key: {name: content_id, type: S}

@@ -98,10 +98,16 @@ def count(company_id, body):
     """The answer. Why one transaction: the two counters stay locked from the check to the write."""
     if True:
         day_limit, month_limit = limits_of(company_id)
-        old = db.execute("SELECT worker_id, day FROM rides WHERE company_id = %s AND ride_id = %s",
-                         (company_id, body.ride_id)).fetchone()
-        worker_id, day = old if old else (body.worker_id, body.day)
-        # Why first: the rows to lock then exist.
+        # Why first: of two requests with one ride_id the later one waits here and then finds the first ride.
+        new = db.execute("INSERT INTO rides (company_id, ride_id, worker_id, day, cents) VALUES (%s, %s, %s, %s, %s) "
+                         "ON CONFLICT (company_id, ride_id) DO NOTHING",
+                         (company_id, body.ride_id, body.worker_id, body.day, body.cents)).rowcount
+        worker_id, day = body.worker_id, body.day
+        if not new:
+            # Why from the stored ride: a repeat answers for the worker, day and month of the first one.
+            worker_id, day = db.execute("SELECT worker_id, day FROM rides WHERE company_id = %s AND ride_id = %s",
+                                        (company_id, body.ride_id)).fetchone()
+        # Why the inserts: the rows to lock then exist.
         db.execute("INSERT INTO worker_days (company_id, worker_id, day, spent) VALUES (%s, %s, %s, 0) "
                    "ON CONFLICT (company_id, worker_id, day) DO NOTHING", (company_id, worker_id, day))
         db.execute("INSERT INTO company_months (company_id, month, spent) VALUES (%s, %s, 0) "
@@ -111,16 +117,12 @@ def count(company_id, body):
                            "", (company_id, worker_id, day)).fetchone()[0]
         month = db.execute("SELECT spent FROM company_months WHERE company_id = %s AND month = %s",
                            (company_id, day[:7])).fetchone()[0]
-        # Why looked for again: the same ride may have been counted while this request waited for the locks.
-        counted = old or db.execute("SELECT worker_id FROM rides WHERE company_id = %s AND ride_id = %s",
-                                    (company_id, body.ride_id)).fetchone()
-        if not counted:
+        if new:
+            # Why an exception inside the transaction: it takes the ride back too.
             if today + body.cents > day_limit:
                 fail(409, "worker_limit")
             if month + body.cents > month_limit:
                 fail(409, "company_limit")
-            db.execute("INSERT INTO rides (company_id, ride_id, worker_id, day, cents) VALUES (%s, %s, %s, %s, %s)",
-                       (company_id, body.ride_id, body.worker_id, body.day, body.cents))
             db.execute("UPDATE worker_days SET spent = spent + %s WHERE company_id = %s AND worker_id = %s AND day = %s",
                        (body.cents, company_id, worker_id, day))
             db.execute("UPDATE company_months SET spent = spent + %s WHERE company_id = %s AND month = %s",

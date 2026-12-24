@@ -1,1 +1,1 @@
-Correct: draft and live page lie in one item; a publish first keeps the old page in a history table, then changes the item under a condition.
+Correct: the blocks of each save are one item; the site's item points at draft and live page, and a publish keeps the old pointer before it changes it under a condition.

@@ -49,7 +49,7 @@ def mark(published_at, url):
 def place(after):
     """(published_at, url) a page goes on after, or None for the first page or a value this service never made."""
     at, _, url = after.partition("_")
-    return (int(at), url) if at.isdigit() and len(at) <= 12 and url else None
+    return (int(at), url) if at.isascii() and at.isdecimal() and len(at) <= 12 and url else None
 
 
 def page_of(rows):

@@ -1,0 +1,1 @@
+Correct: each warehouse has one row that every change of its counts locks first, so changes of one warehouse run one after another.

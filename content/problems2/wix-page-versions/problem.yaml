@@ -44,7 +44,7 @@ endpoints:
         fields:
           blocks:
             type: list
-            description: The blocks of the page in order, at most 100 of at most 2,000 characters
+            description: The blocks of the page in order, at most 100 of at most 500 characters
             items:
               type: string
               description: One block of the page
@@ -270,4 +270,4 @@ rules:
   - Customers see a whole page of one version, never a part of a new one.
   - A publish or a restore shows within 60 seconds.
   - The versions of the draft and of the page are numbers that count up from 1 for each site.
-  - A blocks list with more than 100 blocks, or with a block of more than 2,000 characters, is refused with status 422.
+  - A blocks list with more than 100 blocks, or with a block of more than 500 characters, is refused with status 422.

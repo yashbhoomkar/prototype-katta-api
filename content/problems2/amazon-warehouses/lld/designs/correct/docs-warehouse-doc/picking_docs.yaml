@@ -1,8 +1,0 @@
-# picking_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
-collections:
-  # Why the index on products: a reservation looks only at warehouses that know the first product.
-  warehouses:
-    indexes:
-      - keys: {products: 1, _id: 1}
-  # Why no index: the order_key is the document's _id.
-  orders: {}

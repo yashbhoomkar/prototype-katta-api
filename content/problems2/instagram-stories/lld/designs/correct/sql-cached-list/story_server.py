@@ -49,7 +49,7 @@ def ordered(stories, seen):
 def number_of(story_id):
     """The story's number, or None if the id is not one this service made."""
     digits = story_id[2:]
-    return int(digits) if story_id.startswith("s-") and digits.isdigit() and len(digits) <= MAX_DIGITS else None
+    return int(digits) if story_id.startswith("s-") and digits.isascii() and digits.isdecimal() and len(digits) <= MAX_DIGITS else None
 
 
 @router.post("/people/{writer_id}/stories", status_code=201)

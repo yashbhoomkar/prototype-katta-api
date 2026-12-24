@@ -16,7 +16,9 @@ MAX_TRIES = 20
 CACHE_S = 30
 # Why these two: the limits of the problem.
 MAX_BLOCKS = 100
-MAX_BLOCK = 2000
+MAX_BLOCK = 500
+# Why this number: the largest 32-bit integer; no version ever gets near it, and a larger one must not reach the store.
+MAX_VERSION = 2 ** 31 - 1
 
 
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
@@ -65,6 +67,9 @@ def keep(site_id, answer):
 def save_draft(site_id: str, body: Draft):
     """Why: saved only if nobody saved since based_on; 200 or 409."""
     check_blocks(body.blocks)
+    # Why before the store: no draft has such a version.
+    if body.based_on >= MAX_VERSION:
+        fail(409, "draft_changed")
     new = {"draft_version": body.based_on + 1, "based_on": body.based_on, "draft": body.blocks}
     try:
         if body.based_on:

@@ -67,7 +67,7 @@ class Model:
         self.sites = {}
 
     def bad_blocks(self, blocks):
-        return not (isinstance(blocks, list) and len(blocks) <= 100 and all(isinstance(b, str) and len(b) <= 2000 for b in blocks))
+        return not (isinstance(blocks, list) and len(blocks) <= 100 and all(isinstance(b, str) and len(b) <= 500 for b in blocks))
 
     def save_draft(self, got, body, site_id):
         blocks, based_on = body.get("blocks"), body.get("based_on")

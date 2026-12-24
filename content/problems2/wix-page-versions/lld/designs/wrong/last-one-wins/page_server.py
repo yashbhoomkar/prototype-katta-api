@@ -12,7 +12,9 @@ cache = redis("page_cache")
 CACHE_S = 30
 # Why these two: the limits of the problem.
 MAX_BLOCKS = 100
-MAX_BLOCK = 2000
+MAX_BLOCK = 500
+# Why this number: the largest 32-bit integer; no version ever gets near it, and a larger one must not reach the store.
+MAX_VERSION = 2 ** 31 - 1
 
 
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
@@ -73,6 +75,9 @@ def make_live(site_id, version, blocks):
 def save_draft(site_id: str, body: Draft):
     """Why: saved only if nobody saved since based_on; 200 or 409."""
     check_blocks(body.blocks)
+    # Why before the store: no draft has such a version.
+    if body.based_on >= MAX_VERSION:
+        fail(409, "draft_changed")
     text = json.dumps(body.blocks)
     try:
         with db.transaction():
@@ -108,6 +113,9 @@ def publish(site_id: str, body: Publish):
 @router.post("/sites/{site_id}/restore", status_code=201)
 def restore(site_id: str, body: Restore):
     """Why: an old version is copied as the newest; 201 or 404."""
+    # Why before the store: no page has such a version.
+    if not 1 <= body.page_version <= MAX_VERSION:
+        fail(404, "not_found")
     try:
         with db.transaction():
             row = lock(site_id)

@@ -81,11 +81,10 @@ class Short(Exception):
 
 
 def take(order_key, warehouse_id, needs):
-    """Why the locks in product order: two reservations of the same products can then never wait for each other."""
-    names = sorted(n["product"] for n in needs)
+    """Why locked first: the counts are read and written by one request at a time."""
+    names = [n["product"] for n in needs]
     with db.transaction():
-        rows = db.execute("SELECT product, free FROM stock WHERE warehouse_id = %s AND product IN (" + marks(names)
-                          + ") ORDER BY product FOR UPDATE", (warehouse_id, *names)).fetchall()
+        rows = lock(warehouse_id, names)
         free = {row[0]: row[1] for row in rows}
         # Why checked after the lock: nobody can change these counts any more until this transaction ends.
         if any(free.get(n["product"], 0) < n["count"] for n in needs):
@@ -114,6 +113,13 @@ def make(body):
     raise HTTPException(503, detail={"error": "unavailable"})
 
 
+def lock(warehouse_id, names):
+    """(product, free) rows, locked. Why in product order everywhere: two requests that change several rows of one
+    warehouse can then never wait for each other."""
+    return db.execute("SELECT product, free FROM stock WHERE warehouse_id = %s AND product IN (" + marks(names)
+                      + ") ORDER BY product FOR UPDATE", (warehouse_id, *names)).fetchall()
+
+
 def give_back(reservation_id):
     """True if there is such a reservation. Why one transaction: the mark and the pieces change together, once."""
     with db.transaction():
@@ -125,6 +131,7 @@ def give_back(reservation_id):
                               (reservation_id,)).fetchone() is not None
         needs = [{"product": p, "count": c} for p, c in json.loads(row[1])]
         case, values = amounts(needs)
+        lock(row[0], [n["product"] for n in needs])
         db.execute("UPDATE stock SET free = free + " + case + " WHERE warehouse_id = %s AND product IN ("
                    + marks(needs) + ")", (*values, row[0], *[n["product"] for n in needs]))
         return True

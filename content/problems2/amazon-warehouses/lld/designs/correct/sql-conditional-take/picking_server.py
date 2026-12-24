@@ -81,12 +81,14 @@ class Short(Exception):
 
 
 def take(order_key, warehouse_id, needs):
-    """Why no lock first: the update itself takes only rows that still have enough; the count of rows tells the rest."""
+    """Why no check in the code: the update itself takes only rows that still have enough; the count of rows tells the rest."""
     names = [n["product"] for n in needs]
     case, values = amounts(needs)
     with db.transaction():
         # Why first: a second request of the same order stops here and takes nothing.
         answer = save(order_key, warehouse_id, needs)
+        # Why before the update: the update takes its rows in no promised order.
+        lock(warehouse_id, names)
         changed = db.execute("UPDATE stock SET free = free - " + case + " WHERE warehouse_id = %s AND product IN ("
                              + marks(names) + ") AND free >= " + case, (*values, warehouse_id, *names, *values))
         if changed.rowcount != len(needs):
@@ -112,6 +114,13 @@ def make(body):
     raise HTTPException(503, detail={"error": "unavailable"})
 
 
+def lock(warehouse_id, names):
+    """(product, free) rows, locked. Why in product order everywhere: two requests that change several rows of one
+    warehouse can then never wait for each other."""
+    return db.execute("SELECT product, free FROM stock WHERE warehouse_id = %s AND product IN (" + marks(names)
+                      + ") ORDER BY product FOR UPDATE", (warehouse_id, *names)).fetchall()
+
+
 def give_back(reservation_id):
     """True if there is such a reservation. Why one transaction: the mark and the pieces change together, once."""
     with db.transaction():
@@ -123,6 +132,7 @@ def give_back(reservation_id):
                               (reservation_id,)).fetchone() is not None
         needs = [{"product": p, "count": c} for p, c in json.loads(row[1])]
         case, values = amounts(needs)
+        lock(row[0], [n["product"] for n in needs])
         db.execute("UPDATE stock SET free = free + " + case + " WHERE warehouse_id = %s AND product IN ("
                    + marks(needs) + ")", (*values, row[0], *[n["product"] for n in needs]))
         return True

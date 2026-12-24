@@ -48,7 +48,7 @@ def ordered(stories, seen):
 def key_of(story_id):
     """(writer_id, number) of an id this service made, or None."""
     number, _, writer_id = story_id.partition("-")
-    return (writer_id, int(number)) if number.isdigit() and len(number) <= 18 and writer_id else None
+    return (writer_id, int(number)) if number.isascii() and number.isdecimal() and len(number) <= 18 and writer_id else None
 
 
 def pair(viewer, writer_id):
@@ -63,12 +63,12 @@ def post_story(writer_id: str, body: Story):
     try:
         # Why one update: it numbers the story and adds it, so numbers and list never disagree.
         doc = writers.find_one_and_update(
-            {"_id": writer_id}, {"$inc": {"posted": 1}, "$push": {"recent": at}},
+            {"_id": writer_id}, {"$inc": {"posted": 1}, "$push": {"recent": {"at": at, "photo_url": body.photo_url}}},
             upsert=True, return_document=ReturnDocument.AFTER)
         # Why pulled now: ended stories would make the document grow without end; `first` keeps their numbers right.
-        old = [t for t in doc["recent"] if t <= at - LIFE_MS]
+        old = [s for s in doc["recent"] if s["at"] <= at - LIFE_MS]
         if old:
-            writers.update_one({"_id": writer_id}, {"$pull": {"recent": {"$lte": at - LIFE_MS}}})
+            writers.update_one({"_id": writer_id}, {"$pull": {"recent": {"at": {"$lte": at - LIFE_MS}}}})
     except ConnectionFailure:
         fail(503, "unavailable")
     try:
@@ -83,7 +83,7 @@ def numbered(doc):
     """(number, posted_ms) of the kept stories. Why counted from the end: the newest has the number `posted`."""
     recent = doc.get("recent", [])
     first = doc.get("posted", 0) - len(recent) + 1
-    return [(first + i, at) for i, at in enumerate(recent)]
+    return [(first + i, story["at"]) for i, story in enumerate(recent)]
 
 
 def writer_doc(writer_id, at_least=0):
@@ -102,6 +102,18 @@ def writer_doc(writer_id, at_least=0):
     return doc
 
 
+def note(name, number):
+    """Adds the story to what this viewer has seen and gives that list, or [] if it was there already."""
+    # Why this filter: the number is pushed only if it is not there; a document that has it cannot be made twice.
+    unseen, push = {"_id": name, "numbers": {"$ne": number}}, {"$push": {"numbers": number}}
+    try:
+        doc = seen.find_one_and_update(unseen, push, upsert=True, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:
+        # Why once more: two first views can both try to make the document; the second finds it now.
+        doc = seen.find_one_and_update(unseen, push, return_document=ReturnDocument.AFTER)
+    return doc["numbers"] if doc else []
+
+
 @router.post("/stories/{story_id}/views")
 def view(story_id: str, body: View):
     """Why: a view is noted once, and only while the story lives; 200, 404 or 410."""
@@ -115,12 +127,12 @@ def view(story_id: str, body: View):
         if at is None or now_ms() - at >= LIFE_MS:
             fail(410, "ended")
         name = pair(body.person_id, key[0])
-        try:
-            # Why this filter: the number is pushed only if it is not there; a document that has it cannot be made twice.
-            seen.update_one({"_id": name, "numbers": {"$ne": key[1]}}, {"$push": {"numbers": key[1]}}, upsert=True)
-        except DuplicateKeyError:
-            # Why once more: two first views can both try to make the document; the second finds it now.
-            seen.update_one({"_id": name, "numbers": {"$ne": key[1]}}, {"$push": {"numbers": key[1]}})
+        mine = note(name, key[1])
+        # Why dropped now: ended stories are never listed again, and the document must not grow without end.
+        since = now_ms() - LIFE_MS
+        first = min((n for n, posted in numbered(doc) if posted > since), default=key[1])
+        if any(n < first for n in mine):
+            seen.update_one({"_id": name}, {"$pull": {"numbers": {"$lt": first}}})
     except ConnectionFailure:
         fail(503, "unavailable")
     return {"seen": True}
