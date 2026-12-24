@@ -170,3 +170,15 @@ test('a KQL query reads what timeseries() wrote, at the cost of its query, and b
   const out = await run(`from katta.azure import KustoClient, KustoServiceError\ndef handle():\n    try:\n        KustoClient("https://tsdb.kusto.windows.net").execute("metrics", "cpu | join other on host")\n    except KustoServiceError as e:\n        return e.status_code`, [series()])
   assert.strictEqual(out.response, 400)
 })
+
+const pool = () => drawn(K.warehousePart('dw', 'CREATE TABLE events (name text, n int);'), 'azure.synapse-analytics')
+
+test('pyodbc loads and reads as warehouse() does, at the same cost; uncommitted rows are lost; a bad table raises', async () => {
+  const open = `pyodbc.connect("Driver={ODBC Driver 18 for SQL Server};Server=tcp:dw.sql.azuresynapse.net,1433;Database=p")`
+  const theirs = await run(`from katta.azure import pyodbc\ndef handle():\n    conn = ${open}\n    cur = conn.cursor()\n    cur.executemany("INSERT INTO events (name, n) VALUES (?, ?)", [("a", 1), ("b", 2)])\n    conn.commit()\n    cur.execute("INSERT INTO events (name, n) VALUES ('lost', 9)")\n    conn.close()\n    return [[r.name, r[1]] for r in ${open}.cursor().execute("SELECT TOP 5 name, n FROM events WHERE n > ? ORDER BY n", 0).fetchall()]`, [pool()])
+  const ours = await run(`from katta import warehouse\ndef handle():\n    w = warehouse("dw")\n    w.load_rows("events", [{"name": "a", "n": 1}, {"name": "b", "n": 2}])\n    return [[r["name"], r["n"]] for r in w.query("SELECT name, n FROM events WHERE n > %s ORDER BY n LIMIT 5", [0])]`, [pool()])
+  assert.deepStrictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+  const out = await run(`from katta.azure import pyodbc\ndef handle():\n    try:\n        ${open}.execute("SELECT * FROM nope")\n    except pyodbc.ProgrammingError as e:\n        return e.args[0]`, [pool()])
+  assert.strictEqual(out.response, '42000')
+})

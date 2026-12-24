@@ -555,6 +555,18 @@ const AZURE_ROWS = Object.freeze({
     down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
     settings: () => settings('the databases, as buckets. A table is the measurement the points are written to.', ['buckets:', '  metrics: {retention: 30d}']),
   }),
+  // Why pyodbc: Synapse's SQL pools are queried with the SQL Server driver
+  'azure.synapse-analytics': azure({
+    kind: 'Synapse SQL pool',
+    uses: () => ['pyodbc'],
+    open: (v, name) => `${v} = pyodbc.connect("Driver={ODBC Driver 18 for SQL Server};Server=tcp:${id(name)}.sql.azuresynapse.net,1433;Database=pool;Encrypt=yes", autocommit=True)`,
+    rows: (v) => [
+      [`${v}.cursor().execute("INSERT INTO events (name) VALUES (?)", "click")`, 'loads a row; load many at once with executemany'],
+      [`rows = ${v}.cursor().execute("SELECT TOP 10 name, COUNT(*) AS n FROM events GROUP BY name").fetchall()`, 'rows: row.name, row.n'],
+    ],
+    down: ['pyodbc.OperationalError'], slow: ['pyodbc.OperationalError'],
+    settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',

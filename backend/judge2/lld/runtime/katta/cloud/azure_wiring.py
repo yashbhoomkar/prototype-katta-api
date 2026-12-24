@@ -16,7 +16,7 @@ def label(text):
     check before a run must pick the same part."""
     if not isinstance(text, str):
         return text
-    found = re.search(r"(?:https?|sb|tcp):(?://)?([^/;:.,]+)", text)
+    found = re.search(r"(?i)\bserver=(?:tcp:)?([^;.,]+)", text) or re.search(r"(?:https?|sb|tcp):(?://)?([^/;:.,]+)", text)
     return found[1] if found else text
 
 
@@ -96,6 +96,9 @@ def call(node, names, consts):
     # Why: a Kusto builder is made by one of its `with_..._authentication(url)` methods
     if cls == "KustoConnectionStringBuilder" and how.startswith("with_"):
         how = "from_connection_string"
+    # Why: pyodbc names its server in the connection string it is opened with
+    if cls == "pyodbc" and how == "connect":
+        cls, how = "pyodbc.connect", "from_connection_string"
     if how == "from_connection_string" or (isinstance(func, ast.Name) and cls in CLASSES):
         if cls not in CLASSES:
             return None
@@ -161,3 +164,6 @@ _add("monitoring", "monitoring", "workspace", classes=[("LogsIngestionClient", 0
 
 _add("timeseries", "time-series-database", "time-series database",
      classes=[("KustoConnectionStringBuilder", 0, "connection_string")])
+
+
+_add("warehouse", "data-warehouse", "warehouse", classes=[("pyodbc.connect", 0, "connection_string")])

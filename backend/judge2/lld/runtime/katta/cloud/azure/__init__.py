@@ -4,7 +4,7 @@ Why one build function: a client needs the world's road to its parts, everything
 The list of names is also in sandbox/rules.py (CLOUD_MODULES), for the check before anything runs; a test compares.
 """
 
-from . import foundry, keyvault, webpubsub, communication, monitor, kusto
+from . import foundry, keyvault, webpubsub, communication, monitor, kusto, synapse
 from . import (blob, common, cosmos, errors, eventgrid, eventhub, functions, functions_host, messaging, queue, search,
                servicebus, table)
 
@@ -36,7 +36,7 @@ _COMMON = (common.MatchConditions, common.DefaultAzureCredential, common.AzureNa
 
 
 # Why one tuple: a new service is added here and nowhere else in this file
-_SERVICES = (keyvault, foundry, webpubsub, communication, monitor, kusto)
+_SERVICES = (keyvault, foundry, webpubsub, communication, monitor, kusto, synapse)
 
 
 def build(world):
