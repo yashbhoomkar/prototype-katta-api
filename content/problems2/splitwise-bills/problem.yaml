@@ -1,0 +1,247 @@
+# Problem 43, splitwise-bills, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 43 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: splitwise-bills
+title: Design Splitwise bills
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Flatmates put shared costs into **Splitwise** and settle at the end of the month.
+
+  Design the service behind it. Friends make a group, add each bill that one of them paid, and look up who
+  owes whom.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: member
+    name: Member's app
+    description: Makes groups, adds bills and looks at the balances.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a group
+    method: POST
+    path: /groups
+    called_by:
+      - member
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          people:
+            type: list
+            description: The names of the people, 2 to 50, each one once
+            items:
+              type: string
+              min_length: 1
+              max_length: 40
+              description: A name
+            min_items: 2
+            max_items: 50
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          group_id:
+            type: string
+            description: The new group
+    errors:
+      - status: 400
+        code: invalid_people
+        when: there are fewer than 2 or more than 50 names, a name is empty, or a name is there twice
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            people:
+              - ana
+              - ben
+        response:
+          status: 201
+          body:
+            group_id: g-1
+    safe_to_retry: false
+    work_per_request:
+      - Check the names.
+      - Save the group so that it survives the loss of any one machine or zone.
+  - title: Add a bill
+    method: POST
+    path: /groups/{group_id}/bills
+    called_by:
+      - member
+    traffic_share: 0.35
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        group_id:
+          type: string
+          description: The group
+      body:
+        type: object
+        fields:
+          bill_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the phone for one bill; it sends the same one when it asks again
+          paid_by:
+            type: string
+            min_length: 1
+            max_length: 40
+            description: Who paid
+          cents:
+            type: integer
+            min: 1
+            max: 10000000
+            description: The whole bill, in cents
+          shared_by:
+            type: list
+            description: Who shares the bill, the payer included if the payer takes a part
+            items:
+              type: string
+              min_length: 1
+              max_length: 40
+              description: A name
+            min_items: 1
+            max_items: 50
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          bill_id:
+            type: string
+            description: The bill
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no group with this id
+      - status: 400
+        code: unknown_person
+        when: paid_by or a name in shared_by is not in the group; nothing changes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            group_id: g-1
+          body:
+            bill_key: b-1
+            paid_by: ana
+            cents: 900
+            shared_by:
+              - ana
+        response:
+          status: 201
+          body:
+            bill_id: x-1
+    safe_to_retry: true
+    rules:
+      - A bill_key that this group already counted changes nothing and gets the same 201 answer with the same bill_id.
+    work_per_request:
+      - Check the names.
+      - Split the bill and save it with the new balances in one step.
+  - title: Who owes whom
+    method: GET
+    path: /groups/{group_id}/balances
+    called_by:
+      - member
+    traffic_share: 0.6
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        group_id:
+          type: string
+          description: The group
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          balances:
+            type: list
+            description: One line for each person, in the order of people
+            items:
+              type: object
+              fields:
+                person:
+                  type: string
+                  description: The name
+                cents:
+                  type: integer
+                  description: More than zero means this person gets money back
+            max_items: 50
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no group with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            group_id: g-1
+        response:
+          status: 200
+          body:
+            balances:
+              - person: ana
+                cents: 600
+    safe_to_retry: true
+    work_per_request:
+      - Read the group's balances.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1000
+  note: Friday and Saturday evening. Most requests look at the balances.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: group
+      record_bytes: 1000
+      initial_records: 10000000
+      growth_per_day: 5000
+      note: The people and balances of one group.
+    - name: bill
+      record_bytes: 300
+      initial_records: 200000000
+      growth_per_day: 500000
+      note: One bill and its parts.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.15
+  note: Groups on a trip add and look far more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A bill is split into equal parts among shared_by. Cents that do not divide go one each to the first people in shared_by. A name written twice in shared_by counts once.
+  - A person's balance is what they paid minus their parts, over all bills of the group. All balances of a group add up to zero.
+  - A person without bills has 0 cents.
+  - One bill_key counts once in its group, also when it arrives twice at the same moment. Another group may use the same bill_key.
+  - A balance shows every bill that was already answered.

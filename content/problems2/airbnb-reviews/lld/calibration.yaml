@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: guest
+      kind: client
+      caller: guest
+    - id: visitor
+      kind: client
+      caller: visitor
+    - id: lb
+      kind: load-balancer
+    - id: review_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - guest
+      - lb
+    - - visitor
+      - lb
+    - - lb
+      - review_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: review_server
+        target_groups:
+          review_server: {}
+  optional:
+    - file: review_db.sql
+      part:
+        id: review_db
+        kind: sql-database
+      from:
+        - review_server
+        - review_worker
+    - file: review_table.yaml
+      part:
+        id: review_table
+        kind: key-value-store
+      from:
+        - review_server
+        - review_worker
+    - file: review_docs.yaml
+      part:
+        id: review_docs
+        kind: document-database
+      from:
+        - review_server
+        - review_worker
+    - file: review_rows.cql
+      part:
+        id: review_rows
+        kind: wide-column-database
+      from:
+        - review_server
+        - review_worker
+    - file: review_cache.yaml
+      part:
+        id: review_cache
+        kind: cache
+      from:
+        - review_server
+        - review_worker
+    - file: review_jobs.yaml
+      part:
+        id: review_jobs
+        kind: queue
+      from:
+        - review_server
+        - review_worker
+    - file: review_worker.py
+      part:
+        id: review_worker
+        kind: worker
+        settings:
+          source: review_jobs
+      from:
+        - review_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-abr-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-abr-08, L-G04, L-G06, L-G08] }
+  wrong/no-stars-check: { verdict: "Wrong Response", fails: [L-G02, L-S-abr-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-abr-05, L-G04, L-G06, L-G11] }
+  wrong/review-twice: { verdict: "Wrong Answer", fails: [L-S-abr-02, L-S-abr-07, L-G04, L-G06, L-G08] }
+  wrong/rounds-to-stars: { verdict: "Wrong Answer", fails: [L-S-abr-01, L-G04, L-G06] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-abr-06, L-S-abr-07] }

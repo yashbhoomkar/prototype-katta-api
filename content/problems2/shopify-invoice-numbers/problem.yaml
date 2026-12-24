@@ -1,0 +1,173 @@
+# Problem 49, shopify-invoice-numbers, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 49 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: shopify-invoice-numbers
+title: Design Shopify invoice numbers
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  The tax office wants the invoices of every **Shopify** shop numbered 1, 2, 3 with no number missing.
+
+  Design the service that writes the invoices. It gives each order of a shop its invoice number, and shows an invoice again.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: checkout
+    name: Shop's checkout
+    description: Asks for the invoice of an order.
+  - id: merchant
+    name: Shop owner's browser
+    description: Looks at an invoice by its number.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Write the invoice of an order
+    method: POST
+    path: /shops/{shop_id}/invoices
+    called_by:
+      - checkout
+    traffic_share: 0.6
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        shop_id:
+          type: string
+          description: The shop
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order of this shop
+          cents:
+            type: integer
+            min: 1
+            max: 100000000
+            description: The amount in cents, 1 to 100000000
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          number:
+            type: integer
+            description: The number of the invoice of this order
+    errors:
+      - status: 400
+        code: invalid_amount
+        when: cents is below 1 or above 100000000; no invoice is written and no number is used
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            shop_id: s-1
+          body:
+            order_id: o-1
+            cents: 500
+        response:
+          status: 201
+          body:
+            number: 1
+    safe_to_retry: true
+    rules:
+      - Each shop has its own numbers. Its first invoice is 1 and every new invoice is the number after the last one.
+      - "One order has one invoice: a repeat with the same order_id answers 201 with the first number, writes nothing and uses up no number, also when it names another amount."
+      - Numbers have no gaps and no repeats, also when a request fails or a machine stops in the middle.
+    work_per_request:
+      - Check the amount.
+      - Look for an earlier invoice of this order.
+      - Save the invoice with the next number so that it survives the loss of any one machine or zone.
+  - title: Show an invoice
+    method: GET
+    path: /shops/{shop_id}/invoices/{number}
+    called_by:
+      - merchant
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        shop_id:
+          type: string
+          description: The shop
+        number:
+          type: integer
+          min: 1
+          description: The number of the invoice
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order
+          cents:
+            type: integer
+            description: The amount in cents
+    errors:
+      - status: 404
+        code: not_found
+        when: the shop has no invoice with this number
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            shop_id: s-1
+            number: 1
+        response:
+          status: 200
+          body:
+            order_id: o-1
+            cents: 500
+    safe_to_retry: true
+    rules:
+      - An invoice is never changed.
+      - Every invoice whose number was already answered is shown.
+    work_per_request:
+      - One lookup of one invoice.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1500
+  note: A sale that starts in many shops at once. The largest shop writes 20 invoices a second.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: invoice
+      record_bytes: 300
+      initial_records: 500000000
+      growth_per_day: 500000
+      note: The order, the amount and the number. They are kept for years.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: A few large shops write many of the invoices.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 62
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Numbers have no gaps and no repeats, also after a crash.
+  - One order has one invoice.
+  - An invoice is never changed.

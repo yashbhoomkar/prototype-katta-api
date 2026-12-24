@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/tiktok-follows/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "tiktok-follows",
+  "number": 59,
+  "title": "Design TikTok follows",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You follow creators on **TikTok**. A profile shows if you follow it, how many others do, and who they are."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind following. It follows and stops following, answers for one pair, and lists a creator's followers."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A person follows at most 5,000 creators.",
+            "Following twice is the same as once.",
+            "The list and the count agree within 10 seconds.",
+            "The list shows the newest follower first."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "15,000 requests a second",
+              "note": "A creator is on television. Most requests look at a profile or at a list."
+            },
+            {
+              "label": "Follow a creator",
+              "value": "10 % of the requests",
+              "note": "`PUT /people/{person_id}/follows/{creator_id}`"
+            },
+            {
+              "label": "Stop following",
+              "value": "5 % of the requests",
+              "note": "`DELETE /people/{person_id}/follows/{creator_id}`"
+            },
+            {
+              "label": "Does the person follow the creator",
+              "value": "45 % of the requests",
+              "note": "`GET /people/{person_id}/follows/{creator_id}`"
+            },
+            {
+              "label": "List the followers",
+              "value": "40 % of the requests",
+              "note": "`GET /creators/{creator_id}/followers`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

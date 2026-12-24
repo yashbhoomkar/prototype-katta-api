@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: tablet
+      kind: client
+      caller: tablet
+    - id: screen
+      kind: client
+      caller: screen
+    - id: lb
+      kind: load-balancer
+    - id: numbers_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - tablet
+      - lb
+    - - screen
+      - lb
+    - - lb
+      - numbers_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: numbers_server
+        target_groups:
+          numbers_server: {}
+  optional:
+    - file: numbers_db.sql
+      part:
+        id: numbers_db
+        kind: sql-database
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_table.yaml
+      part:
+        id: numbers_table
+        kind: key-value-store
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_docs.yaml
+      part:
+        id: numbers_docs
+        kind: document-database
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_rows.cql
+      part:
+        id: numbers_rows
+        kind: wide-column-database
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_cache.yaml
+      part:
+        id: numbers_cache
+        kind: cache
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_jobs.yaml
+      part:
+        id: numbers_jobs
+        kind: queue
+      from:
+        - numbers_server
+        - numbers_worker
+    - file: numbers_worker.py
+      part:
+        id: numbers_worker
+        kind: worker
+        settings:
+          source: numbers_jobs
+      from:
+        - numbers_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/new-number-each-time: { verdict: "Wrong Answer", fails: [L-S-asn-02, L-S-asn-07, L-G04, L-G06, L-G10, L-G11, L-G12] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-asn-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-asn-03, L-S-asn-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/random-number: { verdict: "Wrong Answer", fails: [L-S-asn-01, L-S-asn-03, L-S-asn-08, L-S-asn-06, L-S-asn-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-asn-06, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-asn-04, L-S-asn-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/visit-for-all-stores: { verdict: "Wrong Answer", fails: [L-S-asn-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
+  wrong/wrong-visit: { verdict: "Wrong Response", fails: [L-G02, L-S-asn-04, L-S-asn-08, L-G04, L-G06, L-G08, L-G12] }

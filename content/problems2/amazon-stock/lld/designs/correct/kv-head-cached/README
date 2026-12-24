@@ -1,0 +1,1 @@
+Correct: one conditional write takes the pieces and holds the order until it is copied; the number for visitors is cached for 3 seconds.

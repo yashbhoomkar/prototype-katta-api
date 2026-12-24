@@ -1,0 +1,32 @@
+design: kv-place-cached
+title: One partition for each place, with a cache in front
+summary: >-
+  Keep the week and every closed date of a place together in one key-value partition, and keep a copy of the
+  partition in a cache for a short time. A question reads that copy and works out the answer.
+how:
+  - >-
+    Saving a week writes one item in `places` under the place id. Closing a date writes one more item beside it.
+    Neither needs to read first, and after the write the server removes the cached copy.
+  - >-
+    A question looks in `hours_cache`. On a miss it reads all items of the place with one consistent query and
+    puts them in the cache for 30 seconds.
+  - >-
+    The answer is worked out from two dates: the times that start on the date asked, and the nights that
+    started the date before. A closed date removes the times that start on it.
+  - >-
+    Times that touch or overlap are merged, and `changes_at` is the end of the opening or the start of the next.
+why:
+  - >-
+    Almost every request only asks, and well-known places are asked about far more than others, so
+    most of them are answered by the cache.
+  - >-
+    A change shows within 60 seconds even if removing the copy fails, because the copy runs out after 30.
+  - >-
+    A week is one item, so a question sees the old week or the new one and never half of each.
+tradeoffs:
+  - >-
+    You run a cache as well as a store, and the store has to carry the questions that miss.
+  - >-
+    A copy put back by a slow reader can show old hours until it runs out, which is allowed here for 60 seconds.
+  - >-
+    Old closed dates stay in the partition until something removes them, so the read slowly grows.

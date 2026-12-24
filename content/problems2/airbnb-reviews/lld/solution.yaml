@@ -1,0 +1,29 @@
+design: sql-home-totals
+title: Keep each home's sum and count, and move them with the review
+summary: >-
+  One table holds the reviews and another holds each home's sum of stars and number of reviews. The average is one
+  row, however many reviews the home has.
+how:
+  - >-
+    A write checks the stars in `review_server.py`, then in one transaction locks the home's row and reads the
+    guest's old review.
+  - >-
+    It saves the new review over the old one, adds the difference in stars to the sum, and counts it only if the
+    guest had none.
+  - >-
+    Each write takes the next number of the home's row. The list is ordered by it, newest first.
+  - >-
+    The average is the sum divided by the count, rounded down with whole numbers. A page of reviews is read from
+    the index in `review_db.sql`, one row more than a page to know whether an older one exists.
+why:
+  - >-
+    Nearly every request asks for the average. Keeping it ready costs one short transaction on the rare writes
+    instead of adding up all reviews on every look.
+  - >-
+    The row lock makes two writes of one home take turns, so a changed review is never counted twice and no
+    change is lost.
+tradeoffs:
+  - >-
+    All writes of one home go one after the other. That is fine for reviews and would not be for likes.
+  - >-
+    The sum is a copy of what the reviews say, so every way that changes a review must change it too.

@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/shopify-invoice-numbers/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "shopify-invoice-numbers",
+  "number": 49,
+  "title": "Design Shopify invoice numbers",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "The tax office wants the invoices of every **Shopify** shop numbered 1, 2, 3 with no number missing."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that writes the invoices. It gives each order of a shop its invoice number, and shows an invoice again."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Numbers have no gaps and no repeats, also after a crash.",
+            "One order has one invoice.",
+            "An invoice is never changed."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,500 requests a second",
+              "note": "A sale that starts in many shops at once. The largest shop writes 20 invoices a second."
+            },
+            {
+              "label": "Write the invoice of an order",
+              "value": "60 % of the requests",
+              "note": "`POST /shops/{shop_id}/invoices`"
+            },
+            {
+              "label": "Show an invoice",
+              "value": "40 % of the requests",
+              "note": "`GET /shops/{shop_id}/invoices/{number}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+# numbers_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  numbers:
+    # Why day and store together: each shop's day counts by itself, and the shops spread over the partitions.
+    partition_key: {name: place, type: S}
+    sort_key: {name: sk, type: S}

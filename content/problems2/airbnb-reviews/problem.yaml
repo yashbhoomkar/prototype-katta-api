@@ -1,0 +1,236 @@
+# Problem 57, airbnb-reviews, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 57 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: airbnb-reviews
+title: Design Airbnb reviews
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Guests give an **Airbnb** home one to five stars with a few words. The page of a home shows its average and
+  the newest reviews.
+
+  Design the service that takes the reviews and shows the average and the reviews of a home.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: guest
+    name: Guest's app
+    description: Writes or changes a review.
+  - id: visitor
+    name: Visitor's browser
+    description: Looks at the rating and the reviews of a home.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Write a review
+    method: PUT
+    path: /homes/{home_id}/reviews/{guest_id}
+    called_by:
+      - guest
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        home_id:
+          type: string
+          description: The home
+        guest_id:
+          type: string
+          description: The guest who writes
+      body:
+        type: object
+        fields:
+          stars:
+            type: integer
+            min: 1
+            max: 5
+            description: One to five stars
+          text:
+            type: string
+            min_length: 1
+            max_length: 500
+            description: A few words, at most 500 characters
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          stars:
+            type: integer
+            description: The stars of the review that is saved
+    errors:
+      - status: 400
+        code: invalid_stars
+        when: stars is below 1 or above 5; the old review of this guest stays as it was
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            home_id: h-1
+            guest_id: g-1
+          body:
+            stars: 5
+            text: lovely
+        response:
+          status: 200
+          body:
+            stars: 5
+    safe_to_retry: true
+    rules:
+      - A guest has one review for each home. A new one replaces the old one, also in the average.
+      - A replaced review counts as written at the time of the change, so it is the newest again.
+    work_per_request:
+      - Check the stars.
+      - Save the review so that it survives the loss of any one machine or zone.
+      - Keep the sum and the number of reviews of the home right.
+  - title: Show the average
+    method: GET
+    path: /homes/{home_id}/rating
+    called_by:
+      - visitor
+    traffic_share: 0.78
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        home_id:
+          type: string
+          description: The home
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          average_tenths:
+            type: integer
+            description: "The average in tenths of a star, rounded down: 45 is 4.5 stars"
+          count:
+            type: integer
+            description: How many reviews count
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            home_id: h-1
+        response:
+          status: 200
+          body:
+            average_tenths: 45
+            count: 2
+    safe_to_retry: true
+    rules:
+      - A home without reviews has average_tenths 0 and count 0.
+      - A change shows within 10 seconds.
+    work_per_request:
+      - One lookup of the home's numbers.
+  - title: Show the reviews
+    method: GET
+    path: /homes/{home_id}/reviews
+    called_by:
+      - visitor
+    traffic_share: 0.2
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        home_id:
+          type: string
+          description: The home
+      query:
+        after:
+          type: string
+          description: start for the first page, afterwards the next of the page before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          reviews:
+            type: list
+            description: Newest first, at most 20
+            items:
+              type: object
+              fields:
+                guest_id:
+                  type: string
+                  description: Who wrote it
+                stars:
+                  type: integer
+                  description: The stars
+                text:
+                  type: string
+                  description: The words
+            max_items: 20
+          next:
+            type: string
+            description: The after of the next page, or end when there is no older review
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            home_id: h-1
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            reviews:
+              - guest_id: g-1
+                stars: 5
+                text: lovely
+            next: end
+    safe_to_retry: true
+    rules:
+      - The newest review comes first, 20 on a page.
+      - next is end on the last page, also when that page is full; a home without reviews answers an empty list and next end.
+      - A change shows within 10 seconds.
+    work_per_request:
+      - Read one page of the home's newest reviews.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 25000
+  note: Everybody looks before a free weekend. Most requests show the average of a home.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: review
+      record_bytes: 500
+      initial_records: 500000000
+      growth_per_day: 300000
+      note: The stars and words of one guest for one home.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: A few famous homes are looked at very often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1112
+  replicas: 5
+  nodes: 22
+  shards: 80
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One review for each guest and home; a new one replaces the old one, also in the average.
+  - A change shows within 10 seconds.
+  - The average is rounded down to a tenth.
+  - A list shows the newest review first, 20 on a page.

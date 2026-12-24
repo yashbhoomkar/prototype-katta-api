@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/uber-driver-earnings/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "uber-driver-earnings",
+  "number": 41,
+  "title": "Design Uber driver earnings",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "An **Uber** driver looks at \"earned today\" after every trip and compares it with the weekly payment."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that takes the money of each finished trip and shows a driver's day and week."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One trip is paid once.",
+            "The week is always the sum of its days.",
+            "A new earning shows within 10 seconds.",
+            "A week is written \"2026-W50\" and starts on Monday."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "5,000 requests a second",
+              "note": "Many drivers open the app at once before the weekly payment. Most requests show a day."
+            },
+            {
+              "label": "Record the money of a trip",
+              "value": "20 % of the requests",
+              "note": "`POST /drivers/{driver_id}/earnings`"
+            },
+            {
+              "label": "Show a day",
+              "value": "60 % of the requests",
+              "note": "`GET /drivers/{driver_id}/days`"
+            },
+            {
+              "label": "Show a week",
+              "value": "20 % of the requests",
+              "note": "`GET /drivers/{driver_id}/weeks`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

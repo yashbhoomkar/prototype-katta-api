@@ -1,0 +1,25 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ttf-05
+  title: Follow and stop at the same moment
+  why: Whoever wins, the list and the answer about the pair agree after a last follow.
+  kind: race
+  catches: [ wrong/follow-twice, wrong/not-in-list ]
+  steps:
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200 } }
+    - { at_once: [ { send: DELETE /people/ana/follows/zoe }, { send: PUT /people/ana/follows/zoe } ] }
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [ ana ], count: $n } } }
+  check: { name: equals, params: { values: [ $n, 1 ] } }
+
+- id: L-S-ttf-06
+  title: Three new followers at once
+  why: All are counted.
+  kind: race
+  catches: [ wrong/count-read-then-write, wrong/not-in-list ]
+  steps:
+    - { at_once: [ { send: PUT /people/ana/follows/zoe }, { send: PUT /people/ben/follows/zoe } ] }
+    - { send: PUT /people/eva/follows/zoe, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { count: $n } } }
+  check: { name: equals, params: { values: [ $n, 3 ] } }

@@ -50,15 +50,15 @@ jobs:
 
   # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
   # test, through Pyodide in Node and through the runner's worker, which must agree.
-  # Why its own jobs: the time grows with every problem (about 1.5 minutes each), so eight machines share the designs
+  # Why its own jobs: the time grows with every problem (about 1.5 minutes each), so twelve machines share the designs
   lld-calibrate:
-    name: Calibrate LLD judge (${{ matrix.part }}/8)
+    name: Calibrate LLD judge (${{ matrix.part }}/12)
     runs-on: ubuntu-latest
     strategy:
       # all parts report, so one run shows every design that is judged wrongly
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     defaults:
       run:
         working-directory: backend
@@ -71,4 +71,4 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npm run judge2:lld:calibrate -- --all --part ${{ matrix.part }}/8
+      - run: npm run judge2:lld:calibrate -- --all --part ${{ matrix.part }}/12

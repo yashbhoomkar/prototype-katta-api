@@ -23,7 +23,7 @@ The statement, the tests, the drawings, their sizes and the work per request com
 
 ```yaml
 no: 45                      # the number in the context repo
-name: card                  # part names: card_server.py, card_db.sql, card_table.yaml (kv), card_docs.yaml, card_rows.yaml (wide),
+name: card                  # part names: card_server.py, card_db.sql, card_table.yaml (kv), card_docs.yaml, card_rows.cql (wide),
                             # card_cache (made by itself when the code says redis("card_cache")), card_jobs.yaml + card_worker.py
 topics: [transactions, databases]
 updated: "2026-12-23"
@@ -50,7 +50,7 @@ designs: {sql-card-row: one line on how it works, ...}
   up its record or needs another request first, give the sample request `before: [{send, body, keep}]` (sent just before it, not measured;
   `{n}` is the same number in all of them). A path that takes only a certain form gets `paths: {name: "name{n}"}`.
 - `query: {"GET /homes/{home_id}/reviews/after/{after}": [after]}` moves a value of the statement's path into the query string, in the
-  endpoint and in all tests: the key is then `GET /homes/{home_id}/reviews`, with `query: {after: "str = 0 | ..."}` beside `params`, and the
+  endpoint and in all tests: the key, also under `endpoints:`, is then `GET /homes/{home_id}/reviews`, with `query: {after: "str = 0 | ..."}` beside `params`, and the
   sample sends `{query: {after: "0"}}`. Do this for every page, day, range or other value that no answer of `record.send` holds. An id
   that is in the body of `record.send` can instead be answered by it: add it to its `out`.
 - A race takes exactly 2 requests: a test with more in one `at_once` is cut to 2 with `edit`, and what follows is counted again.

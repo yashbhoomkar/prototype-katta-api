@@ -1,0 +1,1 @@
+Correct: each shop has a row with its last number; one transaction locks it, writes the invoice and moves the number.

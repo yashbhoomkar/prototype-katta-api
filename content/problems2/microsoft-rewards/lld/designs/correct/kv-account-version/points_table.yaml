@@ -1,0 +1,5 @@
+# points_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  accounts:
+    # Why the customer: the purchases and spend keys of one customer are read and changed together.
+    partition_key: {name: customer_id, type: S}

@@ -1,0 +1,29 @@
+design: sql-two-counters
+title: One table of pairs, with each person's and each creator's number kept beside it
+summary: >-
+  A follow is one row whose key is the pair. The number a person follows and the number of a creator's followers are
+  kept in their own rows and move in the same transaction as the pair.
+how:
+  - >-
+    A follow locks the person's row in `follow_server.py`. If the pair exists, nothing changes; if the person is at
+    5000, it is refused.
+  - >-
+    Otherwise it adds one to the creator's followers, takes the creator's next number and inserts the pair with it.
+    Stopping deletes the pair and lowers both numbers only if a row was there.
+  - >-
+    A look at one pair is one lookup by its key.
+  - >-
+    A page of followers is read from the index on creator and number, newest first, one row more than a page to know
+    whether an older follower exists. The count is read from the creator's row.
+why:
+  - >-
+    Counting a creator's followers on each look would read millions of rows; the kept number is one.
+  - >-
+    The lock on the person makes the limit of 5000 hold when two devices follow at once, and adding to the
+    creator's row loses no follower.
+tradeoffs:
+  - >-
+    All follows of one creator take turns on one row. A very sudden rush on one creator would need the number split
+    over several rows.
+  - >-
+    The alternative updates the numbers afterwards from a queue: writes are then quicker, and the numbers lag.

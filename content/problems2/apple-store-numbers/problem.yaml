@@ -1,0 +1,179 @@
+# Problem 28, apple-store-numbers, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 28 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: apple-store-numbers
+title: Design Apple Store visit numbers
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  An **Apple Store** calls its visitors by short numbers: "Number 214, please". Every store counts from 1
+  again each day.
+
+  Design the service behind it. A tablet at the door gets a number for a visit, and a screen finds the visit
+  of a number.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: tablet
+    name: Tablet at the door
+    description: Gets the number of a visit.
+  - id: screen
+    name: Staff screen
+    description: Finds the visit of a number.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Give a visit its number
+    method: POST
+    path: /stores/{store_id}/days/numbers
+    called_by:
+      - tablet
+    traffic_share: 0.6
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        store_id:
+          type: string
+          description: The store
+      query:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+      body:
+        type: object
+        fields:
+          visit_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The visit; the tablet sends the same one when it asks again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          visit_id:
+            type: string
+            description: The visit
+          number:
+            type: integer
+            description: Its number in this store on this day
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            store_id: s-1
+          query:
+            day: 2026-12-01
+          body:
+            visit_id: v-1
+        response:
+          status: 201
+          body:
+            visit_id: v-1
+            number: 1
+    safe_to_retry: true
+    rules:
+      - A visit_id that already has a number for this store and day gets the same number again, also with status 201.
+    work_per_request:
+      - Check the day.
+      - Give the visit its number.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Find the visit of a number
+    method: GET
+    path: /stores/{store_id}/days/numbers/{number}
+    called_by:
+      - screen
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        store_id:
+          type: string
+          description: The store
+        number:
+          type: integer
+          description: The number that was called
+      query:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          visit_id:
+            type: string
+            description: The visit that has this number
+    errors:
+      - status: 404
+        code: not_found
+        when: no visit of this store has this number on this day, which includes a day that does not exist
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            store_id: s-1
+            number: 1
+          query:
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            visit_id: v-1
+    safe_to_retry: true
+    work_per_request:
+      - One lookup by store
+      - day and number.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2500
+  note: Ten in the morning, when the shops open. One busiest store takes 3 % of all visits.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: visit
+      record_bytes: 100
+      initial_records: 10000000
+      growth_per_day: 200000
+      note: One visit and its number.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.15
+  note: A few large shops have far more visitors than the others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 66
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Each store and each day counts by itself. The same visit_id in another store or on another day is another visit.
+  - The first number of a day is 1, and each new visit gets the next one, so no number is skipped.
+  - No number is given twice in one store on one day, also when many visits ask at the same moment.
+  - A visit that asks after another was answered has a higher number.

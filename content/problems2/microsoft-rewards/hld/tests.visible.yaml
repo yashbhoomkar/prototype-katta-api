@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-msr-01
+  title: Two devices spend the same points
+  why: The balance must not go below zero.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /customers/{customer_id}/spend" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-msr-02
+  title: Points survive the loss of a zone
+  why: Points are worth money.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /customers/{customer_id}/points" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

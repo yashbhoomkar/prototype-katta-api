@@ -1,0 +1,48 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ttf-01
+  title: Following is seen at once and in the list
+  why: The list and the count agree within 10 seconds.
+  kind: example
+  catches: [ wrong/not-in-list ]
+  steps:
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200, body: { following: true } } }
+    - { send: GET /people/ana/follows/zoe, expect: { status: 200, body: { following: true } } }
+    - { send: GET /people/zoe/follows/ana, expect: { status: 200, body: { following: false } } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [ ana ], count: 1, next: end } } }
+
+- id: L-S-ttf-02
+  title: Twice is the same as once
+  why: Also for stopping.
+  kind: example
+  catches: [ wrong/follow-twice, wrong/not-in-list ]
+  steps:
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200 } }
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [ ana ], count: 1 } } }
+    - { send: DELETE /people/ana/follows/zoe, expect: { status: 200, body: { following: false } } }
+    - { send: DELETE /people/ana/follows/zoe, expect: { status: 200, body: { following: false } } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [], count: 0 } } }
+
+- id: L-S-ttf-03
+  title: Nobody follows themselves
+  why: The endpoint lists 400 self_follow.
+  kind: example
+  catches: [ wrong/follows-self ]
+  steps:
+    - { send: PUT /people/ana/follows/ana, expect: { status: 400, body: { error: self_follow } } }
+    - { send: GET /people/ana/follows/ana, expect: { status: 200, body: { following: false } } }
+
+- id: L-S-ttf-04
+  title: Newest follower first
+  why: The order of the list.
+  kind: example
+  catches: [ wrong/not-in-list, wrong/oldest-first ]
+  steps:
+    - { send: PUT /people/ana/follows/zoe, expect: { status: 200 } }
+    - { advance: 1s }
+    - { send: PUT /people/ben/follows/zoe, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [ ben, ana ], count: 2 } } }

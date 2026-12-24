@@ -1,0 +1,1 @@
+Correct: one row for each trip, keyed by driver and trip; a day or a week is added up from its rows when asked.

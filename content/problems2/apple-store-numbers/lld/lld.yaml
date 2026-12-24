@@ -1,0 +1,45 @@
+# The LLD judge's own settings for apple-store-numbers. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: asn
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /stores/{store_id}/days/numbers
+    query:
+      day: 2026-12-01
+    body:
+      visit_id: v-{n}
+    keep:
+      - store_id
+      - number
+  endpoints:
+    POST /stores/{store_id}/days/numbers:
+      - query:
+          day: 2026-12-01
+        body:
+          visit_id: w-{n}
+    GET /stores/{store_id}/days/numbers/{number}:
+      - query:
+          day: 2026-12-01
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

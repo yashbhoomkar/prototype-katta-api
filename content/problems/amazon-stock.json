@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-stock/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-stock",
+  "number": 30,
+  "title": "Design the Amazon stock counter",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "caching"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"Only 40 left in stock.\" **Amazon** must stop selling a product when the last one is gone."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. The warehouse says how many there are, orders take pieces, and the product page shows how many are left."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "All sales of a product together never take more than its stock, also when many orders arrive at the same moment.",
+            "One order_id takes stock of a product once.",
+            "The number that GET reads may be 5 seconds old; a sale always decides on the newest number."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "10,000 requests a second",
+              "note": "A deal starts. Most requests show how many are left."
+            },
+            {
+              "label": "Set the stock",
+              "value": "2 % of the requests",
+              "note": "`PUT /products/{product_id}/stock`"
+            },
+            {
+              "label": "Take pieces for an order",
+              "value": "18 % of the requests",
+              "note": "`POST /products/{product_id}/sales`"
+            },
+            {
+              "label": "Show how many are left",
+              "value": "80 % of the requests",
+              "note": "`GET /products/{product_id}/stock`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

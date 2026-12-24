@@ -1,0 +1,40 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-sin-01
+  title: Numbers go up by one
+  why: They start at 1 in every shop.
+  kind: example
+  catches: [ wrong/one-counter, wrong/random-number ]
+  steps:
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-2, cents: 700 }, expect: { status: 201, body: { number: 2 } } }
+    - { send: POST /shops/s-2/invoices, body: { order_id: o-3, cents: 900 }, expect: { status: 201, body: { number: 1 } } }
+
+- id: L-S-sin-02
+  title: One order has one invoice
+  why: A repeat gets the first number and uses up none.
+  kind: example
+  catches: [ wrong/key-after-number, wrong/number-per-request, wrong/random-number ]
+  steps:
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-2, cents: 700 }, expect: { status: 201, body: { number: 2 } } }
+
+- id: L-S-sin-03
+  title: A refused invoice leaves no gap
+  why: The endpoint lists 400 invalid_amount.
+  kind: example
+  catches: [ wrong/gap-after-refusal, wrong/no-amount-check, wrong/random-number ]
+  steps:
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 0 }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-2, cents: 700 }, expect: { status: 201, body: { number: 1 } } }
+
+- id: L-S-sin-04
+  title: An invoice can be read and never changes
+  why: A repeat with another amount changes nothing.
+  kind: example
+  catches: [ wrong/number-per-request, wrong/repeat-overwrites, wrong/unknown-crash ]
+  steps:
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { number: $n } } }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 900 }, expect: { status: 201, body: { number: $n } } }
+    - { send: GET /shops/s-1/invoices/$n, expect: { status: 200, body: { order_id: o-1, cents: 500 } } }
+    - { send: GET /shops/s-1/invoices/99, expect: { status: 404, body: { error: not_found } } }

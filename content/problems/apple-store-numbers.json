@@ -1,0 +1,79 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/apple-store-numbers/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "apple-store-numbers",
+  "number": 28,
+  "title": "Design Apple Store visit numbers",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "An **Apple Store** calls its visitors by short numbers: \"Number 214, please\". Every store counts from 1 again each day."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. A tablet at the door gets a number for a visit, and a screen finds the visit of a number."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Each store and each day counts by itself. The same visit_id in another store or on another day is another visit.",
+            "The first number of a day is 1, and each new visit gets the next one, so no number is skipped.",
+            "No number is given twice in one store on one day, also when many visits ask at the same moment.",
+            "A visit that asks after another was answered has a higher number."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,500 requests a second",
+              "note": "Ten in the morning, when the shops open. One busiest store takes 3 % of all visits."
+            },
+            {
+              "label": "Give a visit its number",
+              "value": "60 % of the requests",
+              "note": "`POST /stores/{store_id}/days/numbers`"
+            },
+            {
+              "label": "Find the visit of a number",
+              "value": "40 % of the requests",
+              "note": "`GET /stores/{store_id}/days/numbers/{number}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+design: sql-sum-on-read
+title: One row for each trip, added up when the driver looks
+summary: >-
+  Keep the money of each trip as one row in one SQL table, keyed by driver and trip. A day or a week is the sum of
+  its rows, so nothing has to be kept in step.
+how:
+  - >-
+    A report checks the amount and the day in `earning_server.py`, then inserts the row. If the trip is already there
+    the insert does nothing and the answer is the same.
+  - >-
+    A day is one query that adds the rows of the driver between two dates, found through the index in
+    `earning_db.sql`.
+  - >-
+    A week is the same query from its Monday to its Sunday.
+why:
+  - >-
+    A driver has few trips in a week, so adding them up on each look reads only a short range of the index.
+  - >-
+    With no stored sum there is nothing that can disagree with the trips: the week is always the sum of its days,
+    and the key alone makes a trip count once.
+tradeoffs:
+  - >-
+    Every look adds up rows again. If looks covered months, a kept sum for each day would be worth its extra writes.
+  - >-
+    One database takes all the writes; with far more trips the table would have to be split by driver.

@@ -1,0 +1,247 @@
+# Problem 56, google-maps-hours, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 56 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-maps-hours
+title: Design Google Maps opening hours
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Google Maps** shows "Open now" for every place. It must also be right on a holiday and after midnight.
+
+  Design the service behind it. Owners save the opening hours of a week and the dates on which they stay closed.
+  Visitors ask whether a place is open at a date and a time.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: owner
+    name: Owner's browser
+    description: Saves the hours and the closed days of a place.
+  - id: visitor
+    name: Visitor's app
+    description: Asks whether a place is open.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save the hours of a week
+    method: PUT
+    path: /places/{place_id}/hours
+    called_by:
+      - owner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        place_id:
+          type: string
+          description: The place
+      body:
+        type: object
+        fields:
+          week:
+            type: list
+            description: The opening times of a whole week
+            items:
+              type: object
+              fields:
+                day:
+                  type: integer
+                  min: 0
+                  max: 6
+                  description: The day of the week, 0 is Monday
+                from:
+                  type: integer
+                  min: 0
+                  max: 1439
+                  description: The minute of the day it opens
+                to:
+                  type: integer
+                  min: 0
+                  max: 1439
+                  description: The minute of the day it closes
+            max_items: 28
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: invalid_hours
+        when: there are more than 28 times, or a day is not 0 to 6, or from or to is not 0 to 1439, or from equals to; the old hours stay
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            place_id: p-1
+          body:
+            week:
+              - day: 0
+                from: 540
+                to: 1020
+        response:
+          status: 200
+          body:
+            saved: true
+    safe_to_retry: true
+    rules:
+      - The week replaces all the old hours of the place. One day may have several times.
+    work_per_request:
+      - Check the times.
+      - Save the week so that it survives the loss of any one machine or zone.
+  - title: Close on one date
+    method: PUT
+    path: /places/{place_id}/closed-days
+    called_by:
+      - owner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        place_id:
+          type: string
+          description: The place
+      query:
+        day:
+          type: string
+          description: The date, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          closed:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            place_id: p-1
+          query:
+            day: 2026-12-25
+        response:
+          status: 200
+          body:
+            closed: true
+    safe_to_retry: true
+    rules:
+      - Closing a date again gives the same answer.
+    work_per_request:
+      - Check the date.
+      - Save the closed date so that it survives the loss of any one machine or zone.
+  - title: Is it open
+    method: GET
+    path: /places/{place_id}/open
+    called_by:
+      - visitor
+    traffic_share: 0.98
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        place_id:
+          type: string
+          description: The place
+      query:
+        date:
+          type: string
+          description: The date, as YYYY-MM-DD
+        minute:
+          type: integer
+          min: 0
+          max: 1439
+          description: The minute of that date, 0 is midnight
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          open:
+            type: boolean
+            description: Open at this minute
+          changes_at:
+            type: integer
+            min: 0
+            max: 1439
+            description: The minute at which open changes next; left out when it does not change again
+            optional: true
+    errors:
+      - status: 400
+        code: invalid_time
+        when: date is not a real date written as YYYY-MM-DD, or minute is not 0 to 1439
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            place_id: p-1
+          query:
+            date: 2026-12-07
+            minute: 600
+        response:
+          status: 200
+          body:
+            open: true
+            changes_at: 1020
+    safe_to_retry: true
+    work_per_request:
+      - Read the hours and the closed days of one place.
+      - Work out the answer.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 35000
+  note: Saturday noon. Almost every request asks whether a place is open.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: place
+      record_bytes: 1000
+      initial_records: 1000000
+      growth_per_day: 500
+      note: The week and the closed days of one place.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.4
+  note: Well-known places and places in the news are asked about far more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1904
+  replicas: 5
+  nodes: 38
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Days of the week are 0 (Monday) to 6, and times are minutes of the day.
+  - A place is open from the minute from up to, not including, the minute to.
+  - A time with to below from is a night. It starts on its day and ends at to on the next date, so 18.00 to 02.00 is from 1080 and to 120.
+  - A closed date removes the times that start on that date, with their nights. A night that started the date before still runs to its end. Other weeks are not touched.
+  - A place without hours, also one that was never saved, is closed.
+  - Times of one date that touch or overlap count as one opening, together with the night from the date before.
+  - When the place is open, changes_at is the minute the opening ends. If it ends at or after midnight, it is that minute of the next date (0 for midnight). Times that start on the next date are not joined to it.
+  - When the place is closed, changes_at is the next minute of the same date at which it opens, and is left out if it does not open again that date.
+  - A change shows within 60 seconds.

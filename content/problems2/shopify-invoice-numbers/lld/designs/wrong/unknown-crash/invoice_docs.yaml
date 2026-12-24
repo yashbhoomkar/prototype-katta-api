@@ -1,0 +1,7 @@
+# invoice_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  invoices:
+    indexes:
+      # Why unique: two writers cannot take one number; it also finds the highest number of a shop.
+      - keys: {shop_id: 1, number: 1}
+        unique: true

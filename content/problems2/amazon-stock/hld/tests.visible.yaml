@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ams-01
+  title: Two sales of the last piece
+  why: The rules say sales never pass the stock.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /products/{product_id}/sales" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ams-02
+  title: A sale survives the loss of a zone
+  why: A forgotten sale puts the piece back, and it is sold twice.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /products/{product_id}/sales" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

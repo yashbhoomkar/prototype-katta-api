@@ -1,0 +1,99 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: warehouse
+      kind: client
+      caller: warehouse
+    - id: orders
+      kind: client
+      caller: orders
+    - id: visitor
+      kind: client
+      caller: visitor
+    - id: lb
+      kind: load-balancer
+    - id: stock_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - warehouse
+      - lb
+    - - orders
+      - lb
+    - - visitor
+      - lb
+    - - lb
+      - stock_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: stock_server
+        target_groups:
+          stock_server: {}
+  optional:
+    - file: stock_db.sql
+      part:
+        id: stock_db
+        kind: sql-database
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_table.yaml
+      part:
+        id: stock_table
+        kind: key-value-store
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_docs.yaml
+      part:
+        id: stock_docs
+        kind: document-database
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_rows.yaml
+      part:
+        id: stock_rows
+        kind: wide-column-database
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_cache.yaml
+      part:
+        id: stock_cache
+        kind: cache
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_jobs.yaml
+      part:
+        id: stock_jobs
+        kind: queue
+      from:
+        - stock_server
+        - stock_worker
+    - file: stock_worker.py
+      part:
+        id: stock_worker
+        kind: worker
+        settings:
+          source: stock_jobs
+      from:
+        - stock_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-ams-08, L-G14] }
+  wrong/no-count-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ams-04, L-S-ams-08, L-G04, L-G08, L-G11, L-G12] }
+  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-ams-01, L-S-ams-02, L-S-ams-06, L-S-ams-07, L-G04, L-G06, L-G10, L-G11, L-G12] }
+  wrong/one-stock: { verdict: "Wrong Response", fails: [L-G01, L-S-ams-01, L-S-ams-10, L-S-ams-07, L-S-ams-08, L-G04, L-G06, L-G11, L-G12, L-G14] }
+  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-S-ams-07, L-G04, L-G06, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ams-06, L-G10] }
+  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-G04, L-G06, L-G12] }
+  wrong/stock-added: { verdict: "Wrong Answer", fails: [L-S-ams-09, L-G04, L-G06, L-G11, L-G12] }
+  wrong/takes-the-rest: { verdict: "Wrong Answer", fails: [L-S-ams-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ams-05, L-G04, L-G06, L-G11, L-G12] }

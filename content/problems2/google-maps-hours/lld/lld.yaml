@@ -1,0 +1,50 @@
+# The LLD judge's own settings for google-maps-hours. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gmh
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /places/{place_id}/hours
+    body:
+      week:
+        - day: 0
+          from: 540
+          to: 1020
+    keep:
+      - place_id
+  endpoints:
+    PUT /places/{place_id}/hours:
+      - body:
+          week:
+            - day: 0
+              from: 600
+              to: 1080
+    PUT /places/{place_id}/closed-days:
+      - query:
+          day: 2026-12-25
+    GET /places/{place_id}/open:
+      - query:
+          date: 2026-12-07
+          minute: "600"
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

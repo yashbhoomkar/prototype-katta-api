@@ -1,0 +1,232 @@
+# Problem 41, uber-driver-earnings, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 41 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-driver-earnings
+title: Design Uber driver earnings
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  An **Uber** driver looks at "earned today" after every trip and compares it with the weekly payment.
+
+  Design the service that takes the money of each finished trip and shows a driver's day and week.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: trips
+    name: Trip service
+    description: Reports the money of a finished trip.
+  - id: driver
+    name: Driver's app
+    description: Shows the day and the week.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Record the money of a trip
+    method: POST
+    path: /drivers/{driver_id}/earnings
+    called_by:
+      - trips
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+      body:
+        type: object
+        fields:
+          trip_id:
+            type: string
+            description: The trip
+          cents:
+            type: integer
+            min: 1
+            max: 1000000
+            description: What the driver earned, in cents
+          day:
+            type: string
+            description: The day the trip belongs to, as year-month-day
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          trip_id:
+            type: string
+            description: The trip
+    errors:
+      - status: 400
+        code: invalid_amount
+        when: cents is below 1 or above 1000000; nothing is recorded
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as year-month-day; nothing is recorded
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+          body:
+            trip_id: t-1
+            cents: 1200
+            day: 2026-12-07
+        response:
+          status: 201
+          body:
+            trip_id: t-1
+    safe_to_retry: true
+    rules:
+      - "A trip is paid once: a repeat with the same trip_id for this driver answers 201 and adds nothing, also when it names another amount or day."
+    work_per_request:
+      - Check the amount and the day.
+      - Save the earning so that it survives the loss of any one machine or zone.
+      - Count it in its day and week once.
+  - title: Show a day
+    method: GET
+    path: /drivers/{driver_id}/days
+    called_by:
+      - driver
+    traffic_share: 0.6
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+      query:
+        day:
+          type: string
+          description: The day, as year-month-day
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            description: The money of the day in cents
+          trips:
+            type: integer
+            description: How many trips that is
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as year-month-day
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+          query:
+            day: 2026-12-07
+        response:
+          status: 200
+          body:
+            cents: 2000
+            trips: 2
+    safe_to_retry: true
+    rules:
+      - A day without trips has cents 0 and trips 0.
+      - A new earning shows within 10 seconds.
+    work_per_request:
+      - Look up the sum of one day.
+  - title: Show a week
+    method: GET
+    path: /drivers/{driver_id}/weeks
+    called_by:
+      - driver
+    traffic_share: 0.2
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+      query:
+        week:
+          type: string
+          description: The week, as year and week number
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            description: The money of the week in cents
+          trips:
+            type: integer
+            description: How many trips that is
+    errors:
+      - status: 400
+        code: invalid_week
+        when: week is not a week that exists, written like 2026-W50
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+          query:
+            week: 2026-W50
+        response:
+          status: 200
+          body:
+            cents: 2000
+            trips: 2
+    safe_to_retry: true
+    rules:
+      - A week starts on Monday and ends on Sunday, and weeks are numbered as ISO 8601 does.
+      - A week is always the sum of its days.
+      - A week without trips has cents 0 and trips 0.
+      - A new earning shows within 10 seconds.
+    work_per_request:
+      - Look up the sums of the seven days of one week.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 5000
+  note: Many drivers open the app at once before the weekly payment. Most requests show a day.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: earning
+      record_bytes: 100
+      initial_records: 1000000000
+      growth_per_day: 2000000
+      note: One trip's money and day. They are kept for 2 years.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.3
+  note: Busy drivers have more trips and look more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 40
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One trip is paid once.
+  - The week is always the sum of its days.
+  - A new earning shows within 10 seconds.
+  - A week is written "2026-W50" and starts on Monday.

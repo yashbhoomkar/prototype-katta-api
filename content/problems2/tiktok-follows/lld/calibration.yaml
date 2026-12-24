@@ -1,0 +1,89 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: visitor
+      kind: client
+      caller: visitor
+    - id: lb
+      kind: load-balancer
+    - id: follow_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - viewer
+      - lb
+    - - visitor
+      - lb
+    - - lb
+      - follow_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: follow_server
+        target_groups:
+          follow_server: {}
+  optional:
+    - file: follow_db.sql
+      part:
+        id: follow_db
+        kind: sql-database
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_table.yaml
+      part:
+        id: follow_table
+        kind: key-value-store
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_docs.yaml
+      part:
+        id: follow_docs
+        kind: document-database
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_rows.yaml
+      part:
+        id: follow_rows
+        kind: wide-column-database
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_cache.yaml
+      part:
+        id: follow_cache
+        kind: cache
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_jobs.yaml
+      part:
+        id: follow_jobs
+        kind: queue
+      from:
+        - follow_server
+        - follow_worker
+    - file: follow_worker.py
+      part:
+        id: follow_worker
+        kind: worker
+        settings:
+          source: follow_jobs
+      from:
+        - follow_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-ttf-06] }
+  wrong/follow-twice: { verdict: "Wrong Answer", fails: [L-S-ttf-02, L-S-ttf-05, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/follows-self: { verdict: "Wrong Response", fails: [L-G02, L-S-ttf-03, L-G04, L-G06, L-G08, L-G12] }
+  wrong/not-in-list: { verdict: "Wrong Answer", fails: [L-S-ttf-01, L-S-ttf-02, L-S-ttf-04, L-S-ttf-05, L-S-ttf-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-ttf-04, L-G04, L-G06] }

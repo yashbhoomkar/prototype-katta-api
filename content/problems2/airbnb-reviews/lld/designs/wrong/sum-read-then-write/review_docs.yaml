@@ -1,0 +1,8 @@
+# review_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the home is the document's _id, and that is the only lookup.
+  homes: {}
+  reviews:
+    indexes:
+      # Why: a page is 20 documents of one home in time order.
+      - keys: {home_id: 1, at: -1}

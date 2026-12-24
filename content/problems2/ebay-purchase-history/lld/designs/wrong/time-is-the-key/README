@@ -1,0 +1,2 @@
+Wrong: Uses placed_at alone as the key.
+Otherwise as correct/sql-index-seek.
