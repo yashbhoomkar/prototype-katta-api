@@ -106,3 +106,50 @@ test('the KMS stand-ins open only their own unchanged ciphertext and signature, 
   assert.deepStrictEqual(response, ['card 4242', false, 32, true, true,
     ['InvalidCiphertextException', 'InvalidCiphertextException', 'IncorrectKeyException', 'KMSInvalidSignatureException', 'NotFoundException']])
 })
+
+const pool = () => drawn(K.identityPart('users'), 'aws.cognito')
+
+test('every listed Cognito operation exists or says where to set it', () => {
+  listed(['aws.cognito'], [pool()])
+})
+
+test('boto3 signs up and in as identity() does, at the same cost', async () => {
+  const body = `
+    made = p.sign_up(ClientId="users", Username="asha", Password="sample-password")["UserConfirmed"]
+    t = p.initiate_auth(ClientId="users", AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]
+    name = p.get_user(AccessToken=t["AccessToken"])["Username"]
+    p.global_sign_out(AccessToken=t["AccessToken"])
+    return [made, name, sorted(t)]`
+  const theirs = await run(`def handle():\n    p = boto3.client("cognito-idp")${body}`, [pool()])
+  const ours = await run(`from katta import identity\ndef handle():\n    p = identity("users")${body}`, [pool()])
+  assert.deepStrictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+})
+
+test('users are changed and removed through boto3; a wrong password raises NotAuthorizedException', async () => {
+  const { response } = await run(`def handle():
+    p = boto3.client("cognito-idp")
+    pool = "us-east-1_AbCd12345"
+    p.sign_up(ClientId="3n4b5urk1ft4fl3mg5e62d9ado", Username="asha", Password="sample-password", UserAttributes=[{"Name": "email", "Value": "a@example.com"}])
+    auth = {"USERNAME": "asha", "PASSWORD": "wrong-password"}
+    try:
+        p.admin_initiate_auth(UserPoolId=pool, ClientId="x", AuthFlow="ADMIN_USER_PASSWORD_AUTH", AuthParameters=auth)
+    except p.exceptions.NotAuthorizedException as e:
+        refused = e.response["Error"]["Code"]
+    p.admin_set_user_password(UserPoolId=pool, Username="asha", Password="wrong-password", Permanent=True)
+    t = p.initiate_auth(ClientId="x", AuthFlow="USER_PASSWORD_AUTH", AuthParameters=auth)["AuthenticationResult"]
+    p.update_user_attributes(AccessToken=t["AccessToken"], UserAttributes=[{"Name": "city", "Value": "Pune"}])
+    got = p.admin_get_user(UserPoolId=pool, Username="asha")["UserAttributes"]
+    names = [u["Username"] for u in p.list_users(UserPoolId=pool)["Users"]]
+    p.delete_user(AccessToken=t["AccessToken"])
+    try:
+        p.admin_get_user(UserPoolId=pool, Username="asha")
+    except p.exceptions.UserNotFoundException:
+        gone = True
+    try:
+        p.forgot_password(ClientId="x", Username="asha")
+    except ClientError as e:
+        unsimulated = e.response["Error"]["Code"]
+    return [refused, [a["Value"] for a in got], names, gone, unsimulated]`, [pool()])
+  assert.deepStrictEqual(response, ['NotAuthorizedException', ['a@example.com', 'Pune'], ['asha'], true, 'NotImplemented'])
+})

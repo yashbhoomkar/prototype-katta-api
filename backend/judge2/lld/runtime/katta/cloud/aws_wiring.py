@@ -10,6 +10,7 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 """
 
 import ast
+import re
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
 _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
@@ -17,7 +18,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -27,6 +28,8 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "stateMachineArn": lambda text: text.rsplit(":", 1)[-1],
         "executionArn": lambda text: (text.split(":") * 2)[-2],
+        "UserPoolId": lambda text: _REGION.sub("", text),
+        "ClientId": lambda text: text,
         "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1],
         "SecretId": lambda text: text.split(":secret:", 1)[-1].removesuffix("-AbCdEf"),
         "KeyId": lambda text: _key(text), "SourceKeyId": lambda text: _key(text),
@@ -37,10 +40,13 @@ def _key(text):
     return text.removeprefix("alias/").removeprefix("key/")
 
 
+_REGION = re.compile(r"^[a-z]{2}-[a-z]+-\d_")
+
+
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
 # Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream",
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream", "global_sign_out": "identity", "change_password": "identity", "delete_user": "identity", "update_user_attributes": "identity",
           "list_secrets": "secrets_manager", "batch_get_secret_value": "secrets_manager"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
@@ -177,6 +183,7 @@ def _of(kind, attr):
 NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
          "scheduler": "schedule", "stream": "stream", "cdn": "distribution", "secrets_manager": "secret"}
 NOUNS["workflow"] = "state machine"
+NOUNS["identity"] = "user pool"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -191,5 +198,17 @@ def _itself(kind):
 
 
 OWNERS["workflow"] = _itself("workflow")
+
+
+# Why: a user pool's ids and a model's name are made by AWS at work; with one such part any name means it
+def _named_or_only(kind):
+    def owners(world, name):
+        parts = [n for n, _ in world.parts_of_kind(kind)]
+        return [n for n in parts if n == name] or (parts if len(parts) == 1 else [])
+
+    return owners
+
+
+OWNERS["identity"] = _named_or_only("identity")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

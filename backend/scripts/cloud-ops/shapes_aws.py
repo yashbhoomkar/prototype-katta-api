@@ -36,6 +36,8 @@ SERVICES = {
     'cloudfront': 'GetInvalidation ListInvalidations',
     'secretsmanager': '',
     'kms': '',
+    'cognito-idp': '',
+    'cognito-identity': '',
     'stepfunctions': '',
 }
 

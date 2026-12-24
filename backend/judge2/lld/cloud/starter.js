@@ -157,6 +157,18 @@ const AWS_ROWS = Object.freeze({
     declares: (text) => /^StartAt:/m.test(text),
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.cognito': aws({
+    kind: 'Cognito user pool',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("cognito-idp")`,
+    rows: (v, name) => [
+      [`${v}.sign_up(ClientId="${name}", Username="asha", Password="sample-password")["UserConfirmed"]`, 'True; UsernameExistsException if the name is taken'],
+      [`${v}.list_users(UserPoolId="${name}")["Users"]`, 'also initiate_auth (USER_PASSWORD_AUTH), get_user and global_sign_out'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------
