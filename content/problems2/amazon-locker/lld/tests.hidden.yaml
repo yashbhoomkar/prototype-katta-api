@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-lo-06
+  title: Two drivers and one box
+  why: Two drivers ask at the same moment; exactly one may get the box.
+  kind: race
+  catches: [ wrong/pick-then-write ]
+  steps:
+    - { send: POST /lockers, body: { small: 1, large: 0 }, expect: { status: 201, body: { locker_id: $l } } }
+    - { at_once: [ { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: small } }, { send: POST /lockers/$l/parcels, body: { order_id: o-2, size: small } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-pa-09
+  title: One key, two orders, the same moment
+  why: A key makes one payment; the other request must get 409 key_reused.
+  kind: race
+  catches: [ wrong/charges-twice, wrong/key-not-compared, wrong/look-then-insert ]
+  steps:
+    - { at_once: [ { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 } }, { send: POST /payments, body: { order_id: o-2, amount_cents: 2500, request_key: k-1 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-pa-10
+  title: Two refunds at the same moment
+  why: Each is allowed alone and both together are too much; exactly one may pass.
+  kind: race
+  catches: [ wrong/refund-not-summed, wrong/refund-sum-then-write, wrong/result-dropped ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /payments/$p/refunds, body: { amount_cents: 2000, request_key: f-1 } }, { send: POST /payments/$p/refunds, body: { amount_cents: 2000, request_key: f-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

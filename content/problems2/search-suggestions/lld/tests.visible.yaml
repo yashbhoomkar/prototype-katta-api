@@ -1,0 +1,48 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-su-01
+  title: Most searched first
+  why: Two searches beat one, even against the alphabet.
+  kind: example
+  catches: [ wrong/alphabet-only ]
+  steps:
+    - { send: POST /searches, body: { word: bitcoin }, expect: { status: 202, body: { word: bitcoin } } }
+    - { send: POST /searches, body: { word: burger }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: burger }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /suggestions/b, expect: { status: 200, body: { prefix: b, words: [ burger, bitcoin ] } } }
+
+- id: L-S-su-02
+  title: Only words that start with the letters
+  why: A word that has the letters in the middle must not show.
+  kind: example
+  catches: [ wrong/match-anywhere ]
+  steps:
+    - { send: POST /searches, body: { word: paneer }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: naan }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /suggestions/na, expect: { status: 200, body: { words: [ naan ] } } }
+    - { send: GET /suggestions/an, expect: { status: 200, body: { words: [] } } }
+
+- id: L-S-su-03
+  title: At most five, in alphabet order when equal
+  why: Six words are searched once each; the sixth is left out.
+  kind: example
+  catches: [ wrong/ties-any-order, wrong/too-long ]
+  steps:
+    - { send: POST /searches, body: { word: pf }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: pb }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: pd }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: pa }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: pc }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: pe }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /suggestions/p, expect: { status: 200, body: { words: [ pa, pb, pc, pd, pe ] } } }
+
+- id: L-S-su-04
+  title: Other characters are refused
+  why: The description lists 400 on both calls.
+  kind: example
+  catches: [ wrong/no-check ]
+  steps:
+    - { send: GET /suggestions/b1, expect: { status: 400, body: { error: invalid_prefix } } }
+    - { send: POST /searches, body: { word: Bitcoin }, expect: { status: 400, body: { error: invalid_word } } }

@@ -1,0 +1,114 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: checkout
+      kind: client
+      caller: checkout
+    - id: payment_company
+      kind: client
+      caller: payment_company
+    - id: lb
+      kind: load-balancer
+    - id: payment_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - checkout
+      - lb
+    - - payment_company
+      - lb
+    - - lb
+      - payment_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: payment_server
+        target_groups:
+          payment_server: {}
+  optional:
+    - file: payment_db.sql
+      part:
+        id: payment_db
+        kind: sql-database
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_table.yaml
+      part:
+        id: payment_table
+        kind: key-value-store
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_docs.yaml
+      part:
+        id: payment_docs
+        kind: document-database
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_rows.cql
+      part:
+        id: payment_rows
+        kind: wide-column-database
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_cache.yaml
+      part:
+        id: payment_cache
+        kind: cache
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_jobs.yaml
+      part:
+        id: payment_jobs
+        kind: queue
+      from:
+        - payment_server
+        - payment_worker
+    - file: payment_worker.py
+      part:
+        id: payment_worker
+        kind: worker
+        settings:
+          source: payment_jobs
+      from:
+        - payment_jobs
+    - file: payment_stream.yaml
+      part:
+        id: payment_stream
+        kind: event-stream
+      from:
+        - payment_server
+    - file: charge_worker.py
+      part:
+        id: charge_worker
+        kind: worker
+        settings:
+          source: payment_stream
+      from:
+        - payment_stream
+    - file: payment_gateway.yaml
+      part:
+        id: payment_gateway
+        kind: external-service
+      from:
+        - charge_worker
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/charges-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-02, L-S-pa-03, L-S-pa-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/key-not-compared: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-03, L-S-pa-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/last-result-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-04, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/look-then-insert: { verdict: "Wrong Answer", fails: [L-S-pa-09, L-G10] }
+  wrong/refund-any-status: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-07, L-G04, L-G06, L-G07, L-G11, L-G12] }
+  wrong/refund-not-summed: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-05, L-S-pa-10, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/refund-sum-then-write: { verdict: "Wrong Answer", fails: [L-S-pa-10] }
+  wrong/refund-twice: { verdict: "Wrong Answer", fails: [L-S-pa-06, L-G04, L-G06, L-G07, L-G12] }
+  wrong/result-dropped: { verdict: "Wrong Response", fails: [L-G02, L-S-pa-01, L-S-pa-04, L-S-pa-05, L-S-pa-06, L-S-pa-10, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12, L-G14] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-pa-08, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }

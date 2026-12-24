@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-locker/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-locker",
+  "number": 24,
+  "title": "Design an Amazon Locker",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Amazon** lockers have small and large boxes. The driver puts a parcel in a box, and the customer opens that box with a six-digit code."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the lockers: the team sets them up, the driver app asks for boxes and the locker's screen takes the codes."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A box never holds two orders.",
+            "A parcel in a box is never forgotten: an accepted parcel is never lost, even if a whole zone is lost.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,200 requests a second",
+              "note": "Lunch time. Half of the requests only look at the free boxes."
+            },
+            {
+              "label": "Set up a locker",
+              "value": "1 % of the requests",
+              "note": "`POST /lockers`"
+            },
+            {
+              "label": "Get a box for an order",
+              "value": "25 % of the requests",
+              "note": "`POST /lockers/{locker_id}/parcels`"
+            },
+            {
+              "label": "Open a box",
+              "value": "24 % of the requests",
+              "note": "`POST /lockers/{locker_id}/pickups`"
+            },
+            {
+              "label": "See the free boxes",
+              "value": "50 % of the requests",
+              "note": "`GET /lockers/{locker_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

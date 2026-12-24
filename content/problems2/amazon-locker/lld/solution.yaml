@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-locker-item
+title: One item for each locker in a key-value table, saved with a version check
+summary: >-
+  Keep a locker and its waiting parcels in one item. Save it only if nobody else changed it since you read it.
+how:
+  - >-
+    Setting up a locker writes one item with its numbers of small and large boxes and no parcels.
+  - >-
+    A driver's request reads the item. If the order already waits there, it answers the same box and code. If not,
+    it picks a box size, makes a code that no waiting parcel has, and writes the item with the next version.
+  - >-
+    A pickup reads the item, finds the parcel with that code, removes it and writes the item the same way.
+  - >-
+    If a write is refused because the version changed, `locker_server.py` reads again and tries up to 10 times.
+  - >-
+    The free boxes are the locker's numbers minus its parcels, counted from the one item.
+why:
+  - >-
+    A locker has at most 100 boxes, so the item stays small, and every request is one read and at most one write.
+  - >-
+    The version check decides between two drivers at the same moment: one write wins, and the other reads again.
+tradeoffs:
+  - >-
+    Every change writes the whole item again. A locker with thousands of boxes would need an item for each box.
+  - >-
+    The codes are random six-digit numbers. A real locker would also limit how often a wrong code may be typed.

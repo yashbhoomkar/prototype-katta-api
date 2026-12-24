@@ -1,0 +1,55 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-lo-01
+  title: A box is filled and emptied
+  why: The code must open the box once, from any server copy, and free it.
+  kind: example
+  catches: [ wrong/code-works-twice, wrong/large-first ]
+  steps:
+    - { send: POST /lockers, body: { small: 1, large: 1 }, expect: { status: 201, body: { locker_id: $l, small: 1, large: 1 } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: small }, expect: { status: 201, body: { order_id: o-1, box_size: small, code: $c } } }
+    - { send: GET /lockers/$l, expect: { status: 200, body: { small_free: 0, large_free: 1 } } }
+    - { send: POST /lockers/$l/pickups, body: { code: $c }, expect: { status: 200, body: { order_id: o-1 } } }
+    - { send: GET /lockers/$l, expect: { status: 200, body: { small_free: 1, large_free: 1 } } }
+    - { send: POST /lockers/$l/pickups, body: { code: $c }, expect: { status: 409, body: { error: wrong_code } } }
+
+- id: L-S-lo-02
+  title: A small parcel uses a large box only when it must
+  why: The rule keeps the large boxes for large parcels.
+  kind: example
+  catches: [ wrong/large-first, wrong/small-only ]
+  steps:
+    - { send: POST /lockers, body: { small: 1, large: 1 }, expect: { status: 201, body: { locker_id: $l } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: small }, expect: { status: 201, body: { box_size: small } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-2, size: small }, expect: { status: 201, body: { box_size: large } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-3, size: small }, expect: { status: 409, body: { error: full } } }
+
+- id: L-S-lo-03
+  title: A large parcel never goes in a small box
+  why: The parcel would not fit; the description lists 409 full.
+  kind: example
+  catches: [ wrong/large-in-small ]
+  steps:
+    - { send: POST /lockers, body: { small: 1, large: 0 }, expect: { status: 201, body: { locker_id: $l } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: large }, expect: { status: 409, body: { error: full } } }
+    - { send: GET /lockers/$l, expect: { status: 200, body: { small_free: 1 } } }
+
+- id: L-S-lo-04
+  title: The same order keeps its box
+  why: The driver asks again when the answer is lost.
+  kind: example
+  catches: [ wrong/second-box ]
+  steps:
+    - { send: POST /lockers, body: { small: 2, large: 0 }, expect: { status: 201, body: { locker_id: $l } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: small }, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /lockers/$l/parcels, body: { order_id: o-1, size: small }, expect: { status: 201, body: { code: $c } } }
+    - { send: GET /lockers/$l, expect: { status: 200, body: { small_free: 1 } } }
+
+- id: L-S-lo-05
+  title: An unknown locker gives 404
+  why: The description lists 404 not_found on three calls.
+  kind: example
+  catches: [ wrong/unknown-ok ]
+  steps:
+    - { send: GET /lockers/nothing, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /lockers/nothing/parcels, body: { order_id: o-1, size: small }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /lockers/nothing/pickups, body: { code: "123456" }, expect: { status: 404, body: { error: not_found } } }

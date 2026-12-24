@@ -1,0 +1,1 @@
+Correct: the server adds to the count itself in one step; workers only put the word in the ready lists.

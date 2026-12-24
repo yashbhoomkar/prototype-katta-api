@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-pa-04
+  title: The rush after the match
+  why: New payments jump to 4 times the peak for a minute; none may be refused and all must reach the company within a minute after it.
+  kind: burst
+  load: { endpoint: POST /payments, multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0.01, queue_drain_within_s: 60 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/too-few-workers ]

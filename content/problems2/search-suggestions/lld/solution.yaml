@@ -1,0 +1,30 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-ready-lists
+title: Ready lists for every start of a word, made by workers that count the searches
+summary: >-
+  Keep the five best words of each start as one item. A search only goes on an event stream, and a worker changes
+  the lists afterwards.
+how:
+  - >-
+    Sending a search puts the word on an event stream, keyed by the word, and answers at once.
+  - >-
+    A worker adds one to the word's count. It keeps the stream offset in the same item, so a search handed out
+    twice counts once.
+  - >-
+    The worker then looks at the list of each start of the word and writes it, with a version check, only if the
+    word belongs among the five.
+  - >-
+    Getting suggestions reads the cache, and on a miss reads one item. The cache keeps a list for 30 seconds.
+why:
+  - >-
+    Almost all requests only read, and a ready list makes each read one lookup, whatever the number of words.
+  - >-
+    The words may be 60 seconds old, so counting can happen after the answer and the lists can be cached.
+  - >-
+    A few starts are typed by very many people, and the cache takes those reads off the table.
+tradeoffs:
+  - >-
+    One search changes up to 20 lists. That work is done by workers, where it delays nobody.
+  - >-
+    Counts never go down here. Letting old searches fade would need the lists to be built again from time to time.

@@ -1,0 +1,85 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-pa-01
+  title: A payment is paid
+  why: The company sends the result later; the payment must show it.
+  kind: example
+  catches: [ wrong/result-dropped ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p, status: pending } } }
+    - { send: GET /payments/$p, expect: { status: 200, body: { payment_id: $p, status: pending, refunded_cents: 0 } } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200, body: { payment_id: $p, status: paid } } }
+    - { send: GET /payments/$p, expect: { status: 200, body: { status: paid } } }
+
+- id: L-S-pa-02
+  title: One key makes one payment
+  why: Checkout asks again when the answer is lost; a second payment would charge the customer twice.
+  kind: example
+  catches: [ wrong/charges-twice ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+
+- id: L-S-pa-03
+  title: A key belongs to one order and amount
+  why: The description lists 409 key_reused.
+  kind: example
+  catches: [ wrong/charges-twice, wrong/key-not-compared ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments, body: { order_id: o-2, amount_cents: 2500, request_key: k-1 }, expect: { status: 409, body: { error: key_reused } } }
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 9900, request_key: k-1 }, expect: { status: 409, body: { error: key_reused } } }
+
+- id: L-S-pa-04
+  title: The first result stays
+  why: The company may send a result many times and in the wrong order.
+  kind: example
+  catches: [ wrong/last-result-wins, wrong/result-dropped ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200 } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200, body: { status: paid } } }
+    - { send: POST /payments/$p/result, body: { result: failed }, expect: { status: 409, body: { error: already_final } } }
+    - { send: GET /payments/$p, expect: { status: 200, body: { status: paid } } }
+
+- id: L-S-pa-05
+  title: Refunds stop at the payment
+  why: The rules say all refunds together are never more than the payment.
+  kind: example
+  catches: [ wrong/refund-not-summed, wrong/result-dropped ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200 } }
+    - { send: POST /payments/$p/refunds, body: { amount_cents: 2000, request_key: f-1 }, expect: { status: 201, body: { refund_id: $f, amount_cents: 2000 } } }
+    - { send: POST /payments/$p/refunds, body: { amount_cents: 1000, request_key: f-2 }, expect: { status: 409, body: { error: too_much } } }
+    - { send: GET /payments/$p, expect: { status: 200, body: { refunded_cents: 2000 } } }
+
+- id: L-S-pa-06
+  title: One refund key gives back once
+  why: The same refund again must not send money again.
+  kind: example
+  catches: [ wrong/refund-twice, wrong/result-dropped ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments/$p/result, body: { result: paid }, expect: { status: 200 } }
+    - { send: POST /payments/$p/refunds, body: { amount_cents: 1000, request_key: f-1 }, expect: { status: 201, body: { refund_id: $f } } }
+    - { send: POST /payments/$p/refunds, body: { amount_cents: 1000, request_key: f-1 }, expect: { status: 201, body: { amount_cents: 1000 } } }
+    - { send: GET /payments/$p, expect: { status: 200, body: { refunded_cents: 1000 } } }
+
+- id: L-S-pa-07
+  title: Only a paid payment is refunded
+  why: The description lists 409 not_paid.
+  kind: example
+  catches: [ wrong/refund-any-status ]
+  steps:
+    - { send: POST /payments, body: { order_id: o-1, amount_cents: 2500, request_key: k-1 }, expect: { status: 201, body: { payment_id: $p } } }
+    - { send: POST /payments/$p/refunds, body: { amount_cents: 1000, request_key: f-1 }, expect: { status: 409, body: { error: not_paid } } }
+
+- id: L-S-pa-08
+  title: An unknown payment gives 404
+  why: The description lists 404 not_found on three calls.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /payments/nothing, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /payments/nothing/result, body: { result: paid }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /payments/nothing/refunds, body: { amount_cents: 1, request_key: f-1 }, expect: { status: 404, body: { error: not_found } } }

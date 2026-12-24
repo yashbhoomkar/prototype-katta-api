@@ -1,0 +1,110 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "Every database is a single node in one zone. Otherwise as correct/kv-no-cache-stream-three-zones: Key-value table with 3 partitions in one zone, no cache, 26 workers in each zone, 30 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-pa-02]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: checkout
+    kind: client
+    name: Checkout
+    caller: checkout
+  - id: payment_company
+    kind: client
+    name: Payment company
+    caller: payment_company
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 30
+    serves:
+      - POST /payments
+      - POST /payments/{payment_id}/result
+      - POST /payments/{payment_id}/refunds
+      - GET /payments/{payment_id}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 30
+    serves:
+      - POST /payments
+      - POST /payments/{payment_id}/result
+      - POST /payments/{payment_id}/refunds
+      - GET /payments/{payment_id}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 30
+    serves:
+      - POST /payments
+      - POST /payments/{payment_id}/result
+      - POST /payments/{payment_id}/refunds
+      - GET /payments/{payment_id}
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: zone-a
+    sizes:
+      shards: 3
+  - id: jobs
+    kind: event-stream
+    name: Event stream
+    zone: null
+    sizes:
+      shards: 3
+  - id: worker_a
+    kind: worker
+    name: Workers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 26
+  - id: worker_b
+    kind: worker
+    name: Workers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 26
+  - id: worker_c
+    kind: worker
+    name: Workers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 26
+  - id: outside
+    kind: external-service
+    name: The other company
+    zone: null
+arrows:
+  - { from: checkout, to: lb }
+  - { from: payment_company, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_a, to: jobs }
+  - { from: api_b, to: store }
+  - { from: api_b, to: jobs }
+  - { from: api_c, to: store }
+  - { from: api_c, to: jobs }
+  - { from: jobs, to: worker_a }
+  - { from: worker_a, to: store }
+  - { from: worker_a, to: outside }
+  - { from: jobs, to: worker_b }
+  - { from: worker_b, to: store }
+  - { from: worker_b, to: outside }
+  - { from: jobs, to: worker_c }
+  - { from: worker_c, to: store }
+  - { from: worker_c, to: outside }

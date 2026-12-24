@@ -1,0 +1,65 @@
+# The HLD judge's own file for payment-service: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /payments:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 400
+      note: one conditional insert by request_key
+    - role: stream
+      op: write
+      count: 1
+      bytes: 300
+      or:
+        - queue
+        - topic
+      note: hand the payment on
+    - role: worker
+      op: handle
+      count: 1
+      later: true
+      or:
+        - function
+      note: take one message
+    - role: external
+      op: charge
+      count: 1
+      note: one call to the payment company
+      later: true
+  POST /payments/{payment_id}/result:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 400
+      note: one conditional change from pending
+  POST /payments/{payment_id}/refunds:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 400
+      note: one conditional sum and one refund row
+  GET /payments/{payment_id}:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: read
+      count: 1
+      bytes: 400
+      note: one lookup by id

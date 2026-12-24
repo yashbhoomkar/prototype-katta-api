@@ -1,0 +1,292 @@
+# Problem 24, amazon-locker, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 24 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-locker
+title: Design an Amazon Locker
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Amazon** lockers have small and large boxes. The driver puts a parcel in a box, and the customer opens
+  that box with a six-digit code.
+
+  Design the service behind the lockers: the team sets them up, the driver app asks for boxes and the locker's
+  screen takes the codes.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: locker_team
+    name: Locker team
+    description: Sets up a locker and shows the free boxes.
+  - id: driver_app
+    name: Driver app
+    description: Asks for a box for an order.
+  - id: locker_screen
+    name: Locker screen
+    description: Takes the code of the customer.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set up a locker
+    method: POST
+    path: /lockers
+    called_by:
+      - locker_team
+    traffic_share: 0.01
+    target:
+      p99_ms: 400
+    request:
+      body:
+        type: object
+        fields:
+          small:
+            type: integer
+            description: How many small boxes, 0 to 50
+          large:
+            type: integer
+            description: How many large boxes, 0 to 50
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          locker_id:
+            type: string
+            description: The locker
+          small:
+            type: integer
+            description: Its small boxes
+          large:
+            type: integer
+            description: Its large boxes
+    errors:
+      - status: 400
+        code: invalid_boxes
+        when: small or large is not 0 to 50
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            small: 2
+            large: 1
+        response:
+          status: 201
+          body:
+            locker_id: l-1
+            small: 2
+            large: 1
+    safe_to_retry: false
+    work_per_request:
+      - Check the numbers.
+      - Save the locker so that it survives the loss of any one machine or zone.
+  - title: Get a box for an order
+    method: POST
+    path: /lockers/{locker_id}/parcels
+    called_by:
+      - driver_app
+    traffic_share: 0.25
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        locker_id:
+          type: string
+          description: The locker
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order, 1 to 64 characters
+          size:
+            type: string
+            description: The parcel's size, small or large
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order
+          box_size:
+            type: string
+            enum:
+              - small
+              - large
+            description: The size of the box it got
+          code:
+            type: string
+            description: Six digits that open the box
+    errors:
+      - status: 400
+        code: invalid_parcel
+        when: the order_id is not 1 to 64 characters or the size is not small or large
+      - status: 404
+        code: not_found
+        when: no locker has this id
+      - status: 409
+        code: full
+        when: no box that fits is free
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            locker_id: l-1
+          body:
+            order_id: o-1
+            size: small
+        response:
+          status: 201
+          body:
+            order_id: o-1
+            box_size: small
+            code: "402913"
+    safe_to_retry: true
+    rules:
+      - A box never holds two orders, also when two drivers ask at the same moment.
+      - A small parcel gets a small box, and a large box only when no small box is free. A large parcel gets a large box only.
+      - The same order again, while its parcel waits in this locker, gets the same box size and code, also if the locker is full by then or the size differs. After the pickup it is a new parcel.
+      - Two parcels that wait in one locker never have the same code.
+      - An accepted parcel is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Check the order and the size.
+      - Give a free box that fits and save it so that two drivers cannot get the same one.
+  - title: Open a box
+    method: POST
+    path: /lockers/{locker_id}/pickups
+    called_by:
+      - locker_screen
+    traffic_share: 0.24
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        locker_id:
+          type: string
+          description: The locker
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: The code the customer typed
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The order in the box that opened
+    errors:
+      - status: 404
+        code: not_found
+        when: no locker has this id
+      - status: 409
+        code: wrong_code
+        when: no box in this locker has this code now
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            locker_id: l-1
+          body:
+            code: "402913"
+        response:
+          status: 200
+          body:
+            order_id: o-1
+    safe_to_retry: false
+    rules:
+      - A code opens once. After that the box is free.
+    work_per_request:
+      - Find the box of the code and free it in one step.
+  - title: See the free boxes
+    method: GET
+    path: /lockers/{locker_id}
+    called_by:
+      - locker_team
+    traffic_share: 0.5
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        locker_id:
+          type: string
+          description: The locker
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          small_free:
+            type: integer
+            min: 0
+            description: Free small boxes
+          large_free:
+            type: integer
+            min: 0
+            description: Free large boxes
+    errors:
+      - status: 404
+        code: not_found
+        when: no locker has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            locker_id: l-1
+        response:
+          status: 200
+          body:
+            small_free: 1
+            large_free: 1
+    safe_to_retry: true
+    rules:
+      - The numbers are right as soon as a parcel or a pickup was answered.
+    work_per_request:
+      - One lookup of the boxes of one locker.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1200
+  note: Lunch time. Half of the requests only look at the free boxes.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: box
+      record_bytes: 200
+      initial_records: 5000000
+      growth_per_day: 2000
+      note: One box and the parcel in it.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.02
+  note: Lockers at busy stations are used more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 96
+  replicas: 5
+  nodes: 16
+  shards: 32
+  parts: 40
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A box never holds two orders.
+  - "A parcel in a box is never forgotten: an accepted parcel is never lost, even if a whole zone is lost."
+  - The design must keep working when any one part or a whole zone is lost.

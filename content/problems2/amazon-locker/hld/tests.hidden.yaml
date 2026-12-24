@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-lo-03
+  title: Six o'clock in every city
+  why: Requests for a box jump to 6 times the peak for a minute, all of them writes.
+  kind: burst
+  load: { endpoint: "POST /lockers/{locker_id}/parcels", multiplier: 6, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]

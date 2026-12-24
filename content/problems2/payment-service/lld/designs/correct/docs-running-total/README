@@ -1,0 +1,1 @@
+Correct: one document for each payment and one for each refund with its number and the total so far, so one insert decides a refund.
