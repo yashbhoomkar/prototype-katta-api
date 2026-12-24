@@ -73,6 +73,8 @@ function runJobInChild(job, { backstopMs, signal, childFile = CHILD, graceMs = l
       if (result) return
       if (!isAnswer(m)) return fail()
       result = m.result
+      // Why: the limit is for a child with no answer; firing during the grace time would turn a good answer into a failure
+      clearTimeout(limitTimer)
       // Why: a child that answered but stays alive still holds the memory this design is meant to give back
       graceTimer = setTimeout(() => child.kill('SIGKILL'), graceMs)
     })

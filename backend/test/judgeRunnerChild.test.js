@@ -126,6 +126,12 @@ test('a child that does not exit after its answer is killed, and the answer stan
   assert.equal(alive(Number(fs.readFileSync(pidFile, 'utf8'))), false)
 })
 
+// Intent: an answer that came in time is kept, though the parent's limit passes before the child has gone
+test('the parent\'s limit does not replace an answer that already arrived', async () => {
+  const late = fake('late', "process.on('disconnect', () => {}); process.send({ t: 'result', result: { stage: 'in-time' } }); setInterval(() => {}, 1000)")
+  assert.deepEqual(await runJobInChild(LLD, { childFile: late, limitMs: 1500, graceMs: 2500 }), { stage: 'in-time' })
+})
+
 // Intent: a caller that went away (an account deletion) frees the slot and the memory at once
 test('abort kills the child, and the runner is busy until it has exited', async () => {
   const pidFile = path.join(DIR, 'wait.pid')
