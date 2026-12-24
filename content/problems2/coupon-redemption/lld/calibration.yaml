@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: marketing
+      kind: client
+      caller: marketing
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: coupon_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - marketing
+      - lb
+    - - customer_app
+      - lb
+    - - lb
+      - coupon_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: coupon_server
+        target_groups:
+          coupon_server: {}
+  optional:
+    - file: coupon_db.sql
+      part:
+        id: coupon_db
+        kind: sql-database
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_table.yaml
+      part:
+        id: coupon_table
+        kind: key-value-store
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_docs.yaml
+      part:
+        id: coupon_docs
+        kind: document-database
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_rows.cql
+      part:
+        id: coupon_rows
+        kind: wide-column-database
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_cache.yaml
+      part:
+        id: coupon_cache
+        kind: cache
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_jobs.yaml
+      part:
+        id: coupon_jobs
+        kind: queue
+      from:
+        - coupon_server
+        - coupon_worker
+    - file: coupon_worker.py
+      part:
+        id: coupon_worker
+        kind: worker
+        settings:
+          source: coupon_jobs
+      from:
+        - coupon_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/code-overwritten: { verdict: "Wrong Response", fails: [L-G02, L-S-cp-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/count-then-write: { verdict: "Wrong Answer", fails: [L-S-cp-08, L-G10] }
+  wrong/many-per-customer: { verdict: "Wrong Response", fails: [L-G02, L-S-cp-02, L-S-cp-09, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-cp-04, L-G04, L-G06, L-G12] }
+  wrong/no-code-check: { verdict: "Wrong Response", fails: [L-G02, L-S-cp-06, L-G04, L-G08, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-cp-01, L-S-cp-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/retry-refused: { verdict: "Wrong Answer", fails: [L-S-cp-03, L-G04, L-G06, L-G08, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-cp-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }

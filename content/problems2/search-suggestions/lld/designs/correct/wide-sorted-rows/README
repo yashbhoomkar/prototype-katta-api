@@ -1,0 +1,1 @@
+Correct: the rows of each start lie sorted by count; a worker writes the new row and removes the old one.

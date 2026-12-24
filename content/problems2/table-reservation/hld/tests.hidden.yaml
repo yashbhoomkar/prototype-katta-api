@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-tr-03
+  title: Bookings for New Year open
+  why: Bookings jump to 4 times the peak for a minute, all of them writes.
+  kind: burst
+  load: { endpoint: "POST /restaurants/{restaurant_id}/reservations", multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]
+
+- id: H-S-tr-04
+  title: The cache is lost at the busiest time
+  why: A cache node dies at 3 times the peak; the answers must still come.
+  kind: chaos
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  load: { multiplier: 3 }
+  expect: { max_error_rate: 0.01, recover_within_s: 1 }
+  catches: [ wrong/small-store-behind-cache ]

@@ -1,0 +1,79 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-tr-01
+  title: A booked table is no longer free
+  why: The count may be 5 seconds old, so it is asked 6 seconds later. Another hour stays free.
+  kind: example
+  catches: [ wrong/one-count-for-all-hours ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 2 }, expect: { status: 201, body: { restaurant_id: $r, tables: 2 } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201, body: { reservation_id: $b, slot: 2026-12-31T20 } } }
+    - { advance: 6s }
+    - { send: GET /restaurants/$r/slots/2026-12-31T20, expect: { status: 200, body: { slot: 2026-12-31T20, free: 1 } } }
+    - { send: GET /restaurants/$r/slots/2026-12-31T21, expect: { status: 200, body: { slot: 2026-12-31T21, free: 2 } } }
+
+- id: L-S-tr-02
+  title: A full hour is refused
+  why: The description lists 409 full; the next hour can still be booked.
+  kind: example
+  catches: [ wrong/no-count, wrong/one-count-for-all-hours ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 1 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-2, slot: 2026-12-31T20, request_key: k-2 }, expect: { status: 409, body: { error: full } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-2, slot: 2026-12-31T21, request_key: k-3 }, expect: { status: 201 } }
+
+- id: L-S-tr-03
+  title: A cancelled table can be booked again
+  why: Cancelling must give the place back.
+  kind: example
+  catches: [ wrong/cancel-keeps-table ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 1 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201, body: { reservation_id: $b } } }
+    - { send: DELETE /reservations/$b, expect: { status: 200, body: { reservation_id: $b, status: cancelled } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-2, slot: 2026-12-31T20, request_key: k-2 }, expect: { status: 201 } }
+
+- id: L-S-tr-04
+  title: Cancelling twice frees one table
+  why: A design that adds one to a counter on every cancel would free a table that is still booked.
+  kind: example
+  catches: [ wrong/cancel-adds-twice, wrong/cancel-keeps-table ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 2 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201, body: { reservation_id: $b } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-2, slot: 2026-12-31T20, request_key: k-2 }, expect: { status: 201 } }
+    - { send: DELETE /reservations/$b, expect: { status: 200 } }
+    - { send: DELETE /reservations/$b, expect: { status: 200, body: { status: cancelled } } }
+    - { advance: 6s }
+    - { send: GET /restaurants/$r/slots/2026-12-31T20, expect: { status: 200, body: { free: 1 } } }
+
+- id: L-S-tr-05
+  title: One key makes one booking
+  why: The app sends the request again when the answer is lost.
+  kind: example
+  catches: [ wrong/key-ignored ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 5 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201, body: { reservation_id: $b } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 201, body: { reservation_id: $b } } }
+    - { advance: 6s }
+    - { send: GET /restaurants/$r/slots/2026-12-31T20, expect: { status: 200, body: { free: 4 } } }
+
+- id: L-S-tr-06
+  title: A badly written hour is refused
+  why: The description lists 400 invalid_slot.
+  kind: example
+  catches: [ wrong/any-slot ]
+  steps:
+    - { send: POST /restaurants, body: { name: Tandoor House, tables: 5 }, expect: { status: 201, body: { restaurant_id: $r } } }
+    - { send: POST /restaurants/$r/reservations, body: { customer_id: c-1, slot: tonight, request_key: k-1 }, expect: { status: 400, body: { error: invalid_slot } } }
+
+- id: L-S-tr-07
+  title: Unknown ids give 404
+  why: The description lists 404 not_found on all three calls.
+  kind: example
+  catches: [ wrong/unknown-ok ]
+  steps:
+    - { send: POST /restaurants/nothing/reservations, body: { customer_id: c-1, slot: 2026-12-31T20, request_key: k-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: DELETE /reservations/nothing, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /restaurants/nothing/slots/2026-12-31T20, expect: { status: 404, body: { error: not_found } } }

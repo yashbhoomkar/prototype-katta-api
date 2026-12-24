@@ -1,0 +1,1 @@
+Correct: no transaction; the click is claimed by its place in the stream, and each count remembers the last place it added.

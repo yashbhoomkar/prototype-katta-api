@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/payment-service/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "payment-service",
+  "number": 17,
+  "title": "Design Shopify checkout payments",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A **Shopify** shop takes money for every order through an outside payment company. That company is slow at times, and it sends the result later. A customer must never pay twice for one order."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it: checkout starts payments, shows them and gives money back, and the company sends each result."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A customer never pays twice for one request_key.",
+            "A payment that has a result never changes to the other result.",
+            "Refunds are never more than the payment.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,500 requests a second",
+              "note": "The busiest evening. Payments start and their results arrive."
+            },
+            {
+              "label": "Start a payment",
+              "value": "35 % of the requests",
+              "note": "`POST /payments`"
+            },
+            {
+              "label": "Take the result",
+              "value": "35 % of the requests",
+              "note": "`POST /payments/{payment_id}/result`"
+            },
+            {
+              "label": "Give money back",
+              "value": "2 % of the requests",
+              "note": "`POST /payments/{payment_id}/refunds`"
+            },
+            {
+              "label": "Read a payment",
+              "value": "28 % of the requests",
+              "note": "`GET /payments/{payment_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

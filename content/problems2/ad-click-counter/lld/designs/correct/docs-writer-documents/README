@@ -1,0 +1,1 @@
+Correct: each partition of the stream has its own count document of an ad, written only if nobody wrote it since it was read.

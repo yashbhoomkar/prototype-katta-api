@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: dispatch
+      kind: client
+      caller: dispatch
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: rider_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - dispatch
+      - lb
+    - - customer_app
+      - lb
+    - - lb
+      - rider_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: rider_server
+        target_groups:
+          rider_server: {}
+  optional:
+    - file: rider_db.sql
+      part:
+        id: rider_db
+        kind: sql-database
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_table.yaml
+      part:
+        id: rider_table
+        kind: key-value-store
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_docs.yaml
+      part:
+        id: rider_docs
+        kind: document-database
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_rows.cql
+      part:
+        id: rider_rows
+        kind: wide-column-database
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_cache.yaml
+      part:
+        id: rider_cache
+        kind: cache
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_jobs.yaml
+      part:
+        id: rider_jobs
+        kind: queue
+      from:
+        - rider_server
+        - rider_worker
+    - file: rider_worker.py
+      part:
+        id: rider_worker
+        kind: worker
+        settings:
+          source: rider_jobs
+      from:
+        - rider_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-ra-06, L-G10] }
+  wrong/hand-back-ignored: { verdict: "Wrong Answer", fails: [L-S-ra-01, L-G04, L-G06, L-G08, L-G12] }
+  wrong/order-not-unique: { verdict: "Wrong Response", fails: [L-G02, L-S-ra-03, L-S-ra-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/retry-refused: { verdict: "Wrong Answer", fails: [L-S-ra-04, L-G04, L-G06, L-G10, L-G12, L-G14] }
+  wrong/second-order-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-ra-02, L-S-ra-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/unknown-rider-ok: { verdict: "Wrong Response", fails: [L-G02, L-S-ra-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

@@ -1,0 +1,2 @@
+Wrong: Counts the uses first and writes after, so two customers both see one use left.
+Otherwise as correct/sql-count-row.

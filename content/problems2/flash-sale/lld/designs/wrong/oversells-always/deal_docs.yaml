@@ -1,0 +1,15 @@
+# deal_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the item is found by its _id.
+  items: {}
+  # Why no index: a hold is found by its _id when it is paid.
+  holds: {}
+  units:
+    indexes:
+      # Why unique: a customer has at most one unit of an item.
+      - keys: {item_id: 1, customer_id: 1}
+        unique: true
+      # Why: the highest number of an item, which is how many were ever taken.
+      - keys: {item_id: 1, n: -1}
+      # Why: finds an ended hold, and counts the taken units.
+      - keys: {item_id: 1, bought: 1, ends: 1}

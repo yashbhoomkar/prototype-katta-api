@@ -1,0 +1,266 @@
+# Problem 15, flash-sale, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 15 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: flash-sale
+title: Design Amazon Lightning Deals
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Amazon** sells a few headphones very cheaply at 8 pm, as a Lightning Deal. Thousands of customers press Buy
+  in the same second. Whoever gets one has five minutes to pay, or it goes to somebody else.
+
+  Design the service behind the deal: the seller puts an item on sale, customers look at it, take one and pay.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: shop
+    name: Seller app
+    description: Puts an item on sale.
+  - id: customer_app
+    name: Customer app
+    description: Looks at the item, takes one and pays.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Put an item on sale
+    method: POST
+    path: /items
+    called_by:
+      - shop
+    traffic_share: 0.001
+    target:
+      p99_ms: 400
+    request:
+      body:
+        type: object
+        fields:
+          title:
+            type: string
+            min_length: 1
+            max_length: 100
+            description: What is sold
+          stock:
+            type: integer
+            min: 1
+            max: 100000
+            description: How many there are
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          item_id:
+            type: string
+            description: The new item's id
+          stock:
+            type: integer
+            description: How many there are
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            title: Headphones
+            stock: 100
+        response:
+          status: 201
+          body:
+            item_id: it-1
+            stock: 100
+    safe_to_retry: false
+    work_per_request:
+      - Save the item so that it survives the loss of any one machine or zone.
+  - title: Take one
+    method: POST
+    path: /items/{item_id}/holds
+    called_by:
+      - customer_app
+    traffic_share: 0.399
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        item_id:
+          type: string
+          description: The item
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The customer
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          hold_id:
+            type: string
+            description: The hold, needed to pay
+          item_id:
+            type: string
+            description: The item
+    errors:
+      - status: 404
+        code: not_found
+        when: no item has this id
+      - status: 409
+        code: sold_out
+        when: this customer has no hold that counts and no bought one, and every item is held or bought
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            item_id: it-1
+          body:
+            customer_id: c-1
+        response:
+          status: 201
+          body:
+            hold_id: h-1
+            item_id: it-1
+    safe_to_retry: true
+    rules:
+      - Holds that still count and items bought together are never more than the stock, also when many customers press at the same moment.
+      - A customer has at most one hold on an item. Asking again while it counts, or after paying for it, answers the same hold_id and does not make the 5 minutes longer.
+      - A hold counts for 5 minutes. After that, unless it was paid, anybody can take the item, also the same customer, who then gets a new hold_id.
+    work_per_request:
+      - Check the stock.
+      - Save the hold so that two requests cannot get the same item.
+  - title: Pay for a hold
+    method: POST
+    path: /holds/{hold_id}/payment
+    called_by:
+      - customer_app
+    traffic_share: 0.1
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        hold_id:
+          type: string
+          description: The hold
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          hold_id:
+            type: string
+            description: The hold
+          status:
+            type: string
+            description: Always bought
+    errors:
+      - status: 404
+        code: not_found
+        when: no hold has this id
+      - status: 410
+        code: hold_expired
+        when: the 5 minutes are over and the hold was not paid
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            hold_id: h-1
+        response:
+          status: 200
+          body:
+            hold_id: h-1
+            status: bought
+    safe_to_retry: true
+    rules:
+      - Paying twice gives the same answer, also after the 5 minutes.
+      - A paid item stays sold, and is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Change the hold from held to bought only while it counts.
+  - title: Look at an item
+    method: GET
+    path: /items/{item_id}
+    called_by:
+      - customer_app
+    traffic_share: 0.5
+    target:
+      p99_ms: 150
+    request:
+      path_params:
+        item_id:
+          type: string
+          description: The item
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          item_id:
+            type: string
+            description: The item
+          left:
+            type: integer
+            min: 0
+            description: "How many can be taken now: the stock without bought items and holds that count"
+    errors:
+      - status: 404
+        code: not_found
+        when: no item has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            item_id: it-1
+        response:
+          status: 200
+          body:
+            item_id: it-1
+            left: 99
+    safe_to_retry: true
+    rules:
+      - left may be up to 2 seconds old.
+    work_per_request:
+      - Read the item and how many of it are taken.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: The first minutes after 8 pm. Most requests look at the item or take one.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: hold
+      record_bytes: 150
+      initial_records: 1000000
+      growth_per_day: 200000
+      note: One hold of one customer on one item.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.000001
+  top_share: 0.8
+  note: Nearly all requests are about the one item of the deal.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 240
+  replicas: 5
+  nodes: 16
+  shards: 32
+  parts: 40
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - No item is ever sold twice.
+  - A paid item is never lost.
+  - The design must keep working when any one part or a whole zone is lost.

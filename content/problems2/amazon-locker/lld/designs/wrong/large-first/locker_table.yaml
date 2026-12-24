@@ -1,0 +1,5 @@
+# locker_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  lockers:
+    # Why the locker: its parcels are read and changed together; with at most 100 boxes the item stays small.
+    partition_key: {name: locker_id, type: S}

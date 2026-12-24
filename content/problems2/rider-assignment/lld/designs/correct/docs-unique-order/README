@@ -1,0 +1,1 @@
+Correct: one document for each rider and a unique index on the order, so one conditional update decides both rules.

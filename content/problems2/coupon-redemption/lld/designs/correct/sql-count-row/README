@@ -1,0 +1,1 @@
+Correct: one transaction writes the customer's use under a unique key and raises the coupon's count while it is below the limit.

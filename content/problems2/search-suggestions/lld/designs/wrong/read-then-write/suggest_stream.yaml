@@ -1,0 +1,5 @@
+# suggest_stream.yaml -- the event stream of searched words that still have to be counted.
+topics:
+  searches:
+    # Why one day: a word is counted within seconds; a day leaves room to repair a stopped worker.
+    retention_hours: 24

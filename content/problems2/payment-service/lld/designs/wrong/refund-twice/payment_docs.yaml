@@ -1,0 +1,14 @@
+# payment_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  payments:
+    indexes:
+      # Why unique: one request_key makes one payment.
+      - keys: {request_key: 1}
+        unique: true
+      # Why: finds the few payments whose job was left behind.
+      - keys: {to_send: 1}
+  refunds:
+    indexes:
+      # Why unique: one request_key makes one refund of a payment.
+      # Why: the last refund of a payment, which holds the total, is found by one lookup.
+      - keys: {payment_id: 1, n: -1}

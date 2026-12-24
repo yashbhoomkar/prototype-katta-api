@@ -1,0 +1,1 @@
+Correct: the auction's row holds the highest bid and is changed by one update whose condition refuses a late or low bid.

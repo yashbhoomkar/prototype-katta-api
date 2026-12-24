@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: seller
+      kind: client
+      caller: seller
+    - id: buyer_app
+      kind: client
+      caller: buyer_app
+    - id: lb
+      kind: load-balancer
+    - id: auction_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - seller
+      - lb
+    - - buyer_app
+      - lb
+    - - lb
+      - auction_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: auction_server
+        target_groups:
+          auction_server: {}
+  optional:
+    - file: auction_db.sql
+      part:
+        id: auction_db
+        kind: sql-database
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_table.yaml
+      part:
+        id: auction_table
+        kind: key-value-store
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_docs.yaml
+      part:
+        id: auction_docs
+        kind: document-database
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_rows.cql
+      part:
+        id: auction_rows
+        kind: wide-column-database
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_cache.yaml
+      part:
+        id: auction_cache
+        kind: cache
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_jobs.yaml
+      part:
+        id: auction_jobs
+        kind: queue
+      from:
+        - auction_server
+        - auction_worker
+    - file: auction_worker.py
+      part:
+        id: auction_worker
+        kind: worker
+        settings:
+          source: auction_jobs
+      from:
+        - auction_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/equal-bid-wins: { verdict: "Wrong Answer", fails: [L-S-au-02, L-S-au-06, L-G04, L-G06, L-G08, L-G10] }
+  wrong/last-bid-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-au-01, L-S-au-02, L-S-au-06, L-S-au-07, L-G04, L-G06, L-G08, L-G10] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-au-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-au-06, L-S-au-07, L-G10] }
+  wrong/start-ignored: { verdict: "Wrong Answer", fails: [L-S-au-03, L-G04, L-G08, L-G09, L-G10, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-au-05, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }

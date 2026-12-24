@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-fs-08
+  title: Two customers and one item
+  why: Two customers press at the same moment; exactly one may get the item.
+  kind: race
+  catches: [ wrong/oversells, wrong/oversells-always ]
+  steps:
+    - { send: POST /items, body: { title: Headphones, stock: 1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { at_once: [ { send: POST /items/$i/holds, body: { customer_id: c-1 } }, { send: POST /items/$i/holds, body: { customer_id: c-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

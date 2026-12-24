@@ -1,0 +1,124 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: browser
+      kind: client
+      caller: browser
+    - id: advertiser_app
+      kind: client
+      caller: advertiser_app
+    - id: lb
+      kind: load-balancer
+    - id: click_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - browser
+      - lb
+    - - advertiser_app
+      - lb
+    - - lb
+      - click_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: click_server
+        target_groups:
+          click_server: {}
+  optional:
+    - file: click_db.sql
+      part:
+        id: click_db
+        kind: sql-database
+      from:
+        - click_server
+        - click_worker
+    - file: click_table.yaml
+      part:
+        id: click_table
+        kind: key-value-store
+      from:
+        - click_server
+        - click_worker
+    - file: click_docs.yaml
+      part:
+        id: click_docs
+        kind: document-database
+      from:
+        - click_server
+        - click_worker
+    - file: click_rows.cql
+      part:
+        id: click_rows
+        kind: wide-column-database
+      from:
+        - click_server
+        - click_worker
+    - file: click_cache.yaml
+      part:
+        id: click_cache
+        kind: cache
+      from:
+        - click_server
+        - click_worker
+    - file: click_jobs.yaml
+      part:
+        id: click_jobs
+        kind: queue
+      from:
+        - click_server
+        - click_worker
+    - file: click_worker.py
+      part:
+        id: click_worker
+        kind: worker
+        settings:
+          source: click_jobs
+      from:
+        - click_jobs
+    - file: click_stream.yaml
+      part:
+        id: click_stream
+        kind: event-stream
+      from:
+        - click_server
+    - file: count_worker.py
+      part:
+        id: count_worker
+        kind: worker
+        settings:
+          source: click_stream
+      from:
+        - click_stream
+    - file: ad_db.sql
+      part:
+        id: ad_db
+        kind: sql-database
+      from:
+        - click_server
+        - count_worker
+    - file: ad_table.yaml
+      part:
+        id: ad_table
+        kind: key-value-store
+      from:
+        - click_server
+        - count_worker
+    - file: ad_docs.yaml
+      part:
+        id: ad_docs
+        kind: document-database
+      from:
+        - click_server
+        - count_worker
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/counts-twice: { verdict: "Wrong Answer", fails: [L-S-ac-02, L-S-ac-04, L-S-ac-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/hour-never-ends: { verdict: "Wrong Answer", fails: [L-S-ac-03, L-S-ac-04, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/last-ad-wins: { verdict: "Wrong Answer", fails: [L-S-ac-04, L-G11] }
+  wrong/one-count-for-all: { verdict: "Wrong Answer", fails: [L-S-ac-01, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/retry-refused: { verdict: "Wrong Answer", fails: [L-S-ac-02, L-S-ac-04, L-S-ac-05, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }

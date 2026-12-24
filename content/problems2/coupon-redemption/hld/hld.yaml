@@ -1,0 +1,58 @@
+# The HLD judge's own file for coupon-redemption: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /coupons:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 200
+      note: one insert if the code is new
+  POST /coupons/{code}/redemptions:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 150
+      note: one conditional insert of the use and one conditional count
+  GET /coupons/{code}:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 200
+      note: the coupon on a cache miss
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      note: keep it for 5 seconds
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.95
+    unit: share of coupon reads
+    why: A few coupons take most reads and each copy may be kept 5 seconds.
+  cache_hot_set_gb:
+    value: 0.1
+    unit: GB
+    why: A few hundred thousand live coupons of about 200 bytes.

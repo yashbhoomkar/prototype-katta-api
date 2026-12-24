@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ac-02
+  title: The break of a big match
+  why: Clicks jump to 4 times the peak for a minute; every one is accepted and all are counted a minute later.
+  kind: burst
+  load: { endpoint: POST /clicks, multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0, queue_drain_within_s: 60 }
+  on_fail: doesnt_scale
+  catches: [ wrong/plain-queue, wrong/too-few-workers, wrong/too-few-partitions ]

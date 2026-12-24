@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-td-01
+  title: An accepted play survives the loss of a zone
+  why: An accepted play that was answered with success must not be lost.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /plays }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database ]

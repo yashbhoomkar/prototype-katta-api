@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-highest-row
+title: One update with a condition takes a bid
+summary: >-
+  Keep the highest bid on the auction's row. Replace it with one update that only succeeds while the auction is open and
+  the new bid is higher, and save the bid in the same transaction.
+how:
+  - >-
+    Opening stores the time the auction ends, so a later check is one comparison with the clock.
+  - >-
+    A bid runs one update with the condition: not ended, at least `start_cents` and above the highest bid. If it changes
+    a row, the bid is inserted too.
+  - >-
+    Only after a refusal is the row read, to say whether the auction is missing, over, or the bid too low.
+  - >-
+    Watching reads one row by its key.
+why:
+  - >-
+    The database holds the row while it compares and writes, so two bids at the same moment are taken one after the other.
+  - >-
+    The bid and the new highest are saved together or not at all.
+tradeoffs:
+  - >-
+    All bids on one auction take turns on one row, which limits how many bids a second one auction can take.
+  - >-
+    Watchers far outnumber bidders, so a cache or read copies would take load off the database, at the price of answers
+    that are a moment old.

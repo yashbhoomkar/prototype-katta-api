@@ -1,0 +1,125 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: player_app
+      kind: client
+      caller: player_app
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: song_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - player_app
+      - lb
+    - - customer_app
+      - lb
+    - - lb
+      - song_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: song_server
+        target_groups:
+          song_server: {}
+  optional:
+    - file: song_db.sql
+      part:
+        id: song_db
+        kind: sql-database
+      from:
+        - song_server
+        - song_worker
+    - file: song_table.yaml
+      part:
+        id: song_table
+        kind: key-value-store
+      from:
+        - song_server
+        - song_worker
+    - file: song_docs.yaml
+      part:
+        id: song_docs
+        kind: document-database
+      from:
+        - song_server
+        - song_worker
+    - file: song_rows.cql
+      part:
+        id: song_rows
+        kind: wide-column-database
+      from:
+        - song_server
+        - song_worker
+    - file: song_cache.yaml
+      part:
+        id: song_cache
+        kind: cache
+      from:
+        - song_server
+        - song_worker
+    - file: song_jobs.yaml
+      part:
+        id: song_jobs
+        kind: queue
+      from:
+        - song_server
+        - song_worker
+    - file: song_worker.py
+      part:
+        id: song_worker
+        kind: worker
+        settings:
+          source: song_jobs
+      from:
+        - song_jobs
+    - file: play_stream.yaml
+      part:
+        id: play_stream
+        kind: event-stream
+      from:
+        - song_server
+    - file: count_worker.py
+      part:
+        id: count_worker
+        kind: worker
+        settings:
+          source: play_stream
+      from:
+        - play_stream
+    - file: chart_db.sql
+      part:
+        id: chart_db
+        kind: sql-database
+      from:
+        - song_server
+        - count_worker
+    - file: chart_table.yaml
+      part:
+        id: chart_table
+        kind: key-value-store
+      from:
+        - song_server
+        - count_worker
+    - file: chart_docs.yaml
+      part:
+        id: chart_docs
+        kind: document-database
+      from:
+        - song_server
+        - count_worker
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/all-cities: { verdict: "Wrong Answer", fails: [L-S-td-03, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12] }
+  wrong/counts-twice: { verdict: "Wrong Answer", fails: [L-S-td-04, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12] }
+  wrong/fewest-first: { verdict: "Wrong Answer", fails: [L-S-td-01, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12] }
+  wrong/never-forgets: { verdict: "Wrong Answer", fails: [L-S-td-05, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12] }
+  wrong/ties-any-play: { verdict: "Wrong Answer", fails: [L-S-td-02, L-S-td-06, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12] }
+  wrong/too-long: { verdict: "Wrong Answer", fails: [L-S-td-06] }

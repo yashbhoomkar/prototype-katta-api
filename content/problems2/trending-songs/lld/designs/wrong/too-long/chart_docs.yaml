@@ -1,0 +1,8 @@
+# chart_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: a claim is found by its _id, which is the play_id.
+  claims: {}
+  counts:
+    indexes:
+      # Why: the list of a city reads its songs that were played in the last hour.
+      - keys: {city_id: 1, last: 1}

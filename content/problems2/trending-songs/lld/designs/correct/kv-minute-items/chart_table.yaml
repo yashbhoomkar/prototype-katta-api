@@ -1,0 +1,9 @@
+# chart_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  claims:
+    # Why: the first place in the stream that carried a play_id owns the play.
+    partition_key: {name: play_id, type: S}
+  counts:
+    # Why the city and a share of it, then minute and song: the last hour of a city is one range of each share.
+    partition_key: {name: city_share, type: S}
+    sort_key: {name: row, type: S}

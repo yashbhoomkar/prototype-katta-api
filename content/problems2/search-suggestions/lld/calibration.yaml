@@ -1,0 +1,113 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: browser
+      kind: client
+      caller: browser
+    - id: lb
+      kind: load-balancer
+    - id: suggest_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - browser
+      - lb
+    - - lb
+      - suggest_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: suggest_server
+        target_groups:
+          suggest_server: {}
+  optional:
+    - file: suggest_db.sql
+      part:
+        id: suggest_db
+        kind: sql-database
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_table.yaml
+      part:
+        id: suggest_table
+        kind: key-value-store
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_docs.yaml
+      part:
+        id: suggest_docs
+        kind: document-database
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_rows.cql
+      part:
+        id: suggest_rows
+        kind: wide-column-database
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_cache.yaml
+      part:
+        id: suggest_cache
+        kind: cache
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_jobs.yaml
+      part:
+        id: suggest_jobs
+        kind: queue
+      from:
+        - suggest_server
+        - suggest_worker
+    - file: suggest_worker.py
+      part:
+        id: suggest_worker
+        kind: worker
+        settings:
+          source: suggest_jobs
+      from:
+        - suggest_jobs
+    - file: suggest_stream.yaml
+      part:
+        id: suggest_stream
+        kind: event-stream
+      from:
+        - suggest_server
+    - file: count_worker.py
+      part:
+        id: count_worker
+        kind: worker
+        settings:
+          source: suggest_stream
+      from:
+        - suggest_stream
+    - file: words_table.yaml
+      part:
+        id: words_table
+        kind: key-value-store
+      from:
+        - suggest_server
+        - count_worker
+    - file: words_rows.cql
+      part:
+        id: words_rows
+        kind: wide-column-database
+      from:
+        - suggest_server
+        - count_worker
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/alphabet-only: { verdict: "Wrong Answer", fails: [L-S-su-01, L-S-su-05, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12] }
+  wrong/match-anywhere: { verdict: "Wrong Answer", fails: [L-S-su-02, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12] }
+  wrong/no-check: { verdict: "Wrong Response", fails: [L-G02, L-S-su-04, L-G04, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-su-05] }
+  wrong/ties-any-order: { verdict: "Wrong Answer", fails: [L-S-su-03, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12] }
+  wrong/too-long: { verdict: "Wrong Answer", fails: [L-S-su-03, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12] }

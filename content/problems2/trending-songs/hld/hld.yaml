@@ -1,0 +1,73 @@
+# The HLD judge's own file for trending-songs: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /plays:
+    - role: server
+      op: handle
+      count: 1
+    - role: stream
+      op: write
+      count: 1
+      bytes: 200
+      or:
+        - queue
+        - topic
+      note: keep the play until it is counted
+    - role: worker
+      op: handle
+      count: 1
+      later: true
+      or:
+        - function
+      note: take one message
+    - role: db
+      op: write
+      count: 2
+      bytes: 100
+      note: mark the play counted and add one to the song
+      later: true
+  GET /cities/{city_id}/trending:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 1024
+      note: the ready list of the city on a cache miss
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      note: keep it for the next read
+    - role: cdn
+      op: get
+      count: 1
+      note: the reads that a CDN in front answers by itself
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cdn_hit_ratio:
+    value: 0.95
+    unit: share of reads
+    why: A few thousand lists, each kept a minute at each edge location.
+  cache_hit_ratio:
+    value: 0.99
+    unit: share of reads
+    why: A few thousand cities and a list may be a minute old.
+  cache_hot_set_gb:
+    value: 0.05
+    unit: GB
+    why: A few thousand lists of about 1 KB.

@@ -1,0 +1,1 @@
+Correct: one transaction locks the rider's row, takes the order's row by its unique key and saves both.

@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/table-reservation/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "table-reservation",
+  "number": 16,
+  "title": "Design OpenTable reservations",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**OpenTable** books tables. A restaurant has a number of equal tables. You book one for one hour, say 8 pm on 31 December, and you can cancel it."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it: restaurants sign up, customers see the free tables of an hour, book and cancel."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "An hour never has more bookings than tables.",
+            "An accepted booking is never lost.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "The week before New Year. Most requests look at the free tables."
+            },
+            {
+              "label": "Sign up a restaurant",
+              "value": "1 % of the requests",
+              "note": "`POST /restaurants`"
+            },
+            {
+              "label": "Book a table",
+              "value": "14 % of the requests",
+              "note": "`POST /restaurants/{restaurant_id}/reservations`"
+            },
+            {
+              "label": "Cancel a booking",
+              "value": "5 % of the requests",
+              "note": "`DELETE /reservations/{reservation_id}`"
+            },
+            {
+              "label": "See the free tables of an hour",
+              "value": "80 % of the requests",
+              "note": "`GET /restaurants/{restaurant_id}/slots/{slot}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

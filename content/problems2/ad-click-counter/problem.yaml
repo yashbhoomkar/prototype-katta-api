@@ -1,0 +1,166 @@
+# Problem 21, ad-click-counter, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 21 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: ad-click-counter
+title: Design Google Ads click counting
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Companies pay **Google** for each click on their ad. The browser sends every click, and sends it again when the
+  network is bad. A click that is counted twice is money taken twice; a click that is lost is money lost.
+
+  Design the service behind it: browsers send clicks, and advertisers read how many clicks an ad had.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: browser
+    name: Browser
+    description: Sends one message for each click.
+  - id: advertiser_app
+    name: Advertiser app
+    description: Shows how many clicks an ad had.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Send a click
+    method: POST
+    path: /clicks
+    called_by:
+      - browser
+    traffic_share: 0.9
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          click_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the browser for one click; it sends the same one when it sends again
+          ad_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The ad that was clicked
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          click_id:
+            type: string
+            description: The click
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            click_id: x-1
+            ad_id: ad-1
+        response:
+          status: 202
+          body:
+            click_id: x-1
+    safe_to_retry: true
+    rules:
+      - One click_id counts once, however often it is sent. A click that is sent again keeps the ad and the time of the first one.
+      - An accepted click is never lost, even if a whole zone is lost.
+      - A click is counted within 60 seconds.
+    work_per_request:
+      - Keep the click so that it survives the loss of any one machine or zone.
+      - Count it once.
+  - title: Read the clicks of an ad
+    method: GET
+    path: /ads/{ad_id}/clicks
+    called_by:
+      - advertiser_app
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        ad_id:
+          type: string
+          description: The ad
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          ad_id:
+            type: string
+            description: The ad
+          total:
+            type: integer
+            min: 0
+            description: All clicks of the ad
+          last_hour:
+            type: integer
+            min: 0
+            description: The clicks of the last 60 minutes
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            ad_id: ad-1
+        response:
+          status: 200
+          body:
+            ad_id: ad-1
+            total: 2
+            last_hour: 2
+    safe_to_retry: true
+    rules:
+      - Both counts may be up to 60 seconds old.
+      - The age of a click counts from when it was first accepted. A click that is between 59 and 61 minutes old may or may not count for the last hour.
+      - An ad that nobody clicked has 0 and 0.
+    work_per_request:
+      - Read the counts of the ad.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: The evening. In the break of a big match it is about 3 times this.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: click
+      record_bytes: 100
+      initial_records: 2000000000
+      growth_per_day: 100000000
+      note: One click.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.0001
+  top_share: 0.3
+  note: A few ads get very many clicks.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+  queue_drain_within_s: 60
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 240
+  replicas: 5
+  nodes: 16
+  shards: 40
+  parts: 40
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One click counts once.
+  - An accepted click is never lost.
+  - The design must keep working when any one part or a whole zone is lost.

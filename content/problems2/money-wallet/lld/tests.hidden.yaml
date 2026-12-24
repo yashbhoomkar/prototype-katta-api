@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-dw-06
+  title: Two transfers from one wallet at the same moment
+  why: There is money for one of them only; exactly one may pass.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/goes-below-zero ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 1000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 0 }, expect: { status: 201, body: { wallet_id: $b } } }
+    - { at_once: [ { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-1 } }, { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-dw-07
+  title: Two friends pay each other at the same moment
+  why: "No money may appear or disappear: after both transfers the balances are exact."
+  kind: race
+  catches: [ wrong/check-then-write, wrong/receiver-gets-nothing ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $b } } }
+    - { at_once: [ { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-1 }, expect: { status: 201 } }, { send: POST /wallets/$b/transfers, body: { to_wallet_id: $a, amount_cents: 300, request_key: k-2 }, expect: { status: 201 } } ] }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 4300 } } }
+    - { send: GET /wallets/$b, expect: { status: 200, body: { balance_cents: 5700 } } }
+  check: { name: matches_model }

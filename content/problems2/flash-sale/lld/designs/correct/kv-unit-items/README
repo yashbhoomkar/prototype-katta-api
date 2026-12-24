@@ -1,0 +1,1 @@
+Correct: every item on the shelf is one key-value item; a customer first notes which one he takes, a list by end time finds ended holds, and looks are cached for one second.

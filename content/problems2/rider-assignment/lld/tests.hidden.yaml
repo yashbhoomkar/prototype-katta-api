@@ -1,0 +1,21 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ra-06
+  title: Two orders for one rider at the same moment
+  why: Two dispatchers act at once; exactly one may win.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/second-order-wins ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $r } } }
+    - { at_once: [ { send: POST /riders/$r/assignment, body: { order_id: o-1 } }, { send: POST /riders/$r/assignment, body: { order_id: o-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-ra-07
+  title: Two riders for one order at the same moment
+  why: The order side of the same rule; a check on the rider alone misses it.
+  kind: race
+  catches: [ wrong/order-not-unique ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $a } } }
+    - { send: POST /riders, body: { name: Ravi }, expect: { status: 201, body: { rider_id: $b } } }
+    - { at_once: [ { send: POST /riders/$a/assignment, body: { order_id: o-1 } }, { send: POST /riders/$b/assignment, body: { order_id: o-1 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

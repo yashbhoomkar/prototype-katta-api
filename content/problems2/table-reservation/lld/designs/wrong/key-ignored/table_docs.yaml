@@ -1,0 +1,10 @@
+# table_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: a restaurant is found by its _id.
+  restaurants: {}
+  bookings:
+    indexes:
+      # Why unique: a table of an hour belongs to one booking.
+      - keys: {restaurant_id: 1, slot: 1, table_no: 1}
+        unique: true
+      # Why unique: one request_key of a customer makes one booking.

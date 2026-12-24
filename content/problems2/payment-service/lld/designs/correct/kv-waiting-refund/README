@@ -1,0 +1,1 @@
+Correct: no transaction; the key is written first, and the sum of refunds rises only if nobody raised it since it was read.

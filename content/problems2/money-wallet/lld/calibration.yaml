@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: wallet_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - customer_app
+      - lb
+    - - lb
+      - wallet_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: wallet_server
+        target_groups:
+          wallet_server: {}
+  optional:
+    - file: wallet_db.sql
+      part:
+        id: wallet_db
+        kind: sql-database
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_table.yaml
+      part:
+        id: wallet_table
+        kind: key-value-store
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_docs.yaml
+      part:
+        id: wallet_docs
+        kind: document-database
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_rows.cql
+      part:
+        id: wallet_rows
+        kind: wide-column-database
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_cache.yaml
+      part:
+        id: wallet_cache
+        kind: cache
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_jobs.yaml
+      part:
+        id: wallet_jobs
+        kind: queue
+      from:
+        - wallet_server
+        - wallet_worker
+    - file: wallet_worker.py
+      part:
+        id: wallet_worker
+        kind: worker
+        settings:
+          source: wallet_jobs
+      from:
+        - wallet_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/balance-unknown-zero: { verdict: "Wrong Response", fails: [L-G02, L-S-dw-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-dw-06, L-S-dw-07, L-G10] }
+  wrong/goes-below-zero: { verdict: "Wrong Response", fails: [L-G02, L-S-dw-02, L-S-dw-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/key-shared: { verdict: "Wrong Answer", fails: [L-S-dw-04, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/receiver-gets-nothing: { verdict: "Wrong Answer", fails: [L-S-dw-01, L-S-dw-02, L-S-dw-03, L-S-dw-04, L-S-dw-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/receiver-not-checked: { verdict: "Wrong Response", fails: [L-G02, L-S-dw-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/sends-twice: { verdict: "Wrong Answer", fails: [L-S-dw-03, L-G04, L-G06, L-G08, L-G10, L-G12] }

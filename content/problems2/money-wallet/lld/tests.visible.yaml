@@ -1,0 +1,61 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-dw-01
+  title: Money moves from one wallet to the other
+  why: Both balances must show the transfer at once, from any server copy.
+  kind: example
+  catches: [ wrong/receiver-gets-nothing ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $a, balance_cents: 5000 } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 0 }, expect: { status: 201, body: { wallet_id: $b, balance_cents: 0 } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1500, request_key: k-1 }, expect: { status: 201, body: { transfer_id: $t, amount_cents: 1500 } } }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 3500 } } }
+    - { send: GET /wallets/$b, expect: { status: 200, body: { balance_cents: 1500 } } }
+
+- id: L-S-dw-02
+  title: Money that is not there cannot be sent
+  why: The description lists 409 not_enough_money, and neither balance may change.
+  kind: example
+  catches: [ wrong/goes-below-zero, wrong/receiver-gets-nothing ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 1000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 0 }, expect: { status: 201, body: { wallet_id: $b } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1001, request_key: k-1 }, expect: { status: 409, body: { error: not_enough_money } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-2 }, expect: { status: 201 } }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 0 } } }
+    - { send: GET /wallets/$b, expect: { status: 200, body: { balance_cents: 1000 } } }
+
+- id: L-S-dw-03
+  title: One key moves the money once
+  why: The app sends the transfer again when the answer is lost.
+  kind: example
+  catches: [ wrong/receiver-gets-nothing, wrong/sends-twice ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 0 }, expect: { status: 201, body: { wallet_id: $b } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-1 }, expect: { status: 201, body: { amount_cents: 1000 } } }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 4000 } } }
+    - { send: GET /wallets/$b, expect: { status: 200, body: { balance_cents: 1000 } } }
+
+- id: L-S-dw-04
+  title: Two customers may use the same key
+  why: A key belongs to the wallet that sends, so another wallet with the same key makes its own transfer.
+  kind: example
+  catches: [ wrong/key-shared, wrong/receiver-gets-nothing ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets, body: { customer_id: c-2, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $b } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: $b, amount_cents: 1000, request_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /wallets/$b/transfers, body: { to_wallet_id: $a, amount_cents: 3000, request_key: k-1 }, expect: { status: 201, body: { amount_cents: 3000 } } }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 7000 } } }
+
+- id: L-S-dw-05
+  title: Unknown wallets give 404
+  why: Money sent to a wallet that does not exist would disappear.
+  kind: example
+  catches: [ wrong/balance-unknown-zero, wrong/receiver-not-checked ]
+  steps:
+    - { send: POST /wallets, body: { customer_id: c-1, opening_cents: 5000 }, expect: { status: 201, body: { wallet_id: $a } } }
+    - { send: POST /wallets/$a/transfers, body: { to_wallet_id: nobody, amount_cents: 1000, request_key: k-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /wallets/$a, expect: { status: 200, body: { balance_cents: 5000 } } }
+    - { send: GET /wallets/nobody, expect: { status: 404, body: { error: not_found } } }

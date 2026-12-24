@@ -1,0 +1,116 @@
+# The LLD judge's own settings for search-suggestions. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: su
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /searches
+    body:
+      word: bitcoin
+    keep:
+      - word
+  endpoints:
+    GET /suggestions/{prefix}:
+      - paths:
+          prefix: b
+      - paths:
+          prefix: bu
+      - paths:
+          prefix: cri
+      - paths:
+          prefix: d
+      - paths:
+          prefix: el
+      - paths:
+          prefix: foo
+      - paths:
+          prefix: goog
+      - paths:
+          prefix: ho
+      - paths:
+          prefix: i
+      - paths:
+          prefix: jo
+      - paths:
+          prefix: kur
+      - paths:
+          prefix: l
+      - paths:
+          prefix: ma
+      - paths:
+          prefix: new
+      - paths:
+          prefix: o
+      - paths:
+          prefix: pa
+      - paths:
+          prefix: rec
+      - paths:
+          prefix: s
+      - paths:
+          prefix: tr
+      - paths:
+          prefix: wea
+    POST /searches:
+      - body:
+          word: bitcoin
+      - body:
+          word: burger
+      - body:
+          word: cricket
+      - body:
+          word: dosa
+      - body:
+          word: election
+      - body:
+          word: football
+      - body:
+          word: google
+      - body:
+          word: hotel
+      - body:
+          word: iphone
+      - body:
+          word: jobs
+      - body:
+          word: kurta
+      - body:
+          word: laptop
+      - body:
+          word: mango
+      - body:
+          word: news
+      - body:
+          word: orange
+      - body:
+          word: paneer
+      - body:
+          word: recipe
+      - body:
+          word: shoes
+      - body:
+          word: train
+      - body:
+          word: weather
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A list may be 60 seconds old, so the sequences must move the clock past that.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 1s
+        - 61s
+  skips: []

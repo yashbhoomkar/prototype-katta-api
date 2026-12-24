@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/flash-sale/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "flash-sale",
+  "number": 15,
+  "title": "Design Amazon Lightning Deals",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Amazon** sells a few headphones very cheaply at 8 pm, as a Lightning Deal. Thousands of customers press Buy in the same second. Whoever gets one has five minutes to pay, or it goes to somebody else."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the deal: the seller puts an item on sale, customers look at it, take one and pay."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "No item is ever sold twice.",
+            "A paid item is never lost.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "The first minutes after 8 pm. Most requests look at the item or take one."
+            },
+            {
+              "label": "Put an item on sale",
+              "value": "0 % of the requests",
+              "note": "`POST /items`"
+            },
+            {
+              "label": "Take one",
+              "value": "40 % of the requests",
+              "note": "`POST /items/{item_id}/holds`"
+            },
+            {
+              "label": "Pay for a hold",
+              "value": "10 % of the requests",
+              "note": "`POST /holds/{hold_id}/payment`"
+            },
+            {
+              "label": "Look at an item",
+              "value": "50 % of the requests",
+              "note": "`GET /items/{item_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

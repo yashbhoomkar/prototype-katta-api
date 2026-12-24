@@ -1,0 +1,1 @@
+Correct: no transaction; the rider's item is written first on a condition, then the order's item, and a reader checks that both agree.

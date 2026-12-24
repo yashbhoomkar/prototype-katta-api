@@ -1,0 +1,1 @@
+Correct: the worker saves the click under its id and adds it to the counts in one transaction.

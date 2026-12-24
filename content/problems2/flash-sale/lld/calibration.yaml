@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: shop
+      kind: client
+      caller: shop
+    - id: customer_app
+      kind: client
+      caller: customer_app
+    - id: lb
+      kind: load-balancer
+    - id: deal_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - shop
+      - lb
+    - - customer_app
+      - lb
+    - - lb
+      - deal_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: deal_server
+        target_groups:
+          deal_server: {}
+  optional:
+    - file: deal_db.sql
+      part:
+        id: deal_db
+        kind: sql-database
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_table.yaml
+      part:
+        id: deal_table
+        kind: key-value-store
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_docs.yaml
+      part:
+        id: deal_docs
+        kind: document-database
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_rows.cql
+      part:
+        id: deal_rows
+        kind: wide-column-database
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_cache.yaml
+      part:
+        id: deal_cache
+        kind: cache
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_jobs.yaml
+      part:
+        id: deal_jobs
+        kind: queue
+      from:
+        - deal_server
+        - deal_worker
+    - file: deal_worker.py
+      part:
+        id: deal_worker
+        kind: worker
+        settings:
+          source: deal_jobs
+      from:
+        - deal_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/holds-never-end: { verdict: "Wrong Answer", fails: [L-S-fs-03, L-G04, L-G06, L-G09, L-G10] }
+  wrong/left-not-counted: { verdict: "Wrong Answer", fails: [L-S-fs-01, L-S-fs-05, L-S-fs-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/oversells: { verdict: "Wrong Answer", fails: [L-S-fs-08, L-G10] }
+  wrong/oversells-always: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-02, L-S-fs-05, L-S-fs-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/paid-goes-back: { verdict: "Wrong Answer", fails: [L-S-fs-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/pays-after-end: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-04, L-G04, L-G06] }
+  wrong/second-hold: { verdict: "Wrong Answer", fails: [L-S-fs-06, L-G04, L-G06, L-G08, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-fs-07, L-G04, L-G06, L-G08, L-G11] }

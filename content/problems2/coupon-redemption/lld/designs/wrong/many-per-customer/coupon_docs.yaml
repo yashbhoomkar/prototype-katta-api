@@ -1,0 +1,10 @@
+# coupon_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the code is the document's _id.
+  coupons: {}
+  uses:
+    indexes:
+      # Why unique: one customer uses one coupon once.
+      - keys: {code: 1, customer_id: 1}
+      # Why: the highest number of a coupon, which is how often it was used, is found by one lookup.
+      - keys: {code: 1, n: -1}

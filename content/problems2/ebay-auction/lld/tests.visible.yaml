@@ -1,0 +1,55 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-au-01
+  title: The highest bid is shown
+  why: A look may be 1 second old, so it is asked 2 seconds later.
+  kind: example
+  catches: [ wrong/last-bid-wins ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 60 }, expect: { status: 201, body: { auction_id: $a, start_cents: 1000 } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1500 }, expect: { status: 201, body: { auction_id: $a, buyer_id: r-1, amount_cents: 1500 } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-2, amount_cents: 1400 }, expect: { status: 409, body: { error: bid_too_low } } }
+    - { advance: 2s }
+    - { send: GET /auctions/$a, expect: { status: 200, body: { highest_cents: 1500, highest_by: r-1, open: true } } }
+
+- id: L-S-au-02
+  title: An equal bid is refused
+  why: The rule says higher than every bid before it; the first of two equal bids stays.
+  kind: example
+  catches: [ wrong/equal-bid-wins, wrong/last-bid-wins ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 60 }, expect: { status: 201, body: { auction_id: $a } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1500 }, expect: { status: 201 } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-2, amount_cents: 1500 }, expect: { status: 409, body: { error: bid_too_low } } }
+    - { advance: 2s }
+    - { send: GET /auctions/$a, expect: { status: 200, body: { highest_by: r-1 } } }
+
+- id: L-S-au-03
+  title: The first bid must reach the start
+  why: start_cents is the lowest first bid; exactly the start is enough.
+  kind: example
+  catches: [ wrong/start-ignored ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 60 }, expect: { status: 201, body: { auction_id: $a } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 999 }, expect: { status: 409, body: { error: bid_too_low } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1000 }, expect: { status: 201 } }
+
+- id: L-S-au-04
+  title: A bid after the end is refused
+  why: The description lists 410 ended; the winner must not change.
+  kind: example
+  catches: [ wrong/never-ends ]
+  steps:
+    - { send: POST /auctions, body: { title: Old camera, start_cents: 1000, minutes: 1 }, expect: { status: 201, body: { auction_id: $a } } }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-1, amount_cents: 1500 }, expect: { status: 201 } }
+    - { advance: 62s }
+    - { send: POST /auctions/$a/bids, body: { buyer_id: r-2, amount_cents: 9000 }, expect: { status: 410, body: { error: ended } } }
+    - { send: GET /auctions/$a, expect: { status: 200, body: { highest_cents: 1500, highest_by: r-1, open: false } } }
+
+- id: L-S-au-05
+  title: An unknown auction gives 404
+  why: The description lists 404 not_found on both calls.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /auctions/nothing, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /auctions/nothing/bids, body: { buyer_id: r-1, amount_cents: 1500 }, expect: { status: 404, body: { error: not_found } } }

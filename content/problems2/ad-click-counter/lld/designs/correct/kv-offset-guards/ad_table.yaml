@@ -1,0 +1,9 @@
+# ad_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  claims:
+    # Why: the first place in the stream that carried a click_id owns the click.
+    partition_key: {name: click_id, type: S}
+  counts:
+    # Why the ad and a share of it, then the row: the minutes of the last hour and the total are one query.
+    partition_key: {name: ad_share, type: S}
+    sort_key: {name: row, type: S}

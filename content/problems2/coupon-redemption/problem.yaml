@@ -1,0 +1,250 @@
+# Problem 14, coupon-redemption, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 14 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: coupon-redemption
+title: Design Amazon coupons
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Amazon** gives out coupons such as PARTY50. A coupon works a fixed number of times in all, and once for each
+  customer. When it is sent out in a push message, everybody tries it in the same minute.
+
+  Design the service behind coupons: marketing makes them, the app uses one on an order and shows how many uses
+  are left.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: marketing
+    name: Marketing
+    description: Makes coupons.
+  - id: customer_app
+    name: Customer app
+    description: Uses a coupon on an order.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a coupon
+    method: POST
+    path: /coupons
+    called_by:
+      - marketing
+    traffic_share: 0.01
+    target:
+      p99_ms: 400
+    request:
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: "The code people type: 4 to 16 capital letters or digits"
+          max_uses:
+            type: integer
+            min: 1
+            max: 1000000
+            description: How many times it can be used in all
+          valid_for_hours:
+            type: integer
+            min: 1
+            max: 720
+            description: How many hours it works after it is made
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: The code
+          max_uses:
+            type: integer
+            description: How many times it can be used
+    errors:
+      - status: 400
+        code: invalid_code
+        when: code is not 4 to 16 capital letters A to Z or digits
+      - status: 409
+        code: code_taken
+        when: a coupon with this code exists, also one that has ended; it stays as it was
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            code: SAVE10
+            max_uses: 100
+            valid_for_hours: 24
+        response:
+          status: 201
+          body:
+            code: SAVE10
+            max_uses: 100
+    safe_to_retry: false
+    work_per_request:
+      - Check the code.
+      - Save the coupon so that it survives the loss of any one machine or zone.
+  - title: Use a coupon
+    method: POST
+    path: /coupons/{code}/redemptions
+    called_by:
+      - customer_app
+    traffic_share: 0.69
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        code:
+          type: string
+          description: The code of the coupon
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The customer
+          order_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The order the coupon is used on
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: The code
+          customer_id:
+            type: string
+            description: The customer
+          order_id:
+            type: string
+            description: The order
+    errors:
+      - status: 404
+        code: not_found
+        when: no coupon has this code
+      - status: 409
+        code: used_up
+        when: every use is gone and this customer has not used it
+      - status: 409
+        code: already_used
+        when: the coupon has not ended and this customer used it on another order
+      - status: 410
+        code: expired
+        when: the coupon has ended and this customer and order did not use it before
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            code: SAVE10
+          body:
+            customer_id: c-1
+            order_id: o-1
+        response:
+          status: 201
+          body:
+            code: SAVE10
+            customer_id: c-1
+            order_id: o-1
+    safe_to_retry: true
+    rules:
+      - A coupon is never used more than max_uses times, even when many customers use it at the same moment.
+      - One customer uses one coupon once. The same customer and order again gets the same answer and counts once, also when the coupon has since ended or has no use left.
+      - A coupon ends valid_for_hours after it was made.
+      - A refused request counts nothing.
+      - An accepted use is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Check the coupon and the customer.
+      - Count the use and save who made it in a way that survives the loss of any one machine or zone.
+  - title: Read a coupon
+    method: GET
+    path: /coupons/{code}
+    called_by:
+      - customer_app
+    traffic_share: 0.3
+    target:
+      p99_ms: 150
+    request:
+      path_params:
+        code:
+          type: string
+          description: The code
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: The code
+          uses_left:
+            type: integer
+            min: 0
+            description: How many uses are left
+    errors:
+      - status: 404
+        code: not_found
+        when: no coupon has this code
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            code: SAVE10
+        response:
+          status: 200
+          body:
+            code: SAVE10
+            uses_left: 99
+    safe_to_retry: true
+    rules:
+      - uses_left may be up to 5 seconds old.
+      - A coupon that has ended is still shown.
+    work_per_request:
+      - Read the coupon and how often it was used.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: The evening a push message goes out. Most requests use a coupon.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: redemption
+      record_bytes: 150
+      initial_records: 50000000
+      growth_per_day: 500000
+      note: One use of a coupon by a customer.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.000001
+  top_share: 0.5
+  note: Half of all requests are about the one coupon in the push message.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 162
+  replicas: 5
+  nodes: 16
+  shards: 32
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A coupon is never used more often than max_uses.
+  - An accepted use is never lost.
+  - The design must keep working when any one part or a whole zone is lost.

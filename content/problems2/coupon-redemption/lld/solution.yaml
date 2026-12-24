@@ -1,0 +1,30 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-count-row
+title: A unique key for the customer and a conditional count on the coupon
+summary: >-
+  Save each use in a table that allows one row for a coupon and a customer, and raise the coupon's count only while
+  it is below the limit, both in one transaction.
+how:
+  - >-
+    Using a coupon first inserts the row of the use. If the customer has one already, the same order gets the same
+    answer and another order is refused.
+  - >-
+    Then one update raises `used` with the condition `used < max_uses`. If it changes nothing, the transaction is
+    taken back and the answer is `used_up`.
+  - >-
+    Reading a coupon reads one row and returns `max_uses` minus `used`.
+why:
+  - >-
+    The database decides both rules at the moment of the write, so a crowd in the same minute cannot use the coupon
+    too often.
+  - >-
+    The coupon's row is the one everybody wants, and it is locked only from its update to the end of the
+    transaction.
+tradeoffs:
+  - >-
+    All uses of one coupon still take turns on one row. For a far bigger crowd the uses can be split into several
+    counters, each with a part of the limit.
+  - >-
+    If the data is split over several databases, the coupon and its uses should stay together, so that one
+    transaction covers them.

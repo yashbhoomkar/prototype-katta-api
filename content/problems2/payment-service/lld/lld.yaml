@@ -1,0 +1,74 @@
+# The LLD judge's own settings for payment-service. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: pa
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /payments
+    body:
+      order_id: o-{n}
+      amount_cents: 2500
+      request_key: k-{n}
+    keep:
+      - payment_id
+  endpoints:
+    POST /payments:
+      - body:
+          order_id: p-{n}
+          amount_cents: 900
+          request_key: q-{n}
+    POST /payments/{payment_id}/result:
+      - body:
+          result: paid
+    POST /payments/{payment_id}/refunds:
+      - before:
+          - send: POST /payments/{payment_id}/result
+            body:
+              result: paid
+        body:
+          amount_cents: 1
+          request_key: f-{n}
+    GET /payments/{payment_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: No time limit is part of the problem.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of a refund needs a paid payment, and a description cannot say which requests make it. The visible tests check the same answers.
+
+# Why: the company the code calls: what it takes in calls a second, and its file, shown to the reader read-only.
+outside_service:
+  requests_per_second: 5000
+  file: |
+    # payment_gateway.yaml -- the payment company. It charges the customer and sends the result later.
+    outside_service:
+      name: payment_gateway
+      endpoints:
+        - route: "POST /charges"
+          request: { reference: string, amount_cents: integer }
+          success: { status: 202, body: { reference: string, status: "accepted" } }
+          errors:
+            - { status: 429, headers: { Retry-After: "1" } }
+            - { status: 503, body: { error: "service_unavailable" } }
+          # Why supported: a charge asked for again with the same key is made once.
+          idempotency_key: supported
+      rate_limit: { requests_per_second: 5000 }

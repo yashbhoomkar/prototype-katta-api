@@ -1,0 +1,9 @@
+# coupon_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  coupons:
+    # Why the code: the count of a coupon is one item, so one condition decides who gets a use.
+    partition_key: {name: code, type: S}
+  uses:
+    # Why both: one item for each use, found by coupon and customer; no item grows with the number of uses.
+    partition_key: {name: code, type: S}
+    sort_key: {name: customer_id, type: S}

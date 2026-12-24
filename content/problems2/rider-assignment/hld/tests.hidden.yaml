@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ra-03
+  title: The dinner rush of assignments
+  why: Assignments jump to 4 times the peak for a minute. None may be refused.
+  kind: burst
+  load: { endpoint: "POST /riders/{rider_id}/assignment", multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]

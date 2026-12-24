@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/rider-assignment/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "rider-assignment",
+  "number": 13,
+  "title": "Design DoorDash order assignment",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**DoorDash** gives every order to one rider. The dispatch desk offers an order to a rider who is online, and the rider takes it or hands it back."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it: riders come online, get an order, give it back, and the customer's app shows who is bringing the order."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A rider never has two orders at once.",
+            "An order never has two riders.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "The busiest evening. Most requests ask who is bringing an order."
+            },
+            {
+              "label": "Put a rider online",
+              "value": "5 % of the requests",
+              "note": "`POST /riders`"
+            },
+            {
+              "label": "Give an order to a rider",
+              "value": "25 % of the requests",
+              "note": "`POST /riders/{rider_id}/assignment`"
+            },
+            {
+              "label": "Hand an order back",
+              "value": "5 % of the requests",
+              "note": "`DELETE /riders/{rider_id}/assignment`"
+            },
+            {
+              "label": "Who has the order",
+              "value": "65 % of the requests",
+              "note": "`GET /orders/{order_id}/rider`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

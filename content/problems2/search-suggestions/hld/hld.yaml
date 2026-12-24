@@ -1,0 +1,73 @@
+# The HLD judge's own file for search-suggestions: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  GET /suggestions/{prefix}:
+    - role: server
+      op: handle
+      count: 1
+    - role: cache
+      op: get
+      count: 1
+    - role: db
+      op: read
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      bytes: 300
+      note: the ready list for these letters on a cache miss
+    - role: cache
+      op: set
+      count:
+        factor: cache_hit_ratio
+        complement: true
+      note: keep it for the next read
+    - role: cdn
+      op: get
+      count: 1
+      note: the reads that a CDN in front answers by itself
+  POST /searches:
+    - role: server
+      op: handle
+      count: 1
+    - role: stream
+      op: write
+      count: 1
+      bytes: 100
+      or:
+        - queue
+        - topic
+      note: keep the word until it is counted
+    - role: worker
+      op: handle
+      count: 1
+      later: true
+      or:
+        - function
+      note: take one message
+    - role: db
+      op: write
+      count: 6
+      bytes: 300
+      note: the count of the word and the lists of its starts, about 6 letters
+      later: true
+
+# Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
+hidden:
+  cdn_hit_ratio:
+    value: 0.9
+    unit: share of reads
+    why: Few starts are asked for again and again and a list may be a minute old.
+  cache_hit_ratio:
+    value: 0.95
+    unit: share of reads
+    why: Few starts are asked for again and again, and a list may be a minute old.
+  cache_hot_set_gb:
+    value: 0.5
+    unit: GB
+    why: A few million lists of about 200 bytes.

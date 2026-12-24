@@ -1,0 +1,1 @@
+Correct: each change is saved first; then short transactions lock one agent and one waiting ticket until no pair is left.

@@ -1,0 +1,1 @@
+Correct: a row for each hour counts its bookings and is raised only while below the number of tables, in the transaction that saves the booking.

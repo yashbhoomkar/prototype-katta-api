@@ -1,0 +1,97 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "Four partitions. Otherwise as correct/kv-no-cache-stream-three-zones: Key-value table with 6 partitions, no cache, 50 workers in each zone, 60 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-ac-02]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: browser
+    kind: client
+    name: Browser
+    caller: browser
+  - id: advertiser_app
+    kind: client
+    name: Advertiser app
+    caller: advertiser_app
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 60
+    serves:
+      - POST /clicks
+      - GET /ads/{ad_id}/clicks
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 60
+    serves:
+      - POST /clicks
+      - GET /ads/{ad_id}/clicks
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 60
+    serves:
+      - POST /clicks
+      - GET /ads/{ad_id}/clicks
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 6
+  - id: jobs
+    kind: event-stream
+    name: Event stream
+    zone: null
+    sizes:
+      shards: 6
+  - id: worker_a
+    kind: worker
+    name: Workers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 50
+  - id: worker_b
+    kind: worker
+    name: Workers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 50
+  - id: worker_c
+    kind: worker
+    name: Workers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 50
+arrows:
+  - { from: browser, to: lb }
+  - { from: advertiser_app, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_a, to: jobs }
+  - { from: api_b, to: store }
+  - { from: api_b, to: jobs }
+  - { from: api_c, to: store }
+  - { from: api_c, to: jobs }
+  - { from: jobs, to: worker_a }
+  - { from: worker_a, to: store }
+  - { from: jobs, to: worker_b }
+  - { from: worker_b, to: store }
+  - { from: jobs, to: worker_c }
+  - { from: worker_c, to: store }

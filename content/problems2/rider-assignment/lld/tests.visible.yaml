@@ -1,0 +1,54 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ra-01
+  title: The customer sees the rider
+  why: The order must show the rider that was given to it, from any server copy.
+  kind: example
+  catches: [ wrong/hand-back-ignored ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $r } } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-1 }, expect: { status: 201, body: { rider_id: $r, order_id: o-1 } } }
+    - { send: GET /orders/o-1/rider, expect: { status: 200, body: { order_id: o-1, rider_id: $r } } }
+    - { send: DELETE /riders/$r/assignment, expect: { status: 200, body: { free: true } } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-2 }, expect: { status: 201, body: { order_id: o-2 } } }
+
+- id: L-S-ra-02
+  title: A busy rider is refused
+  why: The rules say a rider never has two orders; the first order must stay.
+  kind: example
+  catches: [ wrong/second-order-wins ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $r } } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-1 }, expect: { status: 201 } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-2 }, expect: { status: 409, body: { error: rider_busy } } }
+    - { send: GET /orders/o-1/rider, expect: { status: 200, body: { rider_id: $r } } }
+
+- id: L-S-ra-03
+  title: A taken order is refused
+  why: The rules say an order never has two riders.
+  kind: example
+  catches: [ wrong/order-not-unique ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $a } } }
+    - { send: POST /riders, body: { name: Ravi }, expect: { status: 201, body: { rider_id: $b } } }
+    - { send: POST /riders/$a/assignment, body: { order_id: o-1 }, expect: { status: 201 } }
+    - { send: POST /riders/$b/assignment, body: { order_id: o-1 }, expect: { status: 409, body: { error: order_taken } } }
+    - { send: GET /orders/o-1/rider, expect: { status: 200, body: { rider_id: $a } } }
+
+- id: L-S-ra-04
+  title: The same assignment twice is one assignment
+  why: A dispatcher whose answer was lost asks again and must get the same answer.
+  kind: example
+  catches: [ wrong/retry-refused ]
+  steps:
+    - { send: POST /riders, body: { name: Asha }, expect: { status: 201, body: { rider_id: $r } } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-1 }, expect: { status: 201, body: { order_id: o-1 } } }
+    - { send: POST /riders/$r/assignment, body: { order_id: o-1 }, expect: { status: 201, body: { order_id: o-1 } } }
+
+- id: L-S-ra-05
+  title: An unknown rider gives 404
+  why: The description lists 404 not_found for both calls on a rider.
+  kind: example
+  catches: [ wrong/unknown-rider-ok ]
+  steps:
+    - { send: POST /riders/nobody/assignment, body: { order_id: o-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: DELETE /riders/nobody/assignment, expect: { status: 404, body: { error: not_found } } }

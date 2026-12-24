@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-minute-rows
+title: Count each play by city, song and minute, and cache the list
+summary: >-
+  The server only writes the play to an event stream. A worker counts it in the row of its city, song and minute. A read
+  takes the list from a cache, or has the database add up the last hour.
+how:
+  - >-
+    The server takes the time of the play and sends it to the stream, keyed by the `play_id`.
+  - >-
+    The worker inserts the `play_id`. Only if it is new does it add one to the row, in the same transaction.
+  - >-
+    A list is the sum of the rows of the last 60 minutes by song, ordered by the sum and then the `song_id`, cut to 10.
+  - >-
+    The list of a city is kept in the cache for 10 seconds.
+why:
+  - >-
+    The hour moves by itself: rows older than 60 minutes are no longer read.
+  - >-
+    Reads far outnumber plays for a big city, and the cache answers nearly all of them.
+tradeoffs:
+  - >-
+    Adding up an hour of a big city is real work; a worker that keeps a ready list would move it off the read.
+  - >-
+    The list is a few seconds behind, which the problem allows.

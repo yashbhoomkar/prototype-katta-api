@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/coupon-redemption/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "coupon-redemption",
+  "number": 14,
+  "title": "Design Amazon coupons",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Amazon** gives out coupons such as PARTY50. A coupon works a fixed number of times in all, and once for each customer. When it is sent out in a push message, everybody tries it in the same minute."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind coupons: marketing makes them, the app uses one on an order and shows how many uses are left."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A coupon is never used more often than max_uses.",
+            "An accepted use is never lost.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "The evening a push message goes out. Most requests use a coupon."
+            },
+            {
+              "label": "Make a coupon",
+              "value": "1 % of the requests",
+              "note": "`POST /coupons`"
+            },
+            {
+              "label": "Use a coupon",
+              "value": "69 % of the requests",
+              "note": "`POST /coupons/{code}/redemptions`"
+            },
+            {
+              "label": "Read a coupon",
+              "value": "30 % of the requests",
+              "note": "`GET /coupons/{code}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

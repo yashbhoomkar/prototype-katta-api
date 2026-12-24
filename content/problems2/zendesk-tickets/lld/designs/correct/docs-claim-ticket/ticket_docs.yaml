@@ -1,0 +1,12 @@
+# ticket_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  agents:
+    indexes:
+      # Why: the free agent with the least work is found in this order.
+      - keys: {online: 1, held: 1, _id: 1}
+  tickets:
+    indexes:
+      # Why: the oldest waiting ticket is the first entry.
+      - keys: {state: 1, seq: 1}
+  # Why no index: one document, found by its _id.
+  counters: {}

@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-claim-and-add
+title: Put each click on a stream, then save and count it in one transaction
+summary: >-
+  The server only writes the click to an event stream and answers. A worker saves the click under its id and adds it to
+  the counts of the ad in one transaction.
+how:
+  - >-
+    The server takes the time of the click and sends it to the stream, keyed by the `click_id`.
+  - >-
+    The worker inserts the click. Only if the id is new does it add one to the minute of the ad and one to its total.
+  - >-
+    The counts have one row for each partition of the stream, so workers of a busy ad do not wait for each other.
+  - >-
+    A read sums the total rows and the minutes of the last hour in one statement.
+why:
+  - >-
+    The stream takes a sudden crowd of clicks and keeps them until a worker is ready.
+  - >-
+    A click that comes twice finds its id taken, so it changes nothing.
+tradeoffs:
+  - >-
+    A count is behind by the time a click waits in the stream.
+  - >-
+    Every click_id is kept to notice repeats, so the table of clicks only grows; old ids could be removed after a time.

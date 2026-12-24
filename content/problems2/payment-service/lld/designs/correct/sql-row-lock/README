@@ -1,0 +1,1 @@
+Correct: a unique key makes one payment, a conditional update takes the first result, and a refund locks the payment's row while it adds up.

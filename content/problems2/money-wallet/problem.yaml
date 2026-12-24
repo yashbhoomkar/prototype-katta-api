@@ -1,0 +1,238 @@
+# Problem 18, money-wallet, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 18 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: money-wallet
+title: Design Venmo transfers
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Venmo** customers keep money in a wallet and send it to friends. Money must never appear or disappear.
+
+  Design the service behind the wallets: it opens a wallet, sends money from one wallet to another and shows the
+  balance.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: customer_app
+    name: Customer app
+    description: Opens a wallet, sends money and shows the balance.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Open a wallet
+    method: POST
+    path: /wallets
+    called_by:
+      - customer_app
+    traffic_share: 0.01
+    target:
+      p99_ms: 600
+    request:
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The customer
+          opening_cents:
+            type: integer
+            min: 0
+            max: 1000000
+            description: The money it starts with, in cents
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          wallet_id:
+            type: string
+            description: The new wallet's id
+          balance_cents:
+            type: integer
+            description: The money in it
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            customer_id: c-1
+            opening_cents: 5000
+        response:
+          status: 201
+          body:
+            wallet_id: w-1
+            balance_cents: 5000
+    safe_to_retry: false
+    rules:
+      - Each call makes a new wallet, also for a customer who has one.
+    work_per_request:
+      - Save the wallet so that it survives the loss of any one machine or zone.
+  - title: Send money
+    method: POST
+    path: /wallets/{wallet_id}/transfers
+    called_by:
+      - customer_app
+    traffic_share: 0.39
+    target:
+      p99_ms: 600
+    request:
+      path_params:
+        wallet_id:
+          type: string
+          description: The wallet that sends
+      body:
+        type: object
+        fields:
+          to_wallet_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The wallet that receives
+          amount_cents:
+            type: integer
+            min: 1
+            max: 1000000
+            description: How much, in cents
+          request_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the app for one transfer; it sends the same one when it asks again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          transfer_id:
+            type: string
+            description: The transfer
+          amount_cents:
+            type: integer
+            description: How much it moved
+    errors:
+      - status: 404
+        code: not_found
+        when: one of the two wallets does not exist
+      - status: 409
+        code: not_enough_money
+        when: the sending wallet has less than the amount
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            wallet_id: w-1
+          body:
+            to_wallet_id: w-2
+            amount_cents: 1500
+            request_key: k-1
+        response:
+          status: 201
+          body:
+            transfer_id: t-1
+            amount_cents: 1500
+    safe_to_retry: true
+    rules:
+      - "Money is taken from one wallet and added to the other together: nobody ever sees only half of it."
+      - A balance never goes below zero, even when two transfers leave one wallet at the same moment.
+      - The same request_key from the same sending wallet gives the same transfer, with its first amount, and moves the money once, whatever the later request names and also when not enough is left now. Another wallet may use the same key.
+      - A refused transfer is not remembered, so its request_key may be used again.
+      - Sending to your own wallet is allowed; it needs the amount in the wallet and changes no balance.
+      - An accepted transfer is never lost, even if a whole zone is lost.
+    work_per_request:
+      - Check both wallets and the money.
+      - Take, add and keep the transfer so that all of it happens or none, and survives the loss of any one machine or zone.
+  - title: Read the balance
+    method: GET
+    path: /wallets/{wallet_id}
+    called_by:
+      - customer_app
+    traffic_share: 0.6
+    target:
+      p99_ms: 250
+    request:
+      path_params:
+        wallet_id:
+          type: string
+          description: The wallet
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          wallet_id:
+            type: string
+            description: The wallet
+          balance_cents:
+            type: integer
+            min: 0
+            description: The money in it
+    errors:
+      - status: 404
+        code: not_found
+        when: no wallet has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            wallet_id: w-1
+        response:
+          status: 200
+          body:
+            wallet_id: w-1
+            balance_cents: 3500
+    safe_to_retry: true
+    rules:
+      - After a transfer is accepted, both balances show it at once.
+    work_per_request:
+      - One lookup of the wallet.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2500
+  note: The busiest evening. Most requests look at a balance.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: wallet
+      record_bytes: 200
+      initial_records: 50000000
+      growth_per_day: 50000
+      note: One wallet with its balance.
+    - name: transfer
+      record_bytes: 250
+      initial_records: 1000000000
+      growth_per_day: 8000000
+      note: One transfer of money.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.05
+  note: Some wallets are used more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 204
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 40
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The money in all wallets together changes only when a wallet is opened.
+  - A balance never goes below zero.
+  - The design must keep working when any one part or a whole zone is lost.

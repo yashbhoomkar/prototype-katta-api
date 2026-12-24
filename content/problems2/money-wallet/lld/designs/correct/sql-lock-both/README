@@ -1,0 +1,1 @@
+Correct: one transaction locks the two wallets in the order of their ids, checks the money and writes both.

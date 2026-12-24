@@ -1,0 +1,77 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/search-suggestions/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "search-suggestions",
+  "number": 23,
+  "title": "Design Google search suggestions",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "queues"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "While you type in the **Google** search box, it shows the five words that people search most and that start with those letters. It asks after every letter."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. It gives the suggestions for the letters typed so far and takes each word that was searched."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The most searched words come first.",
+            "The design must keep working when any one part or a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "6,000 requests a second",
+              "note": "The evening. Almost all requests ask for suggestions."
+            },
+            {
+              "label": "Get suggestions",
+              "value": "95 % of the requests",
+              "note": "`GET /suggestions/{prefix}`"
+            },
+            {
+              "label": "Send a search",
+              "value": "5 % of the requests",
+              "note": "`POST /searches`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

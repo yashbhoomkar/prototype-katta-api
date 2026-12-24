@@ -1,0 +1,15 @@
+# payment_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  keys:
+    # Why the request_key: a condition here makes one payment for one key.
+    partition_key: {name: request_key, type: S}
+  payments:
+    partition_key: {name: payment_id, type: S}
+  refunds:
+    # Why both: one item for each refund, found by payment and key; no item grows with the number of refunds.
+    partition_key: {name: payment_id, type: S}
+    sort_key: {name: request_key, type: S}
+  unsent:
+    # Why 16 buckets: every start writes and reads here, and one partition would take only 1,000 writes a second.
+    partition_key: {name: bucket, type: N}
+    sort_key: {name: payment_id, type: S}

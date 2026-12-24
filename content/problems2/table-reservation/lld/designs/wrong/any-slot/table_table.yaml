@@ -1,0 +1,12 @@
+# table_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  restaurants:
+    partition_key: {name: restaurant_id, type: S}
+  hours:
+    # Why the restaurant and the hour: the bookings of one hour, at most one for each table, decide who gets one.
+    partition_key: {name: hour, type: S}
+  reservations:
+    partition_key: {name: reservation_id, type: S}
+  keys:
+    # Why: the restaurant, customer and request_key, so that a repeat finds the booking it made.
+    partition_key: {name: request, type: S}

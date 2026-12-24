@@ -1,0 +1,5 @@
+# payment_stream.yaml -- the event stream of payments that the company has not been asked to charge yet.
+topics:
+  charges:
+    # Why one day: a job is done within seconds; a day leaves room to repair a stopped worker.
+    retention_hours: 24

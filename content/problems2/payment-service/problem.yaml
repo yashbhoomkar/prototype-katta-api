@@ -1,0 +1,327 @@
+# Problem 17, payment-service, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 17 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: payment-service
+title: Design Shopify checkout payments
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A **Shopify** shop takes money for every order through an outside payment company. That company is slow at
+  times, and it sends the result later. A customer must never pay twice for one order.
+
+  Design the service behind it: checkout starts payments, shows them and gives money back, and the company sends
+  each result.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: checkout
+    name: Checkout
+    description: Starts payments, shows them and gives money back.
+  - id: payment_company
+    name: Payment company
+    description: Sends the result of each payment.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Start a payment
+    method: POST
+    path: /payments
+    called_by:
+      - checkout
+    traffic_share: 0.35
+    target:
+      p99_ms: 400
+    request:
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The order that is paid
+          amount_cents:
+            type: integer
+            min: 1
+            max: 10000000
+            description: How much, in cents
+          request_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by checkout for one payment; it sends the same one when it asks again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          payment_id:
+            type: string
+            description: The payment
+          status:
+            type: string
+            enum:
+              - pending
+              - paid
+              - failed
+            description: pending until the company has sent a result
+    errors:
+      - status: 400
+        code: invalid_payment
+        when: order_id or request_key is not 1 to 64 characters, or amount_cents is not 1 to 10000000
+      - status: 409
+        code: key_reused
+        when: this request_key was used for another order or another amount
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            order_id: o-1
+            amount_cents: 2500
+            request_key: k-1
+        response:
+          status: 201
+          body:
+            payment_id: pay-1
+            status: pending
+    safe_to_retry: true
+    rules:
+      - The same request_key with the same order and amount gives the same payment, with the status it has now, and the customer is charged once.
+      - An accepted payment is never lost, even if a whole zone is lost, and it always reaches the payment company.
+      - Your code asks the payment company (`payment_gateway`) to charge each payment, with the payment_id as the Idempotency-Key, so that one payment is charged once. Starting a payment does not wait for the company, and its result arrives later through the result endpoint.
+    work_per_request:
+      - Check the request_key.
+      - Save the payment so that it survives the loss of any one machine or zone.
+      - Hand it on to the payment company without waiting for it.
+  - title: Take the result
+    method: POST
+    path: /payments/{payment_id}/result
+    called_by:
+      - payment_company
+    traffic_share: 0.35
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        payment_id:
+          type: string
+          description: The payment
+      body:
+        type: object
+        fields:
+          result:
+            type: string
+            enum:
+              - paid
+              - failed
+            description: What happened
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          payment_id:
+            type: string
+            description: The payment
+          status:
+            type: string
+            enum:
+              - paid
+              - failed
+            description: The result the payment has
+    errors:
+      - status: 400
+        code: invalid_result
+        when: the result is not paid or failed
+      - status: 404
+        code: not_found
+        when: no payment has this id
+      - status: 409
+        code: already_final
+        when: the payment already has the other result
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            payment_id: pay-1
+          body:
+            result: paid
+        response:
+          status: 200
+          body:
+            payment_id: pay-1
+            status: paid
+    safe_to_retry: true
+    rules:
+      - The company may send the same result many times. The first result stays for ever.
+    work_per_request:
+      - Change the payment from pending only once.
+  - title: Give money back
+    method: POST
+    path: /payments/{payment_id}/refunds
+    called_by:
+      - checkout
+    traffic_share: 0.02
+    target:
+      p99_ms: 400
+    request:
+      path_params:
+        payment_id:
+          type: string
+          description: The payment
+      body:
+        type: object
+        fields:
+          amount_cents:
+            type: integer
+            min: 1
+            max: 10000000
+            description: How much to give back, in cents
+          request_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by checkout for one refund; it sends the same one when it asks again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          refund_id:
+            type: string
+            description: The refund
+          amount_cents:
+            type: integer
+            description: How much it gave back
+    errors:
+      - status: 400
+        code: invalid_refund
+        when: request_key is not 1 to 64 characters, or amount_cents is not 1 to 10000000
+      - status: 404
+        code: not_found
+        when: no payment has this id
+      - status: 409
+        code: not_paid
+        when: the payment is pending or failed
+      - status: 409
+        code: too_much
+        when: all refunds together would be more than the payment
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            payment_id: pay-1
+          body:
+            amount_cents: 500
+            request_key: f-1
+        response:
+          status: 201
+          body:
+            refund_id: ref-1
+            amount_cents: 500
+    safe_to_retry: true
+    rules:
+      - All refunds of one payment are never more than the payment, also when two are asked for at the same moment.
+      - The same request_key on the same payment gives the same refund, with its first amount, and gives nothing back again, even if a new refund of that amount would now be too much.
+      - A refused refund is not remembered, so its request_key may be used again.
+    work_per_request:
+      - Check the status and the sum of the refunds.
+      - Save the refund so that two requests cannot pass the limit together.
+  - title: Read a payment
+    method: GET
+    path: /payments/{payment_id}
+    called_by:
+      - checkout
+    traffic_share: 0.28
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        payment_id:
+          type: string
+          description: The payment
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          payment_id:
+            type: string
+            description: The payment
+          status:
+            type: string
+            enum:
+              - pending
+              - paid
+              - failed
+            description: Where it stands
+          refunded_cents:
+            type: integer
+            min: 0
+            description: All refunds together, in cents
+    errors:
+      - status: 404
+        code: not_found
+        when: no payment has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            payment_id: pay-1
+        response:
+          status: 200
+          body:
+            payment_id: pay-1
+            status: paid
+            refunded_cents: 500
+    safe_to_retry: true
+    rules:
+      - The answer is right as soon as a result or a refund was answered.
+    work_per_request:
+      - One lookup by id.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1500
+  note: The busiest evening. Payments start and their results arrive.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 365
+  entities:
+    - name: payment
+      record_bytes: 400
+      initial_records: 500000000
+      growth_per_day: 3000000
+      note: One payment with its status.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.02
+  note: Some payments are asked about more than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+  queue_drain_within_s: 60
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 120
+  replicas: 5
+  nodes: 16
+  shards: 32
+  parts: 40
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A customer never pays twice for one request_key.
+  - A payment that has a result never changes to the other result.
+  - Refunds are never more than the payment.
+  - The design must keep working when any one part or a whole zone is lost.

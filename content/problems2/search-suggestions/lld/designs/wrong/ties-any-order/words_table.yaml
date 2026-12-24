@@ -1,0 +1,8 @@
+# words_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  counts:
+    # Why the word: one item counts one word.
+    partition_key: {name: word, type: S}
+  lists:
+    # Why the prefix: a request is one read of one item, which holds at most five words.
+    partition_key: {name: prefix, type: S}

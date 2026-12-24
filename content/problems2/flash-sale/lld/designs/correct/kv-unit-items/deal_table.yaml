@@ -1,0 +1,19 @@
+# deal_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  items:
+    partition_key: {name: item_id, type: S}
+  units:
+    # Why the item and a number: one unit of the stock, taken by a condition on it alone.
+    partition_key: {name: item_id, type: S}
+    sort_key: {name: n, type: N}
+  due:
+    # Why the end time first: the ended holds of an item are a short range at the start.
+    partition_key: {name: item_id, type: S}
+    sort_key: {name: at, type: S}
+  customers:
+    # Why both: one pointer for each customer and item, to the unit he holds.
+    partition_key: {name: item_id, type: S}
+    sort_key: {name: customer_id, type: S}
+  holds:
+    # Why the hold_id: a payment knows only that.
+    partition_key: {name: hold_id, type: S}

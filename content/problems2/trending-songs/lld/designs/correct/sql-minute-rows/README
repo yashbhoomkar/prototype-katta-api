@@ -1,0 +1,1 @@
+Correct: the worker adds each play to the row of its song and minute; the database adds up the hour and the list is cached.

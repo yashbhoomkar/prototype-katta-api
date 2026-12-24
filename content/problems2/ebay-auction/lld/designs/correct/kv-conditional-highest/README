@@ -1,0 +1,1 @@
+Correct: a short cache for watchers; no transaction, a conditional write of the auction item takes a bid, after the bid was kept as an item of its own.

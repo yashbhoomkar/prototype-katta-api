@@ -1,0 +1,1 @@
+Correct: the item keeps how many holds it has; a take raises it while it is below the stock, and ended holds are given back when it is full.

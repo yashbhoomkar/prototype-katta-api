@@ -1,0 +1,34 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-row-lock
+title: A row for each payment, unique keys, and a worker that calls the company
+summary: >-
+  Keep one row for each payment and one for each refund. Let unique keys stop repeats, let a condition keep the first
+  result, and lock the payment's row while a refund is checked.
+how:
+  - >-
+    Starting a payment inserts it under its `request_key`, which is unique, and marks it as not sent (`to_send`) in
+    the same insert. A repeat finds the old row and compares the order and the amount.
+  - >-
+    The server then puts a job on an event stream, clears the mark and answers, without waiting for the company. If
+    that fails, the mark stays: a repeat sends the job, and so does a later new payment once the mark is 10 seconds old.
+  - >-
+    A worker reads the job and calls the company with the `payment_id` as the Idempotency-Key, so a job that comes
+    twice is charged once. A refused or unanswered call is made again.
+  - >-
+    A result changes the row only while its status is pending. A later result of the other kind is refused.
+  - >-
+    A refund locks the payment's row, looks for its own key, checks the status and the sum, then saves the refund
+    and the new sum together. Reading is one row.
+why:
+  - >-
+    Every rule is decided by the database at the moment of the write, so messages that come twice or at the same
+    moment change nothing extra.
+  - >-
+    Refunds are few, so locking one row for them costs little.
+tradeoffs:
+  - >-
+    A job whose sending failed waits for a repeat or for a later payment. A service with very few payments would
+    also send left-behind jobs on a timer.
+  - >-
+    If the data is split over several databases, a unique `request_key` needs the split to follow that key.

@@ -1,0 +1,74 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: SQL database with 3 partitions and 1 read copies, no cache, 16 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: locker_team
+    kind: client
+    name: Locker team
+    caller: locker_team
+  - id: driver_app
+    kind: client
+    name: Driver app
+    caller: driver_app
+  - id: locker_screen
+    kind: client
+    name: Locker screen
+    caller: locker_screen
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 16
+    serves:
+      - POST /lockers
+      - POST /lockers/{locker_id}/parcels
+      - POST /lockers/{locker_id}/pickups
+      - GET /lockers/{locker_id}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 16
+    serves:
+      - POST /lockers
+      - POST /lockers/{locker_id}/parcels
+      - POST /lockers/{locker_id}/pickups
+      - GET /lockers/{locker_id}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 16
+    serves:
+      - POST /lockers
+      - POST /lockers/{locker_id}/parcels
+      - POST /lockers/{locker_id}/pickups
+      - GET /lockers/{locker_id}
+  - id: store
+    kind: sql-database
+    name: SQL database
+    zone: null
+    sizes:
+      shards: 3
+      replicas: 1
+arrows:
+  - { from: locker_team, to: lb }
+  - { from: driver_app, to: lb }
+  - { from: locker_screen, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }

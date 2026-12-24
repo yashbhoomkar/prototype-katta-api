@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-zdt-03
+  title: A product breaks
+  why: Tickets come at 10 times the peak for two minutes, and none is refused.
+  kind: burst
+  load: { endpoint: POST /tickets, multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-zdt-04
+  title: Everybody looks at the list
+  why: Agents open their list at 10 times the peak.
+  kind: burst
+  load: { endpoint: "GET /agents/{agent_id}/tickets", multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers ]

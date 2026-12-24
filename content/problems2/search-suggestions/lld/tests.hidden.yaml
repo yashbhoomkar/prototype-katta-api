@@ -1,0 +1,14 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-su-05
+  title: Two searches at the same moment both count
+  why: A count that is read, raised and written back loses one of them.
+  kind: race
+  catches: [ wrong/alphabet-only, wrong/read-then-write ]
+  steps:
+    - { send: POST /searches, body: { word: bitcoin }, expect: { status: 202 } }
+    - { send: POST /searches, body: { word: bitcoin }, expect: { status: 202 } }
+    - { at_once: [ { send: POST /searches, body: { word: burger }, expect: { status: 202 } }, { send: POST /searches, body: { word: burger }, expect: { status: 202 } } ] }
+    - { send: POST /searches, body: { word: burger }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /suggestions/b, expect: { status: 200, body: { words: [ burger, bitcoin ] } } }
+  check: { name: matches_model }

@@ -1,0 +1,2 @@
+Wrong: Picks a free box first and writes it after, without looking again.
+Otherwise as correct/sql-box-rows.
