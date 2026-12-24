@@ -65,7 +65,7 @@ const sql = () => ({
 })
 
 // Why send_batch counts as push: the call does not say its channels, and push is what is sent in bulk
-const NOTIFY_POOL = { send_email: 'email', send_sms: 'sms' }
+const NOTIFY_POOL = { send_email: 'email', send_mail: 'email', send_sms: 'sms' }
 
 const IDENTITY_POOL = { sign_up: 'signup', initiate_auth: 'auth', get_user: 'read' }
 

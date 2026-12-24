@@ -214,6 +214,28 @@ const AWS_ROWS = Object.freeze({
     declares: () => true,
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.ses': aws({
+    kind: 'SES email sender',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("sesv2")`,
+    rows: (v) => [
+      [`${v}.send_email(FromEmailAddress="shop@example.com", Destination={"ToAddresses": ["a@example.com"]}, Content={"Simple": {"Subject": {"Data": "Hi"}, "Body": {"Text": {"Data": "Paid"}}}})`, 'a dict with "MessageId"; delivery is not waited for'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.end-user-messaging': aws({
+    kind: 'SMS sender (End User Messaging)',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("pinpoint-sms-voice-v2")`,
+    rows: (v) => [
+      [`${v}.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="Your code is 1234")`, 'a dict with "MessageId"'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

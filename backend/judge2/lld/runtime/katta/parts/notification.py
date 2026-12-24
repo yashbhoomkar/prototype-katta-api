@@ -13,6 +13,7 @@ import re
 
 from .base import Delivering, PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
+from .notification_native import NotificationNative
 from .registry import register
 
 CHANNELS = ("push", "email", "sms")
@@ -22,7 +23,7 @@ _SHAPES = {"email": re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+"), "sms": re.compile(r
 
 
 @register("notification")
-class NotificationPart(ManagedPart, Delivering):
+class NotificationPart(NotificationNative, ManagedPart, Delivering):
     def __init__(self, name, spec, env):
         lat = env.latency
         super().__init__(name, env, lat["send_ms"])
@@ -50,29 +51,40 @@ class NotificationPart(ManagedPart, Delivering):
         self._stats["requests"] += 1
         if request.op == "send_batch":
             return self._batch(ctx, request.args[0])
+        if request.op == "send_mail":
+            ctx.units = len(request.args[0])
+            return self._send_mail(*request.args)
         return self._send(self._ops[request.op], request.args[0])
 
     def _send(self, channel, message):
         """Accept one message ({to, ...}) and return its id, or raise why this recipient fails."""
-        op = "Publish"
         to = message["to"]
+        self._check(channel, to)
+        self._spend(channel, 1)
+        message_id = f"{self._ids.getrandbits(64):016x}"
+        self._inbox.setdefault(to, []).append({"channel": channel, **{k: v for k, v in message.items() if k != "to"}})
+        self._stats["sent"] += 1
+        return {"MessageId": message_id}
+
+    def _check(self, channel, to):
+        """Raise why this address cannot be sent to."""
+        op = "Publish"
         if not _SHAPES[channel].fullmatch(to):
             self._stats["failed"] += 1
             raise refusal("InvalidParameter", f"{to!r} is not an address of the {channel} channel", op)
         if to in self._unreachable:
             self._stats["failed"] += 1
             raise refusal("EndpointDisabled", f"{to} cannot be reached", op)
+
+    def _spend(self, channel, count):
+        """Count `count` sends of this second against the channel's rate, or raise Throttling and count none."""
         second = self._clock.now_ms // 1000
         at, used = self._windows.get(channel, (second, 0))
         used = used if at == second else 0
-        if used >= self._rates[channel]:
+        if used + count > self._rates[channel]:
             self._stats["throttled"] += 1
-            raise refusal("Throttling", "Rate exceeded", op)
-        self._windows[channel] = (second, used + 1)
-        message_id = f"{self._ids.getrandbits(64):016x}"
-        self._inbox.setdefault(to, []).append({"channel": channel, **{k: v for k, v in message.items() if k != "to"}})
-        self._stats["sent"] += 1
-        return {"MessageId": message_id}
+            raise refusal("Throttling", "Rate exceeded", "Publish")
+        self._windows[channel] = (second, used + count)
 
     def _batch(self, ctx, messages):
         """Each message on its own: one that fails does not stop the others (SNS PublishBatch's reply shape)."""

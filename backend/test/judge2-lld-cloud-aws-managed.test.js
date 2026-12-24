@@ -236,3 +236,38 @@ def handle():
     return [stats[0]["Sum"], stats[0]["SampleCount"], data["MetricDataResults"][0]["Values"], twice, found, len(sent["UnprocessedTraceSegments"])]`, [monitor('aws.cloudwatch')])
   assert.deepStrictEqual(response, [10, 3, [4], true, ['order a1 failed'], 1])
 })
+
+const sender = (component) => drawn(K.notificationPart('mail', 'rate_limit_per_s: {sms: 1}\n'), component)
+
+test('every listed SES and End User Messaging operation exists or says where to set it', () => {
+  listed(['aws.ses', 'aws.end-user-messaging'], [sender('aws.ses')])
+})
+
+test('one SES email is the send of notify(), at the same cost', async () => {
+  const theirs = await run(`def handle():
+    return boto3.client("sesv2").send_email(FromEmailAddress="shop@example.com", Destination={"ToAddresses": ["a@example.com"]}, Content={"Simple": {"Subject": {"Data": "Hi"}, "Body": {"Text": {"Data": "Paid"}}}})["MessageId"]`, [sender('aws.ses')])
+  const ours = await run(`from katta import notify\ndef handle():\n    return notify("mail").send_email("a@example.com", "Hi", "Paid")["MessageId"]`, [sender('aws.ses')])
+  assert.strictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+})
+
+test('a mail to several is one request; a bad address and the rate raise the service\'s errors', async () => {
+  const { response, trace } = await run(`def handle():
+    m = boto3.client("sesv2")
+    body = {"Simple": {"Subject": {"Data": "Hi"}, "Body": {"Html": {"Data": "<p>x</p>"}}}}
+    m.send_email(Destination={"ToAddresses": ["a@example.com"], "BccAddresses": ["b@example.com"]}, Content=body)
+    codes = []
+    try:
+        m.send_email(Destination={"ToAddresses": ["a@example.com", "nope"]}, Content=body)
+    except m.exceptions.BadRequestException as e:
+        codes.append(e.response["Error"]["Code"])
+    t = boto3.client("pinpoint-sms-voice-v2")
+    t.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="code 1")
+    try:
+        t.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="code 2")
+    except t.exceptions.ThrottlingException as e:
+        codes.append(e.response["Error"]["Code"])
+    return codes`, [sender('aws.ses')])
+  assert.deepStrictEqual(response, ['BadRequestException', 'ThrottlingException'])
+  assert.strictEqual(trace.hops.filter((h) => h.operation === 'send_mail').length, 2)
+})
