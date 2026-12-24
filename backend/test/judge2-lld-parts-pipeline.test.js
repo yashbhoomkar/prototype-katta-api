@@ -56,3 +56,13 @@ test('wiring: the source needs its arrow, a queue is refused, and both functions
   assert.match(JSON.stringify([queue.errors, checkWiring(queue).errors]), /reads a queue or an event stream|event stream or a bucket|not a queue/)
 })
 
+
+// Why: a slowed copy must write later for a bucket too, as it does for a stream
+test('a slow copy writes a bucket\'s window later', async () => {
+  const app = 'from katta import blob, redis\nfiles = blob("in-files")\ncache = redis("out")\ndef handle():\n    files.put_object(Bucket="in-files", Key="a", Body=b"3")\ndef read():\n    return [cache.get("total")]\n'
+  const job = 'from katta import redis\ncache = redis("out")\nWINDOW_SECONDS = 5\ndef transform(record):\n    return int(record["Body"])\ndef write(window_start, rows):\n    cache.incrby("total", sum(rows))\n'
+  const slow = { actions: [{ part: 'job', action: 'slow', args: { extra_ms: 60_000 } }] }
+  const out = await runWorld({ code: app, extraFiles: { 'job.py': job }, calls: [slow, RUN, later(20_000), READ, later(60_000), READ], parts: [blobPart('store', 'buckets:\n  in-files: {}\n'), pipelinePart('job', 'store'), cachePart('out')] })
+  assert.equal(out.result.ok, true, JSON.stringify(out.result.violations))
+  assert.deepEqual(results(out).map((t) => t.response).filter(Array.isArray), [[null], ['3']])
+})

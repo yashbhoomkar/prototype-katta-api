@@ -36,3 +36,11 @@ test('two warehouses with the same schema are twins', () => {
 })
 
 managedChecks({ kind: 'data-warehouse', factory: 'warehouse', call: 'w.query("SELECT 1 AS n")', ext: 'sql', good: 'CREATE TABLE t (a text);', part: (text) => warehousePart('p', text), bad: 'CREATE TABLE t (a text PRIMARY KEY);', badWord: /enforce keys/ })
+
+// Why: a statement that starts with WITH can still delete; a warehouse query must change nothing
+test('a WITH ... DELETE is refused before it runs', async () => {
+  const out = await run(['w.load_rows("events", [{"name": "view"}])', 'try:', '    w.query("WITH x AS (SELECT 1) DELETE FROM events")', 'except Exception as e:', '    code = e.response["Error"]["Code"]',
+    'return [code, len(w.query("WITH x AS (SELECT name FROM events) SELECT * FROM x"))]'])
+  assert.equal(out.trace.error, null, out.trace.error?.message)
+  assert.deepEqual(out.trace.response, ['ValidationException', 1])
+})

@@ -5,7 +5,7 @@
 // made a message replace the sample's where batching changed them. Nothing is assumed about the code.
 'use strict'
 
-const { perRequest, callsIn, operationOf, HANDLER_KINDS, QUEUE_CALL } = require('./costs')
+const { perRequest, callsIn, operationOf, HANDLER_KINDS, QUEUE_CALL, isWindowWrite } = require('./costs')
 const { burstSteps, distinctKeys, SETTLE_MS } = require('./workload')
 const { num } = require('../engine/numbers')
 
@@ -70,11 +70,14 @@ function workOf(deliveries, reader, ids, kinds) {
       const causes = causesOf(hop).filter((c) => ids.has(c))
       if (hop.reader !== reader.part || !causes.length) continue
       if (hop.part === reader.part) {
+        if (isWindowWrite(hop, kinds)) continue
         runs++
         for (const id of causes) perId.set(id, (perId.get(id) || 0) + 1)
         continue
       }
-      hops.push(hop)
+      // Why a share for a pipeline: a window's write may cover records of requests outside `ids` too
+      const shared = kinds[reader.part] === 'data-pipeline' && causesOf(hop).length > 1
+      hops.push(shared ? { ...hop, weight: causes.length / causesOf(hop).length } : hop)
       const ms = hop.end_ms - hop.start_ms
       if (hop.part === reader.source && ACK.test(hop.operation)) {
         acks++
@@ -236,4 +239,4 @@ function applyBatches({ runtime, setup, workload, kinds, prepare }, readers, del
   return { consumers: out, deliveries: seen }
 }
 
-module.exports = { applyBatches, readersOf }
+module.exports = { applyBatches, readersOf, workOf }

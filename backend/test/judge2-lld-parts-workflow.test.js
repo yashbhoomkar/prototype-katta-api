@@ -74,3 +74,18 @@ test('the starting file builds, with and without something to call', async () =>
     assert.equal(out.result.ok, true, JSON.stringify(out.result.violations))
   }
 })
+
+// Why: a Catch with a ResultPath keeps the input beside the error, and States.TaskFailed covers every error but a timeout
+test('Catch places the error at its ResultPath, and States.TaskFailed matches any task error but a timeout', async () => {
+  const file = 'StartAt: Send\nStates:\n  Send:\n    Type: Task\n    Resource: jobs\n    Catch: [{ErrorEquals: [States.TaskFailed], ResultPath: $.error, Next: Gave}]\n    End: true\n  Gave: {Type: Pass, End: true}\n'
+  const out = await runWorld({ code: `${head}${start}${status}`, parts: [workflowPart('flow', file), queuePart('jobs', 'queues:\n  jobs: {}\n')], calls: [{ actions: [{ part: 'jobs', action: 'kill' }] }, call('start'), { advance_ms: 2000 }, call('status')] })
+  const [state, output] = out.traces[1].response
+  assert.equal(state, 'SUCCEEDED')
+  assert.equal(JSON.parse(output).id, 1)
+  assert.ok(JSON.parse(output).error.Error)
+  const runtime = await getPythonRuntime()
+  const matched = runtime.evalTrusted('from katta.parts.workflow import _matches\n[_matches({"ErrorEquals": ["States.TaskFailed"]}, e) for e in ("States.Http.StatusCode", "ValueError", "States.Timeout")]')
+  assert.deepEqual(matched, [true, true, false])
+  const bad = await runWorld({ code: 'def handle():\n    pass\n', parts: [workflowPart('flow', file.replace('ResultPath: $.error', 'OutputPath: $'))] })
+  assert.match(JSON.stringify(bad.result.violations), /OutputPath is not available in a Catch entry/)
+})

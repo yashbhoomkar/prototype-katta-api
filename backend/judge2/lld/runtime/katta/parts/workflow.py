@@ -33,6 +33,7 @@ _TYPES = ("Task", "Wait", "Pass", "Succeed", "Fail")
 _KEYS = {"Task": {"Type", "Resource", "ResultPath", "Retry", "Catch", "Next", "End", "Comment"},
          "Wait": {"Type", "Seconds", "Next", "End", "Comment"}, "Pass": {"Type", "Result", "ResultPath", "Next", "End", "Comment"},
          "Succeed": {"Type", "Comment"}, "Fail": {"Type", "Error", "Cause", "Comment"}}
+_CATCH_KEYS = {"ErrorEquals", "Next", "ResultPath", "Comment"}
 _RESOURCE = re.compile(r"(?P<part>[^\s]+)(?: (?P<method>POST|PUT|PATCH|DELETE|GET) (?P<path>/\S*))?")
 _RESULT_PATH = re.compile(r"\$(\.[A-Za-z_][A-Za-z0-9_]*)?")
 # Why Step Functions' defaults for a Retry entry: IntervalSeconds 1, MaxAttempts 3, BackoffRate 2.0
@@ -67,6 +68,12 @@ def _state(name, raw, names, fail):
         for c in raw.get("Catch") or ():
             if not isinstance(c, dict) or not isinstance(c.get("ErrorEquals"), list) or c.get("Next") not in names:
                 raise fail(f"state {name!r}: a Catch entry needs ErrorEquals and a Next that is a state", name)
+            # Why refused: a key that is taken and ignored would change the data the next state gets
+            extra = sorted(set(c) - _CATCH_KEYS)
+            if extra:
+                raise fail(f"state {name!r}: {extra[0]} is not available in a Catch entry", name)
+            if "ResultPath" in c and (not isinstance(c["ResultPath"], str) or not _RESULT_PATH.fullmatch(c["ResultPath"])):
+                raise fail(f"state {name!r}: ResultPath is $ or $.key", name)
     return state
 
 
@@ -81,7 +88,8 @@ def _retry(name, raw, fail):
 
 
 def _matches(entry, error):
-    return any(e in ("States.ALL", error) or (e == "States.TaskFailed" and not error.startswith("States."))
+    # Why Timeout apart: in the service, States.TaskFailed stands for every task error except a timeout
+    return any(e in ("States.ALL", error) or (e == "States.TaskFailed" and error != "States.Timeout")
                for e in entry["ErrorEquals"])
 
 
@@ -305,7 +313,8 @@ class WorkflowPart(ManagedPart):
                 return None
         for catch in state.get("Catch") or ():
             if _matches(catch, error):
-                run["data"] = {"Error": error, "Cause": cause}
+                # Why through _put: the Catch's ResultPath keeps the input beside the error
+                self._put(run, catch, {"Error": error, "Cause": cause})
                 return self._enter(run, catch["Next"], now)
         run.update(error=error, cause=cause)
         return self._end(run, "FAILED", "ExecutionFailed")

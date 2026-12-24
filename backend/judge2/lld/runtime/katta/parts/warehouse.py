@@ -110,7 +110,9 @@ class WarehousePart(ManagedPart):
                    for column, size in columns.items() if star or column.lower() in words)
 
     def _do_query(self, ctx, query, params):
-        if not _QUERY.match(_TEXT.sub(" ", query)):
+        # Why the translated kind too, before anything runs: `WITH ... DELETE` starts like a query and writes
+        if not _QUERY.match(_TEXT.sub(" ", query)) or \
+                self._sql._prepare(query, params is not None).translated.kind != "select":
             raise refusal("ValidationException", "a warehouse query is a SELECT; rows go in with load_rows", "Query")
         scanned = self._scanned(query)
         ctx.latency_us += round(scanned * 1_000_000 / self._lat["scan_bytes_per_s"])

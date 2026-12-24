@@ -471,6 +471,11 @@ class GraphPart(ManagedPart):
                 values, row = pair
                 if text in keys:
                     return _key(values[keys.index(text)])
+                # Why the returned column: after grouping there is no single row to count or read the key from
+                if counting:
+                    for i, (_, returned) in enumerate(items):
+                        if returned == expr:
+                            return _key(values[i])
                 return _key(self._eval(expr, {**row, **dict(zip(keys, values))}))
             out.sort(key=ordered, reverse=down)
         if limit is not None:

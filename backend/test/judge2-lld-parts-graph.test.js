@@ -63,3 +63,10 @@ test('wiring, a broken setting and the starting file', async () => {
   const out = await run(['return 1'], [RUN], lines.filter((l) => l.startsWith('  ')).map((l) => l.slice(2)).join('\n'))
   assert.equal(out.result.ok, true, JSON.stringify(out.result.violations))
 })
+
+// Why: after grouping, ORDER BY names a returned column by its expression as often as by its alias
+test('ORDER BY a returned expression after grouping', async () => {
+  const out = await run([SEED, 'return q("MATCH (a:U)-[:F]->() RETURN a.id AS id, count(*) AS n ORDER BY count(*) DESC, a.id DESC")'])
+  assert.equal(out.trace.error, null, out.trace.error?.message)
+  assert.deepEqual(out.trace.response, [{ id: 1, n: 2 }, { id: 3, n: 1 }, { id: 2, n: 1 }])
+})

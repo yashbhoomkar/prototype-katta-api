@@ -104,6 +104,7 @@ class PipelinePart(WorkerPart):
         super().kill(copy)
         for c in self._pick(copy):
             c.memory.pop("window", None)
+            c.memory.pop("pending", None)
 
     def tick(self, now_ms):
         if self._kind == "bucket":
@@ -127,7 +128,14 @@ class PipelinePart(WorkerPart):
         """One micro-batch a window: list, read what is new, transform, write. Why one copy: a listing has no
         partitions to share out."""
         copy = next((c for c in self.copies if not c.down), None)
-        if copy is None or self._transform is None or self._clock.now_ms < self._next_ms:
+        if copy is None or self._transform is None:
+            return
+        pending = copy.memory.get("pending")
+        if pending is not None:
+            if self._clock.now_ms >= pending[0]:
+                self._finish_batch(copy, copy.memory.pop("pending")[1])
+            return
+        if self._clock.now_ms < self._next_ms:
             return
         self._next_ms = self._window(copy)[0]
         window, seen, token = copy.memory["window"], [], {}
@@ -148,6 +156,15 @@ class PipelinePart(WorkerPart):
             copy.memory.pop("window", None)
             copy.failed += 1
             return
+        # Why the write waits: each object costs the copy its CPU time, and more while it is slowed, as a record does
+        busy_us = len(seen) * (self._overhead_us + copy.extra_ms * 1000)
+        if busy_us:
+            copy.memory["pending"] = [self._clock.now_ms + -(-busy_us // 1000), seen]
+            return
+        self._finish_batch(copy, seen)
+
+    def _finish_batch(self, copy, seen):
+        """Write the window of a bucket's micro-batch and remember its keys."""
         if self._flush_window(copy):
             self._done.update(seen)
             copy.processed += len(seen)
@@ -155,7 +172,10 @@ class PipelinePart(WorkerPart):
     def next_work_ms(self, now_ms):
         if self._kind != "bucket":
             return super().next_work_ms(now_ms)
-        return max(now_ms, self._next_ms) if self.has_work() else float("inf")
+        if not self.has_work():
+            return float("inf")
+        busy = [c.memory["pending"][0] for c in self.copies if not c.down and "pending" in c.memory]
+        return max(now_ms, busy[0] if busy else self._next_ms)
 
     def has_work(self):
         if self._kind != "bucket":
