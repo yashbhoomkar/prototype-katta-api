@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: device
+      kind: client
+      caller: device
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: session_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - device
+      - lb
+    - - app
+      - lb
+    - - lb
+      - session_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: session_server
+        target_groups:
+          session_server: {}
+  optional:
+    - file: session_db.sql
+      part:
+        id: session_db
+        kind: sql-database
+      from:
+        - session_server
+        - session_worker
+    - file: session_table.yaml
+      part:
+        id: session_table
+        kind: key-value-store
+      from:
+        - session_server
+        - session_worker
+    - file: session_docs.yaml
+      part:
+        id: session_docs
+        kind: document-database
+      from:
+        - session_server
+        - session_worker
+    - file: session_rows.cql
+      part:
+        id: session_rows
+        kind: wide-column-database
+      from:
+        - session_server
+        - session_worker
+    - file: session_cache.yaml
+      part:
+        id: session_cache
+        kind: cache
+      from:
+        - session_server
+        - session_worker
+    - file: session_jobs.yaml
+      part:
+        id: session_jobs
+        kind: queue
+      from:
+        - session_server
+        - session_worker
+    - file: session_worker.py
+      part:
+        id: session_worker
+        kind: worker
+        settings:
+          source: session_jobs
+      from:
+        - session_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/blocks-new: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
+  wrong/ends-anyway: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/everywhere-misses-some: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
+  wrong/long-cache: { verdict: "Wrong Response", fails: [L-G02, L-S-gos-02, L-G04, L-G06, L-G08] }
+  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/one-session: { verdict: "Wrong Answer", fails: [L-S-gos-01, L-S-gos-02, L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-S-gos-05, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }

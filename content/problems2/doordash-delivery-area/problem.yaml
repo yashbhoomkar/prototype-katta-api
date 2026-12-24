@@ -1,0 +1,168 @@
+# Problem 37, doordash-delivery-area, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 37 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: doordash-delivery-area
+title: Design the DoorDash delivery area
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You type an address in **DoorDash** and see at once which restaurants deliver there. Each restaurant draws its
+  delivery area as a list of map squares.
+
+  Design the service behind it. Restaurants save their area, and the app asks which restaurants deliver to a square.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: restaurant
+    name: Restaurant's browser
+    description: Saves the delivery area.
+  - id: customer
+    name: Customer's app
+    description: Asks who delivers to an address.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save the delivery area
+    method: PUT
+    path: /restaurants/{restaurant_id}/area
+    called_by:
+      - restaurant
+    traffic_share: 0.01
+    target:
+      p99_ms: 1000
+    request:
+      path_params:
+        restaurant_id:
+          type: string
+          description: The restaurant
+      body:
+        type: object
+        fields:
+          square_ids:
+            type: list
+            description: All squares of the new area, at most 2000
+            items:
+              type: string
+              description: A square
+            max_items: 2000
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          square_count:
+            type: integer
+            description: How many different squares the area has
+    errors:
+      - status: 400
+        code: too_large
+        when: square_ids has more than 2000 entries; the old area stays
+      - status: 400
+        code: invalid_square
+        when: an entry of square_ids is not two whole numbers from 0 to 9999 written as x_y; the old area stays
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            restaurant_id: r-1
+          body:
+            square_ids:
+              - 5_5
+              - 5_6
+        response:
+          status: 200
+          body:
+            square_count: 2
+    safe_to_retry: true
+    work_per_request:
+      - Check the squares.
+      - Replace the old area with the new one.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Who delivers here
+    method: GET
+    path: /squares/{square_id}/restaurants
+    called_by:
+      - customer
+    traffic_share: 0.99
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        square_id:
+          type: string
+          description: The square of the address
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          restaurant_ids:
+            type: list
+            description: Sorted by restaurant_id
+            items:
+              type: string
+              description: A restaurant
+    errors:
+      - status: 400
+        code: invalid_square
+        when: square_id is not two whole numbers from 0 to 9999 written as x_y
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            square_id: 5_5
+        response:
+          status: 200
+          body:
+            restaurant_ids:
+              - r-1
+    safe_to_retry: true
+    work_per_request:
+      - Check the square.
+      - Find every restaurant whose area has this square.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 30000
+  note: Dinner time. Almost every request asks who delivers to an address.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: area
+      record_bytes: 4000
+      initial_records: 1000000
+      growth_per_day: 300
+      note: The area of one restaurant, 300 squares.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: Addresses in the busy parts of town are asked about far more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1336
+  replicas: 5
+  nodes: 26
+  shards: 1800
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A square is written "x_y", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.
+  - A new area replaces the old one completely. An empty list removes the area.
+  - Of two changes at the same moment one whole area wins, never a mix.
+  - A change shows within 60 seconds. A failed change leaves the old area.
+  - A square that no restaurant delivers to has an empty list.

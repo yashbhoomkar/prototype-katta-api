@@ -1,0 +1,80 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/launchdarkly-switches/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "launchdarkly-switches",
+  "number": 70,
+  "title": "Design LaunchDarkly switches",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A team uses **LaunchDarkly** to show a new checkout to 5 % of customers first. If something breaks, they turn it off for everyone."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the switches. The team sets the percent of a switch, and the shop asks whether it is on for a person."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A switch at 0 is on for nobody, and at 100 it is on for everybody. In between it is on for about that share of the people.",
+            "The answer depends only on the switch, the person and the percent, so the same person gets the same answer until the percent changes.",
+            "Raising the percent never turns anyone off, and lowering it never turns anyone on.",
+            "A change, also a new switch, is active within 10 seconds.",
+            "Which people are on at a percent in between is your choice."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "150,000 requests a second",
+              "note": "A sale. Almost every request asks about one person."
+            },
+            {
+              "label": "Set the percent of a switch",
+              "value": "1 % of the requests",
+              "note": "`PUT /switches/{name}`"
+            },
+            {
+              "label": "Is the switch on for this person",
+              "value": "99 % of the requests",
+              "note": "`GET /switches/{name}/people/{person_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ufb-01
+  title: A ride uses both limits
+  why: The answer says what is left of each.
+  kind: example
+  catches: [ wrong/one-company, wrong/one-limit ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 5000, company_month_cents: 20000 }, expect: { status: 200, body: { saved: true } } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 }, expect: { status: 201, body: { worker_left: 3500, company_left: 18500 } } }
+    - { send: GET /companies/co-1/months, query: { month: 2026-12 }, expect: { status: 200, body: { spent: 1500 } } }
+
+- id: L-S-ufb-02
+  title: The worker's limit is for one day
+  why: A refused ride changes nothing.
+  kind: example
+  catches: [ wrong/day-never-resets, wrong/one-limit ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 2000, company_month_cents: 20000 }, expect: { status: 200 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 }, expect: { status: 201 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-2, worker_id: w-1, day: 2026-12-01, cents: 600 }, expect: { status: 409, body: { error: worker_limit } } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-3, worker_id: w-1, day: 2026-12-02, cents: 1500 }, expect: { status: 201, body: { worker_left: 500, company_left: 17000 } } }
+
+- id: L-S-ufb-03
+  title: The company's limit is for one month
+  why: A refused ride does not use up the worker's day.
+  kind: example
+  catches: [ wrong/day-never-resets, wrong/one-limit ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 2000, company_month_cents: 2500 }, expect: { status: 200 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 }, expect: { status: 201 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-2, worker_id: w-2, day: 2026-12-01, cents: 1500 }, expect: { status: 409, body: { error: company_limit } } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-3, worker_id: w-2, day: 2026-12-01, cents: 1000 }, expect: { status: 201, body: { worker_left: 1000, company_left: 0 } } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-4, worker_id: w-2, day: 2027-01-01, cents: 1500 }, expect: { status: 201 } }
+
+- id: L-S-ufb-04
+  title: One ride counts once
+  why: The ride service sends again.
+  kind: example
+  catches: [ wrong/one-company, wrong/one-limit, wrong/ride-twice ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 2000, company_month_cents: 9000 }, expect: { status: 200 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 }, expect: { status: 201, body: { worker_left: 500 } } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 }, expect: { status: 201, body: { worker_left: 500 } } }
+    - { send: GET /companies/co-1/months, query: { month: 2026-12 }, expect: { status: 200, body: { spent: 1500 } } }
+
+- id: L-S-ufb-05
+  title: Listed errors
+  why: A limit below zero and an unknown company.
+  kind: example
+  catches: [ wrong/no-limit-check ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: -1, company_month_cents: 100 }, expect: { status: 400, body: { error: invalid_limit } } }
+    - { send: POST /companies/no-company/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 5 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /companies/no-company/months, query: { month: 2026-12 }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ufb-09
+  title: Two companies do not mix
+  why: Each company has its own limits.
+  kind: example
+  catches: [ wrong/limit-refused, wrong/one-company, wrong/one-limit ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 5000, company_month_cents: 5000 }, expect: { status: 200 } }
+    - { send: PUT /companies/co-2/limits, body: { worker_day_cents: 5000, company_month_cents: 5000 }, expect: { status: 200 } }
+    - { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 5000 }, expect: { status: 201, body: { company_left: 0 } } }
+    - { send: POST /companies/co-2/rides, body: { ride_id: r-2, worker_id: w-2, day: 2026-12-01, cents: 1000 }, expect: { status: 201, body: { worker_left: 4000, company_left: 4000 } } }

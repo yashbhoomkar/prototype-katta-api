@@ -45,7 +45,7 @@ designs: {sql-card-row: one line on how it works, ...}
 - A field is `type limits = example | description`: `str 1..64`, `int 0..`, `num`, `bool`, `enum a,b`; `name?` may be missing;
   `{list: {...} or "str = a | x", max: 50, about: ...}` (`more: [b, c]` adds values to its example, for a list whose rules want two or more); `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
 - `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` holds every path parameter of every
-  endpoint. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
+  endpoint that `paths` does not give, and at least one field. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
   Every request of the sample must succeed, also the second time for the same record. If a success uses
   up its record or needs another request first, give the sample request `before: [{send, body, keep}]` (sent just before it, not measured;
   `{n}` is the same number in all of them). A path that takes only a certain form gets `paths: {name: "name{n}"}`.
@@ -57,7 +57,9 @@ designs: {sql-card-row: one line on how it works, ...}
   that is in the body of `record.send` can instead be answered by it: add it to its `out`.
 - A race takes exactly 2 requests: a test with more in one `at_once` is cut to 2 with `edit`, and what follows is counted again.
 - `advances: ["61s", "1d"]` with `advances_why`: clock moves past every time limit of the problem.
-- `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support. Say why in the report.
+- `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support; its steps are written in the `query:` form. Say why in the report.
+- `lld_skips` entries are `{test: L-G12, reason: at least 10 characters}`. A field or path value named `from` cannot be declared in a
+  sample (a Python word): rename it on the page, or read it from the whole body.
 - Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.
 
 ## Rules

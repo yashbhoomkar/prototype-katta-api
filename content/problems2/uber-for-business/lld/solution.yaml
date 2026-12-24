@@ -1,0 +1,30 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-conditional-counters
+title: Two counters that only take what fits, in one transaction
+summary: >-
+  Keep a counter for each worker's day and one for each company's month. Count a ride by adding to both with updates
+  that pass only under the limit, all in one transaction.
+how:
+  - >-
+    The transaction reads the company's limits and inserts the ride. A `ride_id` that is already there is answered
+    with what is left now.
+  - >-
+    It adds the price to the worker's day, only if the sum stays at the limit or below. If not, the whole transaction
+    is undone.
+  - >-
+    Then it does the same for the company's month, as the last step.
+  - >-
+    A month is shown from its counter with one read in `ride_server.py`.
+why:
+  - >-
+    The check and the change are one statement, so two rides cannot both take the last money.
+  - >-
+    The transaction keeps the two counters and the ride in step: a refused ride changes nothing.
+  - >-
+    The company's counter is locked last, so the rides of a large company wait as shortly as possible.
+tradeoffs:
+  - >-
+    All rides of one company meet at one row, which limits how many it can count each second.
+  - >-
+    The counters repeat what the rides already say, so both must always change together.

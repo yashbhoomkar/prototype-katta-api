@@ -1,0 +1,165 @@
+# Problem 36, lyft-nearby-drivers, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 36 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: lyft-nearby-drivers
+title: Design Lyft nearby drivers
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You open **Lyft** and it looks for free drivers around you. The city is cut into squares of 500 metres, each with
+  an id.
+
+  Design the service behind the map. Drivers report the square they are in and whether they are free, and the app
+  asks who is near.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: driver
+    name: Driver's phone
+    description: Reports its square and whether the driver is free.
+  - id: rider
+    name: Rider's app
+    description: Asks which drivers are near.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Report the square
+    method: PUT
+    path: /drivers/{driver_id}/square
+    called_by:
+      - driver
+    traffic_share: 0.75
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+      body:
+        type: object
+        fields:
+          square_id:
+            type: string
+            description: The square the driver is in
+          free:
+            type: boolean
+            description: True when the driver can take a rider
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          square_id:
+            type: string
+            description: The square that was saved
+    errors:
+      - status: 400
+        code: invalid_square
+        when: square_id is not two whole numbers from 0 to 9999 written as x_y; nothing changes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+          body:
+            square_id: 5_5
+            free: true
+        response:
+          status: 200
+          body:
+            square_id: 5_5
+    safe_to_retry: true
+    work_per_request:
+      - Check the square.
+      - Save where the driver is and whether free.
+  - title: Free drivers near a square
+    method: GET
+    path: /squares/{square_id}/drivers
+    called_by:
+      - rider
+    traffic_share: 0.25
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        square_id:
+          type: string
+          description: The square of the rider
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          driver_ids:
+            type: list
+            description: Sorted by driver_id, at most 100
+            items:
+              type: string
+              description: A free driver
+            max_items: 100
+    errors:
+      - status: 400
+        code: invalid_square
+        when: square_id is not two whole numbers from 0 to 9999 written as x_y
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            square_id: 5_5
+        response:
+          status: 200
+          body:
+            driver_ids:
+              - d-1
+    safe_to_retry: true
+    work_per_request:
+      - Check the square.
+      - Find the free drivers in it and in the 8 around it.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 80000
+  note: Rush hour. Three of four requests are drivers reporting.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: driver
+      record_bytes: 60
+      initial_records: 300000
+      growth_per_day: 100
+      note: Where one driver is.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.2
+  note: Squares at a station or a stadium are asked about far more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 3532
+  replicas: 5
+  nodes: 66
+  shards: 1828
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A square is written "x_y", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.
+  - The answer covers the square and the 8 around it, those whose x and y differ by at most 1.
+  - A driver is in one square only, the one of the last report.
+  - Only drivers whose last report said free are in the answer.
+  - A move, or a change of free, shows within 5 seconds.
+  - At most 100 drivers are answered; when there are more, any 100 of them.

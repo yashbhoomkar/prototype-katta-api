@@ -1,0 +1,2 @@
+Wrong: Reads the stock first and writes later.
+Otherwise as correct/sql-lock-rows.

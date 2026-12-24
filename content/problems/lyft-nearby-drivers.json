@@ -1,0 +1,81 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/lyft-nearby-drivers/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "lyft-nearby-drivers",
+  "number": 36,
+  "title": "Design Lyft nearby drivers",
+  "difficulty": "hard",
+  "topics": [
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You open **Lyft** and it looks for free drivers around you. The city is cut into squares of 500 metres, each with an id."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the map. Drivers report the square they are in and whether they are free, and the app asks who is near."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A square is written \"x_y\", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.",
+            "The answer covers the square and the 8 around it, those whose x and y differ by at most 1.",
+            "A driver is in one square only, the one of the last report.",
+            "Only drivers whose last report said free are in the answer.",
+            "A move, or a change of free, shows within 5 seconds.",
+            "At most 100 drivers are answered; when there are more, any 100 of them."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "80,000 requests a second",
+              "note": "Rush hour. Three of four requests are drivers reporting."
+            },
+            {
+              "label": "Report the square",
+              "value": "75 % of the requests",
+              "note": "`PUT /drivers/{driver_id}/square`"
+            },
+            {
+              "label": "Free drivers near a square",
+              "value": "25 % of the requests",
+              "note": "`GET /squares/{square_id}/drivers`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

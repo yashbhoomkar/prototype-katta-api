@@ -1,0 +1,81 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-lds-01
+  title: 0 is off for all and 100 is on for all
+  why: The two ends are exact.
+  kind: example
+  catches: [ wrong/ends-wrong ]
+  steps:
+    - { send: PUT /switches/s-1, body: { percent: 0 }, expect: { status: 200, body: { percent: 0 } } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: false } } }
+    - { send: GET /switches/s-1/people/p-2, expect: { status: 200, body: { on: false } } }
+    - { send: GET /switches/s-1/people/p-3, expect: { status: 200, body: { on: false } } }
+    - { send: GET /switches/s-1/people/p-4, expect: { status: 200, body: { on: false } } }
+    - { send: GET /switches/s-1/people/p-5, expect: { status: 200, body: { on: false } } }
+    - { send: PUT /switches/s-1, body: { percent: 100 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: true } } }
+    - { send: GET /switches/s-1/people/p-2, expect: { status: 200, body: { on: true } } }
+    - { send: GET /switches/s-1/people/p-3, expect: { status: 200, body: { on: true } } }
+    - { send: GET /switches/s-1/people/p-4, expect: { status: 200, body: { on: true } } }
+    - { send: GET /switches/s-1/people/p-5, expect: { status: 200, body: { on: true } } }
+
+- id: L-S-lds-02
+  title: The same person gets the same answer
+  why: Until the percent changes.
+  kind: example
+  catches: [ wrong/coin-flip ]
+  steps:
+    - { send: PUT /switches/s-1, body: { percent: 50 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $x } } }
+
+- id: L-S-lds-03
+  title: Raising the percent turns nobody off
+  why: Who is on at 50 is on at 60 and 100.
+  kind: example
+  catches: [ wrong/coin-flip, wrong/ends-wrong, wrong/new-dice ]
+  steps:
+    - { send: PUT /switches/s-1, body: { percent: 50 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $a } } }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $a } } }
+    - { send: PUT /switches/s-1, body: { percent: 100 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: true } } }
+    - { send: PUT /switches/s-1, body: { percent: 50 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $a } } }
+
+- id: L-S-lds-04
+  title: Listed errors
+  why: A percent of 101 and an unknown switch.
+  kind: example
+  catches: [ wrong/no-percent-check, wrong/unknown-crash ]
+  steps:
+    - { send: PUT /switches/s-1, body: { percent: 101 }, expect: { status: 400, body: { error: invalid_percent } } }
+    - { send: PUT /switches/s-1, body: { percent: -1 }, expect: { status: 400, body: { error: invalid_percent } } }
+    - { send: GET /switches/no-switch/people/p-1, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-lds-06
+  title: Two switches do not mix
+  why: Each switch has its own percent.
+  kind: example
+  catches: [ wrong/ends-wrong, wrong/one-switch ]
+  steps:
+    - { send: PUT /switches/a, body: { percent: 100 }, expect: { status: 200 } }
+    - { send: PUT /switches/b, body: { percent: 0 }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /switches/a/people/p-1, expect: { status: 200, body: { on: true } } }
+    - { send: GET /switches/b/people/p-1, expect: { status: 200, body: { on: false } } }

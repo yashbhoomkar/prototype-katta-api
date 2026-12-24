@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cached-rows
+title: A row for each session, and checks kept in a cache for 4 seconds
+summary: >-
+  Keep each session as a row in a SQL database. Answer checks from a cache that holds an answer for 4 seconds, and
+  remove kept answers when a session is signed out.
+how:
+  - >-
+    A sign-in makes a random token and inserts one row.
+  - >-
+    A check first asks the cache. If the cache has nothing, the server reads the row, refuses it if it was ended or
+    not used for 30 days, and keeps the answer for 4 seconds.
+  - >-
+    The time of the last use is written only when it is an hour old, so checks hardly write.
+  - >-
+    "Sign out everywhere" is one update of all rows of the person. It returns their tokens, and `session_server.py`
+    removes their kept answers.
+why:
+  - >-
+    Nearly every request is a check, so most of them never reach the database.
+  - >-
+    A kept answer lives 4 seconds, so an ended token stops within 5 seconds even if the removal fails.
+tradeoffs:
+  - >-
+    A short life in the cache means a session in use is read from the database again and again.
+  - >-
+    A session may end up to an hour before the 30 days are over.

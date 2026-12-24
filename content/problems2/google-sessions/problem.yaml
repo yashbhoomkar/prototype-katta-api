@@ -1,0 +1,227 @@
+# Problem 68, google-sessions, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 68 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-sessions
+title: Design Google sign-in sessions
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You are signed in to **Google** on three devices. "Sign out everywhere" must work at once when a phone is stolen.
+
+  Design the service behind it. It signs a device in, says on every request of an app whose session it is, and
+  signs out one device or all of them.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: device
+    name: Your device
+    description: Signs in and signs out.
+  - id: app
+    name: Google's apps
+    description: Check the session on every request.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Sign a device in
+    method: POST
+    path: /people/{person_id}/sessions
+    called_by:
+      - device
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person
+      body:
+        type: object
+        fields:
+          device:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: A name of the device
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          token:
+            type: string
+            description: The device sends it with every request; nobody can guess it
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+          body:
+            device: phone
+        response:
+          status: 201
+          body:
+            token: k7Qp
+    safe_to_retry: false
+    work_per_request:
+      - Make a token that nobody can guess.
+      - Save the session so that it survives the loss of any one machine or zone.
+  - title: Check a session
+    method: GET
+    path: /sessions/{token}
+    called_by:
+      - app
+    traffic_share: 0.96
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        token:
+          type: string
+          description: The token of the request
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: Who is signed in
+          device:
+            type: string
+            description: On which device
+    errors:
+      - status: 401
+        code: signed_out
+        when: the token is unknown, was signed out, or was not used for 30 days
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            token: k7Qp
+        response:
+          status: 200
+          body:
+            person_id: ana
+            device: phone
+    safe_to_retry: true
+    rules:
+      - A check that answers 200 is a use of the session.
+    work_per_request:
+      - Find the session of the token and see that it is still valid.
+  - title: Sign one device out
+    method: DELETE
+    path: /sessions/{token}
+    called_by:
+      - device
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        token:
+          type: string
+          description: The token to end
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          signed_out:
+            type: boolean
+            description: Always true
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            token: k7Qp
+        response:
+          status: 200
+          body:
+            signed_out: true
+    safe_to_retry: true
+    rules:
+      - An unknown token gives the same answer.
+    work_per_request:
+      - End the session and save that.
+  - title: Sign out everywhere
+    method: DELETE
+    path: /people/{person_id}/sessions
+    called_by:
+      - device
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          signed_out_count:
+            type: integer
+            description: How many sessions that still worked were ended
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            signed_out_count: 2
+    safe_to_retry: false
+    work_per_request:
+      - End every session of the person and save that.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 120000
+  note: A weekday morning. Nearly every request is a check.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: session
+      record_bytes: 200
+      initial_records: 200000000
+      growth_per_day: 100000
+      note: One device that is signed in.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.6
+  note: People who use their devices all day are checked again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 3976
+  replicas: 5
+  nodes: 74
+  shards: 800
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Every request of the app checks a session.
+  - After a sign-out was answered, the ended token works for 5 seconds at the most.
+  - Signing out everywhere ends the sessions that exist at that moment. A later sign-in works.
+  - A session ends after 30 days without use. It may end up to one hour earlier than that, never later.

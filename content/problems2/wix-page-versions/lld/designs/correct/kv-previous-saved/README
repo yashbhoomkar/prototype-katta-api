@@ -1,0 +1,1 @@
+Correct: the blocks of each save are one item; the site's item points at draft and live page, and a publish keeps the old pointer before it changes it under a condition.

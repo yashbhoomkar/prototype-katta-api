@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-versions-lock
+title: A row for each site that writers lock, and a row for each version
+summary: >-
+  Keep the draft and the number of the live version in one row for each site, and every published version as its own
+  row. Writers lock the site's row; customers are served from a cache.
+how:
+  - >-
+    A save locks the row of the site and compares `based_on` with the draft's version. If they differ, it is refused.
+  - >-
+    A publish locks the same row, checks the version the editor saw, inserts the page as a new version and points the
+    site at it, all in one transaction.
+  - >-
+    A restore copies the old version as a new one in the same way.
+  - >-
+    Customers read the live version with one query, and `page_server.py` keeps it in the cache for 30 seconds.
+why:
+  - >-
+    The lock makes two editors take turns, so the second one sees that the draft has changed.
+  - >-
+    A version is never changed after it is written, so customers see a whole page.
+  - >-
+    A publish may take 60 seconds to show, so most visits never reach the database.
+tradeoffs:
+  - >-
+    Old versions are kept for ever and grow the database.
+  - >-
+    A shop's customers see the old page for a short time after a publish.

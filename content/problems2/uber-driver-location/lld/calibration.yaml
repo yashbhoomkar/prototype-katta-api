@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: driver
+      kind: client
+      caller: driver
+    - id: passenger
+      kind: client
+      caller: passenger
+    - id: lb
+      kind: load-balancer
+    - id: place_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - driver
+      - lb
+    - - passenger
+      - lb
+    - - lb
+      - place_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: place_server
+        target_groups:
+          place_server: {}
+  optional:
+    - file: place_db.sql
+      part:
+        id: place_db
+        kind: sql-database
+      from:
+        - place_server
+        - place_worker
+    - file: place_table.yaml
+      part:
+        id: place_table
+        kind: key-value-store
+      from:
+        - place_server
+        - place_worker
+    - file: place_docs.yaml
+      part:
+        id: place_docs
+        kind: document-database
+      from:
+        - place_server
+        - place_worker
+    - file: place_rows.cql
+      part:
+        id: place_rows
+        kind: wide-column-database
+      from:
+        - place_server
+        - place_worker
+    - file: place_cache.yaml
+      part:
+        id: place_cache
+        kind: cache
+      from:
+        - place_server
+        - place_worker
+    - file: place_jobs.yaml
+      part:
+        id: place_jobs
+        kind: queue
+      from:
+        - place_server
+        - place_worker
+    - file: place_worker.py
+      part:
+        id: place_worker
+        kind: worker
+        settings:
+          source: place_jobs
+      from:
+        - place_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/first-place-stays: { verdict: "Wrong Answer", fails: [L-S-udl-01, L-S-udl-05, L-G04, L-G06, L-G11, L-G12] }
+  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-udl-02, L-S-udl-05, L-G04, L-G06, L-G11, L-G12] }
+  wrong/never-old: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-place-check: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/one-place-for-all: { verdict: "Wrong Answer", fails: [L-S-udl-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-udl-05] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12] }

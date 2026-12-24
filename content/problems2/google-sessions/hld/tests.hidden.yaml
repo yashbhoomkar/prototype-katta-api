@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-gos-03
+  title: A new version of the app
+  why: Many people sign in at 20 times the usual number.
+  kind: burst
+  load: { endpoint: "POST /people/{person_id}/sessions", multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database, wrong/one-cache-node-small-store ]
+
+- id: H-S-gos-04
+  title: The fast copy is lost
+  why: Every request checks a session, so the checks must go on.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-cache-node-small-store, wrong/half-the-servers ]

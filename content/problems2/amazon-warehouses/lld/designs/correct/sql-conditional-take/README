@@ -1,0 +1,1 @@
+Correct: no row is locked first; one update takes only rows that still have enough, and the whole transaction is undone if one is missing.

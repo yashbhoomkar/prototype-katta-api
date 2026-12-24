@@ -1,0 +1,54 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-udl-01
+  title: The newest place is shown
+  why: The rider looks at the car on the map.
+  kind: example
+  catches: [ wrong/first-place-stays ]
+  steps:
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.1, lng: 4.3, sent_at: 100 }, expect: { status: 200, body: { saved: true } } }
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.2, lng: 4.4, sent_at: 105 }, expect: { status: 200 } }
+    - { send: GET /drivers/d-1/location, expect: { status: 200, body: { lat: 52.2, lng: 4.4, sent_at: 105 } } }
+
+- id: L-S-udl-02
+  title: An older message that arrives late changes nothing
+  why: "The rules: the newest sent_at wins."
+  kind: example
+  catches: [ wrong/last-arrival-wins ]
+  steps:
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.2, lng: 4.4, sent_at: 105 }, expect: { status: 200 } }
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.1, lng: 4.3, sent_at: 100 }, expect: { status: 200 } }
+    - { send: GET /drivers/d-1/location, expect: { status: 200, body: { lat: 52.2, sent_at: 105 } } }
+
+- id: L-S-udl-03
+  title: An old place counts as not found
+  why: Good after 119 seconds, gone after 121.
+  kind: example
+  catches: [ wrong/never-old, wrong/unknown-crash ]
+  steps:
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.1, lng: 4.3, sent_at: 100 }, expect: { status: 200 } }
+    - { advance: 119s }
+    - { send: GET /drivers/d-1/location, expect: { status: 200 } }
+    - { advance: 2s }
+    - { send: GET /drivers/d-1/location, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /drivers/no-driver/location, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-udl-04
+  title: A place outside the earth is refused
+  why: The endpoint lists 400 invalid_place.
+  kind: example
+  catches: [ wrong/no-place-check ]
+  steps:
+    - { send: PUT /drivers/d-1/location, body: { lat: 91, lng: 4.3, sent_at: 100 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: PUT /drivers/d-1/location, body: { lat: 52.1, lng: 181, sent_at: 100 }, expect: { status: 400, body: { error: invalid_place } } }
+    - { send: PUT /drivers/d-1/location, body: { lat: -90, lng: -180, sent_at: 100 }, expect: { status: 200 } }
+
+- id: L-S-udl-06
+  title: Two drivers do not mix
+  why: Each passenger follows one car.
+  kind: example
+  catches: [ wrong/one-place-for-all ]
+  steps:
+    - { send: PUT /drivers/d-1/location, body: { lat: 10, lng: 20, sent_at: 100 }, expect: { status: 200 } }
+    - { send: PUT /drivers/d-2/location, body: { lat: 11, lng: 21, sent_at: 90 }, expect: { status: 200 } }
+    - { send: GET /drivers/d-1/location, expect: { status: 200, body: { lat: 10, lng: 20, sent_at: 100 } } }
+    - { send: GET /drivers/d-2/location, expect: { status: 200, body: { lat: 11, lng: 21, sent_at: 90 } } }

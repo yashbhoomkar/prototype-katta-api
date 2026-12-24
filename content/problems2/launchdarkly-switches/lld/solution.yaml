@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cached-percent
+title: A number for each person, and the percent kept in a cache for 5 seconds
+summary: >-
+  Turn the switch name and the person into a number from 0 to 99, and turn the switch on if the number is below the
+  percent. Keep each percent in a shared cache for 5 seconds.
+how:
+  - >-
+    Setting a switch writes one row in a SQL database.
+  - >-
+    A question finds the percent in the cache. If it is not there, `switch_server.py` reads the row and keeps it for
+    5 seconds.
+  - >-
+    The number of a person comes from a hash of the switch name and the person, so every server gets the same one and
+    nothing is saved for a person.
+why:
+  - >-
+    A number that is below a percent is also below every higher one, so raising the percent never turns anyone off.
+  - >-
+    Almost every request is a question, and the cache answers it without the database.
+  - >-
+    A change may take 10 seconds, so a short life in the cache is enough and no server has to be told.
+tradeoffs:
+  - >-
+    The share of people who are on is only about the percent, not exactly.
+  - >-
+    A switch that is asked about very often makes one cache node busy.

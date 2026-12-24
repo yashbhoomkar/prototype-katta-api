@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-dda-03
+  title: A price campaign changes many areas
+  why: Area changes come at 8 times the peak for a minute.
+  kind: burst
+  load: { endpoint: "PUT /restaurants/{restaurant_id}/area", multiplier: 8, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database ]
+
+- id: H-S-dda-04
+  title: Dinner in one part of town
+  why: One square takes 5 % of the reads at 4 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /squares/{square_id}/restaurants", share: 0.05, multiplier: 4, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node ]

@@ -1,0 +1,6 @@
+# story_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the writer is the document's _id.
+  writers: {}
+  # Why no index: viewer and writer together are the document's _id.
+  seen: {}

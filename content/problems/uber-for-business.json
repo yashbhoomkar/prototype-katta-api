@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/uber-for-business/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "uber-for-business",
+  "number": 50,
+  "title": "Design Uber for Business limits",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A company pays its workers' **Uber** rides. Each worker may spend 60 dollars a day, and the company has a limit of its own for the month."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the limits. The company sets them, Uber asks it to count each ride, and the company looks at what a month has cost."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A ride is counted only if it keeps both limits. A ride that reaches a limit exactly is counted.",
+            "A ride over both limits answers worker_limit.",
+            "A ride_id counts once for a company. Sending it again changes nothing and answers what is left now for the worker, day and month of the first one, also if the limits are lower now.",
+            "A refused ride is not remembered, so its ride_id may be used again.",
+            "The month of a ride is the month of its day.",
+            "What is left is never shown below 0.",
+            "day is a real date written as YYYY-MM-DD and month is written as YYYY-MM; anything else is refused with status 422.",
+            "Every answer shows all changes that were answered before."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,200 requests a second",
+              "note": "Between 17 and 19 o'clock. Most requests count a ride."
+            },
+            {
+              "label": "Set the limits",
+              "value": "1 % of the requests",
+              "note": "`PUT /companies/{company_id}/limits`"
+            },
+            {
+              "label": "Count a ride",
+              "value": "59 % of the requests",
+              "note": "`POST /companies/{company_id}/rides`"
+            },
+            {
+              "label": "Show what a month cost",
+              "value": "40 % of the requests",
+              "note": "`GET /companies/{company_id}/months`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
