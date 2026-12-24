@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/gmail-undo-send/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "gmail-undo-send",
+  "number": 85,
+  "title": "Design Gmail undo send",
+  "difficulty": "medium",
+  "topics": [
+    "queues",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You press Send in **Gmail** and see the wrong name in the To line. For a few seconds you can still take the mail back."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that holds a mail for its wait, delivers it, and lets the sender stop it in time."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A mail arrives after its wait, never before, and within 5 seconds of it.",
+            "A mail that was taken back never arrives.",
+            "Each mail arrives once.",
+            "The status of a mail is waiting, sent or undone."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "9,000 requests a second",
+              "note": "A working morning. More than half of the requests open an inbox."
+            },
+            {
+              "label": "Send a mail",
+              "value": "40 % of the requests",
+              "note": "`POST /mails`"
+            },
+            {
+              "label": "Take a mail back",
+              "value": "5 % of the requests",
+              "note": "`POST /mails/{mail_id}/undo`"
+            },
+            {
+              "label": "Show an inbox",
+              "value": "55 % of the requests",
+              "note": "`GET /inboxes/{address}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

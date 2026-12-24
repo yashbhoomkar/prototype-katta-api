@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-gus-01
+  title: A mail that waits survives the loss of a zone
+  why: The writer has closed the laptop long before the mail goes out.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /mails }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-gus-02
+  title: An undo survives the loss of a zone
+  why: An undone mail never arrives.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /mails/{mail_id}/undo" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

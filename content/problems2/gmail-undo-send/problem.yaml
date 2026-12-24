@@ -1,0 +1,247 @@
+# Problem 85, gmail-undo-send, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 85 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: gmail-undo-send
+title: Design Gmail undo send
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You press Send in **Gmail** and see the wrong name in the To line. For a few seconds you can still take the mail back.
+
+  Design the service that holds a mail for its wait, delivers it, and lets the sender stop it in time.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: sender
+    name: Sender's app
+    description: Sends a mail and may take it back.
+  - id: reader
+    name: Reader's app
+    description: Shows an inbox.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Send a mail
+    method: POST
+    path: /mails
+    called_by:
+      - sender
+    traffic_share: 0.4
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          mail_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The app's name for this mail; a repeat sends the same one
+          from:
+            type: string
+            min_length: 1
+            max_length: 80
+            description: The sender
+          to:
+            type: string
+            min_length: 1
+            max_length: 80
+            description: The receiver
+          text:
+            type: string
+            min_length: 1
+            max_length: 20000
+            description: The text
+          wait_seconds:
+            type: integer
+            description: How long to hold the mail, 0 to 30 seconds
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          mail_id:
+            type: string
+            description: The mail
+          status:
+            type: string
+            enum:
+              - waiting
+              - sent
+              - undone
+            description: Where the mail stands now
+    errors:
+      - status: 400
+        code: invalid_address
+        when: from or to is not an address
+      - status: 400
+        code: invalid_wait
+        when: wait_seconds is below 0 or above 30
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            mail_key: k-1
+            from: ana@mail.example
+            to: ben@mail.example
+            text: See you at 6
+            wait_seconds: 10
+        response:
+          status: 202
+          body:
+            mail_id: m1
+            status: waiting
+    safe_to_retry: true
+    rules:
+      - An address is 1 to 40 small letters, digits, dots or hyphens, followed by @mail.example.
+      - "A repeat with the same from, to and mail_key is the same mail: it gives the same mail_id and the status the mail has now, and makes no second mail."
+      - A wait of 0 sends at once, so the mail is in the inbox when the answer comes.
+    work_per_request:
+      - Check the addresses and the wait.
+      - Keep the mail so that it survives the loss of any one machine or zone.
+      - See that it arrives when its wait is over.
+  - title: Take a mail back
+    method: POST
+    path: /mails/{mail_id}/undo
+    called_by:
+      - sender
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        mail_id:
+          type: string
+          description: The mail
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            enum:
+              - waiting
+              - sent
+              - undone
+            description: Always undone on success
+    errors:
+      - status: 404
+        code: not_found
+        when: no mail has this mail_id
+      - status: 409
+        code: already_sent
+        when: the mail has already arrived
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            mail_id: m1
+        response:
+          status: 200
+          body:
+            status: undone
+    safe_to_retry: true
+    rules:
+      - Undo works for the whole wait. Up to 5 seconds after the wait it works only if the mail has not arrived yet.
+      - Taking back a mail that was already taken back gives the same answer.
+    work_per_request:
+      - Stop the mail if it has not arrived.
+  - title: Show an inbox
+    method: GET
+    path: /inboxes/{address}
+    called_by:
+      - reader
+    traffic_share: 0.55
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        address:
+          type: string
+          description: The receiver's name followed by -inbox
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          mails:
+            type: list
+            description: The mails that have arrived
+            items:
+              type: object
+              fields:
+                mail_id:
+                  type: string
+                  description: The mail
+                from:
+                  type: string
+                  description: The sender
+                text:
+                  type: string
+                  description: The text
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            address: ben-inbox
+        response:
+          status: 200
+          body:
+            mails:
+              - mail_id: m1
+                from: ana@mail.example
+                text: See you at 6
+    safe_to_retry: true
+    rules:
+      - ben-inbox is the inbox of ben@mail.example.
+      - The mails that have arrived, the one whose wait ended first at the top. An inbox nobody wrote to is empty.
+    work_per_request:
+      - Read the mails of this address that have arrived.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 9000
+  note: A working morning. More than half of the requests open an inbox.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 30
+  entities:
+    - name: mail
+      record_bytes: 20000
+      initial_records: 1000000000
+      growth_per_day: 50000000
+      note: One mail with its text. Old mails are moved away after some weeks.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: A few shared addresses get many mails.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 800
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A mail arrives after its wait, never before, and within 5 seconds of it.
+  - A mail that was taken back never arrives.
+  - Each mail arrives once.
+  - The status of a mail is waiting, sent or undone.

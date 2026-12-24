@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gus-06
+  title: One mail_key twice at the same moment
+  why: One mail arrives.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/mail-twice, wrong/never-sends ]
+  steps:
+    - { at_once: [ { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 } }, { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 } } ] }
+    - { advance: 11s }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: [ { text: $t } ] } } }
+  check: { name: equals, params: { values: [ $t, hi ] } }
+
+- id: L-S-gus-07
+  title: Two undos one second before the end
+  why: Nothing may arrive, also not later.
+  kind: race
+  catches: [ wrong/sends-at-once, wrong/undo-ignored ]
+  steps:
+    - { send: POST /mails, body: { mail_key: k-1, from: ana@mail.example, to: ben@mail.example, text: hi, wait_seconds: 5 }, expect: { status: 202, body: { mail_id: $m } } }
+    - { advance: 4s }
+    - { at_once: [ { send: POST /mails/$m/undo }, { send: POST /mails/$m/undo } ] }
+    - { advance: 1h }
+    - { send: GET /inboxes/ben-inbox, expect: { status: 200, body: { mails: $l } } }
+  check: { name: equals, params: { values: [ $l, [] ] } }

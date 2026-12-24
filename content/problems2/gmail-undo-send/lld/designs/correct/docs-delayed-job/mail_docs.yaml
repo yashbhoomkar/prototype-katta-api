@@ -1,0 +1,6 @@
+# mail_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  mails:
+    indexes:
+      # Why: an inbox is the sent mails of one address, in the order their waits ended.
+      - keys: {recipient: 1, status: 1, due: 1}

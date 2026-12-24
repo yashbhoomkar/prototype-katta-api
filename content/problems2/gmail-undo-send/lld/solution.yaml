@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-due-time
+title: One SQL table where each mail carries the time it is due
+summary: >-
+  Keep every mail as one row with the time its wait ends. Nothing has to wake up to deliver it: the inbox just
+  shows the rows whose time has come and that were not taken back.
+how:
+  - >-
+    A send builds the mail_id from the receiver, the sender and the mail_key, and inserts the row with `due` set to
+    now plus the wait. A repeat hits the same primary key and inserts nothing.
+  - >-
+    An undo is one update in `mails` that only matches while `due` is still ahead, or when the mail is already
+    taken back.
+  - >-
+    An inbox is one query over the index on receiver and due time, without the mails that were taken back.
+why:
+  - >-
+    There is no job that can be lost, run twice or run late, so the mail arrives exactly when its wait ends.
+  - >-
+    The database decides between an undo and the end of the wait in one statement.
+  - >-
+    A repeated request cannot make a second mail, because the key is built from the request itself.
+tradeoffs:
+  - >-
+    Nothing happens at the moment of arrival. If the service must push a notice then, you need a queue or a
+    timer as well.
+  - >-
+    Every server must have a clock that agrees to within a second or so.

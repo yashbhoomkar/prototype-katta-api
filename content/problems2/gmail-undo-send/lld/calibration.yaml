@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: sender
+      kind: client
+      caller: sender
+    - id: reader
+      kind: client
+      caller: reader
+    - id: lb
+      kind: load-balancer
+    - id: mail_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - sender
+      - lb
+    - - reader
+      - lb
+    - - lb
+      - mail_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: mail_server
+        target_groups:
+          mail_server: {}
+  optional:
+    - file: mail_db.sql
+      part:
+        id: mail_db
+        kind: sql-database
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_table.yaml
+      part:
+        id: mail_table
+        kind: key-value-store
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_docs.yaml
+      part:
+        id: mail_docs
+        kind: document-database
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_rows.cql
+      part:
+        id: mail_rows
+        kind: wide-column-database
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_cache.yaml
+      part:
+        id: mail_cache
+        kind: cache
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_jobs.yaml
+      part:
+        id: mail_jobs
+        kind: queue
+      from:
+        - mail_server
+        - mail_worker
+    - file: mail_worker.py
+      part:
+        id: mail_worker
+        kind: worker
+        settings:
+          source: mail_jobs
+      from:
+        - mail_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-gus-06, L-G10] }
+  wrong/mail-twice: { verdict: "Wrong Answer", fails: [L-S-gus-04, L-S-gus-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/never-sends: { verdict: "Wrong Response", fails: [L-G02, L-S-gus-01, L-S-gus-03, L-S-gus-04, L-S-gus-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/no-address-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gus-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/sends-at-once: { verdict: "Wrong Response", fails: [L-G01, L-S-gus-01, L-S-gus-02, L-S-gus-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14] }
+  wrong/undo-after-sending: { verdict: "Wrong Response", fails: [L-G02, L-S-gus-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/undo-ignored: { verdict: "Wrong Answer", fails: [L-S-gus-02, L-S-gus-07, L-G04, L-G06, L-G12] }
+  wrong/undo-twice-refused: { verdict: "Wrong Answer", fails: [L-S-gus-02, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gus-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

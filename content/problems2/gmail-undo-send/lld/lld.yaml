@@ -1,0 +1,71 @@
+# The LLD judge's own settings for gmail-undo-send. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gus
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /mails
+    body:
+      mail_key: k{n}
+      from: ana@mail.example
+      to: ben{n}@mail.example
+      text: hello
+      wait_seconds: 30
+    keep:
+      - mail_id
+    paths:
+      address: cara{n}-inbox
+  endpoints:
+    POST /mails:
+      - body:
+          mail_key: p{n}
+          from: ana@mail.example
+          to: dan{n}@mail.example
+          text: hello
+          wait_seconds: 10
+    POST /mails/{mail_id}/undo:
+      - before:
+          - send: POST /mails
+            body:
+              mail_key: u{n}
+              from: ana@mail.example
+              to: eli{n}@mail.example
+              text: hello
+              wait_seconds: 30
+            keep:
+              - mail_id
+    GET /inboxes/{address}:
+      - before:
+          - send: POST /mails
+            body:
+              mail_key: g{n}
+              from: ana@mail.example
+              to: cara{n}@mail.example
+              text: hello
+              wait_seconds: 0
+        paths:
+          address: cara{n}-inbox
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Past the longest wait of 30 seconds, with some moves that fall inside a wait.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 3s
+        - 20s
+        - 40s
+        - 1d
+  skips: []
