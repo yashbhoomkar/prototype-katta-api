@@ -9,6 +9,13 @@ const COOKIE_NAME = 'tk_session'
 // httpOnly so page scripts (and any XSS) can't read it; Lax so it isn't sent on cross-site POSTs; Secure only over HTTPS
 const sessionCookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', secure, path: '/' })
 
+// WHY one reader of the cookie for the guard and sign-out: cookie-parser turns a "j:{...}" value into an object, which the session hash
+// cannot take (a 500 any visitor could cause), and no token we issue is anything but a string, so anything else is no token at all
+const sessionToken = (req) => {
+  const token = req.cookies && req.cookies[COOKIE_NAME]
+  return typeof token === 'string' ? token : undefined
+}
+
 // the secret is injected so tests and prod can use different keys
 // secure must match sign-in so the re-set cookie replaces the original instead of sitting beside it
 // WHY one resolver behind two middlewares: "who is signed in" must be decided the same way whether the route insists (requireAuth) or only
@@ -19,7 +26,7 @@ const createResolver = (sessionSecret, secure, testUser = null) => {
 
   // returns the user, or null when the request is signed out; a database failure throws (our fault, not a signed-out reader)
   return async (req, res) => {
-    const token = req.cookies && req.cookies[COOKIE_NAME]
+    const token = sessionToken(req)
     // WHY here, in the one resolver: with AUTH_DISABLED=renovate a request that is signed out for any reason (no cookie, an expired or unknown session,
     // a deleted user) runs as the fixed test user, so requireAuth, optionalAuth and /auth/me all agree and no route needs its own check; a real, live
     // session still wins, so a person who does sign in with Google on renovate keeps their own account; with no testUser (every other deployment) this is null as before
@@ -70,4 +77,4 @@ const createOptionalAuth = (sessionSecret, secure = false, testUser = null) => {
   }
 }
 
-module.exports = { createRequireAuth, createOptionalAuth, COOKIE_NAME, sessionCookieOptions }
+module.exports = { createRequireAuth, createOptionalAuth, sessionToken, COOKIE_NAME, sessionCookieOptions }

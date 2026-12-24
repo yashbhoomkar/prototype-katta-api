@@ -450,3 +450,35 @@ test('auth responses with user data are no-store, and /config keeps its public c
   assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })).headers.get('cache-control'), 'no-store')
   assert.strictEqual((await fetch(`${url}/v1/auth/config`)).headers.get('cache-control'), 'public, max-age=300')
 })
+
+// WHY: anyone can post made-up credentials, so one address must be stopped before the verifier, while the other auth routes stay usable
+// behind a shared address that has used up its sign-ins
+test('sign-in is limited to 120 a minute per address, with Retry-After, and the other auth routes are not', async () => {
+  let verified = 0
+  const url = await serve({ verifyToken: async () => { verified += 1; throw new Error('bad token') } })
+  // 120 is the chosen limit, so all of these must still reach the verifier
+  const statuses = await Promise.all(Array.from({ length: 120 }, async () => (await signIn(url, 'forged')).status))
+  assert.ok(statuses.every((s) => s === 401))
+  const refused = await signIn(url, 'forged')
+  assert.strictEqual(refused.status, 429)
+  // a client needs the wait, and it can never be longer than the one-minute window
+  const wait = Number(refused.headers.get('retry-after'))
+  assert.ok(wait >= 1 && wait <= 60)
+  assert.strictEqual(refused.headers.get('cache-control'), 'no-store')
+  assert.strictEqual(verified, 120)
+  assert.strictEqual((await fetch(`${url}/v1/auth/config`)).status, 200)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`)).status, 401)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })).status, 204)
+})
+
+// WHY: cookie-parser makes an object out of a "j:" value, which used to reach the session hash and answer 500
+test('a session cookie that is not a string counts as signed out', async () => {
+  const url = await serve()
+  const headers = { Cookie: 'tk_session=j:{"a":1}', Origin: ORIGIN }
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers })).status, 401)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers })).status, 401)
+  // sign-out must still succeed and remove the bad cookie, or the browser would keep sending it
+  const out = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers })
+  assert.strictEqual(out.status, 204)
+  assert.match(out.headers.get('set-cookie'), /^tk_session=;.*Expires=Thu, 01 Jan 1970/)
+})

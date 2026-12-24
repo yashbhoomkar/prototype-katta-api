@@ -1,6 +1,6 @@
 // controller: Google sign-in, who am I, and sign-out
 const User = require('../models/User')
-const { COOKIE_NAME, sessionCookieOptions } = require('../middleware/requireAuth')
+const { sessionToken, COOKIE_NAME, sessionCookieOptions } = require('../middleware/requireAuth')
 const { createSessionService, SESSION_MS } = require('../services/sessions')
 const { TERMS_VERSION } = require('../config')
 
@@ -74,7 +74,7 @@ const createAuthController = ({ verifyToken, sessionSecret, secureCookie, google
   // deletes this browser's session, then clears the cookie with the same options as when set, otherwise the browser keeps it
   // 204 because there is nothing to return; works with no cookie or an already-gone session, so signing out never fails
   const signOut = async (req, res) => {
-    const token = req.cookies && req.cookies[COOKIE_NAME]
+    const token = sessionToken(req)
     if (token) await sessions.deleteSession(token)
     res.clearCookie(COOKIE_NAME, cookieOptions)
     res.status(204).end()
