@@ -1,0 +1,170 @@
+# Problem 40, amazon-delivery-code, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 40 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-delivery-code
+title: Design the Amazon delivery code
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A valuable parcel from **Amazon** is on its way. The customer gets a code of four digits on the phone and reads it to the driver at the door. The right code closes the delivery.
+
+  Design the service that makes the codes and checks them, and that stops anyone from trying codes until one fits.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: shop
+    name: Order system
+    description: Makes a delivery for an order and shows the customer the code.
+  - id: driver
+    name: Driver's app
+    description: Sends the code that the customer reads out.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a delivery and its code
+    method: POST
+    path: /deliveries
+    called_by:
+      - shop
+    traffic_share: 0.45
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The order in the parcel
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          delivery_id:
+            type: string
+            description: The new delivery
+          code:
+            type: string
+            description: Four digits, chosen at random; 0042 is a code too
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            order_id: o-1
+        response:
+          status: 201
+          body:
+            delivery_id: d-7Kq2
+            code: "4821"
+    safe_to_retry: false
+    rules:
+      - Every call makes a new delivery with its own id, also for an order that had one.
+    work_per_request:
+      - Choose the code at random.
+      - Save the delivery so that it survives the loss of any one machine or zone.
+  - title: Check the code at the door
+    method: POST
+    path: /deliveries/{delivery_id}/confirm
+    called_by:
+      - driver
+    traffic_share: 0.55
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        delivery_id:
+          type: string
+          description: The delivery
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            min_length: 1
+            max_length: 16
+            description: What the driver typed; any text that is not the code is a wrong code
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          delivered:
+            type: boolean
+            description: "Always true: the delivery is closed"
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no delivery with this id
+      - status: 403
+        code: wrong_code
+        when: the code is not the code of this delivery and the delivery is not blocked
+      - status: 423
+        code: blocked
+        when: 5 wrong codes were tried before; also the right code is refused now
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            delivery_id: d-7Kq2
+          body:
+            code: "4821"
+        response:
+          status: 200
+          body:
+            delivered: true
+    safe_to_retry: false
+    rules:
+      - Each wrong code before the delivery is closed counts as one try. The first 5 wrong codes answer 403 wrong_code; every request after the 5th of them answers 423 blocked.
+      - Tries that come at the same moment all count.
+      - After success the right code answers 200 again. A wrong code then answers 403 wrong_code and is not counted.
+    work_per_request:
+      - Look up the delivery.
+      - Count a wrong try or close the delivery in one step.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1500
+  note: Late morning, when the vans are out.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: delivery
+      record_bytes: 200
+      initial_records: 35000000
+      growth_per_day: 10000
+      note: One delivery with its code and its count of wrong tries, kept 7 days.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.05
+  top_share: 0.1
+  note: A driver who types the code twice asks about the same delivery again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - After 5 wrong codes the delivery is blocked, also when the tries come at the same moment.
+  - A correct repeat after success gives success.
+  - A delivery and its code are kept for at least 7 days.

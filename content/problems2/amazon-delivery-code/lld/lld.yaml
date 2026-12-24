@@ -1,0 +1,43 @@
+# The LLD judge's own settings for amazon-delivery-code. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: adc
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /deliveries
+    body:
+      order_id: o-{n}
+    keep:
+      - delivery_id
+      - code
+  endpoints:
+    POST /deliveries:
+      - body:
+          order_id: o-{n}
+    POST /deliveries/{delivery_id}/confirm:
+      - body:
+          code: "{code}"
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A delivery is kept at least 7 days, so the clock moves here stay well inside that time.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1h
+  skips:
+    - test: L-G01
+      reason: The example of confirm needs the code of the delivery made one step before; the generic test cannot put a value of an answer into a body. The visible tests check the same answers.

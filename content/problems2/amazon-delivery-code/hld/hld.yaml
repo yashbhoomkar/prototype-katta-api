@@ -1,0 +1,25 @@
+# The HLD judge's own file for amazon-delivery-code: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /deliveries:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 100
+  POST /deliveries/{delivery_id}/confirm:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 1
+      bytes: 100

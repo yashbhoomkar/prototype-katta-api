@@ -94,12 +94,17 @@ function writeSamples(author, lldDir, source, spec, wrongs) {
   return names
 }
 
+const errorLine = (e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`
+
 // Why at most four: each lane is a thread with its own Python, and more would only wait for a processor
 const LANES = Math.min(4, os.availableParallelism())
 
 // Judges the named samples side by side -> Map(name, the LLD result)
 async function judgeAll(root, slug, names, log) {
   const f = checkProblemFiles(slug, { root })
+  // Why before judging, which takes minutes. Why these two files only: the tests' `catches` are filled in afterwards
+  const broken = f.errors.filter((e) => /(problem|lld)\.yaml$/.test(e.file))
+  if (broken.length) throw new Error(broken.map(errorLine).join('\n'))
   const data = { problem: f.problem, lld: f.lld, visible: f.visible, hidden: f.hidden, model: fs.readFileSync(path.join(root, slug, 'lld', 'model.py'), 'utf8') }
   const designs = loadDesigns(slug, { root })
   const results = new Map(), waiting = [...names]
@@ -183,4 +188,7 @@ async function fillLld({ root, author, source, spec, wrongs, hld, only, log }) {
   return notes
 }
 
-module.exports = { fillLld, calibrationYaml }
+// What `npm run judge2:lld:check` says about the finished problem
+const fileErrors = (root, slug) => checkProblemFiles(slug, { root }).errors.map(errorLine)
+
+module.exports = { fileErrors, fillLld, calibrationYaml }

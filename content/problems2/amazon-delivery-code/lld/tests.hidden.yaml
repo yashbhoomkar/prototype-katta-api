@@ -1,0 +1,15 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-adc-06
+  title: Tries at the same moment all count
+  why: "Four wrong tries, then two at once: the next right code must be blocked."
+  kind: race
+  catches: [ wrong/any-code, wrong/blocks-wrong-only, wrong/count-read-then-write ]
+  steps:
+    - { send: POST /deliveries, body: { order_id: o-1 }, expect: { status: 201, body: { delivery_id: $d, code: $k } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { at_once: [ { send: POST /deliveries/$d/confirm, body: { code: wrong } }, { send: POST /deliveries/$d/confirm, body: { code: wrong } } ] }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 423, body: { error: blocked } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 423, body: { error: blocked } } }
+  check: { name: same_response, params: { steps: [ 5, 6 ] } }

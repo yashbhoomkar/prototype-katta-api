@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-arv-01
+  title: A clear survives the loss of a zone
+  why: After a clear, nothing old returns.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "DELETE /people/{person_id}/views" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

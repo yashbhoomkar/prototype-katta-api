@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-fbu-05
+  title: Two messages at the same moment
+  why: Both count.
+  kind: race
+  catches: [ wrong/count-read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /people/ana/messages, body: { message_key: m-1 } }, { send: POST /people/ana/messages, body: { message_key: m-2 } } ] }
+    - { advance: 6s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { unread: $n } } }
+  check: { name: equals, params: { values: [ $n, 2 ] } }
+
+- id: L-S-fbu-06
+  title: One message read on two devices
+  why: It counts once and the number is never below zero.
+  kind: race
+  catches: [ wrong/check-then-count, wrong/read-not-counted ]
+  steps:
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201 } }
+    - { send: POST /people/ana/messages, body: { message_key: m-2 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /people/ana/read, body: { message_key: m-1 } }, { send: POST /people/ana/read, body: { message_key: m-1 } } ] }
+    - { advance: 6s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { unread: $n } } }
+  check: { name: equals, params: { values: [ $n, 1 ] } }

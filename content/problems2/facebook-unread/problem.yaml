@@ -1,0 +1,196 @@
+# Problem 66, facebook-unread, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 66 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: facebook-unread
+title: Design the Facebook unread number
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  The red number on the **Facebook** bell says how many messages you have not read yet.
+
+  Design the service behind it. Messages arrive for a person, the person reads them one at a time, and the app asks for the number.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: chat
+    name: Chat service
+    description: Hands over every new message. It may send the same message again.
+  - id: app
+    name: Person's apps
+    description: Mark a message as read and show the red number.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: A message arrives
+    method: POST
+    path: /people/{person_id}/messages
+    called_by:
+      - chat
+    traffic_share: 0.15
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person who gets the message
+      body:
+        type: object
+        fields:
+          message_key:
+            type: string
+            description: The key of the message. Two people may get messages with the same key
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          unread:
+            type: integer
+            description: How many of this person's messages are unread now
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+          body:
+            message_key: m-1
+        response:
+          status: 201
+          body:
+            unread: 1
+    safe_to_retry: true
+    rules:
+      - "The same message_key for the same person is the same message: it counts once, and a message that was read stays read."
+    work_per_request:
+      - Save the message so that it survives the loss of any one machine or zone.
+      - Answer the number of unread messages.
+  - title: The person reads a message
+    method: POST
+    path: /people/{person_id}/read
+    called_by:
+      - app
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person who reads
+      body:
+        type: object
+        fields:
+          message_key:
+            type: string
+            description: The key of the message that was read
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          unread:
+            type: integer
+            description: How many of this person's messages are unread now
+    errors:
+      - status: 404
+        code: not_found
+        when: this person never got a message with this message_key; the number stays as it was
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+          body:
+            message_key: m-1
+        response:
+          status: 200
+          body:
+            unread: 0
+    safe_to_retry: true
+    rules:
+      - Reading a message that is read already answers 200 with the number, which does not change.
+    work_per_request:
+      - Mark the message as read.
+      - Answer the number of unread messages.
+  - title: Show the red number
+    method: GET
+    path: /people/{person_id}/unread
+    called_by:
+      - app
+    traffic_share: 0.75
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose number it is
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          unread:
+            type: integer
+            description: How many of this person's messages are unread
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            unread: 0
+    safe_to_retry: true
+    rules:
+      - A person who never got a message has 0.
+    work_per_request:
+      - Look up the number of this person.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 50000
+  note: Evening. Three of every four requests only ask for the number.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: person
+      record_bytes: 2000
+      initial_records: 80000000
+      growth_per_day: 50000
+      note: The message keys of one person and which are unread.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.2
+  top_share: 0.6
+  note: People who have the app open ask for the number again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1664
+  replicas: 5
+  nodes: 32
+  shards: 600
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The number is never below zero and never wrong for longer than 5 seconds.
+  - Reading a message twice counts once.
+  - The number in an answer is the number right after this request's own change; requests for one person that arrive at once count as if they took turns.

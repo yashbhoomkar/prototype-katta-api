@@ -1,0 +1,54 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-agc-01
+  title: Spending leaves the rest
+  why: The money left is the start minus all spending.
+  kind: example
+  catches: [ wrong/not-taken ]
+  steps:
+    - { send: POST /cards, body: { cents: 5000 }, expect: { status: 201, body: { card_code: $c, cents: 5000 } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-1, cents: 1200 }, expect: { status: 201, body: { left: 3800 } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-2, cents: 800 }, expect: { status: 201, body: { left: 3000 } } }
+    - { send: GET /cards/$c, expect: { status: 200, body: { left: 3000 } } }
+
+- id: L-S-agc-02
+  title: More than is left is refused
+  why: The endpoint lists 409 not_enough; the card stays as it was.
+  kind: example
+  catches: [ wrong/below-zero, wrong/takes-the-rest ]
+  steps:
+    - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $c } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-1, cents: 501 }, expect: { status: 409, body: { error: not_enough } } }
+    - { send: GET /cards/$c, expect: { status: 200, body: { left: 500 } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-2, cents: 500 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-agc-03
+  title: One order spends once
+  why: Also when the card is empty by now.
+  kind: example
+  catches: [ wrong/order-twice, wrong/repeat-refused ]
+  steps:
+    - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $c } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /cards/$c/spend, body: { order_id: o-1, cents: 500 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-agc-04
+  title: Amounts outside 500 to 50,000 are refused
+  why: The endpoint lists 400 invalid_amount.
+  kind: example
+  catches: [ wrong/no-amount-check ]
+  steps:
+    - { send: POST /cards, body: { cents: 499 }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: POST /cards, body: { cents: 50001 }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: POST /cards, body: { cents: 50000 }, expect: { status: 201 } }
+
+- id: L-S-agc-05
+  title: Unknown cards give 404 and two cards differ
+  why: Two endpoints list 404 not_found.
+  kind: invariant
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /cards/no-card/spend, body: { order_id: o-1, cents: 5 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /cards/no-card, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $a } } }
+    - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $b } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

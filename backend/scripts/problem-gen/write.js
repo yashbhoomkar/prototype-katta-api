@@ -21,8 +21,9 @@ function endpoint(row, spec) {
   const e = spec.endpoints[row.key]
   if (!e) throw new Error(`spec.endpoints has no "${row.key}"`)
   const where = row.key
-  const params = object(e.params || {}, where), body = e.body && object(e.body, where), out = e.out && object(e.out, where)
+  const query = object(e.query || {}, where), params = object(e.params || {}, where), body = e.body && object(e.body, where), out = e.out && object(e.out, where)
   for (const [, name] of row.path.matchAll(/\{(\w+)\}/g)) if (!(e.params || {})[name]) throw new Error(`${where}: params needs ${name}`)
+  for (const name of row.query || []) if (!(e.query || {})[name] && !(e.query || {})[`${name}?`]) throw new Error(`${where}: query needs ${name}`)
   const errors = row.errors.map((x) => {
     const when = (e.errors || {})[x.code]
     if (!when) throw new Error(`${where}: errors needs a "when" for ${x.code}`)
@@ -32,12 +33,12 @@ function endpoint(row, spec) {
   return {
     title: e.title, method: row.method, path: row.path, called_by: [].concat(e.by), traffic_share: row.share,
     target: { p99_ms: e.p99 || (row.method === 'GET' ? 100 : 200) },
-    request: { ...(has(params.example) ? { path_params: params.shape.fields } : {}), ...(body ? { body: body.shape } : {}) },
+    request: { ...(has(params.example) ? { path_params: params.shape.fields } : {}), ...(has(query.example) ? { query: query.shape.fields } : {}), ...(body ? { body: body.shape } : {}) },
     response: { status: row.status, ...(out ? { body: out.shape } : {}) },
     errors,
     examples: [{
       name: e.example || 'a request that succeeds',
-      request: { ...(has(params.example) ? { path: params.example } : {}), ...(body ? { body: body.example } : {}) },
+      request: { ...(has(params.example) ? { path: params.example } : {}), ...(has(query.example) ? { query: query.example } : {}), ...(body ? { body: body.example } : {}) },
       response: { status: row.status, ...(out ? { body: out.example } : {}) },
     }],
     safe_to_retry: e.retry ?? row.method === 'GET',
@@ -72,7 +73,7 @@ function hldYaml(source, spec) {
     if (!rows) throw new Error(`no work for ${e.key}`)
     return [e.key, [{ role: 'server', op: 'handle', count: 1 }, ...rows]]
   }))
-  const hidden = { ...(source.hitRatio === null ? {} : { cache_hit_ratio: { value: source.hitRatio, unit: 'share of reads', why: spec.hit_why || 'Our estimate of the reads that ask for something read a moment ago.' } }), ...(spec.hidden || {}) }
+  const hidden = { ...(source.hitRatio === null ? {} : { cache_hit_ratio: { value: source.hitRatio, unit: 'share of reads', why: spec.hit_why || 'Our estimate of the reads that ask for something read a moment ago.' } }), ...(source.hidden || {}), ...(spec.hidden || {}) }
   return [
     `# The HLD judge's own file for ${source.slug}: the work of one request as counts. The reader never sees it, the LLD judge never reads it.`,
     `# Why these versions: raise tests_version on every change to a test, a count or a hidden number.\n${yaml({ tests_version: 1, problem_version: 1 })}`,
@@ -159,14 +160,14 @@ class Model:
             found = match(template, path) if verb == method else None
             if found is None:
                 continue
-            want_status, want = getattr(self, name)(got, body or {}, **found)
+            want_status, want = getattr(self, name)(got, body or {}, **found, **(query or {}))
             # Why extra fields pass: only the described fields are the service's promise.
             if status == want_status and all(k in got and got[k] == v for k, v in want.items()):
                 return None
             return f"{method} {path} gave {status} {got}; allowed: {want_status} {want}"[:600]
         raise ValueError(f"the description has no endpoint {method} {path}")
 
-    # ---- the rules of this problem: each method gets the answer (for ids the service picks), the body and the path ----
+    # ---- the rules of this problem: each method gets the answer (for ids the service picks), the body, the path and the query ----
 
 ${methods.trimEnd().split('\n').map((l) => (l ? `    ${l}` : l)).join('\n')}
 `

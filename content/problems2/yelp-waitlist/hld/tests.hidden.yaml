@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ywl-03
+  title: Everybody looks at the phone
+  why: Phones ask at 5 times the peak on a busy evening.
+  kind: burst
+  load: { endpoint: "GET /line/{guest_id}", multiplier: 5, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers ]
+
+- id: H-S-ywl-04
+  title: Seven o'clock on a Friday
+  why: Groups join at 12 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "POST /restaurants/{restaurant_id}/line", multiplier: 12, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]

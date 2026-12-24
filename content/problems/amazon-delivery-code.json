@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-delivery-code/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-delivery-code",
+  "number": 40,
+  "title": "Design the Amazon delivery code",
+  "difficulty": "easy",
+  "topics": [
+    "transactions",
+    "security"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A valuable parcel from **Amazon** is on its way. The customer gets a code of four digits on the phone and reads it to the driver at the door. The right code closes the delivery."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that makes the codes and checks them, and that stops anyone from trying codes until one fits."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "After 5 wrong codes the delivery is blocked, also when the tries come at the same moment.",
+            "A correct repeat after success gives success.",
+            "A delivery and its code are kept for at least 7 days."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,500 requests a second",
+              "note": "Late morning, when the vans are out."
+            },
+            {
+              "label": "Make a delivery and its code",
+              "value": "45 % of the requests",
+              "note": "`POST /deliveries`"
+            },
+            {
+              "label": "Check the code at the door",
+              "value": "55 % of the requests",
+              "note": "`POST /deliveries/{delivery_id}/confirm`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

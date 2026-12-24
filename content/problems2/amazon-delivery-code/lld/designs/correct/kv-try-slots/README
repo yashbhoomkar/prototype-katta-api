@@ -1,0 +1,1 @@
+Correct: a delivery has 5 numbered places; every try takes the next one with a conditional put, and a right one in it closes the delivery.

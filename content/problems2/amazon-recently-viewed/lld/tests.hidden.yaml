@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-arv-06
+  title: Two devices at the same moment
+  why: Both products must be in the list.
+  kind: race
+  catches: [ wrong/list-read-then-write, wrong/oldest-first ]
+  steps:
+    - { at_once: [ { send: POST /people/ana/views, body: { product_id: p-1, at: 100 } }, { send: POST /people/ana/views, body: { product_id: p-2, at: 200 } } ] }
+    - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: $l } } }
+  check: { name: equals, params: { values: [ $l, [ p-2, p-1 ] ] } }

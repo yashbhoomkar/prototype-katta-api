@@ -1,0 +1,9 @@
+# code_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  deliveries:
+    # Why the delivery: every request names it.
+    partition_key: {name: delivery_id, type: S}
+  tries:
+    # Why this key: the places 1 to 5 of one delivery are read together, and each can be taken only once.
+    partition_key: {name: delivery_id, type: S}
+    sort_key: {name: place, type: N}

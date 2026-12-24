@@ -1,0 +1,166 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-zsh-01
+  title: The heart is there on the next look
+  why: "The rules: the person's own next read shows the tap."
+  kind: example
+  catches: [ wrong/slow-own-read ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200, body: { saved: true } } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: [ h-1 ] } } }
+    - { send: DELETE /people/p-1/saved/h-1, expect: { status: 200, body: { saved: false } } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: [] } } }
+
+- id: L-S-zsh-02
+  title: Newest first
+  why: The order is given in the rules.
+  kind: example
+  catches: [ wrong/oldest-first ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { advance: 1s }
+    - { send: PUT /people/p-1/saved/h-2, expect: { status: 200 } }
+    - { advance: 1s }
+    - { send: PUT /people/p-1/saved/h-3, expect: { status: 200 } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: [ h-3, h-2, h-1 ] } } }
+
+- id: L-S-zsh-03
+  title: Tapping twice is once
+  why: The home is there one time, and one tap takes it away.
+  kind: example
+  catches: [ wrong/listed-twice, wrong/slow-own-read ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200, body: { saved: true } } }
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200, body: { saved: true } } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: [ h-1 ] } } }
+    - { send: DELETE /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: GET /people/p-1/saved, expect: { status: 200, body: { home_ids: [] } } }
+
+- id: L-S-zsh-04
+  title: The 51st home is refused
+  why: The endpoint lists 409 list_full; taking one away makes room.
+  kind: example
+  catches: [ wrong/no-limit ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-2, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-3, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-4, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-5, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-6, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-7, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-8, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-9, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-10, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-11, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-12, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-13, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-14, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-15, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-16, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-17, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-18, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-19, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-20, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-21, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-22, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-23, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-24, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-25, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-26, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-27, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-28, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-29, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-30, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-31, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-32, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-33, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-34, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-35, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-36, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-37, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-38, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-39, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-40, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-41, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-42, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-43, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-44, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-45, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-46, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-47, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-48, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-49, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-50, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-51, expect: { status: 409, body: { error: list_full } } }
+    - { send: DELETE /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-51, expect: { status: 200 } }
+
+- id: L-S-zsh-05
+  title: Everyone has their own list
+  why: Two people save the same home.
+  kind: example
+  catches: [ wrong/one-list ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: PUT /people/p-2/saved/h-1, expect: { status: 200 } }
+    - { send: DELETE /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: GET /people/p-2/saved, expect: { status: 200, body: { home_ids: [ h-1 ] } } }
+
+- id: L-S-zsh-08
+  title: A full list takes a home it already has
+  why: "The rules: tapping twice is the same as once."
+  kind: example
+  catches: [ wrong/full-before-known, wrong/listed-twice, wrong/no-limit ]
+  steps:
+    - { send: PUT /people/p-1/saved/h-1, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-2, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-3, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-4, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-5, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-6, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-7, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-8, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-9, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-10, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-11, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-12, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-13, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-14, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-15, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-16, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-17, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-18, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-19, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-20, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-21, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-22, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-23, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-24, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-25, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-26, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-27, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-28, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-29, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-30, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-31, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-32, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-33, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-34, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-35, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-36, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-37, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-38, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-39, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-40, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-41, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-42, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-43, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-44, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-45, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-46, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-47, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-48, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-49, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-50, expect: { status: 200 } }
+    - { send: PUT /people/p-1/saved/h-5, expect: { status: 200, body: { saved: true } } }
+    - { send: PUT /people/p-1/saved/h-51, expect: { status: 409, body: { error: list_full } } }

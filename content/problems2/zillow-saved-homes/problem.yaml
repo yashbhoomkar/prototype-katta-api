@@ -1,0 +1,194 @@
+# Problem 34, zillow-saved-homes, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 34 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: zillow-saved-homes
+title: Design Zillow saved homes
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You tap the heart on a house in **Zillow** and find it again in your saved homes, on every device.
+
+  Design the service behind the heart. It saves a home, takes it away again, and shows your saved homes, newest first.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: Home seeker's app
+    description: Taps the heart and opens the saved homes, on a phone or a laptop.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save a home
+    method: PUT
+    path: /people/{person_id}/saved/{home_id}
+    called_by:
+      - person
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose list it is
+        home_id:
+          type: string
+          description: The home
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: "Always true: the home is in the list now"
+    errors:
+      - status: 409
+        code: list_full
+        when: the home is not in the list and the list already holds 50 homes; the list stays as it was
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: p-1
+            home_id: h-1
+        response:
+          status: 200
+          body:
+            saved: true
+    safe_to_retry: true
+    rules:
+      - Saving a home that is already in the list answers 200, also when the list is full, and does not move it.
+      - Two devices that save at the same moment must both be kept, and the list never holds more than 50 homes.
+    work_per_request:
+      - Check whether the home is there and whether there is room.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Take a home out of the list
+    method: DELETE
+    path: /people/{person_id}/saved/{home_id}
+    called_by:
+      - person
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose list it is
+        home_id:
+          type: string
+          description: The home
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: "Always false: the home is not in the list now"
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: p-1
+            home_id: h-1
+        response:
+          status: 200
+          body:
+            saved: false
+    safe_to_retry: true
+    rules:
+      - Taking out a home that is not in the list gives the same answer.
+    work_per_request:
+      - Remove the home from the saved list.
+  - title: Show the saved homes
+    method: GET
+    path: /people/{person_id}/saved
+    called_by:
+      - person
+    traffic_share: 0.85
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person whose list it is
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          home_ids:
+            type: list
+            description: The saved homes, the one saved last comes first
+            items:
+              type: string
+              description: A saved home
+            max_items: 50
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: p-1
+        response:
+          status: 200
+          body:
+            home_ids:
+              - h-1
+    safe_to_retry: true
+    rules:
+      - A person who never saved a home has an empty list.
+      - The list shows every change that was already answered.
+    work_per_request:
+      - One lookup of the whole list.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 12000
+  note: Sunday evening. Most requests only show the list.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: saved_home
+      record_bytes: 100
+      initial_records: 400000000
+      growth_per_day: 100000
+      note: One home in one person's list.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.4
+  note: People who are house hunting now open their list again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 120
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Tapping twice is the same as once.
+  - Newest first.
+  - At most 50.
+  - After a tap, the person's own next read shows it.
+  - A home that was taken out and saved again is the newest one.
+  - Homes that were taken out do not count towards the 50.

@@ -1,0 +1,5 @@
+# line_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  lines:
+    # Why the restaurant: a line is always read and changed whole.
+    partition_key: {name: restaurant_id, type: S}
