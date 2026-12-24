@@ -34,7 +34,7 @@ function endpoint(row, spec) {
   const has = (o) => Object.keys(o).length > 0
   return {
     title: e.title, method: row.method, path: row.path, called_by: [].concat(e.by), traffic_share: row.share,
-    target: { p99_ms: e.p99 || (row.method === 'GET' ? 100 : 200) },
+    target: { p99_ms: e.p99 || row.p99 || (row.method === 'GET' ? 100 : 200) },
     request: { ...(has(params.example) ? { path_params: params.shape.fields } : {}), ...(has(query.example) ? { query: query.shape.fields } : {}), ...(body ? { body: body.shape } : {}) },
     response: { status: row.status, ...(out ? { body: out.shape } : {}) },
     errors,
@@ -60,9 +60,9 @@ function problemYaml(source, spec, caps) {
     block('Why ids: the reader draws each caller on the canvas and the endpoints name them.', { callers }),
     block('Why in full: main.py is built from these, and the LLD judge checks every answer against them.', { endpoints: source.endpoints.map((r) => endpoint(r, spec)) }),
     block('Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.', { traffic: { peak_rps: source.peak, note: spec.peak_note } }),
-    block('Why: the judges check that the data after this time still fits the stores. Our estimate.', { data: { horizon_days: spec.horizon_days || 1095, entities: spec.records } }),
+    block('Why: the judges check that the data after this time still fits the stores. Our estimate.', { data: { horizon_days: spec.horizon_days || source.horizon || 1095, entities: spec.records } }),
     block('Why: the hot-key tests need to know how uneven the traffic is. Our estimate.', { key_skew: { top_fraction: spec.skew.fraction, top_share: spec.skew.share, note: spec.skew.note } }),
-    block('Why: the limits that the failure tests compare against.', { targets: { max_error_rate: 0.01, recover_within_s: 30, ...(spec.drain_s ? { queue_drain_within_s: spec.drain_s } : {}) } }),
+    block('Why: the limits that the failure tests compare against.', { targets: { max_error_rate: 0.01, recover_within_s: 30, ...source.targets, ...(spec.drain_s ? { queue_drain_within_s: spec.drain_s } : {}) } }),
     block('Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.', { caps }),
     block('Why: every behaviour that a test relies on is written where the reader can see it.', { rules: rulesOf(source, spec) }),
   ].join('\n')
@@ -104,6 +104,8 @@ function lldYaml(source, spec) {
     `# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.\n${yaml({ short: source.lld.visible[0].id.split('-')[2], tests_version: 1, problem_version: 1, seed: 1 })}`,
     `# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.\n${yaml({ sample_workload: { requests: 100, min_per_endpoint: 12, seed: 1, warm_records: s.warm || 100, record: s.record, endpoints: s.endpoints } })}`,
     `# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are\n# proven by the first 12 problems; the flawed designs here are for this problem's own rules.\n${yaml({ generic: { settings: { 'L-G11': { reason: spec.advances_why || 'Nothing here ends by itself, so a day is enough to find data that goes away with a cache.', sequences: 12, steps_per_sequence: 12, advances: spec.advances || ['61s', '1d'] }, ...(spec.lld_generic || {}) }, skips: spec.lld_skips || [] } })}`,
+    // Why as it is: the figures and the file of an outside company are the author's to say, and the schema of lld.yaml checks them
+    ...(spec.lld_outside ? [`# Why: the company the code calls: what it takes in calls a second, and its file, shown to the reader read-only.\n${yaml({ outside_service: spec.lld_outside })}`] : []),
   ].join('\n\n') + '\n'
 }
 

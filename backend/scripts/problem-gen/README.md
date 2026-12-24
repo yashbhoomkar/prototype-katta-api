@@ -9,7 +9,8 @@ cd backend && node scripts/problem-gen <author folder> correct/sql-x wrong/y  # 
 ```
 
 The statement, the tests, the drawings, their sizes and the work per request come from the context repo (`CONTEXT`, default
-`../../context`). The author folder (not committed: the content is the truth afterwards) holds only what an author can say:
+`../../context`). For the first 12 problems (25-MORE-PROBLEMS.md) each endpoint's p99, the horizon, the targets and the caps are read too; a value in
+`spec.yaml` wins, and a cap never falls below what our own drawings need. The author folder (not committed: the content is the truth afterwards) holds only what an author can say:
 
 | File | What it holds |
 |---|---|
@@ -60,6 +61,8 @@ designs: {sql-card-row: one line on how it works, ...}
 - `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support; its steps are written in the `query:` form. Say why in the report.
 - `lld_skips` entries are `{test: L-G12, reason: at least 10 characters}`. A field or path value named `from` cannot be declared in a
   sample (a Python word): rename it on the page, or read it from the whole body.
+- `lld_outside: {requests_per_second: 5000, file: |...}` goes to `lld.yaml` as `outside_service`, unchanged, for a problem whose code calls another
+  company. The part is added with `lld_parts: [{file: x.yaml, part: {id: x, kind: external-service}, from: [<name>_worker]}]`, and each good design keeps a file `x.yaml`.
 - Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.
 
 ## Rules

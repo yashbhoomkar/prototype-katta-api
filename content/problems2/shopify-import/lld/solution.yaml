@@ -1,0 +1,25 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cursor-batches
+title: Store the list, then import it in batches that remember where they are
+summary: >-
+  Save the whole list, answer at once, and let a worker import it in batches of 500 rows. The place it has reached is
+  saved together with each batch.
+how:
+  - >-
+    The request stores the import and its rows in one transaction and puts the `import_id` on a queue.
+  - >-
+    `import_worker.py` locks the import, writes the next 500 rows into the products, and moves the place and the counts
+    in the same transaction.
+  - >-
+    The progress is read from one row. The bad rows are the stored rows below the place with a price below zero.
+why:
+  - >-
+    After a crash the message comes again, and the worker goes on at the saved place. No row is counted twice.
+  - >-
+    The products have their id as key, so importing a row again cannot make a second product.
+tradeoffs:
+  - >-
+    The rows are written twice, once as the list and once as products. The list can be removed some days later.
+  - >-
+    One large list is imported by one worker at a time, which limits how fast it can be.

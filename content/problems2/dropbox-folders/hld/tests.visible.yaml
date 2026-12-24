@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-dbf-01
+  title: Two moves that would make a ring
+  why: A is moved into B while B is moved into A; only one may win.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "PATCH /entries/{entry_id}" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-dbf-02
+  title: A new folder survives the loss of a zone
+  why: People put years of work into it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /folders/{folder_id}/entries" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

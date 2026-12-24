@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: owner
+      kind: client
+      caller: owner
+    - id: buyer
+      kind: client
+      caller: buyer
+    - id: lb
+      kind: load-balancer
+    - id: import_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - owner
+      - lb
+    - - buyer
+      - lb
+    - - lb
+      - import_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: import_server
+        target_groups:
+          import_server: {}
+  optional:
+    - file: import_db.sql
+      part:
+        id: import_db
+        kind: sql-database
+      from:
+        - import_server
+        - import_worker
+    - file: import_table.yaml
+      part:
+        id: import_table
+        kind: key-value-store
+      from:
+        - import_server
+        - import_worker
+    - file: import_docs.yaml
+      part:
+        id: import_docs
+        kind: document-database
+      from:
+        - import_server
+        - import_worker
+    - file: import_rows.cql
+      part:
+        id: import_rows
+        kind: wide-column-database
+      from:
+        - import_server
+        - import_worker
+    - file: import_cache.yaml
+      part:
+        id: import_cache
+        kind: cache
+      from:
+        - import_server
+        - import_worker
+    - file: import_jobs.yaml
+      part:
+        id: import_jobs
+        kind: queue
+      from:
+        - import_server
+        - import_worker
+    - file: import_worker.py
+      part:
+        id: import_worker
+        kind: worker
+        settings:
+          source: import_jobs
+      from:
+        - import_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/bad-row-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/empty-allowed: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/first-row-only: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-shi-01, L-S-shi-02, L-S-shi-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/import-twice: { verdict: "Wrong Answer", fails: [L-S-shi-03, L-S-shi-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/old-price-stays: { verdict: "Wrong Answer", fails: [L-S-shi-04, L-G04, L-G06, L-G07, L-G12] }
+  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-shi-06, L-G11, L-G14] }
+  wrong/stops-at-bad: { verdict: "Wrong Answer", fails: [L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }

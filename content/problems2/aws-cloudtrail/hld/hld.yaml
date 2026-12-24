@@ -1,0 +1,33 @@
+# The HLD judge's own file for aws-cloudtrail: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a count or a hidden number.
+tests_version: 1
+problem_version: 1
+
+# Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
+# from a reference design. Rows of a cache count only in a drawing that has one.
+costs:
+  POST /changes:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: write
+      count: 2
+      bytes: 300
+  GET /items/{item_id}/changes:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: read
+      count: 1
+      bytes: 15000
+  GET /people/{who}/changes:
+    - role: server
+      op: handle
+      count: 1
+    - role: db
+      op: read
+      count: 1
+      bytes: 15000

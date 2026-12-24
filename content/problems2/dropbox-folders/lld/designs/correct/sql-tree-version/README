@@ -1,0 +1,1 @@
+Correct: moves and deletes take no lock while they check; they count up the version of each top folder they touch and succeed only if nobody else did.

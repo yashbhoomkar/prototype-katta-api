@@ -1,0 +1,1 @@
+Correct: one row for each word of each mail, changed in one transaction with the mail; a search counts the words that match.

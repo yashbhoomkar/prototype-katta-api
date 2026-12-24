@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-rdt-02
+  title: One post everybody reads
+  why: It takes 20 % of the reads at 4 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /posts/{post_id}/comments", share: 0.2, multiplier: 4, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
+
+- id: H-S-rdt-03
+  title: The match is over
+  why: "Everybody writes at once: 10 times the peak for a minute."
+  kind: burst
+  load: { endpoint: "POST /posts/{post_id}/comments", multiplier: 10, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-zone-database, wrong/one-cache-node-small-store ]
+
+- id: H-S-rdt-04
+  title: The fast copy is lost
+  why: The threads must still open at twice the peak.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/small-store-behind-cache, wrong/one-cache-node-small-store ]

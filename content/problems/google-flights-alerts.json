@@ -1,0 +1,85 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-flights-alerts/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-flights-alerts",
+  "number": 79,
+  "title": "Design Google Flights price alerts",
+  "difficulty": "medium",
+  "topics": [
+    "queues",
+    "consistency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"Tell me when Paris is under 400 dollars.\" **Google Flights** sees prices change all day; each person wants one message."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the price alerts. It takes alerts, takes price changes, and shows a person the messages."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "An alert fires once, at the first price below its limit, within 30 seconds.",
+            "An older changed_at never undoes a newer price.",
+            "A new alert fires at once if the price is already low.",
+            "The answer to a price change has the price that counts now.",
+            "An alert fires once, at the first price below its limit that counts after it was made; a price equal to the limit does not fire it. Its message is in the list within 30 seconds and stays."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "4,000 requests a second",
+              "note": "A sale starts. One flight has 200000 alerts."
+            },
+            {
+              "label": "Ask to be told about a low price",
+              "value": "10 % of the requests",
+              "note": "`POST /alerts`"
+            },
+            {
+              "label": "A price has changed",
+              "value": "40 % of the requests",
+              "note": "`PUT /flights/{flight_id}/price`"
+            },
+            {
+              "label": "Show a person's messages",
+              "value": "50 % of the requests",
+              "note": "`GET /people/{person_id}/messages`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

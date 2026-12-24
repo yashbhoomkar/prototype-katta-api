@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-rdt-01
+  title: A comment survives the loss of a zone
+  why: The writer sees it as posted.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /posts/{post_id}/comments" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-shi-01
+  title: An accepted import survives the loss of a zone
+  why: The shop owner was told that the import is accepted.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /imports }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

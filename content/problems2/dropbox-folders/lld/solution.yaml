@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-chain-locks
+title: One row for each entry, with locks on the way up for a move
+summary: >-
+  Store each file and folder as one row that knows only the folder it is in. A move changes one row, after locking
+  the folders above the target.
+how:
+  - >-
+    A path is never stored. The server walks from the entry up to root and joins the names.
+  - >-
+    A unique index on the folder and the name refuses the same name twice, and also serves one page of a listing.
+  - >-
+    A move locks the entry and every folder above the target in the order of their ids, walks up again, and refuses
+    if it meets the entry itself.
+  - >-
+    A delete removes the tree level by level in one transaction, locking each folder before it lists what is in it.
+why:
+  - >-
+    Moving a folder with a million files writes one row, the same as moving an empty one.
+  - >-
+    Two moves that would make a ring need the same rows, so one waits for the other and then sees the ring.
+tradeoffs:
+  - >-
+    Showing a path costs one read for each folder above, which grows with the depth.
+  - >-
+    Deleting a very large folder is one long transaction. A real service would hide the folder at once and remove the
+    rest later.

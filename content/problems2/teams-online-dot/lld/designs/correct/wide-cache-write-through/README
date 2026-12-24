@@ -1,0 +1,1 @@
+Correct: one row for each person in a wide-column store, with a cache that every report writes and every question reads first.

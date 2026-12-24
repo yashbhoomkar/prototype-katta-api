@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gfa-06
+  title: A new alert and the low price at the same moment
+  why: Exactly one message, whoever is first.
+  kind: race
+  catches: [ wrong/fires-again, wrong/misses-between, wrong/never-fires, wrong/waits-for-change ]
+  steps:
+    - { at_once: [ { send: POST /alerts, body: { person_id: ana, flight_id: f-1, below_cents: 10000 } }, { send: PUT /flights/f-1/price, body: { cents: 9000, changed_at: 100 } } ] }
+    - { advance: 31s }
+    - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { cents: $c } ] } } }
+  check: { name: equals, params: { values: [ $c, 9000 ] } }

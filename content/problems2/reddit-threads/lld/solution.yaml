@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-path-order
+title: Each comment stores its path, and the thread is one ordered query
+summary: >-
+  Give every comment a number that only grows. Store with it the numbers of all comments above it. Sorting by this
+  path gives the tree.
+how:
+  - >-
+    A new answer reads the path and the level of its parent. Its own path is the parent's path plus its own number.
+  - >-
+    Opening a thread is one query for the post, ordered by `path`, along an index.
+  - >-
+    Deleting a comment only empties its text, so the answers stay where they are.
+why:
+  - >-
+    Almost all requests open a thread. They need no tree to be built: the rows already come in order.
+  - >-
+    Two answers at the same moment get two numbers and two rows, so neither is lost.
+  - >-
+    The key of the app is unique for each post, so a repeat makes no second comment.
+tradeoffs:
+  - >-
+    The path grows with the level. With at most 8 levels it stays short.
+  - >-
+    A very long thread is read whole each time. A cache of the finished list would save work, but must be emptied on every change.

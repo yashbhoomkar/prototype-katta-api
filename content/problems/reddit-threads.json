@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/reddit-threads/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "reddit-threads",
+  "number": 63,
+  "title": "Design Reddit comment threads",
+  "difficulty": "hard",
+  "topics": [
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Under each **Reddit** post people answer each other, and the answers get answers."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the comments. It saves a comment, deletes one, and shows the whole thread of a post as a tree."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "At most 8 levels.",
+            "Answers stand under their parent, oldest first.",
+            "A deleted comment shows no text, but its answers stay.",
+            "A deleted comment has an empty text."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "10,000 requests a second",
+              "note": "A match or a big story. Almost all requests open a thread."
+            },
+            {
+              "label": "Post a comment or an answer",
+              "value": "5 % of the requests",
+              "note": "`POST /posts/{post_id}/comments`"
+            },
+            {
+              "label": "Delete a comment",
+              "value": "1 % of the requests",
+              "note": "`DELETE /comments/{comment_id}`"
+            },
+            {
+              "label": "Show the thread of a post",
+              "value": "94 % of the requests",
+              "note": "`GET /posts/{post_id}/comments`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
