@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: zdt
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -50,8 +50,4 @@ generic:
       advances:
         - 61s
         - 1d
-  skips:
-    - test: L-G01
-      reason: The generic test makes the agent of the path by sending a ticket, and with no agent online the answer has no agent_id. The visible tests check the same answers.
-    - test: L-G02
-      reason: The generic test makes the agent of the path by sending a ticket, and with no agent online the answer has no agent_id. The visible tests check the same errors.
+  skips: []

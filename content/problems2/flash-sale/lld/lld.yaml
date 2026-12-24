@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: fs
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -50,7 +50,5 @@ generic:
         - 301s
         - 1d
   skips:
-    - test: L-G12
-      reason: "A known fault of the judge: it breaks a test in which a hold is made before the clock moves past its 5 minutes."
     - test: L-G01
       reason: The example of a payment needs an item and a hold before it, and a description cannot say which requests make them. The visible tests check the same answers.

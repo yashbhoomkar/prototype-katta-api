@@ -82,11 +82,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/holds-never-end: { verdict: "Wrong Answer", fails: [L-S-fs-03, L-G04, L-G06, L-G09, L-G10] }
-  wrong/left-not-counted: { verdict: "Wrong Answer", fails: [L-S-fs-01, L-S-fs-05, L-S-fs-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/holds-never-end: { verdict: "Wrong Answer", fails: [L-S-fs-03, L-G04, L-G06, L-G09, L-G10, L-G12] }
+  wrong/left-not-counted: { verdict: "Wrong Answer", fails: [L-S-fs-01, L-S-fs-05, L-S-fs-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
   wrong/oversells: { verdict: "Wrong Answer", fails: [L-S-fs-08, L-G10] }
-  wrong/oversells-always: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-02, L-S-fs-05, L-S-fs-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
-  wrong/paid-goes-back: { verdict: "Wrong Answer", fails: [L-S-fs-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
-  wrong/pays-after-end: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-04, L-G04, L-G06] }
+  wrong/oversells-always: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-02, L-S-fs-05, L-S-fs-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
+  wrong/paid-goes-back: { verdict: "Wrong Answer", fails: [L-S-fs-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/pays-after-end: { verdict: "Wrong Response", fails: [L-G02, L-S-fs-04, L-G04, L-G06, L-G12] }
   wrong/second-hold: { verdict: "Wrong Answer", fails: [L-S-fs-06, L-G04, L-G06, L-G08, L-G10] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-fs-07, L-G04, L-G06, L-G08, L-G11] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-fs-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
