@@ -8,7 +8,7 @@
   "title": "Design Uber trip states",
   "difficulty": "medium",
   "topics": [
-    "state machines",
+    "state-machines",
     "databases"
   ],
   "updated": "2026-12-24",
