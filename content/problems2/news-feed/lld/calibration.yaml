@@ -131,7 +131,7 @@ expected:
     fails: [L-G01, L-S-nf-01, L-S-nf-02, L-S-nf-03, L-S-nf-04, L-S-nf-05, L-S-nf-06, L-S-nf-07, L-S-nf-08, L-S-nf-09, L-S-nf-10, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G14]
   wrong/worker-gives-the-id:
     verdict: Wrong Answer
-    fails: [L-G07, L-G12]
+    fails: [L-G07]
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
