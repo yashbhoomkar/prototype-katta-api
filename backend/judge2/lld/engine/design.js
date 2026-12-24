@@ -62,7 +62,7 @@ function spreadsFor(design, endpoint, endpoints) {
 }
 
 // Why these kinds: they keep keys, so two of one kind with the same file may be one store split by key
-const KEYED_KINDS = new Set(['sql-database', 'document-database', 'key-value-store', 'wide-column-database', 'cache', 'object-storage', 'search-engine'])
+const KEYED_KINDS = new Set(['sql-database', 'document-database', 'key-value-store', 'wide-column-database', 'cache', 'object-storage', 'search-engine', 'identity', 'data-warehouse'])
 // A part's file without what does not change what it does (comments are already gone from parsed data)
 const contentOf = (spec) => JSON.stringify([spec.kind, spec.statements && spec.statements.map((s) => s.text.replace(/\s+/g, ' ')), spec.config ?? null])
 

@@ -199,8 +199,9 @@ const CANVAS_SIZES = {
   server: { copies: 7 }, worker: { copies: 7 }, cdn: { copies: 7 }, 'load-balancer': { nodes: 7 }, cache: { nodes: 7 },
   'sql-database': { shards: 7, replicas: 2 }, 'document-database': { shards: 7, replicas: 2 },
   'wide-column-database': { shards: 7 }, 'event-stream': { shards: 7 }, 'search-engine': { shards: 7, replicas: 2 },
+  'realtime-gateway': { nodes: 7 },
 }
-const MANAGED = ['api-gateway', 'dns', 'function', 'key-value-store', 'object-storage', 'pubsub', 'queue', 'scheduler', 'waf']
+const MANAGED = ['api-gateway', 'dns', 'function', 'key-value-store', 'notification', 'object-storage', 'pubsub', 'queue', 'scheduler', 'waf', 'workflow']
 
 // Why: a reader passed the HLD judge with a wide-column part's size, which the canvas sends as shards, and the LLD judge
 // read `nodes`, found none and judged one node

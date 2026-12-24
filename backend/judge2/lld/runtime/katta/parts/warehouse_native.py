@@ -1,0 +1,56 @@
+"""What the warehouse does only for boto3's Athena and Redshift Data clients (cloud/aws/analytics.py): a query that is
+started, watched and read afterwards. It runs as `query` does, and its result is ready after the time the scan takes.
+
+Every op starts with `query_`, so the meter and the engine count each as a read request.
+"""
+
+from .managed import extends
+from .warehouse import WarehousePart
+
+
+@extends(WarehousePart)
+class WarehouseNative:
+    """Added to WarehousePart; uses its `_do_query`."""
+
+    def _do_query_start(self, ctx, query, params):
+        call_us = ctx.latency_us
+        run = {"query": query, "error": None, "columns": [], "rows": [], "bytes": 0, "cancelled": False,
+               "submitted": self._clock.now_ms}
+        try:
+            reply = self._do_query(ctx, query, params)
+            run.update(columns=reply["columns"], rows=reply["rows"], bytes=reply["total_bytes_processed"])
+        except Exception as err:  # noqa: BLE001  (a bad statement is a FAILED query, not a failed start)
+            run["error"] = getattr(err, "response", {}).get("Error", {}).get("Message") or str(err)
+        # Why taken off the call: starting returns at once; the scan is what the caller waits for by asking again
+        run["ready"] = self._clock.now_ms + -(-(ctx.latency_us - call_us) // 1000)
+        ctx.latency_us = call_us
+        self._asked += 1
+        query_id = f"00000000-0000-4000-8000-{self._asked:012d}"
+        self._runs[query_id] = run
+        return {"id": query_id, "total_bytes_processed": run["bytes"]}
+
+    def _do_query_status(self, ctx, query_id):
+        run = self._runs.get(query_id)
+        if run is None:
+            return None
+        state = "CANCELLED" if run["cancelled"] else "RUNNING" if self._clock.now_ms < run["ready"] else \
+            "FAILED" if run["error"] else "SUCCEEDED"
+        done = {} if state == "RUNNING" else {"completed": self._date(max(run["ready"], run["submitted"]))}
+        return {"state": state, "query": run["query"], "error": run["error"], "bytes": run["bytes"],
+                "rows": len(run["rows"]), "submitted": self._date(run["submitted"]),
+                "ms": max(0, run["ready"] - run["submitted"]), **done}
+
+    def _do_query_results(self, ctx, query_id):
+        status = self._do_query_status(ctx, query_id)
+        if status is None or status["state"] != "SUCCEEDED":
+            return {"state": status and status["state"]}
+        run = self._runs[query_id]
+        return {"state": "SUCCEEDED", "columns": list(run["columns"]), "rows": [dict(r) for r in run["rows"]]}
+
+    def _do_query_stop(self, ctx, query_id):
+        run = self._runs.get(query_id)
+        if run is None:
+            return None
+        if self._clock.now_ms < run["ready"]:
+            run["cancelled"] = True
+        return {}

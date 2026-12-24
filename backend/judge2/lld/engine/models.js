@@ -64,6 +64,11 @@ const sql = () => ({
   nouns: split('reads', 'writes'),
 })
 
+// Why send_batch counts as push: the call does not say its channels, and push is what is sent in bulk
+const NOTIFY_POOL = { send_email: 'email', send_mail: 'email', send_sms: 'sms' }
+
+const IDENTITY_POOL = { sign_up: 'signup', initiate_auth: 'auth', get_user: 'read' }
+
 const MODELS = Object.freeze({
   server: {
     layout: stateless('copies', 2), pool: one,
@@ -185,6 +190,39 @@ const MODELS = Object.freeze({
   dns: { ...managed('dns', 'queries_per_s', num('dns', 'uncached_answer_ms')), nouns: same('queries') },
   scheduler: { ...managed('scheduler', 'fires_per_s', num('scheduler', 'fire_delay_ms')), nouns: same('fires') },
   'external-service': { ...managed('external-service', 'default_rate_limit_per_s', num('external-service', 'typical_ms'), num('external-service', 'p99_ms')), nouns: same('requests') },
+  // Why by nodes: the HLD judge counts its gateway units (units_from: nodes), each taken at the send quota
+  'realtime-gateway': { ...managed('realtime-gateway', 'messages_per_s', num('realtime-gateway', 'send_ms')), layout: stateless('nodes'), nouns: same('messages') },
+  // Why a pool per channel: each channel has its own provider quota
+  notification: { ...managed('notification', 'push_per_s', num('notification', 'send_ms')), pool: (operation) => NOTIFY_POOL[operation] || 'push', rate: { push: num('notification', 'push_per_s'), email: num('notification', 'email_per_s'), sms: num('notification', 'sms_per_s'), all: num('notification', 'push_per_s') }, nouns: same('messages') },
+  workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
+  // Why by nodes: the canvas sizes it so; each node is taken as one index with its own query and write rates
+  'vector-database': { ...managed('vector-database', 'queries_per_s', num('vector-database', 'query_ms')), layout: stateless('nodes'), pool: readsAre(/^(query|fetch|describe)/), rate: split(num('vector-database', 'queries_per_s'), num('vector-database', 'vectors_written_per_s')), typical: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), p99: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), nouns: split('queries', 'vectors') },
+  'time-series-database': { ...managed('time-series-database', 'queries_per_s', num('time-series-database', 'read_ms')), layout: stateless('nodes'), pool: readsAre(/^query/), rate: split(num('time-series-database', 'queries_per_s'), num('time-series-database', 'points_per_s')), typical: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), p99: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), nouns: split('queries', 'points') },
+  // Why like SQL's layout: one primary writes, each replica adds reads
+  'graph-database': {
+    layout: sharded('shards'), data: true, database: true, store: true, pool: readsAre(/^(match|return)/i),
+    rate: split(num('graph-database', 'reads_per_s'), num('graph-database', 'writes_per_s')),
+    typical: split(num('graph-database', 'read_ms'), num('graph-database', 'write_ms')),
+    p99: split(num('graph-database', 'read_ms'), num('graph-database', 'write_ms')),
+    failoverS: num('graph-database', 'failover_s'), groupBytes: num('graph-database', 'storage_max_tib') * 2 ** 40,
+    nouns: split('reads', 'writes'),
+  },
+  'file-storage': { ...managed('file-storage', 'reads_per_s', num('file-storage', 'read_ms')), pool: readsAre(/^(open|read|listdir|stat|flock|close)/), rate: split(num('file-storage', 'reads_per_s'), num('file-storage', 'writes_per_s')), typical: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), p99: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), nouns: split('reads', 'writes') },
+  // Why a pool per operation: Cognito has a quota for each category of call
+  identity: { ...managed('identity', 'sign_ins_per_s', num('identity', 'call_ms')), pool: (operation) => IDENTITY_POOL[operation] || 'token', rate: { signup: num('identity', 'sign_ups_per_s'), auth: num('identity', 'sign_ins_per_s'), read: num('identity', 'user_reads_per_s'), token: num('identity', 'token_calls_per_s'), all: num('identity', 'token_calls_per_s') }, nouns: same('requests') },
+  secrets: { ...managed('secrets', 'reads_per_s', num('secrets', 'call_ms')), pool: readsAre(/^get/), rate: split(num('secrets', 'reads_per_s'), num('secrets', 'writes_per_s')), nouns: split('reads', 'writes') },
+  // Why tokens: the quota is in tokens, and each call says how many it used (parts/mlmodel.py, ctx.units)
+  'ml-model': { ...managed('ml-model', 'tokens_per_s', num('ml-model', 'typical_ms')), nouns: same('tokens') },
+  // Why two pools: metrics and log lines have a quota each
+  monitoring: { ...managed('monitoring', 'metric_calls_per_s', num('monitoring', 'call_ms')), pool: (operation) => (operation.startsWith('log') ? 'log' : 'metric'), rate: { metric: num('monitoring', 'metric_calls_per_s'), log: num('monitoring', 'log_calls_per_s'), all: num('monitoring', 'metric_calls_per_s') }, nouns: same('requests') },
+  'data-warehouse': { ...managed('data-warehouse', 'queries_per_s', num('data-warehouse', 'query_ms')), pool: readsAre(/^query/), rate: split(num('data-warehouse', 'queries_per_s'), num('data-warehouse', 'loads_per_s')), typical: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), p99: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), store: true, nouns: split('queries', 'loads') },
+  // Why like a worker: copies that pull records and pay CPU for each one
+  'data-pipeline': {
+    layout: stateless('copies'), pool: one, consumer: true,
+    inFlight: num('data-pipeline', 'records_in_flight'), cpuMsPerS: 1000 * num('data-pipeline', 'cpu_seconds_per_s'), cpuMs: num('data-pipeline', 'per_record_cpu_ms'), baseMs: num('data-pipeline', 'per_record_cpu_ms'),
+    typical: same(num('data-pipeline', 'per_record_cpu_ms')), p99: same(num('data-pipeline', 'per_record_cpu_ms')),
+    failoverS: 0, replaceS: num('data-pipeline', 'replace_s'), nouns: same('records'),
+  },
 })
 
 module.exports = { MODELS, timeOf }

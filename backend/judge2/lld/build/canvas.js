@@ -12,9 +12,9 @@
 // Why 'client': the callers' apps, drawn on the canvas, are main.py (D7); they have no file of the reader's.
 const CLIENT_KIND = 'client'
 // Why these kinds: their file is app code run for the part (21 section 4.1); every other kind is configuration.
-const CODE_KINDS = new Set(['server', 'function', 'worker'])
+const CODE_KINDS = new Set(['server', 'function', 'worker', 'data-pipeline'])
 // Why: a SQL schema is .sql and a wide-column one .cql (24-FORMATS.md Decision 6); every other configuration is YAML.
-const SCHEMA_EXTENSIONS = Object.freeze({ 'sql-database': '.sql', 'wide-column-database': '.cql' })
+const SCHEMA_EXTENSIONS = Object.freeze({ 'data-warehouse': '.sql', 'sql-database': '.sql', 'wide-column-database': '.cql' })
 
 // Why these sizes only: they are the ones the HLD gate's hash covers (gates/hldPassed.js SIZE_KEYS, listed here because
 // the browser bundle cannot load that module; a test compares the two), so capacity is what passed Submit for HLD.
@@ -122,6 +122,13 @@ function partSpecs(parts, arrows, workspace) {
   })
 }
 
+// The arrows a caller can enter the design by. Why not to a realtime gateway: that arrow is the app's open socket, which
+// receives pushes; its requests go by its other arrow.
+function entryArrows(parts, arrows) {
+  const sockets = new Set(parts.filter((p) => (p.kind || p.block) === 'realtime-gateway').map((p) => p.id))
+  return sockets.size ? arrows.filter((a) => !sockets.has(a.to)) : arrows
+}
+
 // main.py's input (frontdoor/mainpy.py): the description's endpoints and, for each caller, the one part its app's
 // arrow enters. Returns { frontdoor, errors }; the errors are wiring findings (stage 2) on main.py.
 // Why a caller with no arrow is left out: main.py reports it with its own words and line ("caller 'x' has no arrow").
@@ -141,4 +148,4 @@ function frontdoorFromCanvas(problem, clients, arrows) {
   return { frontdoor: { endpoints: problem.endpoints, callers, caller_names: problem.callers || {} }, errors }
 }
 
-module.exports = { SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }
+module.exports = { entryArrows, SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }

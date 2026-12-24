@@ -285,3 +285,21 @@ test('a sample request can bring its own set-up and path values; the set-up is s
   assert.ok(grouped.includes('/teams/team0/links') && grouped.includes('/teams/team-0/links'))
   assert.ok(!grouped.some((p) => p.includes('{')))
 })
+
+// Why: a data pipeline's `write` is no message; its calls are shared over the records its window holds, not dropped
+test('a pipeline\'s write calls are shared over the records of its window', () => {
+  const { consumerCalls } = require('../judge2/lld/meter/costs')
+  const hop = (part, operation, causes) => ({ part, operation, ...(causes ? { detail: { meter: { causes } } } : {}) })
+  const traces = [{ hops: [hop('job', 'transform', ['r1']), hop('out', 'INCR')] }, { hops: [hop('job', 'transform', ['r2']), hop('out', 'INCR')] }, { hops: [hop('job', 'write', ['r1', 'r2']), hop('out', 'SET')] }]
+  const [reader] = consumerCalls(traces, { job: 'data-pipeline', out: 'cache' })
+  assert.deepStrictEqual(reader.calls.map((c) => [c.operation, c.count]), [['INCR', 1], ['SET', 0.5]])
+})
+
+// Why: the batch runs count the same way: the write runs no message, and only the share of the asked requests is counted
+test('a batch run counts a pipeline\'s window write once, as a share of its records', () => {
+  const { workOf } = require('../judge2/lld/meter/batches')
+  const hop = (part, operation, causes) => ({ part, operation, reader: 'job', start_ms: 0, end_ms: 1, detail: { meter: { causes } } })
+  const deliveries = [{ hops: [hop('job', 'transform', ['r1']), hop('job', 'transform', ['r2']), hop('job', 'write', ['r1', 'r2']), hop('out', 'SET', ['r1', 'r2'])] }]
+  const work = workOf(deliveries, { part: 'job', source: 'events' }, new Set(['r1']), { job: 'data-pipeline', out: 'cache' })
+  assert.deepStrictEqual([work.messages, work.rows.map((r) => [r.operation, r.count])], [1, [['SET', 0.5]]])
+})

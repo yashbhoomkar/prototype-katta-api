@@ -17,6 +17,18 @@ from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
+from .clients.realtime import make_realtime_client
+from .clients.notification import make_notification_client
+from .clients.workflow import make_workflow_client
+from .clients.vector import make_vector_client
+from .clients.timeseries import make_timeseries_client, Point
+from .clients.graph import make_graph_client
+from .clients.files import make_files_client
+from .clients.identity import make_identity_client
+from .clients.secrets import make_secrets_client
+from .clients.mlmodel import make_ml_client
+from .clients.monitoring import make_monitoring_client
+from .clients.warehouse import make_warehouse_client
 from .cloud import part_provider
 from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
@@ -31,7 +43,7 @@ from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, 
                                NoAnswer, RedirectResponse, Response, error_response)
 from .frontdoor.api import APIRouter, BaseModel, Field
 from .frontdoor.door import FrontDoor
-from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attach_server, attach_worker, check_entry
+from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attach_server, attach_worker, attach_pipeline, check_entry
 from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
@@ -40,7 +52,7 @@ from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
-from .parts.base import (CallContext, Cause, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
+from .parts.base import (CallContext, Cause, ClientFacing, Delivering, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
                          Purgeable, Request, Session, Stateful, Transactional, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
@@ -62,6 +74,10 @@ _ACTIONS = {
 }
 # Why these two (L10a): the meter asks which tables grow (L-G14) and drops an edge cache to see what a miss costs.
 _ACTIONS.update({"sizes": (Stateful, "sizes"), "purge": (Purgeable, "purge")})
+# Why: what a user's app does in a test (faults/client.js); the reader's code cannot open its callers' sockets
+_ACTIONS.update({"connect": (ClientFacing, "connect"), "disconnect": (ClientFacing, "disconnect"),
+                 "received": (ClientFacing, "received")})
+_ACTIONS.update({"delivered": (Delivering, "delivered"), "unreachable": (Delivering, "unreachable")})
 # Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
 _ACTIONS["script"] = (Scriptable, "script")
 # Why (L6 part 2): a test may look at a scheduler's produced fires, or take and settle them by hand (the timeline does
@@ -75,6 +91,7 @@ _ACTIONS.update({"pending_fires": (FireSource, "pending_fires"), "take_fires": (
 _CODE_KINDS = {
     "server": lambda world, part, loader: attach_server(world, part, loader, part.copies),
     "function": lambda world, part, loader: _attach_function(part, loader),
+    "data-pipeline": lambda world, part, loader: attach_pipeline(part, loader),
     "worker": lambda world, part, loader: (check_entry(loader, part.copies[0], "on_message", "on_message(msg)"),
                                            attach_worker(part, loader, part.copies)),
 }
@@ -238,6 +255,19 @@ class World:
         self.sandbox.bind_public("cql", make_cql_client(self))
         self.sandbox.bind_public("blob", make_blob_client(self))
         self.sandbox.bind_public("search", make_search_client(self))
+        self.sandbox.bind_public("realtime", make_realtime_client(self))
+        self.sandbox.bind_public("notify", make_notification_client(self))
+        self.sandbox.bind_public("workflow", make_workflow_client(self))
+        self.sandbox.bind_public("vector", make_vector_client(self))
+        self.sandbox.bind_public("timeseries", make_timeseries_client(self))
+        self.sandbox.bind_public("Point", Point)
+        self.sandbox.bind_public("graph", make_graph_client(self))
+        self.sandbox.bind_public("files", make_files_client(self))
+        self.sandbox.bind_public("identity", make_identity_client(self))
+        self.sandbox.bind_public("secrets_manager", make_secrets_client(self))
+        self.sandbox.bind_public("ml_model", make_ml_client(self))
+        self.sandbox.bind_public("monitoring", make_monitoring_client(self))
+        self.sandbox.bind_public("warehouse", make_warehouse_client(self))
         # Why kept (L6 part 2): the timeline makes the same reader-facing calls a framework makes, through these clients.
         clients = {"queue": make_queue_client(self), "topic": make_topic_client(self),
                    "stream": make_stream_client(self)}

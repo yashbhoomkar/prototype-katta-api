@@ -694,3 +694,67 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
 # Why exported under these names for the rest of the runtime: the SQL simulator raises the psycopg syntax error
 # without a name clash against Python's own.
 SqlSyntaxError = _PgSyntaxError
+
+
+# ---- vector database: the pinecone client's names (L16b) ---------------------------------------------------------
+
+class PineconeException(Exception):
+    pass
+
+
+class PineconeApiException(PineconeException):
+    # Why status and reason: the two things the real exception carries
+    def __init__(self, status=None, reason=None):
+        super().__init__(f"({status}) {reason}")
+        self.status = status
+        self.reason = reason
+
+
+# Why not named NotFoundException as in the library: the notification service already has that name here
+class PineconeNotFoundException(PineconeApiException):
+    pass
+
+
+class ServiceException(PineconeApiException):
+    pass
+
+
+PUBLIC_ERRORS.update({c.__name__: c for c in (PineconeException, PineconeApiException,
+                                              PineconeNotFoundException, ServiceException)})
+
+
+# ---- time-series database: the influxdb client's name (L16b) -----------------------------------------------------
+
+class ApiException(Exception):
+    def __init__(self, status=None, reason=None):
+        super().__init__(f"({status}) {reason}")
+        self.status = status
+        self.reason = reason
+
+
+PUBLIC_ERRORS["ApiException"] = ApiException
+
+
+# ---- graph database: the neo4j driver's names (L16b) -------------------------------------------------------------
+
+class Neo4jError(Exception):
+    # Why code and message: what the real exception carries
+    def __init__(self, code=None, message=None):
+        super().__init__(f"{{neo4j_code: {code}}} {{message: {message}}}")
+        self.code = code
+        self.message = message
+
+
+class CypherSyntaxError(Neo4jError):
+    pass
+
+
+class ConstraintError(Neo4jError):
+    pass
+
+
+class ServiceUnavailable(Exception):
+    pass
+
+
+PUBLIC_ERRORS.update({c.__name__: c for c in (Neo4jError, CypherSyntaxError, ConstraintError, ServiceUnavailable)})

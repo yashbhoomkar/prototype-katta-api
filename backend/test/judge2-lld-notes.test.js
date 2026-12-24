@@ -17,9 +17,21 @@ const FIXTURES = {
   'document-database': (n) => K.docsPart(n, `collections:\n  ${n}: {}\n`),
   'object-storage': (n) => K.blobPart(n, `buckets:\n  ${n}:\n    versioning: false\n`),
   'search-engine': (n) => K.searchPart(n, `indexes:\n  ${n}:\n    fields:\n      name: {type: text}\n`),
+  'realtime-gateway': (n) => K.realtimePart(n),
+  notification: (n) => K.notificationPart(n),
+  'file-storage': (n) => K.filesPart(n),
+  'graph-database': (n) => K.graphPart(n),
+  'time-series-database': (n) => K.timeseriesPart(n, 'buckets:\n  metrics: {}\n'),
+  'vector-database': (n) => K.vectorPart(n, 'collections:\n  articles: {dimension: 3}\n'),
+  workflow: (n) => K.workflowPart(n, 'StartAt: Done\nStates:\n  Done: {Type: Succeed}\n'),
   queue: (n) => K.queuePart(n, `queues:\n  ${n}: {}\n`),
   pubsub: (n) => K.topicPart(n, `topics:\n  ${n}:\n    subscriptions: []\n`),
   'event-stream': (n) => K.streamPart(n, `topics:\n  ${n}:\n    retention_hours: 24\n`, 3),
+  'identity': (n) => K.identityPart(n),
+  'secrets': (n) => K.secretsPart(n, 'secrets:\n  db_password: sample-password\n'),
+  'ml-model': (n) => K.mlPart(n),
+  'monitoring': (n) => K.monitoringPart(n),
+  'data-warehouse': (n) => K.warehousePart(n, 'CREATE TABLE events (name text, user_id text);'),
 }
 const NAME = 'store_one'
 // what a call names inside the part: a bucket cannot hold `_` (templates.js innerName)
@@ -274,9 +286,9 @@ test('an HTTP call to a function is handed what the note says, and its answer go
 
 // ---- what a settings or schema file may say: every block of example lines is a file that builds ------------------------------------------------------------
 
-const YAML_KINDS = ['cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
-const EXT = { 'sql-database': 'sql', 'wide-column-database': 'cql' }
-const TARGET = { pubsub: 'queue', scheduler: 'function', 'load-balancer': 'server', 'api-gateway': 'server', cdn: 'server', dns: 'server' }
+const YAML_KINDS = ['data-warehouse', 'monitoring', 'ml-model', 'secrets', 'identity', 'realtime-gateway', 'notification', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'workflow', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
+const EXT = { 'data-warehouse': 'sql', 'sql-database': 'sql', 'wide-column-database': 'cql' }
+const TARGET = { workflow: 'function', pubsub: 'queue', scheduler: 'function', 'load-balancer': 'server', 'api-gateway': 'server', cdn: 'server', dns: 'server' }
 
 // The example lines of one kind's note, as the file they make
 function exampleFile(kind, targetKind) {

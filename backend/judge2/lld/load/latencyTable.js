@@ -226,6 +226,36 @@ function schedulerLatency(data) {
   }
 }
 
+// Why a table: each managed kind of L16b adds its own row, and the loader stays as it is
+const MANAGED = {}
+
+// L16b: realtime-gateway
+MANAGED['realtime-gateway'] = (data) => ({ send_ms: leaf(data, 'realtime-gateway', 'latency', 'send_ms'), connections_per_unit: data.kinds['realtime-gateway'].unit.size.connections.value, messages_per_s: leaf(data, 'realtime-gateway', 'throughput', 'messages_per_s'), message_max_bytes: leaf(data, 'realtime-gateway', 'limits', 'message_max_kb') * 1024 })
+
+// L16b: notification
+MANAGED['notification'] = (data) => ({ send_ms: leaf(data, 'notification', 'latency', 'send_ms'), batch_max: leaf(data, 'notification', 'limits', 'batch_max'), per_s: { push: leaf(data, 'notification', 'throughput', 'push_per_s'), email: leaf(data, 'notification', 'throughput', 'email_per_s'), sms: leaf(data, 'notification', 'throughput', 'sms_per_s') } })
+
+// L16b: workflow
+MANAGED['workflow'] = (data) => ({ call_ms: leaf(data, 'workflow', 'latency', 'call_ms'), starts_per_s: leaf(data, 'workflow', 'throughput', 'starts_per_s'), history_max: leaf(data, 'workflow', 'limits', 'history_max'), payload_max_bytes: leaf(data, 'workflow', 'limits', 'payload_max_kib') * 1024 })
+
+// L16b: vector-database
+MANAGED['vector-database'] = (data) => ({ query_ms: leaf(data, 'vector-database', 'latency', 'query_ms'), read_ms: leaf(data, 'vector-database', 'latency', 'read_ms'), write_ms: leaf(data, 'vector-database', 'latency', 'write_ms'), compare_ms: leaf(data, 'vector-database', 'latency', 'compare_ms'), dimension_max: leaf(data, 'vector-database', 'limits', 'dimension_max'), upsert_max: leaf(data, 'vector-database', 'limits', 'upsert_max'), get_max: leaf(data, 'vector-database', 'limits', 'get_max'), top_k_max: leaf(data, 'vector-database', 'limits', 'top_k_max'), metadata_max_bytes: leaf(data, 'vector-database', 'limits', 'metadata_max_kb') * 1024 })
+
+// L16b: time-series-database
+MANAGED['time-series-database'] = (data) => ({ read_ms: leaf(data, 'time-series-database', 'latency', 'read_ms'), write_ms: leaf(data, 'time-series-database', 'latency', 'write_ms'), batch_max: leaf(data, 'time-series-database', 'limits', 'batch_max') })
+
+// L16b: graph-database
+MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', 'latency', 'read_ms'), write_ms: leaf(data, 'graph-database', 'latency', 'write_ms') })
+
+// L16b: file-storage
+MANAGED['file-storage'] = (data) => ({ read_ms: leaf(data, 'file-storage', 'latency', 'read_ms'), write_ms: leaf(data, 'file-storage', 'latency', 'write_ms'), name_max_bytes: leaf(data, 'file-storage', 'limits', 'name_max_bytes'), locks_max: leaf(data, 'file-storage', 'limits', 'locks_max') })
+MANAGED.identity = (data) => ({ call_ms: leaf(data, 'identity', 'latency', 'call_ms'), password_min: leaf(data, 'identity', 'limits', 'password_min') })
+MANAGED.secrets = (data) => ({ call_ms: leaf(data, 'secrets', 'latency', 'call_ms'), reads_per_s: leaf(data, 'secrets', 'throughput', 'reads_per_s'), value_max: leaf(data, 'secrets', 'limits', 'value_max_bytes'), versions_max: leaf(data, 'secrets', 'limits', 'versions_max') })
+MANAGED['ml-model'] = (data) => ({ first_token_ms: leaf(data, 'ml-model', 'latency', 'first_token_ms'), ms_per_output_token: leaf(data, 'ml-model', 'latency', 'ms_per_output_token'), tokens_per_min: leaf(data, 'ml-model', 'limits', 'tokens_per_min'), requests_per_min: leaf(data, 'ml-model', 'limits', 'requests_per_min'), chars_per_token: leaf(data, 'ml-model', 'limits', 'chars_per_token') })
+MANAGED.monitoring = (data) => ({ call_ms: leaf(data, 'monitoring', 'latency', 'call_ms'), log_lines_kept: leaf(data, 'monitoring', 'limits', 'log_lines_kept') })
+MANAGED['data-warehouse'] = (data) => ({ query_ms: leaf(data, 'data-warehouse', 'latency', 'query_ms'), load_ms: leaf(data, 'data-warehouse', 'latency', 'load_ms'), scan_bytes_per_s: leaf(data, 'data-warehouse', 'latency', 'scan_bytes_per_s') })
+MANAGED['data-pipeline'] = (data) => ({ per_message_ms: leaf(data, 'data-pipeline', 'throughput', 'per_record_cpu_ms'), batch_max: leaf(data, 'data-pipeline', 'limits', 'records_in_flight') })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
@@ -237,6 +267,7 @@ function loadLatencyTable() {
     // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
     Object.assign(cached, functionLatency(data))
     Object.assign(cached, schedulerLatency(data))
+    for (const [kind, of] of Object.entries(MANAGED)) cached[kind] = of(data)
   }
   return cached
 }

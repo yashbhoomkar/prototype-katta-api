@@ -748,7 +748,7 @@ kinds:
     unit: "one gateway unit serving up to 1,000 concurrent WebSocket connections (Azure Web PubSub: one unit; AWS: 1,000 of the connections the API can hold)"
     # Why: it holds client connections open, which is not a per-request cost, so it has no cost role; units are its gateway units.
     canvas_kind: realtime-gateway
-    role: null
+    role: realtime
     route: callee
     units_from: nodes
     services:
@@ -1788,3 +1788,61 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Supported maximum payload limit is 16 MB for indexing and query requests; maximum 1,000 documents per batch of index uploads, merges or deletes." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum size of HTTP request payloads: r7g.large.search 100 MiB (some smaller instance types 10 MiB)." }
+  notification:
+    # Why: push, email and SMS go out through a managed service; a design that sends to every user at once fails on its send rate.
+    unit: "one account of a managed push, email and SMS service in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: notification
+    role: notification
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon SNS (and Amazon SES for email)", docs: "https://docs.aws.amazon.com/sns/latest/dg/welcome.html" }
+      azure: { name: "Azure Notification Hubs and Azure Communication Services", docs: "https://learn.microsoft.com/en-us/azure/notification-hubs/notification-hubs-push-notification-overview" }
+      gcp:   { name: "Firebase Cloud Messaging (push only)", docs: "https://firebase.google.com/docs/cloud-messaging" }
+    limits:
+      - name: push_per_second
+        value: 10000
+        unit: "push messages/s per account"
+        scope: account
+        estimate: true
+        basis: "Firebase Cloud Messaging allows 600,000 messages a minute per project by default (600,000 / 60 = 10,000 a second); Amazon SNS allows 30,000 publishes a second in US East. The lower one, a soft quota."
+        sources:
+          - { cloud: gcp, url: "https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas", read_on: "2026-12-23", says: "The default quota is 600k messages per minute per project." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Publish quota in US East (N. Virginia): 30,000 messages per second." }
+      - name: emails_per_second
+        value: 10
+        unit: "emails/s"
+        scope: account
+        estimate: true
+        basis: "The AWS figure: Amazon SNS delivers 10 email messages a second per email subscription, a hard limit of that service. Amazon SES rates differ by account and no default is published; the other clouds were not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Delivery rate for email messages: 10 messages per second per email or email-json subscription." }
+      - name: sms_per_second
+        value: 20
+        unit: "SMS/s per account"
+        scope: account
+        estimate: true
+        basis: "The AWS default delivery rate for SMS, adjustable; the other clouds were not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-23", says: "Delivery rate for transactional SMS messages: 20 messages per second." }
+  workflow:
+    # Why: a managed workflow remembers where a multi-step process got to; a design that starts a run per request is bounded by the start rate.
+    unit: "one account's workflows in one region; it has no size the reader sets, its limits are quotas"
+    canvas_kind: workflow
+    role: workflow
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "AWS Step Functions (Standard)", docs: "https://docs.aws.amazon.com/step-functions/latest/dg/welcome.html" }
+      azure: { name: "Azure Logic Apps (Consumption)", docs: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-overview" }
+      gcp:   { name: "Workflows", docs: "https://cloud.google.com/workflows/docs/overview" }
+    limits:
+      - name: starts_per_second
+        value: 100
+        unit: "runs started per second per region"
+        scope: account
+        estimate: true
+        basis: "Google Cloud Workflows allows 6,000 execution create and cancel requests a minute per project and location (6,000 / 60 = 100 a second); AWS Step Functions refills 300 StartExecution a second in US East. The lower one, a soft quota."
+        sources:
+          - { cloud: gcp, url: "https://cloud.google.com/workflows/quotas", read_on: "2026-12-23", says: "Execution API write requests (create and cancel, per minute per location): 6,000." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html", read_on: "2026-12-23", says: "StartExecution in US East (N. Virginia): bucket 1,300, refill 300 per second." }

@@ -34,6 +34,33 @@ SERVICES = {
     'scheduler': '',
     'kinesis': 'DescribeStream ListStreams',
     'cloudfront': 'GetInvalidation ListInvalidations',
+    'secretsmanager': '',
+    'kms': '',
+    'athena': '',
+    'redshift-data': '',
+    'redshift': '',
+    's3vectors': '',
+    'firehose': '',
+    'timestream-write': 'CancelBatchLoadTask DescribeEndpoints WriteRecords',
+    'timestream-query': 'Query',
+    'sesv2': '',
+    'ses': '',
+    'pinpoint-sms-voice-v2': '',
+    'pinpoint': '',
+    'socialmessaging': '',
+    'cloudwatch': 'DescribeAlarms',
+    'logs': '',
+    'xray': '',
+    'bedrock-runtime': '',
+    'bedrock': '',
+    'bedrock-agent': '',
+    'bedrock-agent-runtime': '',
+    'sagemaker-runtime': '',
+    'sagemaker-featurestore-runtime': '',
+    'sagemaker': '',
+    'cognito-idp': '',
+    'cognito-identity': '',
+    'stepfunctions': '',
 }
 
 # WHY by hand: SQS's JSON model names no error codes, yet the service still answers the codes of its query protocol
@@ -58,7 +85,10 @@ def compact(service_model, roots):
         at = index[shape.name] = len(table)
         table.append(None)
         kind, low = shape.type_name, shape.metadata.get('min')
-        if kind == 'structure':
+        if kind == 'structure' and shape.is_document_type:
+            # WHY its own letter: a document (S3 Vectors metadata, a tool's JSON schema) takes any JSON value
+            entry = 'd'
+        elif kind == 'structure':
             # WHY "u" apart: botocore refuses two members of a tagged union before sending
             entry = ['u' if shape.is_tagged_union else '{', list(shape.metadata.get('required', [])),
                      {n: ref(m) for n, m in shape.members.items()}]
@@ -85,7 +115,7 @@ def load(loader, api, kind):
 def build(session, api, extra, listed):
     model = session.get_service_model(api)
     answered = set(extra.split())
-    run = [op for op in model.operation_names if listed[f'{api}.{op}'] == 'run-time' or op in answered]
+    run = [op for op in model.operation_names if listed.get(f'{api}.{op}') == 'run-time' or op in answered]
     empty = sorted(op for op in run if model.operation_model(op).input_shape is None)
     roots, table = compact(model, [(op, model.operation_model(op).input_shape) for op in run if op not in empty])
     codes = {}

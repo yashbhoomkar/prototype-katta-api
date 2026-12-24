@@ -25,7 +25,7 @@ from .timeline import _source_of
 
 # Why these kinds: their `<name>.py` is imported and run for the part (world._CODE_KINDS), so their calls are the
 # part's calls. A `.py` no code part imports is never run, and its calls reach nothing.
-CODE_KINDS = ("server", "function", "worker")
+CODE_KINDS = ("server", "function", "worker", "data-pipeline")
 
 
 def _text(node, consts):
@@ -128,11 +128,18 @@ def _aws():
     return aws_wiring
 
 
+def _azure():
+    """Why imported on use: as for Google Cloud."""
+    from .cloud import azure_wiring
+    return azure_wiring
+
+
 def _tables(cloud):
     """(what a finding calls the thing, who holds it, the generic client a wrong-provider message names when that is
     not the client's own key) of one cloud's library."""
     if cloud == "azure":
-        return _AZURE_TABLES
+        found, (nouns, owners, generic) = _azure(), _AZURE_TABLES
+        return {**nouns, **found.NOUNS}, {**owners, **found.owners()}, {**found.GENERIC, **generic}
     found = _aws() if cloud == "aws" else _gcp()
     return found.NOUNS, found.OWNERS, found.GENERIC
 
@@ -234,7 +241,7 @@ def _url_call(node, how, names, bound):
 
 # Why: a call to the whole account names no container, so the kind of part it reaches is told here
 _ACCOUNT_KINDS = {"blob": "object-storage", "cosmos": "document-database", "kv": "key-value-store", "queue": "queue",
-                  "topic": "pubsub"}
+                  "topic": "pubsub", "warehouse": "data-warehouse", "notify": "notification", "monitoring": "monitoring", "identity": "identity", "secrets_manager": "secrets"}
 
 
 def _account_calls(node, names):
@@ -337,8 +344,10 @@ def _sdk_calls(node, clouds, consts, bound):
         elif cloud == "aws":
             found = _aws().calls(node, names, consts, bound)
         else:
-            sdk = _cloud_call(node, names, consts, bound)
-            found = [sdk] if sdk else _account_calls(node, names)
+            sdk = _azure().call(node, names, consts) or _cloud_call(node, names, consts, bound)
+            found = [sdk] if sdk else _account_calls(node, names) or [
+                (client, _EVERY if every else _FIRST, how)
+                for client, every, how in _azure().account_call(node, set(names.values()))]
         if found:
             return [(*c, cloud) for c in found]
     return []
@@ -478,6 +487,18 @@ def _resolvers(world):
         "blob": lambda n: _one(_owners(world, "object-storage", "buckets", n), "bucket", n),
         "topic": lambda n: _one(_owners(world, "pubsub", "topics", n), "topic", n),
         "docs": docs, "search": search, "queue": queue, "stream": stream, "http": http,
+        "realtime": _by_part_name(world, "realtime-gateway", "realtime gateway"),
+        "notify": _by_part_name(world, "notification", "notification service"),
+        "workflow": _by_part_name(world, "workflow", "workflow"),
+        "files": _by_part_name(world, "file-storage", "shared file system"),
+        "graph": _by_part_name(world, "graph-database", "graph database"),
+        "timeseries": _by_part_name(world, "time-series-database", "time-series database"),
+        "vector": _by_part_name(world, "vector-database", "vector database"),
+        "identity": _by_part_name(world, "identity", "user pool"),
+        "secrets_manager": _by_part_name(world, "secrets", "secret store"),
+        "ml_model": _by_part_name(world, "ml-model", "model"),
+        "monitoring": _by_part_name(world, "monitoring", "monitoring service"),
+        "warehouse": _by_part_name(world, "data-warehouse", "data warehouse"),
     }
 
 
@@ -538,7 +559,7 @@ def _check_calls(world, specs, sources, found):
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
             if name in (_EVERY, _FIRST):
-                kind = _ACCOUNT_KINDS[client]
+                kind = _ACCOUNT_KINDS[client] if client in _ACCOUNT_KINDS else _azure().kinds()[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]
                 # Why the same choice as the runtime (cloud/azure gateway and road): the arrow needed is the one used
                 for target in mine if name is _EVERY else mine[:1]:
@@ -637,7 +658,7 @@ def _check_consumers(world, specs, found):
     by_name = {s.get("name"): s for s in specs}
     for spec in specs:
         name, kind = spec.get("name"), spec.get("kind")
-        if kind not in ("worker", "function"):
+        if kind not in ("worker", "function", "data-pipeline"):
             continue
         part = world.part(name)
         app = getattr(part, "app", None)
@@ -701,6 +722,11 @@ def _check_references(world, specs, found):
                     if holder is not None:
                         found.need(name, holder, file, config_line(lines, "schedules", schedule, field),
                                    f"schedule {schedule!r}: {field} {ref!r}")
+        elif part.kind == "workflow":
+            for state, target, method, _ in part.targets():
+                holder = target if method is not None else _reference_part(world, target, False)
+                if holder is not None:
+                    found.need(name, holder, file, part.target_line(state), f"state {state!r}: {target!r}")
         elif part.kind == "queue":
             for qname, st in part.queues.items():
                 if st.dlq is not None:

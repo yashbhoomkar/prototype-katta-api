@@ -5,7 +5,7 @@
 // made a message replace the sample's where batching changed them. Nothing is assumed about the code.
 'use strict'
 
-const { perRequest, callsIn, operationOf, HANDLER_KINDS, QUEUE_CALL } = require('./costs')
+const { perRequest, callsIn, operationOf, HANDLER_KINDS, QUEUE_CALL, isWindowWrite } = require('./costs')
 const { burstSteps, distinctKeys, SETTLE_MS } = require('./workload')
 const { num } = require('../engine/numbers')
 
@@ -70,11 +70,14 @@ function workOf(deliveries, reader, ids, kinds) {
       const causes = causesOf(hop).filter((c) => ids.has(c))
       if (hop.reader !== reader.part || !causes.length) continue
       if (hop.part === reader.part) {
+        if (isWindowWrite(hop, kinds)) continue
         runs++
         for (const id of causes) perId.set(id, (perId.get(id) || 0) + 1)
         continue
       }
-      hops.push(hop)
+      // Why a share for a pipeline: a window's write may cover records of requests outside `ids` too
+      const shared = kinds[reader.part] === 'data-pipeline' && causesOf(hop).length > 1
+      hops.push(shared ? { ...hop, weight: causes.length / causesOf(hop).length } : hop)
       const ms = hop.end_ms - hop.start_ms
       if (hop.part === reader.source && ACK.test(hop.operation)) {
         acks++
@@ -87,7 +90,7 @@ function workOf(deliveries, reader, ids, kinds) {
   const messages = [...perId.values()].reduce((a, b) => a + b, 0)
   // Why one ack a batch, though a queue's are deleted one by one here: at work a batch is deleted in one call, and ten
   // would make the reader look slower and so its batches bigger than they are
-  busyMs += (kinds[reader.part] === 'worker' ? messages * MESSAGE_MS : runs * INVOKE_MS) + (acks ? (ackMs / acks) * (takes || 1) : 0)
+  busyMs += (kinds[reader.part] !== 'function' ? messages * MESSAGE_MS : runs * INVOKE_MS) + (acks ? (ackMs / acks) * (takes || 1) : 0)
   const source = new Set(hops.filter((h) => h.part === reader.source && QUEUE_CALL.test(h.operation)).map((h) => keyOf(h.part, operationOf(h))))
   // Why `batch`: a function is run once for all the messages it is handed, and its run limits are per run
   return { messages, perId, batch: runs ? messages / runs : 1, takes: takes || 1, hops, busyMs, rows: perRequest(hops, messages || 1, kinds), source }
@@ -134,7 +137,7 @@ function unitsOf(specs, reader) {
   const own = specs[reader.part]
   const source = specs[reader.source]
   const partitions = source.kind === 'event-stream' ? source.partitions || 1 : null
-  if (own.kind === 'worker') return partitions ? Math.min(own.copies || 1, partitions) : own.copies || 1
+  if (own.kind === 'worker' || own.kind === 'data-pipeline') return partitions ? Math.min(own.copies || 1, partitions) : own.copies || 1
   return partitions || FUNCTION_POLLERS
 }
 
@@ -236,4 +239,4 @@ function applyBatches({ runtime, setup, workload, kinds, prepare }, readers, del
   return { consumers: out, deliveries: seen }
 }
 
-module.exports = { applyBatches, readersOf }
+module.exports = { applyBatches, readersOf, workOf }

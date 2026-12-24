@@ -4,7 +4,7 @@
 // runtime that makes a note wrong fails CI. Why pure: the frontend bundles this file as it is, with cloud/starter.js (dev/judge-bundle.mjs).
 // A part drawn as a cloud service with a library (cloud/starter.js) is written about in that library's calls; the same rows decide what its files start from.
 
-const { CLOUDS } = require('./cloud/starter')
+const { CLOUDS, NO_CLIENT } = require('./cloud/starter')
 
 // What each kind of part is called in a note. Why in words: the reader knows the box, not the catalog id
 const KIND = Object.freeze({
@@ -12,6 +12,13 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
+  'identity': 'user pool (sign in)',
+  'secrets': 'secret store',
+  'ml-model': 'model endpoint',
+  'monitoring': 'monitoring (metrics, logs, alarms)',
+  'data-warehouse': 'data warehouse',
+  'data-pipeline': 'data pipeline (stream job)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -93,6 +100,84 @@ const CLIENTS = Object.freeze({
     ],
     down: ['OpenSearchConnectionError'], slow: ['OpenSearchConnectionTimeout'],
   },
+  'realtime-gateway': {
+    call: 'realtime',
+    rows: (v) => [
+      [`${v}.send_to_connection("c1", {"text": "hi"})`, 'a connection that is gone gets nothing, and no error'],
+      [`${v}.send_to_group("room1", "hello")`, 'to every open connection of the group; also send_to_user and send_to_all'],
+      [`${v}.connection_exists("c1")`, 'True or False'],
+    ],
+    tip: (name) => `A client gives you its connection id; realtime("${name}").add_connection_to_group("room1", id) puts it in a room (GoneException if it left).`,
+    down: ['EndpointConnectionError', 'ClientError'], slow: ['ReadTimeoutError'],
+  },
+  notification: {
+    call: 'notify',
+    rows: (v) => [
+      [`${v}.send_email("asha@example.com", "Hello", "Your order left")`, '{"MessageId": ...}'],
+      [`${v}.send_sms("+919900000000", "Your code is 1234")`, 'the number starts with + and the country code'],
+      [`${v}.send_push("device-token", "New message", title="Chat")`, 'also data={...}'],
+      [`done = ${v}.send_batch([{"channel": "sms", "to": "+919900000000", "body": "hi"}])`, 'done["Successful"], done["Failed"]; up to 50'],
+    ],
+    tip: () => 'A bad or unreachable address raises ClientError; over the rate limit its code is Throttling.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  workflow: {
+    call: 'workflow',
+    // Why the arn written out: each line must run on its own, also the ones after start_execution
+    rows: (v, name) => {
+      const arn = `"arn:aws:states:sim:000000000000:execution:${name}:order-1"`
+      return [
+        [`${v}.start_execution(name="order-1", input='{"id": 1}')["executionArn"]`, 'the same name and input again while it runs is the same run'],
+        [`${v}.describe_execution(executionArn=${arn})["status"]`, '"RUNNING", "SUCCEEDED" or "FAILED"; "output" is a JSON str'],
+        [`${v}.get_execution_history(executionArn=${arn})["events"]`, 'what happened, in order'],
+      ]
+    },
+    tip: () => 'Its tasks run when time passes, not inside start_execution.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'vector-database': {
+    call: 'vector',
+    rows: (v) => [
+      [`${v}.Index("articles").upsert(vectors=[{"id": "a1", "values": [0.1, 0.2, 0.3], "metadata": {"lang": "en"}}])`, `adds or replaces; up to 500; a collection ${v}.yaml lists`],
+      [`found = ${v}.Index("articles").query(vector=[0.1, 0.2, 0.3], top_k=3, filter={"lang": {"$eq": "en"}}, include_metadata=True)`, 'found["matches"]: id, score, metadata'],
+      [`${v}.Index("articles").fetch(ids=["a1"])`, '{"vectors": {"a1": ...}}'],
+      [`${v}.Index("articles").delete(ids=["a1"])`, 'also delete_all=True or filter={...}'],
+    ],
+    tip: () => 'Search is exact: every vector of the namespace is compared, so a bigger collection answers more slowly.',
+    down: ['ServiceException'], slow: ['ServiceException'],
+  },
+  'time-series-database': {
+    call: 'timeseries',
+    rows: (v) => [
+      [`${v}.write("metrics", {"measurement": "cpu", "tags": {"host": "a"}, "fields": {"usage": 0.5}})`, `a bucket ${v}.yaml lists; a list of points writes a batch; time is now`],
+      [`rows = ${v}.query("metrics", "cpu", start="-1h", tags={"host": "a"})`, 'rows[0]["_value"], rows[0]["_time"]'],
+      [`means = ${v}.query("metrics", "cpu", start="-1h", every="5m", fn="mean")`, 'also sum, min, max, count, last; a row per window'],
+    ],
+    tip: () => 'Tags are what you filter by; fields are the values. Every distinct set of tags is a series.',
+    down: ['ApiException'], slow: ['ApiException'],
+  },
+  'graph-database': {
+    call: 'graph',
+    rows: (v) => [
+      [`${v}.execute_query("MERGE (a:User {id: $a}) MERGE (b:User {id: $b}) MERGE (a)-[:FOLLOWS]->(b)", a=1, b=2)`, 'one statement is one transaction'],
+      [`records, summary, keys = ${v}.execute_query("MATCH (:User {id: $id})-[:FOLLOWS*1..2]->(f) RETURN f.id AS id ORDER BY id LIMIT 10", id=1)`, 'records[0]["id"]'],
+      [`n = ${v}.session().run("MATCH (u:User) RETURN count(u) AS n").single()["n"]`, 'the other way, as in the Neo4j driver; also SET, DELETE, DETACH DELETE'],
+    ],
+    tip: () => 'A path pattern needs an upper bound (*1..3). A unique property (see the file) makes finding a node by it direct.',
+    down: ['ServiceUnavailable'], slow: ['ServiceUnavailable'],
+  },
+  'file-storage': {
+    call: 'files',
+    rows: (v) => [
+      [`${v}.open("hello.txt", "w").write("hi")`, `under ${v}.mount of ${v}.yaml; also with ${v}.open(...) as f:`],
+      [`text = ${v}.open("hello.txt").read()`, 'modes "r", "w", "a", "x" (only if new); add "b" for bytes'],
+      [`names = ${v}.listdir(".")`, 'also exists, stat(path).st_size, makedirs, remove'],
+      [`${v}.rename("hello.txt", "done.txt")`, 'atomic; replaces the target'],
+      [`${v}.flock(${v}.open("job.lock", "w"), ${v}.LOCK_EX | ${v}.LOCK_NB)`, 'BlockingIOError when another holds it; LOCK_UN or close lets go'],
+    ],
+    tip: () => 'Write a temporary file and rename it, so a reader never sees half a file.',
+    down: ['OSError'], slow: ['TimeoutError'], builtinErrors: true,
+  },
   queue: {
     call: 'queue',
     rows: (v) => [
@@ -110,6 +195,59 @@ const CLIENTS = Object.freeze({
     call: 'stream',
     rows: (v) => [[`${v}.send(key="a1", value="hello").get()`, 'one key stays in one partition, in order; get() waits until stored']],
     down: ['KafkaTimeoutError'], slow: ['KafkaTimeoutError'],
+  },
+  identity: {
+    call: 'identity',
+    rows: (v) => [
+      [`${v}.sign_up(Username="asha", Password="sample-password")["UserConfirmed"]`, 'True; UsernameExistsException if the name is taken'],
+      [`${v}.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]`, 'AccessToken, RefreshToken, ExpiresIn'],
+    ],
+    // Why apart from `rows`: each line needs the tokens of the first
+    block: (v) => [
+      `t = ${v}.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]`,
+      `${v}.get_user(AccessToken=t["AccessToken"])["Username"]   # checks it: NotAuthorizedException if expired or revoked`,
+      `${v}.initiate_auth(AuthFlow="REFRESH_TOKEN_AUTH", AuthParameters={"REFRESH_TOKEN": t["RefreshToken"]})   # a new access token`,
+      `${v}.revoke_token(Token=t["RefreshToken"])   # also global_sign_out(AccessToken=...)`,
+    ],
+    tip: () => 'Every get_user is a request to the pool, which has a quota.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  secrets: {
+    call: 'secrets_manager',
+    rows: (v) => [
+      [`${v}.get_secret_value(SecretId="db_password")["SecretString"]`, 'a name the .yaml lists; VersionStage="AWSPREVIOUS" reads the one before'],
+      [`${v}.rotate_secret(SecretId="db_password")["VersionId"]`, 'a new version; also put_secret_value(SecretId=..., SecretString=...)'],
+    ],
+    tip: () => 'Keep the value in a variable of your server for a while: every read is a request, with a quota.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'ml-model': {
+    call: 'ml_model',
+    rows: (v) => [
+      [`${v}.generate("How long do refunds take?", max_tokens=100)["text"]`, 'the answer the .yaml gives for a word in the prompt; ["usage"] counts the tokens'],
+      [`${v}.predict([{"age": 30}])["predictions"]`, 'one score for each instance'],
+    ],
+    tip: () => 'A call takes seconds and the quota is in tokens: keep answers you already have.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  monitoring: {
+    call: 'monitoring',
+    rows: (v) => [
+      [`${v}.increment("orders")`, 'adds 1; also increment(name, n)'],
+      [`${v}.gauge("queue_depth", 12)`, 'a value now; timing(name, ms) for durations'],
+      [`${v}.log("order placed", level="INFO")`, 'one log line'],
+    ],
+    tip: () => 'Each call is a request. Guard it with try/except if a request must not fail because of monitoring.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'data-warehouse': {
+    call: 'warehouse',
+    rows: (v) => [
+      [`${v}.load_rows("events", [{"name": "view", "user_id": "u1"}])`, 'a batch, all or nothing; one call for many rows'],
+      [`rows = ${v}.query("SELECT name, count(*) AS n FROM events GROUP BY name")`, 'dicts: rows[0]["n"]; rows.total_bytes_processed is what it read'],
+    ],
+    tip: () => 'For reports, not for request paths: a query takes seconds and the quota is small.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
 
@@ -192,7 +330,8 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     const errors = [...new Set([...client.down, ...client.slow])]
     return [
       head,
-      `  from katta import ${[client.call, ...errors].join(', ')}`,
+      // Why: some clients raise Python's own errors, which are not imported
+      `  from katta import ${[client.call, ...(client.builtinErrors ? [] : errors)].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
@@ -350,6 +489,14 @@ const cloudBlock = (to, row, options) => {
 // What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (submit/drawing.js
 // settingsOf takes the first feed by the drawing's part ids)
 const callerBlock = (self, from, endpoints) => {
+  if (self.block === 'data-pipeline') {
+    const feed = from.find((p) => p.block === 'event-stream') || from.find((p) => p.block === 'object-storage')
+    if (!feed) return ['Nothing feeds this pipeline yet: draw an arrow to it from an event stream or a bucket.']
+    return [`transform(record) runs once for each ${feed.block === 'event-stream' ? 'record' : 'new object'} of ${feed.stem}. Return a row, a list of rows, or None.`,
+      feed.block === 'event-stream' ? '  record.key, record.value   # both str' : '  record["Key"], record["Body"]   # the name and the bytes',
+      'write(window_start, rows) runs once per window of WINDOW_SECONDS (default 60): store the rows there.',
+      '  At least once: after a failure the window is read and written again, so writing twice must be safe.']
+  }
   const queue = from.find((p) => p.block === 'queue')
   if (self.block === 'worker') {
     const feed = feedOf(from)
@@ -446,6 +593,40 @@ const FILES = Object.freeze({
     does: 'the buckets.',
     lines: ['buckets:', `  ${self.name}:`, '    versioning: false   # default false', '    lifecycle:          # optional: delete old objects', '      - {prefix: tmp/, expire_after_days: 7}'],
   }),
+  'realtime-gateway': () => ({
+    does: 'the gateway. Clients connect to it themselves; your code only sends.',
+    lines: ['auto_join: []   # groups every new connection is put in'],
+  }),
+  notification: () => ({
+    does: 'the sending limits. A limit may only be lower than the provider allows.',
+    lines: ['rate_limit_per_s: {sms: 5}   # push, email, sms'],
+  }),
+  workflow: (self, targets) => {
+    const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
+    return {
+      does: 'the steps of the workflow, in Amazon States Language (Task, Wait, Pass, Succeed, Fail).',
+      lines: to
+        ? ['StartAt: Work', 'States:', '  Work:', '    Type: Task', `    Resource: ${targetName(to)}   # a server is written "name POST /path"`,
+          '    Retry: [{ErrorEquals: [States.ALL], IntervalSeconds: 1, MaxAttempts: 3, BackoffRate: 2}]', '    ResultPath: $.work', '    Next: Pause', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}']
+        : ['StartAt: Pause   # draw an arrow to a function, a queue or a topic to add a Task', 'States:', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}'],
+    }
+  },
+  'vector-database': () => ({
+    does: 'the collections.',
+    lines: ['collections:', '  articles: {dimension: 3, metric: cosine}   # cosine, dot or euclidean'],
+  }),
+  'time-series-database': () => ({
+    does: 'the buckets and how long they keep points.',
+    lines: ['buckets:', '  metrics: {retention: 30d}   # s, m, h or d; left out: for ever'],
+  }),
+  'graph-database': () => ({
+    does: 'the uniqueness constraints.',
+    lines: ['constraints:', '  - {label: User, property: id}'],
+  }),
+  'file-storage': (self) => ({
+    does: 'where the file system is mounted.',
+    lines: [`mount: /mnt/${self.stem}   # the default`],
+  }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
     lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],
@@ -483,10 +664,69 @@ const FILES = Object.freeze({
     does: 'names that point to parts.',
     lines: ['dns:', '  zone: example.test', ...(targets[0] ? ['  records:', '    - name: api', '      type: ALIAS', `      target: ${targets[0].stem}`, '      ttl_seconds: 60'] : ['  records: []'])],
   }),
+  identity: () => ({
+    does: 'how long tokens last.',
+    lines: ['access_token_seconds: 3600   # default', 'refresh_token_days: 30       # default'],
+  }),
+  secrets: () => ({
+    does: 'the secrets, with sample values. Never write a real one.',
+    lines: ['secrets:', '  db_password: sample-password', 'rate_limit_per_s: 10000   # default; reads a second'],
+  }),
+  'ml-model': () => ({
+    does: 'the answers the model gives.',
+    lines: ['answers:', '  - {contains: refund, text: Refunds take five days.}', 'default_answer: I do not know.', 'predictions:', '  - {input: {age: 30}, output: 0.2}', 'default_prediction: 0.5'],
+  }),
+  monitoring: () => ({
+    does: 'the alarms.',
+    lines: ['alarms:', '  too_many_errors: {metric: errors, stat: sum, above: 5, period_seconds: 60}   # or below; average, max, min, count'],
+  }),
+  'data-warehouse': () => ({
+    does: 'the tables. CREATE TABLE only; a warehouse enforces no keys.',
+    lines: ['CREATE TABLE events (', '    name    text,', '    user_id text,', '    at      timestamptz DEFAULT now()', ');'],
+  }),
 })
 
 // The file type of each kind; every other kind has a .yaml file
-const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'wide-column-database': 'cql' })
+const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'data-pipeline': 'py', 'sql-database': 'sql', 'data-warehouse': 'sql', 'wide-column-database': 'cql' })
+
+// The kinds whose starting file, client line and words the page takes from here and not from its own tables (owner, 2026-12-23: a further kind needs no web
+// change). A row: `start(self, targets)` -> { about, lines } of its starting .yaml file; `words` the trace's operation names as a reader reads them;
+// `socket` when an arrow from a caller is an open connection and not the way requests come in (build/canvas.js entryArrows)
+const MANAGED = Object.freeze({
+  'realtime-gateway': {
+    socket: true,
+    start: () => ({ about: 'the realtime gateway. Its nodes are set on the canvas.', lines: ['auto_join: []   # groups every new connection is put in, e.g. [everyone]'] }),
+    words: {
+      send_to_connection: 'send to one connection', send_to_group: 'send to a group', send_to_user: 'send to a user', send_to_all: 'send to everyone',
+      add_connection_to_group: 'put a connection in a group', remove_connection_from_group: 'take a connection out of a group',
+      connection_exists: 'ask if a connection is open', close_connection: 'close a connection',
+    },
+  },
+  notification: {
+    start: () => ({ about: 'the sending limits. Empty means the limits of the service.', lines: ['rate_limit_per_s: {}   # e.g. {sms: 5}; push, email or sms'] }),
+    words: { send_push: 'send a push message', send_email: 'send an email', send_sms: 'send a text message', send_batch: 'send a batch of messages' },
+  },
+  workflow: {
+    // Why a Pass state and the Task only as a comment: the file must build and do nothing until the reader writes their steps
+    start: (self, targets) => {
+      const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
+      return {
+        about: 'the steps of the workflow (Task, Wait, Pass, Succeed, Fail).',
+        lines: ['StartAt: Start', 'States:', '  Start: {Type: Pass, End: true}', ...(to ? [`  # Work: {Type: Task, Resource: ${targetName(to)}, End: true}   # to run it, set StartAt: Work`] : [])],
+      }
+    },
+    words: { start_execution: 'start a run', describe_execution: 'read a run', get_execution_history: 'read the history of a run', stop_execution: 'stop a run' },
+  },
+})
+
+// What the page needs to know of every kind the judge simulates, so it keeps no list of its own for a new one: the file type of each block, the client
+// names (a part's file must not take one), the blocks a caller only holds a socket to, and the operation words of the trace
+const pageKinds = () => ({
+  blocks: Object.fromEntries(Object.keys(KIND).map((block) => [block, EXT[block] || 'yaml'])),
+  calls: [...new Set(Object.values(CLIENTS).map((c) => c.call))],
+  sockets: Object.keys(MANAGED).filter((block) => MANAGED[block].socket),
+  words: Object.assign({}, ...Object.values(MANAGED).map((m) => m.words)),
+})
 
 // Who uses a part and under which name. `from`: the parts with an arrow to it
 const usedBy = (self, from) => from.map((p) => {
@@ -543,6 +783,11 @@ function drawingNotes({ parts, arrows, endpoints }) {
       const to = near(out, stem)
       if (EXT[self.block] === 'py') {
         const clients = Object.fromEntries(to.filter((p) => rowOf(p)?.open).map((p) => [p.stem, { module: rowOf(p).module, names: rowOf(p).uses(options(p)), line: rowOf(p).open(p.stem, p.name, options(p)) }]))
+        // Why also here: the page has no client table for these kinds
+        for (const p of to.filter((t) => MANAGED[t.block] && !clients[t.stem])) {
+          const { call } = CLIENTS[p.block]
+          clients[p.stem] = { module: 'katta', names: [call], line: `${p.stem} = ${call}("${p.name}")` }
+        }
         const row = self.block === 'worker' ? rowOf(feedOf(from)) : null
         const app = isApp(self, from) ? { imports: rowOf(self).app.imports, setup: rowOf(self).app.setup, ...fileApp(self, from, endpoints || []) } : null
         return { clients, worker: row?.worker ? { module: row.module, type: row.worker.type } : null, app }
@@ -550,7 +795,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       // Why a real schedule here: an app's timer trigger does not build until a schedule fires it
       const apps = self.block === 'scheduler' ? to.filter((p) => isApp(p, near(into, p.stem))) : []
       if (apps.length) return { settings: { about: 'when to call what (cron, UTC).', lines: rowOf(apps[0]).app.schedules(apps.map((p) => p.stem)) } }
-      return { settings: rowOf(self)?.settings?.(self, options(self)) ?? null }
+      return { settings: rowOf(self)?.settings?.(self, options(self)) ?? MANAGED[self.block]?.start(self, near(out, stem)) ?? null }
     },
     of(stem) {
       const self = byStem.get(stem)
@@ -559,6 +804,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       if (EXT[self.block] === 'py') {
         const blocks = Object.fromEntries(to.map((p) => [p.stem, noteOf(p)]).filter(([, lines]) => lines))
         const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId), endpoints || []), ...Object.values(blocks)].filter(Boolean)
+        if (Object.hasOwn(NO_CLIENT, self.component ?? '')) sections.push([NO_CLIENT[self.component]])
         if (!sections.length) sections.push(['Draw an arrow from this part to a database, a cache or a queue, and how to use it appears here.'])
         return { lines: sections.flatMap((s, i) => (i ? ['', ...s] : s)), parts: blocks }
       }
@@ -573,6 +819,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
           'What it can say (example names):',
           ...file.lines.map((l) => `  ${l}`),
           ...(file.also ? [file.also] : []),
+          ...(Object.hasOwn(NO_CLIENT, self.component ?? '') ? [NO_CLIENT[self.component]] : []),
           ...scaled(self),
         ],
         parts: {},
@@ -581,4 +828,4 @@ function drawingNotes({ parts, arrows, endpoints }) {
   }
 }
 
-module.exports = { drawingNotes, CLIENTS, KIND, SQL_TYPES, CQL_TYPES, POLICIES }
+module.exports = { drawingNotes, pageKinds, CLIENTS, KIND, SQL_TYPES, CQL_TYPES, POLICIES }

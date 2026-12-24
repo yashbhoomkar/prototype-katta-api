@@ -64,6 +64,15 @@ const KIND_OPS = Object.freeze({
     ops: { read: { limit: 'reads_per_second', ms: 30 }, write: { limit: 'writes_per_second', ms: 50 } },
   },
   search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 } } },
+  // one push to the gateway, to one connection or to a group
+  realtime_gateway: { keyed: false, ops: { '*': { limit: 'outbound_messages_per_second', ms: 5 } } },
+  // Why no `*`: each channel has its own rate, so an op that names none is reported as not modelled rather than guessed
+  notification: {
+    keyed: false,
+    ops: { push: { limit: 'push_per_second', ms: 10 }, email: { limit: 'emails_per_second', ms: 10 }, sms: { limit: 'sms_per_second', ms: 10 } },
+  },
+  // the call that starts a run; its steps go on after the request
+  workflow: { keyed: false, ops: { '*': { limit: 'starts_per_second', ms: 50 } } },
 })
 
 // Why a time of its own for a call to an outside service: it is not a part the engine sizes (no limit, no queue), but a request

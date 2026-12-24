@@ -11,17 +11,19 @@ from types import SimpleNamespace
 
 from ...parts.kv_conditions import Key
 from . import cloudfront, dynamodb, errors, events, kinesis, lambda_api, lambda_host, s3, s3_transfer, scheduler, sns, sqs
+from . import kms, secretsmanager, analytics, s3vectors, timestream, email, cloudwatch, bedrock, sagemaker, cognito, stepfunctions
 from .config import Config
 from .types import Attr, Binary, TypeDeserializer, TypeSerializer
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/aws.json) to the clients
 FINISHED = ("aws.s3", "aws.dynamodb", "aws.sqs", "aws.sns", "aws.lambda", "aws.eventbridge",
-            "aws.eventbridge-scheduler", "aws.kinesis-data-streams", "aws.cloudfront")
+            "aws.eventbridge-scheduler", "aws.kinesis-data-streams", "aws.cloudfront",
+            "aws.secrets-manager", "aws.kms", "aws.athena", "aws.redshift", "aws.s3-vectors", "aws.data-firehose", "aws.timestream", "aws.ses", "aws.end-user-messaging", "aws.cloudwatch", "aws.x-ray", "aws.bedrock", "aws.sagemaker-ai", "aws.cognito", "aws.step-functions")
 # Why: boto3's service name -> what makes its answer for one world
 SERVICES = {"dynamodb": dynamodb.service, "dynamodbstreams": dynamodb.streams, "s3": s3.service, "sqs": sqs.service, "sns": sns.service,
             "lambda": lambda_api.service, "events": events.service,
             "scheduler": scheduler.service, "kinesis": kinesis.service,
-            "cloudfront": cloudfront.service}
+            "cloudfront": cloudfront.service, "secretsmanager": secretsmanager.service, "kms": kms.service, "athena": analytics.athena, "redshift-data": analytics.redshift_data, "redshift": analytics.redshift, "s3vectors": s3vectors.service, "firehose": s3vectors.firehose, "timestream-write": timestream.service, "timestream-query": timestream.query, "sesv2": email.sesv2, "ses": email.ses, "pinpoint-sms-voice-v2": email.sms, "pinpoint": email.pinpoint, "socialmessaging": email.social, "cloudwatch": cloudwatch.service, "logs": cloudwatch.logs, "xray": cloudwatch.xray, "bedrock-runtime": bedrock.service, "bedrock": bedrock.control, "bedrock-agent": bedrock.agents, "bedrock-agent-runtime": bedrock.agent_runtime, "sagemaker-runtime": sagemaker.service, "sagemaker-featurestore-runtime": sagemaker.features, "sagemaker": sagemaker.control, "cognito-idp": cognito.service, "cognito-identity": cognito.identity_pools, "stepfunctions": stepfunctions.service}
 
 
 def build(world):

@@ -131,6 +131,29 @@ PUBLIC_HELPERS = PUBLIC_HELPERS | {"httpx"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"http", "httpx"}
 BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta import http, httpx` instead"
 
+# L16b: the clients of the managed services
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"realtime", "notify", "workflow"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"realtime", "notify", "workflow"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"vector"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"vector"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"timeseries"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"Point"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"timeseries", "Point"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"graph"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"graph"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"files"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"files"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"identity"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"identity"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"secrets_manager"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"secrets_manager"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"ml_model"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"ml_model"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"monitoring"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"monitoring"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"warehouse"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"warehouse"}
+
 # Why appended (L6): the FastAPI subset a server file imports (24-FORMATS.md 14.1, 14.2): `from katta import APIRouter,
 # BaseModel, Field, HTTPException, Request, Response, JSONResponse, RedirectResponse`. They are classes, bound per world
 # like the clients (World._FRONT_NAMES), so this list and the facade cannot drift apart. main.py's own `app` and
@@ -178,6 +201,22 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "RequestEntityTooLargeError VectorizedQuery VectorizableTextQuery IndexingResult AutocompleteItem SuggestResult "
     "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
     "SearchItemPaged "
+    "SecretClient KeyClient CryptographyClient CertificateClient SecretProperties KeyVaultSecret KeyProperties "
+    "KeyVaultKey EncryptionAlgorithm KeyWrapAlgorithm SignatureAlgorithm EncryptResult DecryptResult WrapResult "
+    "UnwrapResult SignResult VerifyResult "
+    "OpenAI AzureOpenAI ChatCompletionsClient EmbeddingsClient ImageEmbeddingsClient AIProjectClient "
+    "SystemMessage UserMessage AssistantMessage DeveloperMessage OpenAIError APIError APIConnectionError "
+    "APITimeoutError APIStatusError BadRequestError NotFoundError RateLimitError "
+    "WebPubSubServiceClient WebPubSubGroupMember "
+    "EmailClient SmsClient SmsSendResult ChatClient ChatThreadClient CommunicationIdentityClient "
+    "LogsIngestionClient LogsQueryClient LogsQueryStatus LogsTableRow LogsTable LogsQueryResult LogsQueryError "
+    "LogsBatchQuery "
+    "KustoConnectionStringBuilder KustoClient KustoStreamingIngestClient QueuedIngestClient KustoServiceError "
+    "KustoResultColumn KustoResultRow KustoResultTable KustoResponseDataSet "
+    "pyodbc "
+    "ShareServiceClient ShareClient ShareDirectoryClient ShareFileClient ShareLeaseClient ShareProperties "
+    "FileProperties DirectoryProperties StorageStreamDownloader "
+    "LogicManagementClient WorkflowRun WorkflowRunAction "
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((
