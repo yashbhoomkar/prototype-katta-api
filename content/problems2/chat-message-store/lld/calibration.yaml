@@ -128,7 +128,9 @@ expected:
     fails: [L-G15e, L-G15j]
   wrong/reads-messages-one-by-one:
     verdict: "Doesn't Scale"
-    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+    # Why only the busier moments: one read a message is what 24 partitions hold at the peak (72,000 reads a second), and
+    # not at the rush hour, a surge or a hot channel
+    fails: [L-G15c, L-G15d, L-G15e]
   wrong/retry-forgotten-after-an-hour:
     verdict: Wrong Answer
     fails: [L-S-cm-08, L-S-cm-10, L-G09, L-G10, L-G11]

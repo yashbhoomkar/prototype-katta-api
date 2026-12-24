@@ -130,9 +130,14 @@ const MODELS = Object.freeze({
     nouns: same('commands'),
   },
   'key-value-store': {
-    layout: regional, regional: true, quota: true, database: true, store: true,
+    // Why `regional` with units: a managed table loses no unit to a fault and queues nothing, yet its rate is what its
+    // partitions add up to, as the HLD judge counts them (units_from: shards). The table's default quota is raised on
+    // request, so neither judge enforces it
+    layout: (sizes) => ({ groups: 1, perGroup: size(sizes.shards) }), regional: true, quota: true, database: true, store: true,
     pool: readsAre(/^(get|query|scan|batch_?get|transact_?get)/i),
-    rate: same(num('key-value-store', 'table_max_on_demand_units_per_s')),
+    // Why the strong read rate: the meter counts one unit a read whatever its consistency, and the HLD judge's figure is
+    // the strong one too
+    rate: split(num('key-value-store', 'strong_reads_per_s_4kb'), num('key-value-store', 'writes_per_s_1kb')),
     typical: split(num('key-value-store', 'read_typical_ms'), num('key-value-store', 'write_typical_ms')),
     p99: same(num('key-value-store', 'p99_ms')),
     // Why per partition: one key lives on one partition, however large the table

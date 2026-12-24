@@ -8,3 +8,5 @@ cdn: { copies: 3 }
 lb: { nodes: 12 }
 photo_server: { copies: 36 }
 photo_mover: { copies: 6 }
+# Why 2 partitions: at rush hour the drafts table takes 1,200 writes a second, and one partition takes 1,000
+drafts: { shards: 2 }

@@ -17,7 +17,7 @@ const plural = (n, word) => `${fmt(n)} ${n === 1 ? singular(word) : word}`
 const nounOf = (design, pool) => (pool.pool === 'bytes' ? 'bytes' : design.parts.get(pool.part).model.nouns[pool.pool] ?? design.parts.get(pool.part).model.nouns.all)
 
 // "a link_server copy", "a links_db replica": the reader's word for one unit
-const UNIT_WORDS = Object.freeze({ server: 'copy', worker: 'copy', 'load-balancer': 'node', cache: 'node', 'sql-database': 'instance', 'document-database': 'instance' })
+const UNIT_WORDS = Object.freeze({ server: 'copy', worker: 'copy', 'load-balancer': 'node', cache: 'node', 'sql-database': 'instance', 'document-database': 'instance', 'key-value-store': 'partition' })
 const unitWord = (part) => UNIT_WORDS[part.kind] || 'node'
 
 // Where the reader's code makes the calls of one pool, as " (link_server.py lines 41, 44)", or ''.
@@ -111,7 +111,11 @@ function overload(design, costs, result, pool, options) {
   const hot = pool.hot && pool.hot.demand / pool.hot.capacity >= pool.demand / pool.capacity ? pool.hot : null
   const seen = hot || pool
   const who = hot ? `${pool.part}, the ${unitWord(part)} with one much-read key` : pool.part
-  return `${who}: ${fmt(seen.demand)} ${nounOf(design, pool)} a second arrive and it takes ${fmt(seen.capacity)} (${percent(pool.busy)} busy).${cause(design, costs, result, pool, options)}`
+  // Why said, and last: a table's size is the partitions the reader set, and the number it takes does not say so. Not for
+  // one much-read key: more partitions do not help it. The web reads the first sentence by its exact shape
+  const units = part.kind === 'key-value-store' && !hot
+    ? ` ${pool.part} has ${plural(part.perGroup, 'partitions')}, and one takes ${fmt(seen.capacity / part.perGroup)} ${nounOf(design, pool)} a second.` : ''
+  return `${who}: ${fmt(seen.demand)} ${nounOf(design, pool)} a second arrive and it takes ${fmt(seen.capacity)} (${percent(pool.busy)} busy).${cause(design, costs, result, pool, options)}${units}`
 }
 
 // " Each message makes 40 writes of links_db." for a queue reader

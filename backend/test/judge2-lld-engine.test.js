@@ -8,6 +8,7 @@ const { evaluate, busiestPool } = require('../judge2/lld/engine/steady')
 const { simulate } = require('../judge2/lld/engine/timeline')
 const { scenario } = require('../judge2/lld/engine/state')
 const { FAULTS } = require('../judge2/lld/faults')
+const { overload } = require('../judge2/lld/engine/explain')
 const { hitRatio } = require('../judge2/lld/meter/hitRatio')
 
 // Why one server in front of one database: the smallest design with a queue at two parts and a replica to lose
@@ -125,4 +126,34 @@ test('a demand or capacity that is not a number is an error, never a pass', () =
   assert.throws(() => evaluate(design, costsWith(NaN), GOALS), /the engine got NaN for/)
   design.parts.get('api').perGroup = NaN
   assert.throws(() => evaluate(design, costsWith(1), GOALS), /the engine got NaN for the capacity of api/)
+})
+
+// Why: a table's rate was once its default quota whatever its partitions, so one partition passed 60,000 writes a second
+// and no drawing could be too small. Partitions add up (the HLD judge's rule); one key still lives on one of them
+test('a key-value table takes what its partitions add up to, and one key only one partition', () => {
+  const at = (shards, hotShare = 0) => {
+    const design = engineDesign([{ name: 't', kind: 'key-value-store', sizes: { shards }, settings: {}, arrows: [] }])
+    const costs = {
+      endpoints: [{ endpoint: 'GET /x', share: 1, calls: [row('t', 'PutItem', 1), row('t', 'GetItem', 1)], after: [], cache: null }],
+      background: [], caches: [], consumers: [], queries: [],
+    }
+    const result = evaluate(design, costs, { ...GOALS, peakRps: 60000 }, { hotShare })
+    return { ...result, says: overload(design, costs, result, pool(result, 't', 'write'), {}) }
+  }
+  const enough = at(80)
+  assert.strictEqual(pool(enough, 't', 'write').capacity, 80000)
+  assert.strictEqual(pool(enough, 't', 'read').capacity, 240000)
+  assert.strictEqual(enough.errorRate, 0)
+  const few = at(40)
+  assert.strictEqual(pool(few, 't', 'write').busy, 1.5)
+  assert.ok(few.errorRate > 0.3, `${few.errorRate}`)
+  // Why the words too: a design that passed under the old rule now fails, and its reader must see what to change
+  assert.match(few.says, /t has 40 partitions, and one takes 1,000 writes a second\.$/)
+  // Why 6000 of 60,000: a tenth on one key is far past one partition's 1,000 writes, however many the table has
+  const hot = at(80, 0.1)
+  assert.strictEqual(pool(hot, 't', 'write').hot.capacity, 1000)
+  assert.ok(pool(hot, 't', 'write').busy > 1)
+  // Why no count here: more partitions do not help one key
+  assert.match(hot.says, /^t, the partition with one much-read key/)
+  assert.doesNotMatch(hot.says, /80 partitions/)
 })

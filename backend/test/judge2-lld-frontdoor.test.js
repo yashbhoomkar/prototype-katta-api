@@ -456,3 +456,29 @@ test('Send a request: the session cap drops the least recently used session', as
   assert.strictEqual(at('lru-1'), false)
   assert.strictEqual(at('lru-2'), true)
 })
+
+// Why every problem, compiled by Python itself: a description may name a value "from" or title an endpoint "Return",
+// and the file the page shows as main.py was then not Python. Only the shown text changes; the route keeps the name
+test('the main.py shown for every problem is valid Python', async () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const YAML = require('yaml')
+  const root = path.join(__dirname, '..', '..', 'content', 'problems2')
+  const runtime = await getPythonRuntime()
+  const shown = {}
+  for (const slug of fs.readdirSync(root)) {
+    const file = path.join(root, slug, 'problem.yaml')
+    if (!fs.existsSync(file)) continue
+    const { endpoints } = YAML.parse(fs.readFileSync(file, 'utf8'))
+    // Why one part for every caller: which part a caller enters changes a name in the text, never its grammar
+    const callers = Object.fromEntries(endpoints.flatMap((e) => e.called_by).map((id) => [id, { enter: 'app_server' }]))
+    const out = runtime.mainPy({ endpoints, callers, caller_names: {} })
+    assert.strictEqual(out.ok, true, `${slug}: ${out.error && out.error.message}`)
+    shown[slug] = out.text
+  }
+  assert.match(shown['tinder-matching'], /from_: str = Field\(alias='from'\)/)
+  // Why one Python process for all: starting one per problem would take most of the test's time
+  const compile = 'import json,sys\nbad=[]\nfor slug,text in json.load(sys.stdin).items():\n    try: compile(text,slug,"exec")\n    except SyntaxError as e: bad.append(f"{slug}:{e.lineno}: {e.msg}: {e.text}")\nprint("\\n".join(bad))'
+  const bad = require('node:child_process').execFileSync('python3', ['-I', '-c', compile], { input: JSON.stringify(shown), encoding: 'utf8' })
+  assert.strictEqual(bad.trim(), '')
+})
