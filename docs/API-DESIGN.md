@@ -317,6 +317,11 @@ It returns:
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
+| `GET /me/marks` | `{ marks: [<slug>] }` | Bookmarked problems, oldest mark first; removed problems are left out |
+| `PUT /me/marks/:slug` | `204` | Bookmarks a problem; a repeat keeps the first time. Unknown problem `404` |
+| `DELETE /me/marks/:slug` | `204` | Removes a bookmark; any well-formed slug |
+| `GET /me/notes` | `{ notes: { <slug>: { text, updatedAt } } }` | Removed problems are left out |
+| `PUT /me/notes/:slug` | Body `{ text }`; returns `{ text, updatedAt }` | At most 16000 characters. Blank text deletes the note (`updatedAt: null`), even for a removed problem; otherwise unknown problem `404` |
 
 - **"Solved" is the reader's own word** (owner, 2026-12-15): nobody else sees it, and nothing is ranked by it. Once the
   judge exists, an Accepted submission also ticks it, and the separate "Accepted" mark is read from the submissions
@@ -385,6 +390,8 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
 | `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` (the Accepted mark lives in `submissions`, `JUDGE.md` §9.2) | unique `(userId, kind, slug)` |
+| `marks` | user, problem | `userId, slug, at` (when first marked) | unique `(userId, slug)` |
+| `notes` | user, problem | `userId, slug, text, updatedAt` | unique `(userId, slug)` |
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 | `problemStats` | problem | `slug, submissions, accepted`: judged final verdicts only (Judge Error and Judge Timeout are not counted) | unique `slug` |
@@ -401,7 +408,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
   small rows. **Backfill:** `npm run backfill:stats` (in `backend/`) rebuilds both collections from the existing rows with `$max`, so it can run twice, while live, and never
   lowers a counter that already counts trimmed rows; run it once at rollout, after the deploy.
 - The judge adds a `files` half to `workspaces` and a `submissions` collection (`JUDGE.md` §9).
-- **Account deletion** gets one line each for `progress`, `workspaces`, `activity`, `userActivity` and `submissions` (`problemStats` holds no user, so it stays) in
+- **Account deletion** gets one line each for `progress`, `marks`, `notes`, `workspaces`, `activity`, `userActivity` and `submissions` (`problemStats` holds no user, so it stays) in
   `services/accountDeletion.js`.
 
 ## 5. Order of work
