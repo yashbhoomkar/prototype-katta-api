@@ -36,8 +36,11 @@ def record(me, other, yes):
     if not (doc.get("low_yes") and doc.get("high_yes")):
         return False
     # Why one update with a condition: it names the maker and lists both people in one step, for one swipe only.
-    return 1 == pairs.update_one({"_id": key, "maker": None, "low_yes": True, "high_yes": True},
-                                 {"$set": {"maker": me, "matched": [low, high]}}).matched_count
+    if pairs.update_one({"_id": key, "maker": None, "low_yes": True, "high_yes": True},
+                        {"$set": {"maker": me, "matched": [low, high]}}).matched_count:
+        return True
+    # Why read again after losing: the winner may be this person's own repeated request, which made the match too.
+    return pairs.find_one({"_id": key})["maker"] == me
 
 
 @router.post("/swipes")

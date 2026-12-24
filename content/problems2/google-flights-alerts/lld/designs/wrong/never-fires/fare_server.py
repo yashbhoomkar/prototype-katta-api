@@ -55,7 +55,18 @@ def save_price(flight_id, cents, changed_at):
             now, at, version = cents, changed_at, version + 1
             db.execute("UPDATE flights SET cents = %s, changed_at = %s, version = %s WHERE flight_id = %s",
                        (now, at, version, flight_id))
+            # Why in the same transaction: an accepted price is never without its job.
+            db.execute("INSERT INTO unsent (flight_id, version, cents) VALUES (%s, %s, %s)", (flight_id, version, cents))
         return now, at, version
+
+
+def send_unsent(flight_id):
+    """Why all of them: an earlier request may have failed between the price and the queue. A job sent twice does no harm."""
+    rows = db.execute("SELECT version, cents FROM unsent WHERE flight_id = %s ORDER BY version", (flight_id,)).fetchall()
+    for version, cents in rows:
+        jobs.send_message(MessageBody=json.dumps({"flight_id": flight_id, "cents": int(cents), "version": int(version)}))
+        # Why only after the send: the row is the proof that the job is still owed.
+        db.execute("DELETE FROM unsent WHERE flight_id = %s AND version = %s", (flight_id, version))
 
 
 def messages_of(person_id):
@@ -78,14 +89,12 @@ def add_alert(body: Alert):
 
 @router.put("/flights/{flight_id}/price")
 def set_price(flight_id: str, body: Price):
-    """Why a job is sent also for a repeat: the first send may have stopped before the worker was told."""
+    """Why the unsent jobs are sent for every change, also a repeat or an older one: one of them may still be owed."""
     if body.cents < 1:
         fail(400, "invalid_price")
     try:
-        cents, changed_at, version = save_price(flight_id, body.cents, body.changed_at)
-        # Why not for an older change: its price never counted.
-        if body.changed_at >= changed_at:
-            jobs.send_message(MessageBody=json.dumps({"flight_id": flight_id, "cents": cents, "version": version}))
+        cents, _, _ = save_price(flight_id, body.cents, body.changed_at)
+        send_unsent(flight_id)
     except STORE_ERRORS:
         fail(503, "unavailable")
     return {"cents": cents}

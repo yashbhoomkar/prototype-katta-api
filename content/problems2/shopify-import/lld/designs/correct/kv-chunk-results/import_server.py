@@ -12,6 +12,7 @@ imports = kv("imports")
 chunks = kv("chunks")
 results = kv("results")
 products = kv("products")
+counters = kv("counters")
 jobs = queue("import_jobs")
 # Why 100: a chunk stays far below the 400 KB of an item, and a worker is done with it in a moment.
 CHUNK = 100
@@ -48,7 +49,11 @@ def keep(import_id, rows):
     # Why one write for each chunk: the store takes one item at a time here.
     for n, piece in enumerate(pieces):
         chunks.put_item(Item={"upload": upload, "n": n, "rows": piece})
-    item = {"import_id": import_id, "upload": upload, "total": len(rows), "chunks": len(pieces)}
+    # Why a number from one counter: a later import has a higher one, so an older one can never write over its products.
+    # Two imports are accepted a minute at the most, so one counter is enough.
+    number = counters.update_item(Key={"name_of": "imports"}, UpdateExpression="ADD n :one",
+                                  ExpressionAttributeValues={":one": 1}, ReturnValues="UPDATED_NEW")["Attributes"]["n"]
+    item = {"import_id": import_id, "import_no": number, "upload": upload, "total": len(rows), "chunks": len(pieces)}
     try:
         imports.put_item(Item=item, ConditionExpression="attribute_not_exists(import_id)")
         return item
@@ -65,7 +70,7 @@ def start_import(body: dict):
     try:
         item = keep(import_id, rows)
         for n in range(int(item["chunks"])):
-            jobs.send_message(MessageBody=json.dumps({"upload": item["upload"], "n": n, "size": CHUNK}))
+            jobs.send_message(MessageBody=json.dumps({"upload": item["upload"], "n": n, "size": CHUNK, "no": int(item["import_no"])}))
     except (ClientError, BotoCoreError):
         fail(503, "unavailable")
     return {"import_id": import_id}

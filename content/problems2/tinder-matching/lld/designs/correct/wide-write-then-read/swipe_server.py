@@ -23,10 +23,14 @@ def record(me, other, yes):
         if not (row.low_yes and row.high_yes):
             return False
         # Why a condition: both swipes may see two yes, and only one of them may mark the match.
-        if not db.execute("UPDATE pairs SET matched_by = %s WHERE low = %s AND high = %s "
-                          "IF matched_by = null AND low_yes = true AND high_yes = true", (me, low, high)).was_applied:
-            return False
-        maker = me
+        if db.execute("UPDATE pairs SET matched_by = %s WHERE low = %s AND high = %s "
+                      "IF matched_by = null AND low_yes = true AND high_yes = true", (me, low, high)).was_applied:
+            maker = me
+        else:
+            # Why read again after losing: the winner may be this person's own repeated request, which made the match too.
+            maker = db.execute("SELECT matched_by FROM pairs WHERE low = %s AND high = %s", (low, high)).one().matched_by
+            if maker is None:
+                return False
     # Why on every later swipe of a match too: the first writer may have stopped half way.
     db.execute("INSERT INTO matches (person_id, other_id) VALUES (%s, %s)", (me, other))
     db.execute("INSERT INTO matches (person_id, other_id) VALUES (%s, %s)", (other, me))

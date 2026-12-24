@@ -3,7 +3,7 @@
 import json
 import uuid
 
-from katta import APIRouter, BaseModel, HTTPException, ReturnDocument, docs, queue
+from katta import APIRouter, BaseModel, HTTPException, docs, queue
 from katta import BotoCoreError, ClientError, ConnectionFailure, DuplicateKeyError
 
 router = APIRouter()
@@ -45,22 +45,32 @@ def save_alert(alert_id, body):
 
 
 def save_price(flight_id, cents, changed_at):
-    """What counts now. Why one conditional update: an older change then writes nothing."""
+    """The flight's document after this change. Why the version in the condition: another change may have come since the
+    read. Why `unsent` in the same write: an accepted price is never without its job."""
     while True:
-        doc = flights.find_one_and_update({"_id": flight_id, "changed_at": {"$lt": changed_at}},
-                                          {"$set": {"cents": cents, "changed_at": changed_at}, "$inc": {"version": 1}},
-                                          return_document=ReturnDocument.AFTER)
-        doc = doc or flights.find_one({"_id": flight_id})
-        # Why the second test: the flight may have been made, with an older price, between the update and the read.
+        doc = flights.find_one({"_id": flight_id})
         if doc and doc["changed_at"] >= changed_at:
-            return doc["cents"], doc["changed_at"], doc["version"]
-        if doc:
+            return doc
+        version = doc["version"] + 1 if doc else 1
+        if not doc:
+            try:
+                flights.insert_one({"_id": flight_id, "cents": cents, "changed_at": changed_at, "version": version,
+                                    "unsent": {str(version): cents}})
+            except DuplicateKeyError:
+                continue  # Why: another change made the flight; compare with it
+        elif not flights.update_one({"_id": flight_id, "version": doc["version"]},
+                                    {"$set": {"cents": cents, "changed_at": changed_at, "version": version,
+                                              f"unsent.{version}": cents}}).modified_count:
             continue
-        try:
-            flights.insert_one({"_id": flight_id, "cents": cents, "changed_at": changed_at, "version": 1})
-            return cents, changed_at, 1
-        except DuplicateKeyError:
-            pass  # Why: another change made the flight; compare with it
+        return flights.find_one({"_id": flight_id})
+
+
+def send_unsent(doc):
+    """Why all of them: an earlier request may have failed between the price and the queue. A job sent twice does no harm."""
+    for version, cents in sorted((int(v), int(c)) for v, c in doc.get("unsent", {}).items()):
+        jobs.send_message(MessageBody=json.dumps({"flight_id": doc["_id"], "cents": cents, "version": version}))
+        # Why only after the send: the entry is the proof that the job is still owed.
+        flights.update_one({"_id": doc["_id"]}, {"$unset": {f"unsent.{version}": ""}})
 
 
 def messages_of(person_id):
@@ -83,17 +93,15 @@ def add_alert(body: Alert):
 
 @router.put("/flights/{flight_id}/price")
 def set_price(flight_id: str, body: Price):
-    """Why a job is sent also for a repeat: the first send may have stopped before the worker was told."""
+    """Why the unsent jobs are sent for every change, also a repeat or an older one: one of them may still be owed."""
     if body.cents < 1:
         fail(400, "invalid_price")
     try:
-        cents, changed_at, version = save_price(flight_id, body.cents, body.changed_at)
-        # Why not for an older change: its price never counted.
-        if body.changed_at >= changed_at:
-            jobs.send_message(MessageBody=json.dumps({"flight_id": flight_id, "cents": cents, "version": version}))
+        flight = save_price(flight_id, body.cents, body.changed_at)
+        send_unsent(flight)
     except STORE_ERRORS:
         fail(503, "unavailable")
-    return {"cents": cents}
+    return {"cents": int(flight["cents"])}
 
 
 @router.get("/people/{person_id}/messages")

@@ -4,3 +4,5 @@ collections:
   imports: {}
   chunks: {}
   products: {}
+  # Why: one document holds the number of the last import.
+  counters: {}

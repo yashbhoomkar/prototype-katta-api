@@ -4,13 +4,14 @@ import hashlib
 import json
 import uuid
 
-from katta import APIRouter, HTTPException, docs, queue
+from katta import APIRouter, HTTPException, ReturnDocument, docs, queue
 from katta import BotoCoreError, ClientError, ConnectionFailure, DuplicateKeyError
 
 router = APIRouter()
 imports = docs("imports")
 chunks = docs("chunks")
 products = docs("products")
+counters = docs("counters")
 jobs = queue("import_jobs")
 # Why 500: a chunk is far below the largest document, and a large list is only 100 of them.
 CHUNK = 500
@@ -44,8 +45,12 @@ def keep(import_id, rows):
     rows = marked(rows)
     pieces = [rows[i:i + CHUNK] for i in range(0, len(rows), CHUNK)]
     chunks.insert_many([{"_id": f"{upload}.{n}", "rows": piece} for n, piece in enumerate(pieces)])
+    # Why a number from one counter: a later import has a higher one, so an older one can never write over its products.
+    # Two imports are accepted a minute at the most, so one counter is enough.
+    number = counters.find_one_and_update({"_id": "imports"}, {"$inc": {"n": 1}}, upsert=True,
+                                          return_document=ReturnDocument.AFTER)["n"]
     try:
-        imports.insert_one({"_id": import_id, "upload": upload, "total": len(rows), "chunks": len(pieces),
+        imports.insert_one({"_id": import_id, "no": number, "upload": upload, "total": len(rows), "chunks": len(pieces),
                             "next": 0, "done": 0, "failed": 0, "errors": []})
     except DuplicateKeyError:
         pass  # Why: another request of the same key was first; its list counts

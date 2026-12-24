@@ -3,4 +3,4 @@
 lb: { nodes: 3 }
 fare_server: { copies: 72 }
 fare_table: { shards: 40 }
-fare_worker: { copies: 32 }
+fare_worker: { copies: 128 }

@@ -16,7 +16,14 @@ CREATE TABLE alerts (
     fired      BIGINT  NOT NULL,
     cents      BIGINT
 );
--- Why: the alerts that a price reaches are one range.
-CREATE INDEX alerts_by_limit ON alerts (flight_id, below);
+-- Why a row for each price that counted and has no job yet: written with the price, so a failed send loses nothing.
+CREATE TABLE unsent (
+    flight_id  TEXT    NOT NULL,
+    version    BIGINT  NOT NULL,
+    cents      BIGINT  NOT NULL,
+    PRIMARY KEY (flight_id, version)
+);
+-- Why `fired` in the index: the alerts above a price are one range, and those fired earlier are skipped in the index.
+CREATE INDEX alerts_by_limit ON alerts (flight_id, below, fired);
 -- Why: the messages of a person are read by the person.
 CREATE INDEX alerts_by_person ON alerts (person_id);

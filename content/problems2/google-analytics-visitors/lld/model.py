@@ -98,6 +98,6 @@ class Model:
     def range_visitors(self, got, body, page, **ends):
         import datetime
         first, last = self.day_of(ends["from"]), self.day_of(ends["to"])
-        if first is None or last is None or last < first or (last - first).days >= 92:
+        if first is None or last is None or last < first or (last - first).days >= 31:
             return error(400, "invalid_range")
         return self.count(page, [(first + datetime.timedelta(days=i)).isoformat() for i in range((last - first).days + 1)])

@@ -6,18 +6,24 @@ import math
 import re
 from datetime import date, timedelta
 
-from katta import APIRouter, BaseModel, HTTPException, Request, cql
-from katta import DriverException, NoHostAvailable
+from katta import APIRouter, BaseModel, HTTPException, Request, redis, sql
+from katta import BotoCoreError, ClientError, OperationalError, RedisError
 
 router = APIRouter()
-db = cql("visit_rows")
-STORE_ERRORS = (DriverException, NoHostAvailable)
-# Why 4: the visits of a busy page and day spread over 4 partitions, and a day is read with 4 calls.
-PARTS = 4
+db = sql("visit_db")
+cache = redis("visit_cache")
+STORE_ERRORS = (OperationalError,)
+# Why two days: visits of a day end with it.
+KEEP_S = 2 * 24 * 60 * 60
+# Why 30 s: a count may be a minute old, and a screen that is loaded again then reads no store.
+ANSWER_S = 30
 # Why 16384 registers: the count is then about 1 % off, inside the 2 % of the problem, and takes 16 KB at the most.
 REGISTERS = 16384
-# Why 92: the longest range of the problem, a quarter of a year.
-MAX_DAYS = 92
+# Why 64 parts: a day is then at most 64 small values, so two new visitors rarely want the same one.
+PARTS = 64
+SIZE = REGISTERS // PARTS
+# Why 31: a month of days, about half a megabyte, can still be read and put together within 100 ms.
+MAX_DAYS = 31
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -48,34 +54,65 @@ def register_of(person_id):
     return number % REGISTERS, 50 - rest.bit_length() + 1
 
 
-def estimate(ranks):
-    """The number of people behind the registers that are set, {register: highest rank}. Why the second formula: for few
-    people the empty registers tell the number far better, almost exactly."""
-    empty = REGISTERS - len(ranks)
-    total = empty + sum(2.0 ** -r for r in ranks.values())
+def merge(parts, part, registers):
+    """Keeps the higher of each register. Why `map`: it goes through a whole part without a loop in Python."""
+    parts[part] = bytes(map(max, parts[part], registers)) if part in parts else bytes(registers)
+
+
+def estimate(parts):
+    """The number of people behind the registers, {part: one byte each}. Why the second formula: for few people the empty
+    registers tell the number far better, almost exactly."""
+    ranks = b"".join(parts.values())
+    # Why count by rank: there are about 50 ranks and 16384 registers.
+    counts = {rank: ranks.count(rank) for rank in set(ranks) if rank}
+    empty = REGISTERS - sum(counts.values())
+    total = empty + sum(n * 2.0 ** -rank for rank, n in counts.items())
     result = 0.7213 / (1 + 1.079 / REGISTERS) * REGISTERS * REGISTERS / total
     if result <= 2.5 * REGISTERS and empty:
         result = REGISTERS * math.log(REGISTERS / empty)
     return round(result)
 
 
-def raise_register(page, day, register, rank):
-    """Why only an insert: writing the same row twice changes nothing, and two visits cannot lose each other."""
-    row = db.execute("SELECT register, rank FROM ranks WHERE page = %s AND day = %s AND part = 0", (page, day)).one()
-    n = (row.rank if row else 0) + 1
-    if row:
-        db.execute("DELETE FROM ranks WHERE page = %s AND day = %s AND part = 0 AND register = %s AND rank = %s", (page, day, row.register, row.rank))
-    db.execute("INSERT INTO ranks (page, day, part, register, rank) VALUES (%s, %s, 0, 0, %s)", (page, day, n))
+def raise_register(page, day, part, place, rank):
+    """Why the row lock: two visits of one part would otherwise write over each other."""
+    part = 0
+    if True:
+        # Why an insert first: a lock needs a row.
+        db.execute("INSERT INTO parts (page, day, part, registers) VALUES (%s, %s, %s, %s) ON CONFLICT (page, day, part) DO NOTHING",
+                   (page, day, part, bytes(SIZE)))
+        row = db.execute("SELECT registers FROM parts WHERE page = %s AND day = %s AND part = %s", (page, day, part)).fetchone()
+        registers = bytearray(row[0])
+        if True:
+            registers[registers.index(0)] = 1
+            db.execute("UPDATE parts SET registers = %s WHERE page = %s AND day = %s AND part = %s", (bytes(registers), page, day, part))
 
 
-def read_registers(page, days):
-    """Why the highest here: a register has a row for each rank it has seen."""
-    ranks = {}
-    for day in days:
-        for part in range(PARTS):
-            for row in db.execute("SELECT register, rank FROM ranks WHERE page = %s AND day = %s AND part = %s", (page, day, part)):
-                ranks[row.register] = max(row.rank, ranks.get(row.register, 0))
-    return {i: 1 for i in range(ranks.get(0, 0))}
+def read_parts(page, first, last):
+    """{part: registers} over the days. Why one query: the days of a page lie together in the key."""
+    parts = {}
+    for part, registers in db.execute("SELECT part, registers FROM parts WHERE page = %s AND day BETWEEN %s AND %s",
+                                      (page, str(first), str(last))).fetchall():
+        merge(parts, part, bytes(registers))
+    return parts
+
+
+def add_register(page, day, register, rank):
+    """Why the cache first: one person comes thirty times, and after the first nothing has to change."""
+    name = "registers:" + json.dumps([page, day])
+    try:
+        known = cache.hget(name, str(register))
+    except RedisError:
+        known = None  # Why: without the cache the store decides
+    if known is not None and int(known) >= rank:
+        return
+    part, place = divmod(register, SIZE)
+    raise_register(page, day, part, place, rank)
+    # Why only after the store: the cache must never know more than the store holds.
+    try:
+        cache.hset(name, str(register), rank)
+        cache.expire(name, KEEP_S)
+    except RedisError:
+        pass
 
 
 @router.post("/visits", status_code=202)
@@ -85,27 +122,40 @@ def add_visit(body: Visit):
         fail(400, "invalid_day")
     register, rank = register_of(body.person_id)
     try:
-        raise_register(body.page, body.day, register, rank)
+        add_register(body.page, body.day, register, rank)
     except STORE_ERRORS:
         fail(503, "unavailable")
     return {"saved": True}
 
 
-def count(page, days):
-    """The number of people of the page on any of the days. Why the highest rank of each register: a person who came on
-    two days then counts once."""
+def count(page, first, last):
+    """The number of people of the page on any day from first to last. Why the highest rank of each register: a person who
+    came on two days then counts once. Why the answer is kept for a while: see ANSWER_S."""
+    name = "count:" + json.dumps([page, str(first), str(last)])
     try:
-        return {"visitors": estimate(read_registers(page, days))}
+        kept = cache.get(name)
+    except RedisError:
+        kept = None
+    if kept is not None:
+        return {"visitors": int(kept)}
+    try:
+        visitors = estimate(read_parts(page, first, last))
     except STORE_ERRORS:
         fail(503, "unavailable")
+    try:
+        cache.set(name, visitors, ex=ANSWER_S)
+    except RedisError:
+        pass
+    return {"visitors": visitors}
 
 
 @router.get("/pages/{page}/visitors/{day}")
 def day_visitors(page: str, day: str):
     """One day is a range of one."""
-    if as_day(day) is None:
+    only = as_day(day)
+    if only is None:
         fail(400, "invalid_day")
-    return count(page, [day])
+    return count(page, only, only)
 
 
 @router.get("/pages/{page}/visitors/{from}/{to}")
@@ -116,4 +166,4 @@ def range_visitors(page: str, to: str, request: Request):
     start, end = as_day(first), as_day(to)
     if start is None or end is None or end < start or (end - start).days >= MAX_DAYS:
         fail(400, "invalid_range")
-    return count(page, [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)])
+    return count(page, start, end)

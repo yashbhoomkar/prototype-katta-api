@@ -1,1 +1,1 @@
-Correct: a register is raised by a conditional write; a cache remembers them, so most visits write nothing.
+Correct: a day is 64 small items of registers, rewritten with a version check; a cache remembers them, so most visits write nothing.

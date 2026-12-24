@@ -11,3 +11,6 @@ tables:
     sort_key: {name: n, type: N}
   products:
     partition_key: {name: product_id, type: S}
+  # Why: one item holds the number of the last import.
+  counters:
+    partition_key: {name: name_of, type: S}

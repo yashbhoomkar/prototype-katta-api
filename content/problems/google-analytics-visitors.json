@@ -43,6 +43,7 @@
           "items": [
             "A person counts once for each page and day, and once in a range of days.",
             "The number may be 2 % off and one minute old.",
+            "A range is at most 31 days.",
             "A page or a day without visits has 0 visitors."
           ]
         }

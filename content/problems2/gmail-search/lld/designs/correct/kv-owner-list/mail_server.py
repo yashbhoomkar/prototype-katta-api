@@ -1,5 +1,5 @@
 # mail_server.py -- the server's handlers. Copies are set on the canvas.
-# Sample (correct): key-value; a list of each person's mails by day, and a search checks each mail in it.
+# Sample (correct): key-value; a list of each person's mails by day with their words; a search reads only the mails it shows.
 import re
 from datetime import date
 
@@ -48,32 +48,68 @@ def place_of(after):
         return None
 
 
-def save(mail_id, body):
-    """Why the mail first: an entry of the owner's list is only followed if the mail agrees with it."""
-    mails.put_item(Item={"mail_id": mail_id, "owner": body.owner, "text": body.text, "sent_on": body.sent_on,
-                         "words": words_of(body.text), "gone": False})
-    entries.put_item(Item={"owner": body.owner, "sort": body.sent_on + "#" + mail_id})
+def refused(error):
+    """True if the write was only refused by its condition."""
+    return error.response["Error"]["Code"] == "ConditionalCheckFailedException"
 
 
-def remove(mail_id):
-    """Why only a mark: the search checks it, so the owner's list needs no change."""
+def drop_entry(mail, version):
+    """Removes the list entry of the mail's old place. Why the condition: a newer save may have written that entry again."""
     try:
-        mails.update_item(Key={"mail_id": mail_id}, UpdateExpression="SET gone = :t",
-                          ConditionExpression="attribute_exists(mail_id)", ExpressionAttributeValues={":t": True})
+        entries.delete_item(Key={"owner": mail["owner"], "sort": mail["sent_on"] + "#" + mail["mail_id"]},
+                            ConditionExpression="attribute_not_exists(ver) OR ver < :v", ExpressionAttributeValues={":v": version})
     except ClientError as e:
-        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+        if not refused(e):
             raise
 
 
+def save(mail_id, body):
+    """Why the mail first, and counted up: the list entry then carries the number of the save it came from."""
+    words = words_of(body.text)
+    # Why aliases: owner and text are reserved words of the store.
+    old = mails.update_item(Key={"mail_id": mail_id},
+                            UpdateExpression="SET #o = :o, #t = :t, sent_on = :d, words = :w, gone = :g ADD ver :one",
+                            ExpressionAttributeNames={"#o": "owner", "#t": "text"},
+                            ExpressionAttributeValues={":o": body.owner, ":t": body.text, ":d": body.sent_on, ":w": words,
+                                                       ":g": False, ":one": 1},
+                            ReturnValues="ALL_OLD").get("Attributes")
+    version = int(old["ver"]) + 1 if old else 1
+    try:
+        # Why the words here: a search then reads no mail that lacks them. Why the condition: of two saves at once, the
+        # entry must keep the words of the later one, or the mail could not be found.
+        entries.put_item(Item={"owner": body.owner, "sort": body.sent_on + "#" + mail_id, "words": words, "ver": version},
+                         ConditionExpression="attribute_not_exists(ver) OR ver < :v", ExpressionAttributeValues={":v": version})
+    except ClientError as e:
+        if not refused(e):
+            raise
+    if old and (old["owner"], old["sent_on"]) != (body.owner, body.sent_on):
+        drop_entry(old, version)
+
+
+def remove(mail_id):
+    """Why a mark and not a removal of the mail: the count of its saves goes on. The list entry goes, so that later
+    searches do not read this mail."""
+    try:
+        mail = mails.update_item(Key={"mail_id": mail_id}, UpdateExpression="SET gone = :t ADD ver :one",
+                                 ConditionExpression="attribute_exists(mail_id)",
+                                 ExpressionAttributeValues={":t": True, ":one": 1}, ReturnValues="ALL_NEW")["Attributes"]
+    except ClientError as e:
+        if not refused(e):
+            raise
+        return
+    drop_entry(mail, int(mail["ver"]))
+
+
 def matches(mail_id, owner, words, day):
-    """True if the mail as it is now has all the words. Why: an entry may be of an older day, of another owner or of a deleted mail."""
+    """True if the mail as it is now has all the words. Why still asked for the mails that are shown: an entry may be left
+    of an older day, of another owner or of a deleted mail."""
     mail = mails.get_item(Key={"mail_id": mail_id}, ConsistentRead=True).get("Item")
     return bool(mail) and not mail["gone"] and mail["owner"] == owner and mail["sent_on"] == day and set(words) <= set(mail["words"])
 
 
 def find(owner, words, first, last, after, most):
-    """[(sent_on, mail_id)], newest first. Why the person's mails are read and checked: one person has few of the billion
-    mails, and a save then writes two items however long the mail is."""
+    """[(sent_on, mail_id)], newest first. Why the person's list is gone through: one person has few of the billion mails,
+    and a save then writes two items however long the mail is."""
     # Why "~": it sorts after "#", so the last day is counted whole.
     upper = last + "~"
     if after:
@@ -88,7 +124,8 @@ def find(owner, words, first, last, after, most):
             day, _, mail_id = item["sort"].partition("#")
             if after and (day, mail_id) >= after:
                 continue
-            if matches(mail_id, owner, words, day):
+            # Why the entry's words first: only a mail that will be shown is then read, however rare the word.
+            if set(words) <= set(item["words"]) and matches(mail_id, owner, words, day):
                 result.append((day, mail_id))
                 if len(result) == most:
                     return result

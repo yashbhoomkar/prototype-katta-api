@@ -87,7 +87,7 @@ expected:
   wrong/fires-again: { verdict: "Wrong Answer", fails: [L-S-gfa-02, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }
   wrong/first-alert-only: { verdict: "Wrong Answer", fails: [L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G12] }
   wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-gfa-03, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/misses-between: { verdict: "Wrong Answer", fails: [L-S-gfa-06] }
+  wrong/misses-between: { verdict: "Wrong Answer", fails: [L-S-gfa-06, L-G10] }
   wrong/never-fires: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-02, L-S-gfa-04, L-S-gfa-07, L-S-gfa-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
   wrong/no-price-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gfa-05, L-G04, L-G06, L-G07, L-G08, L-G12] }
   wrong/waits-for-change: { verdict: "Wrong Answer", fails: [L-S-gfa-04, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }

@@ -1,1 +1,1 @@
-Correct: each person has a list of mails by day; a search goes through it and checks each mail against the mail itself.
+Correct: each person has a list of mails by day with their words; a search goes through it and reads only the mails it shows.

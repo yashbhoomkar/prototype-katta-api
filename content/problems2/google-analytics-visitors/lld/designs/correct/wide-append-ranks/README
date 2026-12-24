@@ -1,1 +1,0 @@
-Correct: each rank of a register is a row of its own; a visit only inserts, and a count takes the highest.

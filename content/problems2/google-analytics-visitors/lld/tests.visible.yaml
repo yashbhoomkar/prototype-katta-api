@@ -3,7 +3,7 @@
   title: A person counts once for a page and day
   why: At most a minute old.
   kind: example
-  catches: [ wrong/count-read-then-write, wrong/counts-visits ]
+  catches: [ wrong/counts-visits ]
   steps:
     - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202, body: { saved: true } } }
     - { send: POST /visits, body: { person_id: ana, page: home, day: 2026-12-01 }, expect: { status: 202 } }

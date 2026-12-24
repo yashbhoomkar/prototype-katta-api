@@ -144,7 +144,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_range
-        when: from or to is not a real date written as YYYY-MM-DD, to is before from, or there are more than 92 days from from to to
+        when: from or to is not a real date written as YYYY-MM-DD, to is before from, or there are more than 31 days from from to to
     examples:
       - name: a request that succeeds
         request:
@@ -200,4 +200,5 @@ caps:
 rules:
   - A person counts once for each page and day, and once in a range of days.
   - The number may be 2 % off and one minute old.
+  - A range is at most 31 days.
   - A page or a day without visits has 0 visitors.

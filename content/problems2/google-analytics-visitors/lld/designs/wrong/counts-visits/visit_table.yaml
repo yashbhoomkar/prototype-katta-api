@@ -1,6 +1,6 @@
 # visit_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
 tables:
   registers:
-    # Why the page and the day: one query gives the registers of a day.
-    partition_key: {name: page_day, type: S}
-    sort_key: {name: register, type: S}
+    # Why the page, month and shard, and then the day: one query gives the items of many days.
+    partition_key: {name: page_month, type: S}
+    sort_key: {name: day_part, type: S}

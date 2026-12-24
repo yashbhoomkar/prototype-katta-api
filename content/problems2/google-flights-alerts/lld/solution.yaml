@@ -10,8 +10,8 @@ how:
     A new alert locks the flight's row and reads the price. If the price is already low, the alert is saved as
     fired.
   - >-
-    A newer price is written to the row and gets the next version. Then a job with price and version goes to the
-    queue.
+    A newer price is written to the row and gets the next version. In the same transaction it is noted as not
+    yet sent. Then a job with price and version goes to the queue for every note, and the note is removed.
   - >-
     The worker fires every alert of the flight with a limit above that price. An alert made after this version is
     left out.
@@ -24,6 +24,8 @@ why:
     A new alert and a low price cannot miss each other, as both need the same row.
   - >-
     An alert remembers the version it fired at, so jobs may come twice or in any order.
+  - >-
+    If the queue fails, the note stays, and the next price change of the flight sends the job.
 tradeoffs:
   - >-
     Messages appear a little after the price change, not with it.

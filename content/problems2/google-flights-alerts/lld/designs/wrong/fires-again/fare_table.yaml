@@ -2,6 +2,12 @@
 tables:
   flights:
     partition_key: {name: flight_id, type: S}
+  changes:
+    # Why the flight and the version: an alert fires at the first low price after it was made, whichever job is first.
+    partition_key: {name: flight_id, type: S}
+    sort_key: {name: version, type: N}
+    # Why expiring: the job of a change is done within seconds, so an hour is far more than enough.
+    ttl_attribute: expires_at
   alerts:
     # Why the flight and then the limit: a price reads only the alerts above it.
     partition_key: {name: flight_id, type: S}

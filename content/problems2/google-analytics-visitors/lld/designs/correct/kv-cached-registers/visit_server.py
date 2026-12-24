@@ -1,5 +1,5 @@
 # visit_server.py -- the server's handlers. Copies are set on the canvas.
-# Sample (correct): key-value and a cache; a visit that cannot raise its register, as the cache knows, writes nothing.
+# Sample (correct): key-value and a cache; a day is 64 small items of registers, each rewritten only if it is still the version read.
 import hashlib
 import json
 import math
@@ -15,10 +15,15 @@ cache = redis("visit_cache")
 STORE_ERRORS = (ClientError, BotoCoreError)
 # Why two days: visits of a day end with it.
 KEEP_S = 2 * 24 * 60 * 60
+# Why 30 s: a count may be a minute old, and a screen that is loaded again then reads no store.
+ANSWER_S = 30
 # Why 16384 registers: the count is then about 1 % off, inside the 2 % of the problem, and takes 16 KB at the most.
 REGISTERS = 16384
-# Why 92: the longest range of the problem, a quarter of a year.
-MAX_DAYS = 92
+# Why 64 parts: a day is then at most 64 small values, so two new visitors rarely want the same one.
+PARTS = 64
+SIZE = REGISTERS // PARTS
+# Why 31: a month of days, about half a megabyte, can still be read and put together within 100 ms.
+MAX_DAYS = 31
 
 
 # Why a model: the body is declared as in FastAPI; main.py has already checked its types.
@@ -49,54 +54,92 @@ def register_of(person_id):
     return number % REGISTERS, 50 - rest.bit_length() + 1
 
 
-def estimate(ranks):
-    """The number of people behind the registers that are set, {register: highest rank}. Why the second formula: for few
-    people the empty registers tell the number far better, almost exactly."""
-    empty = REGISTERS - len(ranks)
-    total = empty + sum(2.0 ** -r for r in ranks.values())
+def merge(parts, part, registers):
+    """Keeps the higher of each register. Why `map`: it goes through a whole part without a loop in Python."""
+    parts[part] = bytes(map(max, parts[part], registers)) if part in parts else bytes(registers)
+
+
+def estimate(parts):
+    """The number of people behind the registers, {part: one byte each}. Why the second formula: for few people the empty
+    registers tell the number far better, almost exactly."""
+    ranks = b"".join(parts.values())
+    # Why count by rank: there are about 50 ranks and 16384 registers.
+    counts = {rank: ranks.count(rank) for rank in set(ranks) if rank}
+    empty = REGISTERS - sum(counts.values())
+    total = empty + sum(n * 2.0 ** -rank for rank, n in counts.items())
     result = 0.7213 / (1 + 1.079 / REGISTERS) * REGISTERS * REGISTERS / total
     if result <= 2.5 * REGISTERS and empty:
         result = REGISTERS * math.log(REGISTERS / empty)
     return round(result)
 
 
-def raise_register(page, day, register, rank):
+# Why 4: the items of a busy page lie in 4 places, so its first visitors of a day do not all write one.
+SHARDS = 4
+
+
+def place_of_item(page, day, part):
+    """The key of a part. Why the month and not the day first: the days of a range are then one query."""
+    return {"page_month": json.dumps([page, day[:7], part % SHARDS]), "day_part": f"{day}#{part:02d}"}
+
+
+def raise_register(page, day, part, place, rank):
+    """Why the version in the condition: another visit may have changed the item since the read; then read again."""
+    key = place_of_item(page, day, part)
+    while True:
+        item = table.get_item(Key=key, ConsistentRead=True).get("Item")
+        registers = bytearray(bytes(item["registers"])) if item else bytearray(SIZE)
+        if registers[place] >= rank:
+            return
+        registers[place] = rank
+        version = int(item["version"]) if item else 0
+        new = {**key, "registers": bytes(registers), "version": version + 1}
+        try:
+            if item:
+                table.put_item(Item=new, ConditionExpression="version = :v", ExpressionAttributeValues={":v": version})
+            else:
+                table.put_item(Item=new, ConditionExpression="attribute_not_exists(page_month)")
+            return
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+
+
+def read_parts(page, first, last):
+    """{part: registers} over the days. Why by month: a range of 31 days touches 2 months at the most (3 across February)."""
+    months = sorted({str(first + timedelta(days=i))[:7] for i in range((last - first).days + 1)})
+    parts = {}
+    for month in months:
+        for shard in range(SHARDS):
+            # Why "~": it sorts after "#", so the last day is counted whole.
+            wanted = {"KeyConditionExpression": Key("page_month").eq(json.dumps([page, month, shard]))
+                      & Key("day_part").between(str(first), str(last) + "~")}
+            while True:
+                found = table.query(**wanted)
+                for item in found["Items"]:
+                    merge(parts, int(item["day_part"].split("#")[1]), bytes(item["registers"]))
+                if "LastEvaluatedKey" not in found:
+                    break
+                wanted["ExclusiveStartKey"] = found["LastEvaluatedKey"]
+    return parts
+
+
+def add_register(page, day, register, rank):
     """Why the cache first: one person comes thirty times, and after the first nothing has to change."""
-    name, sort = json.dumps([page, day]), f"{register:05d}"
+    name = "registers:" + json.dumps([page, day])
     try:
-        known = cache.hget("registers:" + name, sort)
+        known = cache.hget(name, str(register))
     except RedisError:
-        known = None  # Why: without the cache the table decides
+        known = None  # Why: without the cache the store decides
     if known is not None and int(known) >= rank:
         return
+    part, place = divmod(register, SIZE)
+    raise_register(page, day, part, place, rank)
+    # Why only after the store: the cache must never know more than the store holds.
     try:
-        table.update_item(Key={"page_day": name, "register": sort}, UpdateExpression="SET #r = :r",
-                          ConditionExpression="attribute_not_exists(#r) OR #r < :r",
-                          ExpressionAttributeNames={"#r": "rank"}, ExpressionAttributeValues={":r": rank})
-    except ClientError as e:
-        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
-            raise
-    # Why only after the table: the cache must never know more than the table holds.
-    try:
-        cache.hset("registers:" + name, sort, rank)
-        cache.expire("registers:" + name, KEEP_S)
+        cache.hset(name, str(register), rank)
+        cache.expire(name, KEEP_S)
     except RedisError:
         pass
-
-
-def read_registers(page, days):
-    """Why one query for each day, page by page: a busy day has up to 16384 items."""
-    ranks = {}
-    for day in days:
-        wanted = {"KeyConditionExpression": Key("page_day").eq(json.dumps([page, day]))}
-        while True:
-            found = table.query(**wanted)
-            for item in found["Items"]:
-                ranks[item["register"]] = max(int(item["rank"]), ranks.get(item["register"], 0))
-            if "LastEvaluatedKey" not in found:
-                break
-            wanted["ExclusiveStartKey"] = found["LastEvaluatedKey"]
-    return ranks
 
 
 @router.post("/visits", status_code=202)
@@ -106,27 +149,40 @@ def add_visit(body: Visit):
         fail(400, "invalid_day")
     register, rank = register_of(body.person_id)
     try:
-        raise_register(body.page, body.day, register, rank)
+        add_register(body.page, body.day, register, rank)
     except STORE_ERRORS:
         fail(503, "unavailable")
     return {"saved": True}
 
 
-def count(page, days):
-    """The number of people of the page on any of the days. Why the highest rank of each register: a person who came on
-    two days then counts once."""
+def count(page, first, last):
+    """The number of people of the page on any day from first to last. Why the highest rank of each register: a person who
+    came on two days then counts once. Why the answer is kept for a while: see ANSWER_S."""
+    name = "count:" + json.dumps([page, str(first), str(last)])
     try:
-        return {"visitors": estimate(read_registers(page, days))}
+        kept = cache.get(name)
+    except RedisError:
+        kept = None
+    if kept is not None:
+        return {"visitors": int(kept)}
+    try:
+        visitors = estimate(read_parts(page, first, last))
     except STORE_ERRORS:
         fail(503, "unavailable")
+    try:
+        cache.set(name, visitors, ex=ANSWER_S)
+    except RedisError:
+        pass
+    return {"visitors": visitors}
 
 
 @router.get("/pages/{page}/visitors/{day}")
 def day_visitors(page: str, day: str):
     """One day is a range of one."""
-    if as_day(day) is None:
+    only = as_day(day)
+    if only is None:
         fail(400, "invalid_day")
-    return count(page, [day])
+    return count(page, only, only)
 
 
 @router.get("/pages/{page}/visitors/{from}/{to}")
@@ -137,4 +193,4 @@ def range_visitors(page: str, to: str, request: Request):
     start, end = as_day(first), as_day(to)
     if start is None or end is None or end < start or (end - start).days >= MAX_DAYS:
         fail(400, "invalid_range")
-    return count(page, [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)])
+    return count(page, start, end)
