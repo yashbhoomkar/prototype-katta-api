@@ -345,3 +345,14 @@ test('cloud/complete.js is current with the operation lists and the sandbox name
     assert.ok(azure.methods[cls].split(' ').includes(method) && azure.methods[made], maker)
   }
 })
+
+// Why: a service with no client in a handler's code must say so where the reader looks, in one line
+test('a service with no client in handler code says why in its file\'s note', () => {
+  const { NO_CLIENT } = require('../judge2/lld/cloud/starter')
+  for (const [component, line] of Object.entries(NO_CLIENT)) {
+    const notes = drawingNotes({ parts: [{ stem: 'thing', block: blockOf(component), component, name: 'thing' }], arrows: [], endpoints: [] })
+    // a data pipeline's file is code, whose note is about what feeds it
+    assert.ok(notes.of('thing').lines.includes(line), component)
+    assert.ok(!CLOUDS[component], component)
+  }
+})

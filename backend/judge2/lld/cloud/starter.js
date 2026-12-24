@@ -757,4 +757,21 @@ const MAKES = Object.freeze({
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module
 const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 
-module.exports = { CLOUDS, MAKES, OPS, MODULES }
+// Services of these kinds that a handler's code has no client for: the part is used with katta's own client, and its file's note says why in one line
+const NO_CLIENT = Object.freeze({
+  'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
+  'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
+  'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
+  'aws.glue': 'No boto3 calls here: a Glue job is set up outside a handler; this part runs transform and write.',
+  'aws.emr': 'No boto3 calls here: an EMR cluster and its jobs are set up outside a handler; this part runs transform and write.',
+  'aws.managed-flink': 'No boto3 calls here: a Flink job is deployed, not called; this part runs transform and write.',
+  'aws.mwaa': 'No boto3 calls here: Airflow runs its own DAG files; this part runs transform and write.',
+  'aws.data-firehose': 'No direct put here: put records on a stream or in a bucket and draw the pipeline after it.',
+  'aws.appsync': 'No boto3 calls here: AppSync is reached over GraphQL, so code uses realtime("name") of katta.',
+  'aws.iam': 'No boto3 calls here: IAM roles and policies are set up outside a handler and are not checked here.',
+  'aws.cloudtrail': 'No boto3 calls here: AWS writes the trail itself; code uses monitoring("name") of katta.',
+  'aws.managed-grafana': 'No boto3 calls here: Grafana reads metrics for dashboards; code uses monitoring("name") of katta.',
+  'aws.managed-prometheus': 'No boto3 calls here: metrics go in with the Prometheus protocol; code uses monitoring("name") of katta.',
+})
+
+module.exports = { NO_CLIENT, CLOUDS, MAKES, OPS, MODULES }

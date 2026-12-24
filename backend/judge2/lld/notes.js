@@ -4,7 +4,7 @@
 // runtime that makes a note wrong fails CI. Why pure: the frontend bundles this file as it is, with cloud/starter.js (dev/judge-bundle.mjs).
 // A part drawn as a cloud service with a library (cloud/starter.js) is written about in that library's calls; the same rows decide what its files start from.
 
-const { CLOUDS } = require('./cloud/starter')
+const { CLOUDS, NO_CLIENT } = require('./cloud/starter')
 
 // What each kind of part is called in a note. Why in words: the reader knows the box, not the catalog id
 const KIND = Object.freeze({
@@ -804,6 +804,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       if (EXT[self.block] === 'py') {
         const blocks = Object.fromEntries(to.map((p) => [p.stem, noteOf(p)]).filter(([, lines]) => lines))
         const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId), endpoints || []), ...Object.values(blocks)].filter(Boolean)
+        if (Object.hasOwn(NO_CLIENT, self.component ?? '')) sections.push([NO_CLIENT[self.component]])
         if (!sections.length) sections.push(['Draw an arrow from this part to a database, a cache or a queue, and how to use it appears here.'])
         return { lines: sections.flatMap((s, i) => (i ? ['', ...s] : s)), parts: blocks }
       }
@@ -818,6 +819,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
           'What it can say (example names):',
           ...file.lines.map((l) => `  ${l}`),
           ...(file.also ? [file.also] : []),
+          ...(Object.hasOwn(NO_CLIENT, self.component ?? '') ? [NO_CLIENT[self.component]] : []),
           ...scaled(self),
         ],
         parts: {},
