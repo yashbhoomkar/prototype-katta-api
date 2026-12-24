@@ -1,0 +1,1 @@
+Correct: one item for each switch; its percent is kept in a cache, and a change removes it there.

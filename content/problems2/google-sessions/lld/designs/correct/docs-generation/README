@@ -1,0 +1,1 @@
+Correct: each person has a generation number; signing out everywhere raises it, and a session of an older generation is ended.

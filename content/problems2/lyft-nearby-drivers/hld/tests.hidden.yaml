@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-lnd-01
+  title: The stadium after the match
+  why: One square takes 10 % of the reads at 3 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /squares/{square_id}/drivers", share: 0.1, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
+
+- id: H-S-lnd-02
+  title: The rush hour
+  why: Drivers move and change state at 5 times the peak, and none is refused.
+  kind: burst
+  load: { endpoint: "PUT /drivers/{driver_id}/square", multiplier: 5, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/too-few-partitions ]
+
+- id: H-S-lnd-03
+  title: A store node is lost
+  why: People look for a car; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/far-too-few-partitions, wrong/one-zone-database ]

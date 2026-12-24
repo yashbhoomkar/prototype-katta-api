@@ -1,0 +1,249 @@
+# Problem 50, uber-for-business, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 50 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-for-business
+title: Design Uber for Business limits
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A company pays its workers' **Uber** rides. Each worker may spend 60 dollars a day, and the company has a limit of
+  its own for the month.
+
+  Design the service behind the limits. The company sets them, Uber asks it to count each ride, and the company looks
+  at what a month has cost.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: company
+    name: Company's admin
+    description: Sets the limits and looks at the spending.
+  - id: uber
+    name: Uber's trip service
+    description: Asks to count a ride.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set the limits
+    method: PUT
+    path: /companies/{company_id}/limits
+    called_by:
+      - company
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        company_id:
+          type: string
+          description: The company
+      body:
+        type: object
+        fields:
+          worker_day_cents:
+            type: integer
+            min: 0
+            max: 1000000000000
+            description: What one worker may spend on one day, in cents
+          company_month_cents:
+            type: integer
+            min: 0
+            max: 1000000000000
+            description: What all workers together may spend in one month, in cents
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: invalid_limit
+        when: a limit is below 0 or above 1000000000000; the old limits stay
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            company_id: co-1
+          body:
+            worker_day_cents: 6000
+            company_month_cents: 500000
+        response:
+          status: 200
+          body:
+            saved: true
+    safe_to_retry: true
+    rules:
+      - New limits apply to the rides counted after them. The first call also makes the company known.
+    work_per_request:
+      - Check the limits.
+      - Save them so that they survive the loss of any one machine or zone.
+  - title: Count a ride
+    method: POST
+    path: /companies/{company_id}/rides
+    called_by:
+      - uber
+    traffic_share: 0.59
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        company_id:
+          type: string
+          description: The company
+      body:
+        type: object
+        fields:
+          ride_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The ride; Uber sends the same one when it asks again
+          worker_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Who rode
+          day:
+            type: string
+            description: The day of the ride, as YYYY-MM-DD
+          cents:
+            type: integer
+            min: 1
+            max: 1000000
+            description: The price of the ride
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          worker_left:
+            type: integer
+            description: What the worker may still spend on that day
+          company_left:
+            type: integer
+            description: What the company may still spend in that month
+    errors:
+      - status: 404
+        code: not_found
+        when: no limits were ever set for this company
+      - status: 409
+        code: worker_limit
+        when: the ride would take the worker over the day's limit; nothing is counted
+      - status: 409
+        code: company_limit
+        when: the ride would take the company over the month's limit; nothing is counted
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            company_id: co-1
+          body:
+            ride_id: r-1
+            worker_id: w-1
+            day: 2026-12-01
+            cents: 1500
+        response:
+          status: 201
+          body:
+            worker_left: 4500
+            company_left: 498500
+    safe_to_retry: true
+    work_per_request:
+      - Check both limits and count the ride in one step.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Show what a month cost
+    method: GET
+    path: /companies/{company_id}/months
+    called_by:
+      - company
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        company_id:
+          type: string
+          description: The company
+      query:
+        month:
+          type: string
+          description: The month, as YYYY-MM
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          spent:
+            type: integer
+            description: All counted rides of that month, in cents
+    errors:
+      - status: 404
+        code: not_found
+        when: no limits were ever set for this company
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            company_id: co-1
+          query:
+            month: 2026-12
+        response:
+          status: 200
+          body:
+            spent: 1500
+    safe_to_retry: true
+    rules:
+      - A month without rides has spent 0.
+    work_per_request:
+      - Read the sum of one month.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1200
+  note: Between 17 and 19 o'clock. Most requests count a ride.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: ride
+      record_bytes: 200
+      initial_records: 200000000
+      growth_per_day: 500000
+      note: One counted ride. The largest company has 80000 workers.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.3
+  note: A few large companies have most of the workers.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 108
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A ride is counted only if it keeps both limits. A ride that reaches a limit exactly is counted.
+  - A ride over both limits answers worker_limit.
+  - A ride_id counts once for a company. Sending it again changes nothing and answers what is left now for the worker, day and month of the first one, also if the limits are lower now.
+  - A refused ride is not remembered, so its ride_id may be used again.
+  - The month of a ride is the month of its day.
+  - What is left is never shown below 0.
+  - day is a real date written as YYYY-MM-DD and month is written as YYYY-MM; anything else is refused with status 422.
+  - Every answer shows all changes that were answered before.

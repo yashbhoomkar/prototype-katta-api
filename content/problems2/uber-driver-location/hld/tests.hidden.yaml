@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-udl-01
+  title: Friday evening
+  why: Places come at 5 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "PUT /drivers/{driver_id}/location", multiplier: 5, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-udl-02
+  title: The city after a concert
+  why: "Everybody watches a car come: reads at 8 times the peak."
+  kind: burst
+  load: { endpoint: "GET /drivers/{driver_id}/location", multiplier: 8, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-zone-database ]
+
+- id: H-S-udl-03
+  title: A store node is lost
+  why: Lost places are fine, but errors are under 1 % again within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

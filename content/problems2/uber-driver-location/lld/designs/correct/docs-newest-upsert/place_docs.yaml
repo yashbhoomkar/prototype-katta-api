@@ -1,0 +1,4 @@
+# place_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the driver is the document's _id.
+  places: {}

@@ -1,0 +1,5 @@
+# news_jobs.yaml -- the queue of topics whose first page is out of date.
+queues:
+  news_jobs:
+    # Why 10 s: a job takes milliseconds, and one that failed must be done again well within the 60 seconds.
+    visibility_timeout_seconds: 10

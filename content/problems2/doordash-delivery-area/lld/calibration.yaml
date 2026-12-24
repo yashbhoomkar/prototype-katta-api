@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: restaurant
+      kind: client
+      caller: restaurant
+    - id: customer
+      kind: client
+      caller: customer
+    - id: lb
+      kind: load-balancer
+    - id: area_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - restaurant
+      - lb
+    - - customer
+      - lb
+    - - lb
+      - area_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: area_server
+        target_groups:
+          area_server: {}
+  optional:
+    - file: area_db.sql
+      part:
+        id: area_db
+        kind: sql-database
+      from:
+        - area_server
+        - area_worker
+    - file: area_table.yaml
+      part:
+        id: area_table
+        kind: key-value-store
+      from:
+        - area_server
+        - area_worker
+    - file: area_docs.yaml
+      part:
+        id: area_docs
+        kind: document-database
+      from:
+        - area_server
+        - area_worker
+    - file: area_rows.cql
+      part:
+        id: area_rows
+        kind: wide-column-database
+      from:
+        - area_server
+        - area_worker
+    - file: area_cache.yaml
+      part:
+        id: area_cache
+        kind: cache
+      from:
+        - area_server
+        - area_worker
+    - file: area_jobs.yaml
+      part:
+        id: area_jobs
+        kind: queue
+      from:
+        - area_server
+        - area_worker
+    - file: area_worker.py
+      part:
+        id: area_worker
+        kind: worker
+        settings:
+          source: area_jobs
+      from:
+        - area_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-dda-02, L-S-dda-06, L-S-dda-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/counts-doubles: { verdict: "Wrong Answer", fails: [L-S-dda-03, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-dda-04, L-G06, L-G12] }
+  wrong/one-per-square: { verdict: "Wrong Answer", fails: [L-S-dda-06, L-G04, L-G06, L-G12] }
+  wrong/only-first-square: { verdict: "Wrong Answer", fails: [L-S-dda-01, L-S-dda-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-then-replace: { verdict: "Wrong Answer", fails: [L-S-dda-05, L-G10] }

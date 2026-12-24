@@ -1,0 +1,161 @@
+# Problem 70, launchdarkly-switches, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 70 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: launchdarkly-switches
+title: Design LaunchDarkly switches
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A team uses **LaunchDarkly** to show a new checkout to 5 % of customers first. If something breaks, they turn it off
+  for everyone.
+
+  Design the service behind the switches. The team sets the percent of a switch, and the shop asks whether it is on
+  for a person.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: team
+    name: Team's dashboard
+    description: Sets the percent of a switch.
+  - id: shop
+    name: Shop's servers
+    description: Ask whether a switch is on for a customer.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set the percent of a switch
+    method: PUT
+    path: /switches/{name}
+    called_by:
+      - team
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The switch; it is made by the first call
+      body:
+        type: object
+        fields:
+          percent:
+            type: integer
+            min: 0
+            max: 100
+            description: For how many of 100 people it is on
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          percent:
+            type: integer
+            description: The percent that was saved
+    errors:
+      - status: 400
+        code: invalid_percent
+        when: percent is below 0 or above 100; the old percent stays
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: new-checkout
+          body:
+            percent: 5
+        response:
+          status: 200
+          body:
+            percent: 5
+    safe_to_retry: true
+    work_per_request:
+      - Check the percent.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Is the switch on for this person
+    method: GET
+    path: /switches/{name}/people/{person_id}
+    called_by:
+      - shop
+    traffic_share: 0.99
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        name:
+          type: string
+          description: The switch
+        person_id:
+          type: string
+          description: The customer
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          on:
+            type: boolean
+            description: Whether this person gets the new thing
+    errors:
+      - status: 404
+        code: not_found
+        when: no switch has this name
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: new-checkout
+            person_id: p-1
+        response:
+          status: 200
+          body:
+            on: false
+    safe_to_retry: true
+    work_per_request:
+      - Find the percent of the switch.
+      - Decide for this person without saving anything about them.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 150000
+  note: A sale. Almost every request asks about one person.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: switch_row
+      record_bytes: 100
+      initial_records: 2000
+      growth_per_day: 1
+      note: One switch. No person is saved.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.5
+  note: The switches on the checkout are asked about far more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 4962
+  replicas: 5
+  nodes: 92
+  shards: 220
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A switch at 0 is on for nobody, and at 100 it is on for everybody. In between it is on for about that share of the people.
+  - The answer depends only on the switch, the person and the percent, so the same person gets the same answer until the percent changes.
+  - Raising the percent never turns anyone off, and lowering it never turns anyone on.
+  - A change, also a new switch, is active within 10 seconds.
+  - Which people are on at a percent in between is your choice.

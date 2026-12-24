@@ -1,0 +1,85 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Document database with 10 partitions and 2 read copies, a cache of 4 nodes, a CDN of 3, 185 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: editor
+    kind: client
+    name: Editor's browser
+    caller: editor
+  - id: customer
+    kind: client
+    name: Customer's browser
+    caller: customer
+  - id: cdn
+    kind: cdn
+    name: CDN
+    zone: null
+    sizes:
+      copies: 3
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 11
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 185
+    serves:
+      - PUT /sites/{site_id}/draft
+      - POST /sites/{site_id}/publish
+      - POST /sites/{site_id}/restore
+      - GET /sites/{site_id}/page
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 185
+    serves:
+      - PUT /sites/{site_id}/draft
+      - POST /sites/{site_id}/publish
+      - POST /sites/{site_id}/restore
+      - GET /sites/{site_id}/page
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 185
+    serves:
+      - PUT /sites/{site_id}/draft
+      - POST /sites/{site_id}/publish
+      - POST /sites/{site_id}/restore
+      - GET /sites/{site_id}/page
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 4
+  - id: store
+    kind: document-database
+    name: Document database
+    zone: null
+    sizes:
+      shards: 10
+      replicas: 2
+arrows:
+  - { from: editor, to: cdn }
+  - { from: customer, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

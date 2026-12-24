@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: team
+      kind: client
+      caller: team
+    - id: shop
+      kind: client
+      caller: shop
+    - id: lb
+      kind: load-balancer
+    - id: switch_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - team
+      - lb
+    - - shop
+      - lb
+    - - lb
+      - switch_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: switch_server
+        target_groups:
+          switch_server: {}
+  optional:
+    - file: switch_db.sql
+      part:
+        id: switch_db
+        kind: sql-database
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_table.yaml
+      part:
+        id: switch_table
+        kind: key-value-store
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_docs.yaml
+      part:
+        id: switch_docs
+        kind: document-database
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_rows.cql
+      part:
+        id: switch_rows
+        kind: wide-column-database
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_cache.yaml
+      part:
+        id: switch_cache
+        kind: cache
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_jobs.yaml
+      part:
+        id: switch_jobs
+        kind: queue
+      from:
+        - switch_server
+        - switch_worker
+    - file: switch_worker.py
+      part:
+        id: switch_worker
+        kind: worker
+        settings:
+          source: switch_jobs
+      from:
+        - switch_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/coin-flip: { verdict: "Wrong Answer", fails: [L-S-lds-02, L-S-lds-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/ends-wrong: { verdict: "Wrong Answer", fails: [L-S-lds-01, L-S-lds-03, L-S-lds-06, L-S-lds-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/new-dice: { verdict: "Wrong Answer", fails: [L-S-lds-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/no-percent-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/one-switch: { verdict: "Wrong Answer", fails: [L-S-lds-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/parts-mixed: { verdict: "Wrong Answer", fails: [L-S-lds-05] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }

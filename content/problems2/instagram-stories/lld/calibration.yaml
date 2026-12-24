@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: writer
+      kind: client
+      caller: writer
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: lb
+      kind: load-balancer
+    - id: story_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - writer
+      - lb
+    - - viewer
+      - lb
+    - - lb
+      - story_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: story_server
+        target_groups:
+          story_server: {}
+  optional:
+    - file: story_db.sql
+      part:
+        id: story_db
+        kind: sql-database
+      from:
+        - story_server
+        - story_worker
+    - file: story_table.yaml
+      part:
+        id: story_table
+        kind: key-value-store
+      from:
+        - story_server
+        - story_worker
+    - file: story_docs.yaml
+      part:
+        id: story_docs
+        kind: document-database
+      from:
+        - story_server
+        - story_worker
+    - file: story_rows.cql
+      part:
+        id: story_rows
+        kind: wide-column-database
+      from:
+        - story_server
+        - story_worker
+    - file: story_cache.yaml
+      part:
+        id: story_cache
+        kind: cache
+      from:
+        - story_server
+        - story_worker
+    - file: story_jobs.yaml
+      part:
+        id: story_jobs
+        kind: queue
+      from:
+        - story_server
+        - story_worker
+    - file: story_worker.py
+      part:
+        id: story_worker
+        kind: worker
+        settings:
+          source: story_jobs
+      from:
+        - story_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/ends-late: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-02, L-G04, L-G06, L-G08, L-G12] }
+  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-igs-03, L-G04, L-G06, L-G08] }
+  wrong/no-url-check: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-04, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/one-list: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-01, L-S-igs-02, L-S-igs-03, L-S-igs-07, L-S-igs-06, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/second-look-refused: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-02, L-S-igs-04, L-S-igs-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/seen-from-start: { verdict: "Wrong Answer", fails: [L-S-igs-01, L-S-igs-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/seen-list-write: { verdict: "Wrong Answer", fails: [L-S-igs-06] }

@@ -1,0 +1,1 @@
+Correct: a row for each session, kept in a cache for 4 seconds after a check; signing out marks the rows.

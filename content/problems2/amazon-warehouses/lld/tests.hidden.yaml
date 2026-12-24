@@ -1,0 +1,21 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-awh-07
+  title: Two orders and stock for one
+  why: Exactly one gets it.
+  kind: race
+  catches: [ wrong/read-then-write ]
+  steps:
+    - { send: PUT /warehouses/w-1/stock/milk, body: { count: 5 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /reservations, body: { order_key: k-1, needs: [ { product: milk, count: 3 } ] } }, { send: POST /reservations, body: { order_key: k-2, needs: [ { product: milk, count: 3 } ] } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-awh-08
+  title: Two orders that need the same two products the other way round
+  why: One of them wins both products and the other takes nothing.
+  kind: race
+  catches: [ wrong/first-product-only, wrong/read-then-write, wrong/takes-part ]
+  steps:
+    - { send: PUT /warehouses/w-1/stock/milk, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /warehouses/w-1/stock/eggs, body: { count: 1 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /reservations, body: { order_key: k-1, needs: [ { product: milk, count: 1 }, { product: eggs, count: 1 } ] } }, { send: POST /reservations, body: { order_key: k-2, needs: [ { product: eggs, count: 1 }, { product: milk, count: 1 } ] } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

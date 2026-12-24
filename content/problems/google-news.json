@@ -1,0 +1,79 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-news/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-news",
+  "number": 65,
+  "title": "Design Google News",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Thousands of newspapers send their articles to **Google News**. Readers see one page with the newest, without the same story twice."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. It takes the articles of the newspapers and shows the newest ones, by topic, page by page."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Articles are ordered by published_at, the newest first, also when an article arrives late. Articles with the same published_at are ordered by their url, in ABC order.",
+            "The next page goes on after the last article of the page before, also if newer articles arrived in between.",
+            "next is end on the last page, also when that page is full. A topic without articles answers an empty list and next end.",
+            "A new article shows within 60 seconds."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "20,000 requests a second",
+              "note": "A big news morning. Nearly every request reads."
+            },
+            {
+              "label": "Add an article",
+              "value": "1 % of the requests",
+              "note": "`POST /articles`"
+            },
+            {
+              "label": "Show a page of the news",
+              "value": "99 % of the requests",
+              "note": "`GET /news/{topic}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

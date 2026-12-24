@@ -1,0 +1,7 @@
+# news_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  articles:
+    indexes:
+      # Why these two: a page of one topic, and of all, is read in its order.
+      - keys: {topic: 1, published_at: -1, _id: 1}
+      - keys: {published_at: -1, _id: 1}

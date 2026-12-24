@@ -1,0 +1,6 @@
+# square_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  drivers:
+    indexes:
+      # Why: a question reads the free drivers of 9 squares without looking at the others.
+      - keys: {square_id: 1, free: 1, _id: 1}

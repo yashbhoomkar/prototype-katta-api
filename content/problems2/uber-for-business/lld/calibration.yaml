@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: company
+      kind: client
+      caller: company
+    - id: uber
+      kind: client
+      caller: uber
+    - id: lb
+      kind: load-balancer
+    - id: ride_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - company
+      - lb
+    - - uber
+      - lb
+    - - lb
+      - ride_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: ride_server
+        target_groups:
+          ride_server: {}
+  optional:
+    - file: ride_db.sql
+      part:
+        id: ride_db
+        kind: sql-database
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_table.yaml
+      part:
+        id: ride_table
+        kind: key-value-store
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_docs.yaml
+      part:
+        id: ride_docs
+        kind: document-database
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_rows.cql
+      part:
+        id: ride_rows
+        kind: wide-column-database
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_cache.yaml
+      part:
+        id: ride_cache
+        kind: cache
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_jobs.yaml
+      part:
+        id: ride_jobs
+        kind: queue
+      from:
+        - ride_server
+        - ride_worker
+    - file: ride_worker.py
+      part:
+        id: ride_worker
+        kind: worker
+        settings:
+          source: ride_jobs
+      from:
+        - ride_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/day-never-resets: { verdict: "Wrong Answer", fails: [L-S-ufb-02, L-S-ufb-03, L-G04, L-G06, L-G10, L-G12] }
+  wrong/limit-refused: { verdict: "Wrong Answer", fails: [L-S-ufb-09, L-S-ufb-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-company: { verdict: "Wrong Answer", fails: [L-S-ufb-01, L-S-ufb-04, L-S-ufb-09, L-S-ufb-07, L-G04, L-G06, L-G12] }
+  wrong/one-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-01, L-S-ufb-02, L-S-ufb-03, L-S-ufb-04, L-S-ufb-09, L-S-ufb-06, L-S-ufb-07, L-S-ufb-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ufb-06, L-S-ufb-07, L-G06, L-G10] }
+  wrong/ride-twice: { verdict: "Wrong Answer", fails: [L-S-ufb-04, L-G04, L-G06, L-G08, L-G12] }

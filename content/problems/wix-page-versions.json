@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/wix-page-versions/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "wix-page-versions",
+  "number": 29,
+  "title": "Design Wix page versions",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "caching"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A shop owner edits a **Wix** page as a draft, publishes it, and sometimes wants yesterday's page back."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Editors save the draft, publish it and bring an old version back. Customers see the published page."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Two editors never overwrite each other without knowing it.",
+            "Customers see a whole page of one version, never a part of a new one.",
+            "A publish or a restore shows within 60 seconds.",
+            "The versions of the draft and of the page are numbers that count up from 1 for each site.",
+            "A blocks list with more than 100 blocks, or with a block of more than 500 characters, is refused with status 422."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "20,000 requests a second",
+              "note": "A sale. Nearly every request shows a page."
+            },
+            {
+              "label": "Save the draft",
+              "value": "2 % of the requests",
+              "note": "`PUT /sites/{site_id}/draft`"
+            },
+            {
+              "label": "Publish the draft",
+              "value": "1 % of the requests",
+              "note": "`POST /sites/{site_id}/publish`"
+            },
+            {
+              "label": "Bring an old page back",
+              "value": "1 % of the requests",
+              "note": "`POST /sites/{site_id}/restore`"
+            },
+            {
+              "label": "Show the published page",
+              "value": "96 % of the requests",
+              "note": "`GET /sites/{site_id}/page`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

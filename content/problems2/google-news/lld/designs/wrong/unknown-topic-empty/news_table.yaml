@@ -1,0 +1,9 @@
+# news_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  urls:
+    # Why the url: it claims the article, once.
+    partition_key: {name: url, type: S}
+  lists:
+    # Why the topic, and the place as sort key: a page is one query in the order of the news.
+    partition_key: {name: topic, type: S}
+    sort_key: {name: place, type: S}

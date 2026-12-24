@@ -1,0 +1,96 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: staff
+      kind: client
+      caller: staff
+    - id: orders
+      kind: client
+      caller: orders
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: lb
+      kind: load-balancer
+    - id: picking_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - staff
+      - lb
+    - - orders
+      - lb
+    - - viewer
+      - lb
+    - - lb
+      - picking_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: picking_server
+        target_groups:
+          picking_server: {}
+  optional:
+    - file: picking_db.sql
+      part:
+        id: picking_db
+        kind: sql-database
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_table.yaml
+      part:
+        id: picking_table
+        kind: key-value-store
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_docs.yaml
+      part:
+        id: picking_docs
+        kind: document-database
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_rows.cql
+      part:
+        id: picking_rows
+        kind: wide-column-database
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_cache.yaml
+      part:
+        id: picking_cache
+        kind: cache
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_jobs.yaml
+      part:
+        id: picking_jobs
+        kind: queue
+      from:
+        - picking_server
+        - picking_worker
+    - file: picking_worker.py
+      part:
+        id: picking_worker
+        kind: worker
+        settings:
+          source: picking_jobs
+      from:
+        - picking_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/first-product-only: { verdict: "Wrong Answer", fails: [L-S-awh-01, L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/first-warehouse: { verdict: "Wrong Answer", fails: [L-S-awh-03, L-S-awh-09, L-G04, L-G06, L-G08, L-G12] }
+  wrong/no-count-check: { verdict: "Wrong Answer", fails: [L-S-awh-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-awh-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-awh-07, L-S-awh-08] }
+  wrong/release-twice: { verdict: "Wrong Answer", fails: [L-S-awh-04, L-G04, L-G06, L-G12] }
+  wrong/takes-part: { verdict: "Wrong Answer", fails: [L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G12] }

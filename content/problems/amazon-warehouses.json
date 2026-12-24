@@ -1,0 +1,91 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/amazon-warehouses/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "amazon-warehouses",
+  "number": 53,
+  "title": "Design Amazon warehouse picking",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Amazon** keeps products in many warehouses. An order needs several products, and all of them must come from one warehouse."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Warehouse staff save how many pieces they have. The order service reserves all products of an order at once, and releases a reservation when the order is cancelled."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "All products of a reservation come from one warehouse, all of them or none. The free count never goes below zero.",
+            "If several warehouses have everything, the one whose warehouse_id is first in ABC order is taken.",
+            "An order_key reserves once. Sending it again changes nothing and answers the same reservation_id and warehouse_id, also after a release.",
+            "A refused reservation is not remembered, so its order_key may be used again.",
+            "A body with no product, more than 20, the same product twice or a count below 1 is refused with status 422.",
+            "All counts and answers show every change that was already answered."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,500 requests a second",
+              "note": "A sale. Half of the requests reserve."
+            },
+            {
+              "label": "Save the count of a product",
+              "value": "10 % of the requests",
+              "note": "`PUT /warehouses/{warehouse_id}/stock/{product}`"
+            },
+            {
+              "label": "Reserve all products of an order",
+              "value": "50 % of the requests",
+              "note": "`POST /reservations`"
+            },
+            {
+              "label": "Release a reservation",
+              "value": "10 % of the requests",
+              "note": "`DELETE /reservations/{reservation_id}`"
+            },
+            {
+              "label": "Show the free count",
+              "value": "30 % of the requests",
+              "note": "`GET /warehouses/{warehouse_id}/stock/{product}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
