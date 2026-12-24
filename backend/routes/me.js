@@ -5,6 +5,7 @@ const { createWorkspaceController } = require('../controllers/workspaceControlle
 const { createProgressController } = require('../controllers/progressController')
 const { listSubmissions, getSubmission } = require('../controllers/submissionController')
 const { createProfileController } = require('../controllers/profileController')
+const { createMarksNotesController } = require('../controllers/marksNotesController')
 const { CANVAS_BODY_LIMIT, ANSWER_BODY_LIMIT, FILES_BODY_LIMIT } = require('../models/Workspace')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
 
@@ -40,6 +41,16 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   router.put('/progress/articles/:slug', ...guards, putArticle)
   router.put('/progress/problems/:slug', ...guards, putProblem)
   router.delete('/progress/:kind/:slug', ...guards, deleteProgress)
+
+  // bookmarks and notes: a new mark needs a real problem, but removing one (and clearing a note) needs only a slug-shaped name,
+  // so a reader can still clear what they saved on a problem later removed from the content
+  const { getMarks, putMark, deleteMark, getNotes, putNote } = createMarksNotesController(problemStore)
+  router.get('/marks', ...guards, getMarks)
+  router.put('/marks/:slug', ...guards, requireProblem, putMark)
+  router.delete('/marks/:slug', ...guards, requireSlugShape, deleteMark)
+  router.get('/notes', ...guards, getNotes)
+  // app.js's default 100 KB parser is enough for the longest note (see models/Note.js)
+  router.put('/notes/:slug', ...guards, requireSlugShape, putNote)
 
   // the three halves are saved by separate routes so dragging a part never resends the answer or the code, and typing never conflicts with the canvas
   // each has its own body limit, computed from the half's own maximum (see models/Workspace.js), so neither can fall behind its constants

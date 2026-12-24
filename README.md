@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: with sign-in off every article is whole; with `SIGNIN_REQUIRED` a `paid` article is a preview for a signed-out reader (tech.katta.cc's rule). Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces (a canvas, the code files and a written answer) and their progress ticks, their Submits and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
+The site is free for now: with sign-in off every article is whole; with `SIGNIN_REQUIRED` a `paid` article is a preview for a signed-out reader (tech.katta.cc's rule). Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces (a canvas, the code files and a written answer), their progress ticks, bookmarks and notes, their Submits and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
@@ -12,7 +12,7 @@ The site is free for now: with sign-in off every article is whole; with `SIGNIN_
 | `backend/routes/` | Which URL maps to which controller |
 | `backend/controllers/` | What to do when a route is hit |
 | `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`, `writeGuards.js`: no-store, Origin check and write rate limit for `/v1/me`; `rateLimit.js`: the fixed-window counter both limiters share, and the per-IP limiter for `/v1/simulate`) |
-| `backend/models/` | `Article.js`, `Problem.js`, `Component.js` and `Canvas.js` (plain validators; `Canvas.js` checks a saved canvas), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js` and `PendingDeletion.js` (Mongoose), `Files.js` (the files-half validator) and `Submission.js` (Mongoose: one stored Submit of the old judge, read only) |
+| `backend/models/` | `Article.js`, `Problem.js`, `Component.js` and `Canvas.js` (plain validators; `Canvas.js` checks a saved canvas), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js`, `Mark.js`, `Note.js` and `PendingDeletion.js` (Mongoose), `Files.js` (the files-half validator) and `Submission.js` (Mongoose: one stored Submit of the old judge, read only) |
 | `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `componentStore.js` and `siteStore.js` load their single files (`componentStore.js` also builds the components lookup, id to block spec); `simulator.js` is the pure traffic simulator behind `POST /v1/simulate` (no Express or Mongoose, so the browser can reuse it; its capacity, busy, status and single-point-of-failure rules live in `judge/core/simModel.js`, `runnerClient.js` is the Unix-socket client of the judge-runner, `accepted.js` the old judge's Accepted marks; `crossRefs.js` checks links between the two |
 | `backend/judge/` | What the judges share on the server: `runner/` is the judge-runner (runs the LLD judge's jobs, `ops/judge-runner@.service`), `core/` the memory limit, the file kind of a part and the simulator's capacity model |
 | `backend/judge2/` | The HLD and LLD judges |
@@ -92,6 +92,11 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `PUT /v1/me/progress/articles/:slug` | Signed in. Body `{status:"read"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Article not found"}`. |
 | `PUT /v1/me/progress/problems/:slug` | Signed in. Body `{status:"attempted"\|"solved"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Problem not found"}`. |
 | `DELETE /v1/me/progress/:kind/:slug` | Signed in. `kind` is `articles` or `problems`. `204`, also when there was nothing; any other kind is `404` `{"error":"Not found"}`. |
+| `GET /v1/me/marks` | Signed in. `200` `{marks:[<slug>]}`, the bookmarked problems, oldest mark first; slugs that no longer exist are left out. |
+| `PUT /v1/me/marks/:slug` | Signed in. `204`; a repeat keeps the first time. Unknown problem `404` `{"error":"Problem not found"}`. |
+| `DELETE /v1/me/marks/:slug` | Signed in. `204`, also when there was none. Works for any well-formed slug, so a mark on a removed problem can be cleared. |
+| `GET /v1/me/notes` | Signed in. `200` `{notes:{<slug>:{text,updatedAt}}}`; notes on problems that no longer exist are left out. |
+| `PUT /v1/me/notes/:slug` | Signed in. Body `{text}`, at most 16000 characters (else `400`), stored as sent. `200` `{text,updatedAt}`. Empty or whitespace-only text deletes the note (also for a removed problem) and answers `{text:"",updatedAt:null}`. Otherwise unknown problem, or a malformed slug, is `404`. |
 
 The three workspace halves (canvas, files and answer) have separate versions, so typing an answer never conflicts with dragging a part or editing code. Each save is one atomic write: it matches only if that half's version is the one sent, and a first save (`version: 0`) creates the row if it does not exist. A stale or lost save is `409` `{error:"version_conflict",workspace}`, where `workspace` is the current copy of all three halves in the same shape as `GET` (or `null` if deleted). The save that creates the row also marks the problem `attempted` unless it already has a status; later saves of either half leave the tick alone, so unticking a problem sticks, and after `DELETE` the next save marks it again.
 

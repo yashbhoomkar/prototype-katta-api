@@ -1,0 +1,460 @@
+name: Deploy syscode API
+
+# Why this file exists: it puts the branch claude/local-workspace on a separate "syscode" API (syscode-api.katta.cc) after the
+# tests pass, on the same VPS as the other APIs but fully apart from them. It exists apart from the other deploys of this branch
+# because here Google sign-in stays required for personal data. It keeps the same mechanics (release folders, env file, systemd,
+# health check, rollback, certificate, Nginx site).
+#
+#                  syscode (this file)
+#   code           /opt/prototype-syscode
+#   content        /var/lib/prototype-syscode
+#   settings       /etc/prototype-syscode
+#   service        prototype-syscode-api :5400
+#   Nginx site     syscode-api
+#
+# Nothing here touches another API's path, service or Nginx site. The Nginx configuration is checked (nginx -t) before every
+# reload; if the check fails, this site is put back as it was and Nginx is not reloaded.
+#
+# HLD only: this file installs no sandbox runner for reader code, so LLD Submit is not served here. JUDGE_SOCKET_DIR points at a
+# folder that never exists, so this API cannot reach another deployment's runner sockets.
+#
+# Secrets (repository level, Settings -> Secrets and variables -> Actions; there is no GitHub environment):
+#   VPS_SSH_KEY (secret, required)     the deploy key
+#   MONGODB_URI (secret, required)     accounts; the app exits at startup without it
+#   VPS_HOST, VPS_USER, VPS_FINGERPRINT (variables, optional)  default to the current server
+#   GOOGLE_CLIENT_ID (variable, optional)  defaults to the production client (it is public)
+# The session secret is deliberately not taken from GitHub: the server makes its own and keeps it, because a secret shared with
+# another API would be a needless link between them.
+#
+# TLS: Cloudflare checks the origin's certificate (SSL mode Full (strict)). The private key is made on the server and
+# never leaves it. Until a Cloudflare Origin certificate for it is committed as ops/syscode-api-origin.pem, Nginx uses a
+# self-signed stand-in and the run prints the certificate request (public) as one "syscode-api CSR" notice (base64).
+on:
+  # deploy whenever the backend, the content, the certificate or this file changes on the branch
+  push:
+    branches: [claude/local-workspace]
+    paths: ['backend/**', 'content/**', 'ops/syscode-api-origin.pem', '.github/workflows/deploy-syscode.yml']
+  # lets the owner redeploy by hand (for example after changing a secret)
+  workflow_dispatch:
+
+# read-only token: the deploy reaches the server over SSH, not through the GitHub API
+permissions:
+  contents: read
+
+# one deploy of this API at a time, and never cancel one halfway through a restart
+concurrency:
+  group: deploy-syscode
+  cancel-in-progress: false
+
+jobs:
+  # the gate: a failing test stops the deploy before the server is touched
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # gets the code (pinned commit)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Node 22, the same as the server
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # exact versions from the lockfile
+      - run: npm ci
+      # the full test suite, including article validation
+      - run: npm test
+      # catches a syntax error in the entry file
+      - run: node --check server.js
+
+  deploy:
+    name: Deploy to the VPS
+    needs: test
+    # only this branch may deploy, even when the workflow is started by hand from another one (there is no environment to limit the secrets)
+    if: github.ref == 'refs/heads/claude/local-workspace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Why these two come in as env and not as ${{ }} inside the script: any expression makes the whole script one expression,
+      # and GitHub refuses a workflow whose expression is over its length limit (the script outgrew it on 2026-12-17)
+      DEPLOY_SHA: ${{ github.sha }}
+      DEPLOY_REPO: ${{ github.repository }}
+    steps:
+      # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
+      - name: Prepare API settings
+        env:
+          HAS_KEY: ${{ secrets.VPS_SSH_KEY != '' }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID || '1084375438071-8ssv8q2lmh8odjb1vsms7va7bpcjmjn8.apps.googleusercontent.com' }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          # fixed, not variables: this API belongs to the prototype frontend and must not follow settings meant for the prototype API
+          FRONTEND_ORIGIN: https://prototype.katta.cc
+          # only gates articles, which are public for now; personal data always needs Google sign-in
+          SIGNIN_REQUIRED: '0'
+          # its own database, so this API's users and their data are not mixed with another API's
+          ACCOUNTS_DB: techkatta_syscode
+          NODE_ENV: production
+          # its own port; the other APIs on this server hold theirs
+          PORT: '5400'
+          # nginx runs on this host and is the one proxy to believe for the client IP
+          TRUST_PROXY: loopback
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY
+        run: |
+          set -eu
+          # stop before touching the server when the key is missing
+          [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the deploy key; see the header of this workflow)."; exit 1; }
+          # the app exits at startup without a database, which would roll the deploy back: fail early and clearly instead
+          [ -n "$MONGODB_URI" ] || { echo "::error::Add the repository secret MONGODB_URI; the API cannot start without it."; exit 1; }
+          # The settings file (systemd EnvironmentFile lines NAME="value"), from GitHub only. Values travel
+          # base64-encoded and masked; only names are printed.
+          node -e '
+            // collects NAME="value" lines, escaping the characters systemd would otherwise interpret
+            const lines = [], set = [];
+            for (const n of process.env.NAMES.split(/\s+/).filter(Boolean)) {
+              const v = process.env[n];
+              if (!v) continue;
+              if (/[\r\n]/.test(v)) { console.log("::error::Setting " + n + " has a line break; settings are one line each."); process.exit(1); }
+              lines.push(n + "=\"" + v.replace(/[\\"$]/g, "\\$&") + "\"");
+              set.push(n);
+            }
+            // masks the encoded text so it cannot show in logs, then hands it to the next step through the job environment
+            const b64 = Buffer.from(lines.join("\n") + "\n").toString("base64");
+            console.log("::add-mask::" + b64);
+            require("fs").appendFileSync(process.env.GITHUB_ENV, "API_ENV_B64=" + b64 + "\n");
+            console.log("API settings from GitHub (names only): " + set.join(" "));'
+
+      # does the whole server side over SSH, with the same pinned action the other deploys use
+      - name: Set up and deploy on the VPS
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          envs: API_ENV_B64,DEPLOY_SHA,DEPLOY_REPO
+          host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
+          port: 22
+          command_timeout: 12m
+          script_stop: false # the script sets -eu itself and rolls back on any failure
+          script: |
+            set -eu
+            SHA="$DEPLOY_SHA"
+            REPO="https://github.com/$DEPLOY_REPO.git"
+            BRANCH=claude/local-workspace
+            # names, folders and port used by this API only, so no other deployment on this server shares a file, unit or port with it
+            APP=/opt/prototype-syscode
+            DATA=/var/lib/prototype-syscode
+            BASE=$DATA/content
+            ETC=/etc/prototype-syscode
+            TLS=$ETC/tls
+            SVC=prototype-syscode-api
+            PORT=5400
+            HOST_NAME=syscode-api.katta.cc
+            SITE=/etc/nginx/sites-available/syscode-api
+            LINK=/etc/nginx/sites-enabled/syscode-api
+            DROPIN=/etc/systemd/system/$SVC.service.d/prototype.conf
+            # runs a command as the service user, so files in the app and data folders keep one owner
+            app() { sudo -u techkatta "$@"; }
+            # switches the content release atomically (new symlink, then rename), so the API never sees a half-switched folder
+            point() { app ln -sfn "$1" "$BASE/current.next" && app mv -Tf "$BASE/current.next" "$BASE/current"; }
+            # waits up to 30 s for /health to answer ok AND name release $1, proving the new version (not the old one) is serving
+            # (its own temp file name, so another API's deploy running at the same time cannot overwrite it)
+            # No judge requirement: this API has no sandbox runner, so /health reports none reachable and that is expected.
+            healthy() { for attempt in $(seq 1 30); do
+                if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/syscode-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/syscode-health.json; then cat /tmp/syscode-health.json; echo; return 0; fi
+                sleep 1; done
+              # the evidence for a failure, printed once: what /health said
+              echo 'health check failed; the last /health answer:'
+              cat /tmp/syscode-health.json 2>/dev/null; echo
+              return 1; }
+            # writes the systemd drop-in that points the service at the entry file and the settings file
+            # InaccessiblePaths hides the other deployment's runner sockets (the shared service user could open them); the dash ignores a missing folder
+            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo 'InaccessiblePaths=-/run/judge-runner'; } | sudo -n tee "$DROPIN" >/dev/null; }
+
+            # Never touch another deployment: refuse if any of our paths or names looks like one of theirs.
+            for p in "$APP" "$DATA" "$BASE" "$ETC" "$TLS" "$SVC" "$HOST_NAME" "$SITE" "$LINK" "$DROPIN"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
+            # the same for ports: each of these already serves another API on this server
+            [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
+            [ "$PORT" != 5200 ] || { echo 'refusing: port 5200 is the prototype API'; exit 1; }
+            [ "$PORT" != 5300 ] || { echo 'refusing: port 5300 is the renovate API'; exit 1; }
+            # Other sites on this server forward to their own ports: refuse a port any other Nginx site forwards to.
+            if sudo -n nginx -T 2>/dev/null | awk '/server_name/{n=$2} /proxy_pass/{print n, $2}' | grep -v "^$HOST_NAME;" | grep -q "127.0.0.1:$PORT;"; then
+              echo "::error::Another Nginx site forwards to port $PORT:"; sudo -n nginx -T 2>/dev/null | grep -n "127.0.0.1:$PORT" || true; exit 1
+            fi
+
+            # Production shares this 2 GB server, so a new service is not added when memory is already short. Checked before the
+            # first change to the server, and only while the service is not running (a running one is already counted in the figure).
+            if ! sudo -n systemctl is-active --quiet "$SVC"; then
+              FREE_KB=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+              # 400 MB is the service's own MemoryMax; an unreadable figure counts as too little
+              [ "${FREE_KB:-0}" -ge $((400 * 1024)) ] || { echo "::error::Only $(( ${FREE_KB:-0} / 1024 )) MB of memory is available (400 MB needed); not adding this service beside production."; exit 1; }
+            fi
+
+            echo '=== Setup (first run only; every step is skipped when already done) ==='
+            # the service user must exist, otherwise this is not the API server
+            id techkatta >/dev/null 2>&1 || { echo 'The user techkatta is missing: this is not the API server.'; exit 1; }
+            # folders for releases and settings, created once; the TLS folder is private to root
+            sudo -n install -d -o techkatta -g techkatta "$DATA" "$BASE" "$BASE/releases"
+            sudo -n install -d -m 755 "$ETC"
+            sudo -n install -d -m 700 "$TLS"
+            # checkout of the repository, cloned once, updated by every deploy
+            if [ ! -d "$APP/.git" ]; then
+              sudo -n install -d -o techkatta -g techkatta "$APP"
+              app git clone --quiet "$REPO" "$APP"
+              echo "cloned $REPO into $APP"
+            fi
+            # The private key is made here once and never leaves the server (root only, 0600). Until the Cloudflare Origin
+            # certificate for it is in the repo (ops/syscode-api-origin.pem), Nginx uses a self-signed stand-in.
+            if ! sudo -n test -s "$TLS/origin.key"; then
+              sudo -n openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$HOST_NAME" -keyout "$TLS/origin.key" -out "$TLS/origin.csr" 2>/dev/null
+              sudo -n chmod 600 "$TLS/origin.key"
+              # a certificate left from an earlier key would no longer match it (nginx -t fails for the whole server) and would hide
+              # the need for a new request, so the old certificate files go and the stand-in plus a fresh CSR are made below
+              sudo -n rm -f "$TLS/origin.pem" "$TLS/origin.pem.prev"
+              echo 'made a new private key'
+            fi
+            # the stand-in is made whenever there is no certificate file (also after a run that stopped halfway), so Nginx always has one to load
+            if ! sudo -n test -s "$TLS/origin.pem"; then
+              sudo -n test -s "$TLS/origin.csr" || sudo -n openssl req -new -key "$TLS/origin.key" -subj "/CN=$HOST_NAME" -out "$TLS/origin.csr"
+              sudo -n openssl req -x509 -days 30 -key "$TLS/origin.key" -in "$TLS/origin.csr" -out "$TLS/origin.pem" 2>/dev/null
+              echo 'made a self-signed stand-in certificate'
+            fi
+            # base unit for a brand-new service; an existing unit is left alone and the drop-in below overrides its ExecStart
+            # (MemoryMax keeps a runaway process from starving production on the same server)
+            if [ ! -f "/etc/systemd/system/$SVC.service" ]; then
+              printf '%s\n' '[Unit]' 'Description=Tech Katta syscode API' 'After=network-online.target' 'Wants=network-online.target' '' \
+                '[Service]' 'User=techkatta' 'Group=techkatta' "WorkingDirectory=$APP/backend" "ExecStart=/usr/bin/node $APP/backend/server.js" \
+                'Restart=always' 'RestartSec=2' 'NoNewPrivileges=true' 'PrivateTmp=true' 'ProtectSystem=full' 'MemoryMax=400M' '' \
+                '[Install]' 'WantedBy=multi-user.target' | sudo -n tee "/etc/systemd/system/$SVC.service" >/dev/null
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl enable "$SVC" >/dev/null 2>&1
+              echo "service $SVC created"
+            fi
+            # A session secret that stays the same across deploys (so sign-ins survive), made once on the server. It is never
+            # taken from GitHub, so no other API can hold the same one.
+            if ! sudo -n test -s "$ETC/session.secret"; then
+              sudo -n sh -c "umask 077; openssl rand -hex 32 > '$ETC/session.secret'"
+            fi
+
+            # refuses to start when something else owns the port, so a deploy cannot fight another service
+            if ss -ltnp 2>/dev/null | grep -q "127.0.0.1:$PORT \|:$PORT " && ! sudo -n systemctl is-active --quiet "$SVC"; then
+              echo "::error::Port $PORT is already used by something else on this server:"; sudo -n ss -ltnp | grep ":$PORT " || true; exit 1
+            fi
+
+            echo '=== Deploy ==='
+            PREV_SHA=$(app git -C "$APP" rev-parse HEAD)
+            PREV_REL=$(app readlink "$BASE/current" || true)
+            echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
+            STARTED=0; DEPLOYED=0; T=''; N=''
+            # puts back the previous code, release, settings and service entry when this deploy fails after changing the server
+            rollback() {
+              rc=$?
+              # WHY: the temp files (settings, Nginx site; set later) are removed on every exit, success or failure; a second EXIT trap would replace this one and lose the rollback
+              rm -f "${T:-}" "${N:-}"
+              if [ "$DEPLOYED" = 1 ] || [ "$STARTED" = 0 ]; then exit "$rc"; fi
+              set +e
+              echo "Deploy of $SHA failed. Rolling back to $PREV_SHA."
+              sudo -n systemctl status "$SVC" --no-pager
+              sudo -n journalctl -u "$SVC" -n 80 --no-pager
+              app git -C "$APP" reset --hard "$PREV_SHA"
+              app bash -c "cd $APP/backend && npm ci --omit=dev"
+              if [ -n "$PREV_REL" ]; then point "$PREV_REL"; fi
+              # the previous version may have a different entry file, content path and settings, so its saved settings and drop-in come back with its code
+              if sudo -n test -e "$ETC/api.env.prev"; then sudo -n mv -f "$ETC/api.env.prev" "$ETC/api.env"; fi
+              if sudo -n test -e "$DROPIN.prev"; then sudo -n mv -f "$DROPIN.prev" "$DROPIN"; fi
+              sudo -n systemctl daemon-reload
+              # With no earlier release this was the first deploy: the checkout was the default branch, not a syscode build, so
+              # the service is stopped instead of being started on code that was never meant to run here.
+              # It is also disabled (no restart on reboot) and the release link is removed, so the next deploy is again treated as the first.
+              if [ -z "$PREV_REL" ]; then sudo -n systemctl disable --now "$SVC" >/dev/null 2>&1; app rm -f "$BASE/current"; echo 'First deploy failed; the service is stopped and disabled.'; exit 1; fi
+              sudo -n systemctl restart "$SVC"
+              if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
+              exit 1
+            }
+            trap rollback EXIT
+
+            # only commits that are on the branch may be deployed, even if the workflow is started from another branch
+            # (the full ref is fetched so origin/$BRANCH exists in a fresh clone too)
+            app git -C "$APP" fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            app git -C "$APP" merge-base --is-ancestor "$SHA" "origin/$BRANCH" || { echo "$SHA is not on $BRANCH; refusing to deploy."; exit 1; }
+            STARTED=1
+            # puts the exact tested commit on disk and installs only runtime dependencies (backend/ and content/ are what runs)
+            app git -C "$APP" reset --hard "$SHA"
+            app bash -c "cd $APP/backend && npm ci --omit=dev --silent"
+
+            # a new release folder with a copy of content/, named by time and commit, kept 5 deep for rollback
+            NAME="$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$SHA")"
+            REL="$BASE/releases/$NAME"
+            app mkdir -p "$REL"
+            app cp -a "$APP/content/." "$REL/"
+            # everything the settings below point at must be in the release, or the API would fail at startup
+            for need in articles problems problems2 judges solutions site.json components.json; do [ -e "$REL/$need" ] || { echo "content/$need is missing from this commit."; exit 1; }; done
+            point "$REL"
+
+            # Settings: the whole file is rebuilt from GitHub on every deploy, plus the session secret kept on the
+            # server. Values never reach the log. The previous file is kept for rollback.
+            # the temp file is private (umask 077, unique name) and removed on every exit, so the secrets never sit in /tmp
+            # umask only inside the subshell so later files (the systemd drop-in) keep their normal permissions; mktemp is 0600 anyway
+            T=$(umask 077; mktemp)
+            printf %s "$API_ENV_B64" | base64 -d > "$T"
+            sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> "$T"
+            # no runner for reader code here: without this the API would default to /run/judge-runner, where another deployment's sockets
+            # live (the service user may open them); this folder is never created
+            printf '%s\n' "JUDGE_SOCKET_DIR=\"$DATA/no-runner\"" >> "$T"
+            # where the articles, problems, new-judge problem files (problems2, with the hidden HLD tests), judge files, solution files, site file and components file are (all inside this release, so a rollback covers them too) and which release this is (/health echoes it), known only on the server
+            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "COMPONENTS_FILE=\"$BASE/current/components.json\"" "JUDGES_DIR=\"$BASE/current/judges\"" "SOLUTIONS_DIR=\"$BASE/current/solutions\"" "PROBLEMS2_DIR=\"$BASE/current/problems2\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
+            sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat '$T' > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
+            rm -f "$T"
+            # service entry: keep the old drop-in for rollback, then point systemd at backend/server.js
+            sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
+            if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi
+            write_dropin
+            sudo -n systemctl daemon-reload
+            # enabled on every deploy, because a failed first deploy disables it
+            sudo -n systemctl enable "$SVC" >/dev/null 2>&1
+            sudo -n systemctl restart "$SVC"
+            # success means the new release answers /health; anything else triggers the rollback trap
+            healthy "$NAME" || { echo "The syscode API did not come back serving $NAME."; exit 1; }
+            DEPLOYED=1
+            # the new version is serving, so the rollback copies are no longer needed
+            sudo -n rm -f "$ETC/api.env.prev" "$DROPIN.prev"
+            # keeps the five newest releases and removes older ones
+            app bash -c "ls -1d $BASE/releases/*/ | sort -r | tail -n +6 | xargs -r rm -rf --" || true
+            echo "deployed $SHA, content $NAME"
+
+            echo '=== Certificate ==='
+            # the API is already serving; a certificate problem fails this run but never rolls the API back (DEPLOYED=1)
+            CERT_CHANGED=0
+            PEM="$APP/ops/syscode-api-origin.pem"
+            # installs the committed Cloudflare Origin certificate only when it was made for this server's key
+            if [ -s "$PEM" ]; then
+              want=$(sudo -n openssl pkey -in "$TLS/origin.key" -pubout | sha256sum)
+              have=$(openssl x509 -in "$PEM" -noout -pubkey | sha256sum)
+              if [ "$want" = "$have" ]; then
+                if ! sudo -n cmp -s "$PEM" "$TLS/origin.pem"; then
+                  sudo -n cp -a "$TLS/origin.pem" "$TLS/origin.pem.prev"
+                  sudo -n install -m 644 "$PEM" "$TLS/origin.pem"; CERT_CHANGED=1
+                  echo 'installed the Cloudflare Origin certificate from ops/syscode-api-origin.pem'
+                else echo 'Cloudflare Origin certificate in place'; fi
+              else
+                echo '::warning::ops/syscode-api-origin.pem was not made for this server key; make a new one from the syscode-api CSR notice.'
+              fi
+            fi
+            # while the certificate is still the stand-in, prints the request as ONE annotation (base64 keeps the PEM on a single line) and warns
+            if ! sudo -n openssl x509 -in "$TLS/origin.pem" -noout -issuer | grep -qi cloudflare; then
+              sudo -n test -s "$TLS/origin.csr" || sudo -n openssl req -new -key "$TLS/origin.key" -subj "/CN=$HOST_NAME" -out "$TLS/origin.csr"
+              echo "::notice title=syscode-api CSR::$(sudo -n base64 -w0 "$TLS/origin.csr")"
+              echo '::warning::No Cloudflare Origin certificate for syscode-api.katta.cc yet; Nginx uses a self-signed stand-in. Make the certificate from the syscode-api CSR notice and commit it as ops/syscode-api-origin.pem.'
+            fi
+
+            echo '=== Nginx site ==='
+            # Cloudflare's current address ranges (IPv4 and IPv6), so the visitor address is believed only when the request comes from Cloudflare
+            CF=$( { curl --fail --silent --show-error --max-time 20 https://www.cloudflare.com/ips-v4 && echo && curl --fail --silent --show-error --max-time 20 https://www.cloudflare.com/ips-v6; } 2>/dev/null | grep -E '^[0-9a-fA-F:.]+/[0-9]{1,3}$' || true )
+            # both families must be there; a half list would send some visitors' real addresses to the wrong bucket
+            SKIP_SITE=0
+            if ! printf '%s\n' "$CF" | grep -q ':' || ! printf '%s\n' "$CF" | grep -qv ':'; then
+              if sudo -n test -e "$SITE"; then
+                echo '::warning::Could not read Cloudflare address ranges; the existing Nginx site is left as it is.'; SKIP_SITE=1
+              else
+                echo '::error::Could not read Cloudflare address ranges (https://www.cloudflare.com/ips-v4 and ips-v6); the Nginx site needs them.'; exit 1
+              fi
+            fi
+            SITE_WRITTEN=0; SITE_HAD=0; LINK_NEW=0
+            if [ "$SKIP_SITE" = 0 ]; then
+              # builds the wanted site text in a private temp file, to compare with the file on the server
+              N=$(umask 077; mktemp)
+              {
+                echo 'server {'
+                echo '  listen 80;'
+                echo "  server_name $HOST_NAME;"
+                echo '  return 301 https://$host$request_uri;'
+                echo '}'
+                echo 'server {'
+                echo '  listen 443 ssl;'
+                echo "  server_name $HOST_NAME;"
+                echo "  ssl_certificate $TLS/origin.pem;"
+                echo "  ssl_certificate_key $TLS/origin.key;"
+                echo '  ssl_protocols TLSv1.2 TLSv1.3;'
+                echo '  real_ip_header CF-Connecting-IP;'
+                printf '  set_real_ip_from %s;\n' $CF
+                echo '  client_max_body_size 1m;'
+                echo '  location / {'
+                echo "    proxy_pass http://127.0.0.1:$PORT;"
+                echo '    proxy_http_version 1.1;'
+                echo '    proxy_set_header Host $host;'
+                echo '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'
+                echo '    proxy_set_header X-Forwarded-Proto https;'
+                echo '    proxy_read_timeout 90s;'
+                echo '  }'
+                echo '}'
+              } > "$N"
+              # writes the site only when it is missing or differs; the old file is kept for the restore below
+              sudo -n install -d /etc/nginx/sites-available /etc/nginx/sites-enabled
+              sudo -n rm -f "$SITE.prev"
+              if sudo -n test -e "$SITE"; then SITE_HAD=1; fi
+              if [ "$SITE_HAD" = 0 ] || ! sudo -n cmp -s "$N" "$SITE"; then
+                if [ "$SITE_HAD" = 1 ]; then sudo -n cp -a "$SITE" "$SITE.prev"; fi
+                sudo -n install -m 644 "$N" "$SITE"; SITE_WRITTEN=1
+              fi
+              rm -f "$N"
+              # enables the site (only this site's own link)
+              [ "$(sudo -n readlink "$LINK" 2>/dev/null || true)" = "$SITE" ] || LINK_NEW=1
+              if [ "$LINK_NEW" = 1 ]; then sudo -n ln -sfn "$SITE" "$LINK"; fi
+            fi
+            # checks and reloads only when something changed (site, link or certificate); on failure puts everything back and does not reload
+            if [ "$SITE_WRITTEN" = 1 ] || [ "$LINK_NEW" = 1 ] || [ "$CERT_CHANGED" = 1 ]; then
+              if sudo -n nginx -t; then
+                sudo -n systemctl reload nginx
+                sudo -n rm -f "$SITE.prev" "$TLS/origin.pem.prev"
+                echo 'Nginx site syscode-api in place; Nginx reloaded.'
+              else
+                # Leave Nginx as it was, on disk too (a reboot must not find a broken configuration): restore this site's
+                # previous file, take its link out if this run added it, and put back the previous certificate. No other site is touched.
+                if [ "$SITE_WRITTEN" = 1 ]; then
+                  if [ "$SITE_HAD" = 1 ]; then sudo -n mv -f "$SITE.prev" "$SITE"; else sudo -n rm -f "$SITE"; fi
+                fi
+                if [ "$LINK_NEW" = 1 ]; then sudo -n rm -f "$LINK"; fi
+                if [ "$CERT_CHANGED" = 1 ]; then sudo -n mv -f "$TLS/origin.pem.prev" "$TLS/origin.pem"; fi
+                echo '::error::Nginx rejected the syscode-api site; it was put back and Nginx was not reloaded.'
+                exit 1
+              fi
+            else echo 'Nginx site unchanged.'; fi
+            # This server was set up by hand: make sure its Nginx really loads sites-enabled/.
+            sudo -n nginx -T 2>/dev/null | grep -q "server_name $HOST_NAME;" || { echo '::error::Nginx does not load /etc/nginx/sites-enabled/ on this server, so the syscode-api site is not served. Add "include /etc/nginx/sites-enabled/*;" to the http block of nginx.conf.'; exit 1; }
+            # proves Nginx answers for this host on the server itself, before DNS or Cloudflare are involved (informational)
+            curl --silent --show-error --insecure --resolve "$HOST_NAME:443:127.0.0.1" -o /dev/null -w "HTTPS on the server: %{http_code}\n" "https://$HOST_NAME/health" || true
+
+      # The SSH action may prefix the server's lines, which would stop the runner turning its CSR line into an annotation, and the
+      # run's log is not readable from where the certificate is made. So the runner reads the (public) request itself over plain
+      # ssh and raises the notice; only while the server still uses the stand-in, and only the base64 request is printed.
+      - name: Show the certificate request
+        if: always()
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          USER_NAME: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+        run: |
+          # the key lives only in a private temp file that is removed when the step ends
+          K=$(umask 077; mktemp); trap 'rm -f "$K"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$K"
+          OUT=$(ssh -i "$K" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$USER_NAME@$HOST" \
+            'if sudo -n openssl x509 -in /etc/prototype-syscode/tls/origin.pem -noout -issuer 2>/dev/null | grep -qi cloudflare; then echo HAVE; else sudo -n base64 -w0 /etc/prototype-syscode/tls/origin.csr; fi' 2>/dev/null) || true
+          case "$OUT" in
+            HAVE) echo 'The Cloudflare Origin certificate is installed.' ;;
+            '') echo '::warning::Could not read the certificate request from the server.' ;;
+            *) echo "::notice title=syscode-api CSR::$OUT" ;;
+          esac
+
+      # proves the live address, through Cloudflare, serves this release; only warns, because DNS may not exist on the first run
+      - name: Check the public address
+        run: |
+          # retries because Cloudflare and Nginx may lag the restart by a few seconds
+          for _ in $(seq 1 10); do
+            if curl --fail --silent --show-error --max-time 10 https://syscode-api.katta.cc/health >/tmp/syscode-health.json 2>/tmp/err; then
+              cat /tmp/syscode-health.json; echo
+              grep -q "\"release\":\"20[0-9TZ]*-${GITHUB_SHA:0:7}\"" /tmp/syscode-health.json && { echo 'syscode-api.katta.cc serves this release.'; exit 0; }
+            fi
+            sleep 3
+          done
+          echo "::warning::syscode-api.katta.cc does not serve this release yet ($(cat /tmp/err 2>/dev/null)). Before its DNS record and certificate exist, that is expected."
