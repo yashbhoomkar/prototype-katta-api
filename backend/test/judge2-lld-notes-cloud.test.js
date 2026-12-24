@@ -82,6 +82,9 @@ async function inWorld(component, body, actions = [], head = null) {
   return traces[0]
 }
 
+// Why: a Kusto query names a table, and only a write makes one, so these rows run against a database that has been written to
+const SEED = { 'azure.data-explorer': ['from katta import timeseries, Point', 'timeseries("store_one").write("metrics", Point("cpu").tag("host", "a").field("value", 1))'] }
+
 // Why: a row under a component the catalog does not have would never be used
 test('every row with a library is a component of the catalog, under the block its kind has', () => {
   assert.ok(SERVICES.length >= 8)
@@ -100,7 +103,7 @@ for (const component of SERVICES) {
     assert.equal(note[2].trim(), start.line)
     for (const word of start.names) assert.ok(note[1].includes(word), word)
     for (const line of rows) assert.ok(note.join('\n').includes(line), line)
-    const trace = await inWorld(component, rows)
+    const trace = await inWorld(component, [...(SEED[component] || []), ...rows])
     assert.equal(trace.error, null, trace.error?.message)
     // Why a part call each: a row that never reaches the part would prove nothing
     assert.ok(trace.hops.filter((h) => h.part === NAME).length >= rows.length)
