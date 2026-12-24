@@ -240,3 +240,31 @@ def handle():
         return [[x.payload for x in log.list_entries(filter_="severity>=ERROR")], values, e.code]`, [ops()])
   assert.deepStrictEqual(out.response, [['a', 'c'], [5], 400])
 })
+
+const vectors = () => drawn(K.vectorPart('vecs', 'collections:\n  articles: {dimension: 3, metric: cosine}\n'), 'gcp.vector-search')
+
+test('every listed Vector Search operation exists or says where to set it', () => {
+  listed(['gcp.vector-search'], [vectors()])
+})
+
+test('upsert and find_neighbors are the calls vector() makes; restricts filter; a wrong dimension is InvalidArgument', async () => {
+  await same(vectors,
+    `from katta.gcp import aiplatform_v1\ndef handle():\n    aiplatform_v1.IndexServiceClient().upsert_datapoints(request={"index": "projects/p/locations/l/indexes/articles", "datapoints": [{"datapoint_id": "a", "feature_vector": [1, 0, 0]}]})\n    r = aiplatform_v1.MatchServiceClient().find_neighbors(request={"deployed_index_id": "articles", "queries": [{"datapoint": {"feature_vector": [1, 0, 0]}}]})\n    return [n.datapoint.datapoint_id for n in r.nearest_neighbors[0].neighbors]`,
+    `from katta import vector\ndef handle():\n    i = vector("vecs").Index("articles")\n    i.upsert([("a", [1.0, 0.0, 0.0])])\n    r = i.query(vector=[1.0, 0.0, 0.0], top_k=10)\n    return [m["id"] for m in r.matches]`)
+  const out = await run(`from katta.gcp import aiplatform_v1, exceptions
+def handle():
+    index, match = aiplatform_v1.IndexServiceClient(), aiplatform_v1.MatchServiceClient()
+    index.upsert_datapoints(request={"index": "indexes/1", "datapoints": [
+        {"datapoint_id": "a", "feature_vector": [1, 0, 0], "restricts": [{"namespace": "lang", "allow_list": ["en"]}], "numeric_restricts": [{"namespace": "year", "value_int": 2020}]},
+        {"datapoint_id": "b", "feature_vector": [0, 1, 0], "restricts": [{"namespace": "lang", "allow_list": ["fr"]}]}]})
+    query = {"datapoint": {"datapoint_id": "b", "restricts": [{"namespace": "lang", "allow_list": ["en"]}], "numeric_restricts": [{"namespace": "year", "value_int": 2019, "op": "GREATER"}]}, "neighbor_count": 5}
+    found = match.find_neighbors(request={"deployed_index_id": "d", "queries": [query], "return_full_datapoint": True}).nearest_neighbors[0]
+    near = [(n.datapoint.datapoint_id, n.distance, n.datapoint.numeric_restricts[0].value_int) for n in found.neighbors]
+    index.remove_datapoints(request={"index": "indexes/1", "datapoint_ids": ["a"]})
+    left = [d.datapoint_id for d in match.read_index_datapoints(request={"deployed_index_id": "d", "ids": ["a", "b"]}).datapoints]
+    try:
+        index.upsert_datapoints(request={"index": "indexes/1", "datapoints": [{"datapoint_id": "c", "feature_vector": [1]}]})
+    except exceptions.InvalidArgument as e:
+        return [near, left, e.code]`, [vectors()])
+  assert.deepStrictEqual(out.response, [[['a', 1, 2020]], ['b'], 400])
+})

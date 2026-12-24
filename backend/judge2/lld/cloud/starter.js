@@ -936,6 +936,17 @@ const GOOGLE = Object.freeze({
     ],
     ...DOWN,
   }),
+  'gcp.vector-search': gcp({
+    kind: 'Vector Search index',
+    uses: () => ['aiplatform_v1', 'exceptions'],
+    open: (v) => `${v} = aiplatform_v1.MatchServiceClient()`,
+    rows: (v) => [
+      [`${v}.find_neighbors(request={"deployed_index_id": "articles", "queries": [{"datapoint": {"feature_vector": [0.1, 0.2, 0.3]}, "neighbor_count": 3}]})`, 'nearest_neighbors[0].neighbors, nearest first; write with IndexServiceClient.upsert_datapoints'],
+    ],
+    declares: (text) => /^collections:/m.test(text),
+    needs: [['articles']],
+    ...DOWN,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -948,7 +959,7 @@ const MODULES = Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
     'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms', 'gcp.bigquery': 'bigquery', 'gcp.workflows': 'executions_v1', 'gcp.gemini-enterprise-agent-platform': 'genai',
-    'gcp.cloud-logging': 'logging', 'gcp.cloud-monitoring': 'monitoring_v3', 'gcp.cloud-trace': 'trace_v1',
+    'gcp.cloud-logging': 'logging', 'gcp.vector-search': 'aiplatform_v1', 'gcp.cloud-monitoring': 'monitoring_v3', 'gcp.cloud-trace': 'trace_v1',
     'gcp.firebase-cloud-messaging': 'messaging', 'gcp.firebase-authentication': 'firebase_admin', 'gcp.identity-platform': 'firebase_admin',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),

@@ -240,7 +240,9 @@ _BIGQUERY_NAMES = ("Client ScalarQueryParameter ArrayQueryParameter QueryJobConf
                    "DatasetReference TableReference Table WriteDisposition Row QueryJob LoadJob")
 for _module, _names in (("firebase_admin", "initialize_app get_app delete_app App credentials exceptions messaging auth"),
                         ("executions_v1", "ExecutionsClient Execution"), ("workflows_v1", "WorkflowsClient"),
-                        ("genai", "Client types errors"), ("aiplatform_v1", "PredictionServiceClient"),
+                        ("genai", "Client types errors"), ("aiplatform_v1", "PredictionServiceClient IndexServiceClient MatchServiceClient "
+                                          "IndexEndpointServiceClient IndexDatapoint FindNeighborsRequest "
+                                          "ReadIndexDatapointsRequest UpsertDatapointsRequest RemoveDatapointsRequest"),
                         ("logging", "Client Logger DESCENDING ASCENDING"),
                         ("monitoring_v3", "MetricServiceClient QueryServiceClient AlertPolicyServiceClient "
                                           "NotificationChannelServiceClient SnoozeServiceClient UptimeCheckServiceClient "
