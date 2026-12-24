@@ -123,15 +123,14 @@ server, one where Google sign-in stays required for personal data.
 | Nginx site | `syscode-api` |
 | Database | `techkatta_syscode` |
 
-It runs on push to that branch (backend, content, its certificate, the workflow) and by hand. The mechanics are the renovate
+It runs on push to that branch (backend, content, its certificate, the runner's unit, the workflow) and by hand. The mechanics are the renovate
 deploy's (release folders, env file, drop-in, health wait, rollback, certificate, Nginx site). What differs, and why:
 
 - `AUTH_DISABLED` is not set: personal data needs Google sign-in, which is the reason this API exists apart from renovate.
   `SIGNIN_REQUIRED=0` only leaves articles open.
 - `SESSION_SECRET` is not passed from GitHub: the server makes and keeps its own, so no secret is shared with another API.
-- HLD only: no judge runner is installed. `JUDGE_SOCKET_DIR` is `/var/lib/prototype-syscode/no-runner` (never created), so the
-  API cannot reach the renovate runners in `/run/judge-runner`. `/health` shows no reachable runner, and an LLD Submit ends as
-  Judge Error.
+- LLD Submit has its own judge runner (below), never renovate's: without it `JUDGE_SOCKET_DIR` is
+  `/var/lib/prototype-syscode/no-runner` (never created), so the API cannot reach the renovate runners in `/run/judge-runner`.
 - A run stops before changing the server if the service is not running and less than 400 MB of memory is available, because
   production shares this 2 GB server.
 
@@ -142,28 +141,32 @@ The owner sets three things:
    `ops/syscode-api-origin.pem`. Until then Nginx uses a self-signed stand-in.
 3. `https://prototype.katta.cc` as an authorised JavaScript origin of the Google client.
 
-## syscode judge runner (written, NOT installed)
+## syscode judge runner
 
-Why this section exists: syscode needs its own sandbox for reader code on the shared 2 GB server, and no deploy does any of
-this yet (31-SYSCODE-PLAN step L7). `ops/syscode-judge-runner@.service` has the sandbox directives of
+Why this section exists: syscode needs its own sandbox for reader code on the shared 2 GB server, and
+`deploy-syscode.yml` installs, checks and removes it (31-SYSCODE-PLAN step L7). `ops/syscode-judge-runner@.service` has the sandbox directives of
 `ops/judge-runner@.service` (a test fails when they differ), its own user `syscode-judge-runner`, group
 `syscode-judge-socket` and socket `/run/syscode-judge-runner/<n>/sock`, and shares nothing with the renovate runners. With
 `JUDGE_CHILD=1` each Submit runs in a child process, so the memory returns to the server afterwards: the runner stays
 small when idle. `MemoryMax=640M`, no swap, a low CPU weight. A kill for memory takes the child only (`OOMPolicy=continue`
 and the child's `oom_score_adj`), and that Submit ends as Judge Error.
 
-What the deploy step must do later, in this order:
+The API's deploy comes first and never fails because of the runner. After it, with the job setting `LLD_RUNNER: 'on'`, the
+runner ends either installed and healthy, or completely off with a warning in the run:
 
-1. Before its first change: stop unless at least 700 MB of memory is available. Below that nothing is installed.
-2. Create the group `syscode-judge-socket` and the user `syscode-judge-runner` (system, no home, no shell), add the API's
-   user to the group, and put `SupplementaryGroups=syscode-judge-socket` in the syscode API's drop-in.
-3. Install the unit (its code path is already `/opt/prototype-syscode`), `daemon-reload`, then enable and restart
-   `syscode-judge-runner@1` after every checkout.
-4. In the API's settings set `JUDGE_SOCKET_DIR=/run/syscode-judge-runner` (now a folder that is never created) and
-   `JUDGE_WORKERS=1`, and keep `InaccessiblePaths=-/run/judge-runner` in the drop-in.
-5. Wait until `/health` shows `judge: { runners: 1, reachable: 1 }`; otherwise roll back. Check that renovate still shows 1 of 1.
+1. Runner not running yet: with less than 700 MB of memory available (or unreadable) nothing is installed.
+2. Creates the group `syscode-judge-socket` and the user `syscode-judge-runner` (system, no home, no shell). The API's user is
+   **not** added to the group (the other APIs run as the same user): only the syscode API's drop-in gets
+   `SupplementaryGroups=syscode-judge-socket`.
+3. Installs the unit, `daemon-reload`, enables and restarts `syscode-judge-runner@1` (on every deploy, so it runs the new code).
+4. Sets `JUDGE_SOCKET_DIR=/run/syscode-judge-runner` and `JUDGE_WORKERS=1` in the API's settings and restarts the API. A runner
+   that is already up stays wired through the API's own restart.
+5. Requires `judge: { runners: 1, reachable: 1 }` in `/health` within 30 s, and production (5000) and renovate (5300) answering
+   `/health` as before, renovate with no fewer reachable runners. Otherwise the runner is taken off and the API restarted
+   without it.
+6. Logs the memory available before and after, the runner's memory and the three `/health` answers.
 
-To remove it: `systemctl disable --now syscode-judge-runner@1`, delete `/etc/systemd/system/syscode-judge-runner@.service`,
-`daemon-reload`, put `JUDGE_SOCKET_DIR` back to the never-created folder, remove `SupplementaryGroups=` from the drop-in,
-restart the API, then `userdel syscode-judge-runner` and `groupdel syscode-judge-socket`.
-
+To remove it: set `LLD_RUNNER: 'off'` in the workflow and run it. By hand, in this order: put `JUDGE_SOCKET_DIR` back to the
+never-created folder, remove `JUDGE_WORKERS` and the `SupplementaryGroups=` line, `daemon-reload`, restart the API, then
+`systemctl disable --now syscode-judge-runner@1`, delete `/etc/systemd/system/syscode-judge-runner@.service`,
+`daemon-reload`, `userdel syscode-judge-runner` and `groupdel syscode-judge-socket`.
