@@ -829,6 +829,18 @@ const GOOGLE = Object.freeze({
         '    refresh_interval: 1s         # when a write becomes searchable'],
     }),
   }),
+  'gcp.secret-manager': gcp({
+    kind: 'Secret Manager secret store',
+    uses: () => ['secretmanager', 'exceptions'],
+    open: (v) => `${v} = secretmanager.SecretManagerServiceClient()`,
+    rows: (v) => [
+      [`value = ${v}.access_secret_version(request={"name": "projects/p/secrets/db_password/versions/latest"}).payload.data.decode()`, 'a name the .yaml lists; versions/1 reads the first value'],
+      [`${v}.add_secret_version(request={"parent": "projects/p/secrets/db_password", "payload": {"data": b"new-sample"}})`, 'a new version'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    ...DOWN,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -840,6 +852,7 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
+    'gcp.secret-manager': 'secretmanager',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has

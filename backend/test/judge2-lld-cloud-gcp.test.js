@@ -116,7 +116,7 @@ test('every run-time Cloud Storage operation runs', async () => {
 // Why: a service added to the library must be added to a coverage test, or its list is never held
 test('the finished services are the ones the coverage tests cover', () => {
   assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import gcp\nsorted(gcp.FINISHED)'),
-    ['gcp.agent-search', 'gcp.batch', 'gcp.bigtable', 'gcp.cloud-run-functions', 'gcp.cloud-scheduler', 'gcp.cloud-storage', 'gcp.cloud-tasks', 'gcp.eventarc', 'gcp.firestore', 'gcp.pubsub', 'gcp.spanner'])
+    ['gcp.agent-search', 'gcp.batch', 'gcp.bigtable', 'gcp.cloud-run-functions', 'gcp.cloud-scheduler', 'gcp.cloud-storage', 'gcp.cloud-tasks', 'gcp.eventarc', 'gcp.firestore', 'gcp.pubsub', 'gcp.secret-manager', 'gcp.spanner'])
 })
 
 // Why: listing options, a copy across parts, a batch with a failure and the retry decorator have their own paths

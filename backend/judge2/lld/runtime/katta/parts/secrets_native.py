@@ -8,10 +8,48 @@ starts with `get_`, so the meter and the engine count it as a read.
 from .managed import extends
 from .secrets import SecretsPart
 
+# Why kept: Google numbers a secret's versions, so the part's own steps are wrapped to count and to report them
+_ADD, _GET = SecretsPart._add, SecretsPart._do_get_secret_value
+_PUT, _ROTATE = SecretsPart._do_put_secret_value, SecretsPart._do_rotate_secret
+
 
 @extends(SecretsPart)
 class SecretsNative:
     """Added to SecretsPart; uses its versions, limit and counters."""
+
+    def _total(self, name):
+        """How many values the secret has had. Why counted apart: old versions are dropped from the list."""
+        return self.__dict__.setdefault("_totals", {}).get(name, len(self._secrets[name]))
+
+    def _add(self, name, value):
+        before = self._total(name) if name in self._secrets else 0
+        vid = _ADD(self, name, value)
+        self.__dict__.setdefault("_totals", {})[name] = before + 1
+        return vid
+
+    def _number(self, reply):
+        """A write's reply with the new version's number."""
+        return {**reply, "Number": self._total(reply["Name"])}
+
+    def _do_put_secret_value(self, secret, value, numbered=False):
+        reply = _PUT(self, secret, value)
+        return self._number(reply) if numbered else reply
+
+    def _do_rotate_secret(self, secret, numbered=False):
+        reply = _ROTATE(self, secret)
+        return self._number(reply) if numbered else reply
+
+    def _do_get_secret_value(self, secret, version_id, stage, numbered=False):
+        """With `numbered`, `version_id` is a version's number (None for the stage) and the reply carries it."""
+        if not numbered:
+            return _GET(self, secret, version_id, stage)
+        held = self._secrets.get(secret, [])
+        first = self._total(secret) - len(held) + 1 if held else 1
+        if version_id is not None:
+            at = version_id - first
+            version_id = held[at][0] if 0 <= at < len(held) else "gone"
+        reply = _GET(self, secret, version_id, stage)
+        return {**reply, "Number": first + [v[0] for v in held].index(reply["VersionId"])}
 
     def _read(self, op):
         """One request against the reads a second. Why the same counter as GetSecretValue: one quota for the store."""
@@ -31,6 +69,7 @@ class SecretsNative:
         if len(versions) > 1:
             stages[versions[-2][0]] = ["AWSPREVIOUS"]
         return {"Name": secret, "CreatedDate": self._date(versions[0][2]), "LastChangedDate": self._date(versions[-1][2]),
+                "Total": self._total(secret),
                 "versions": [(vid, stages.get(vid, []), self._date(made)) for vid, _, made in versions]}
 
     def _do_get_describe(self, secret):

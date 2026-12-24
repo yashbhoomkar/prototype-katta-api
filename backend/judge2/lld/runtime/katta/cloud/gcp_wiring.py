@@ -24,7 +24,9 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "database": ("spanner", 0, "database_id", True),
             "serving_config_path": ("datastore", 2, "data_store", True),
             "data_store_path": ("datastore", 2, "data_store", True),
-            "branch_path": ("datastore", 2, "data_store", True)}
+            "branch_path": ("datastore", 2, "data_store", True),
+            "secret_path": ("secrets_manager", 1, "secret", True),
+            "secret_version_path": ("secrets_manager", 1, "secret", True)}
 # Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
 _BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
 # Why: what a file that uses Spanner imports; `.database(...)` is read only there
@@ -35,10 +37,10 @@ _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 _URL_CALLS = frozenset(("from_string", "from_uri", "download_blob_to_file"))
 # Why: a full resource name in text is how copied code often names a topic or queue without the helper
 _RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?/(topics|subscriptions|queues|"
-                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines)/([^/]+)")
+                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines|secrets)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
                 "channels": "topic", "messageBuses": "topic", "channelConnections": "topic", "dataStores": "datastore",
-                "engines": "datastore"}
+                "engines": "datastore", "secrets": "secrets_manager"}
 # Why the SDK's own word for a client that names no database
 _DEFAULT = "(default)"
 # Why a character no name holds: it marks the part of an f-string that is only known while running
@@ -193,11 +195,13 @@ def _jobs(world, name):
 
 
 NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
-         "database": "database", "table": "table", "spanner": "database", "datastore": "data store"}
+         "database": "database", "table": "table", "spanner": "database", "datastore": "data store",
+         "secrets_manager": "secret"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
           "queue": _of("queue", "queues"), "job": _jobs, "database": _databases,
           "table": _of("wide-column-database", "tables"), "spanner": _spanner,
-          "datastore": _datastore}
+          "datastore": _datastore, "secrets_manager": _of("secrets", "_secrets")}
 # Why: the generic client a wrong-provider message names; a scheduler has none
 GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
-           "database": "docs", "table": "cql", "spanner": "sql", "datastore": "search"}
+           "database": "docs", "table": "cql", "spanner": "sql", "datastore": "search",
+           "secrets_manager": "secrets_manager"}
