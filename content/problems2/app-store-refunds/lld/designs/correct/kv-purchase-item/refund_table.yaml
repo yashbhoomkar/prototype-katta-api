@@ -1,0 +1,5 @@
+# refund_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  refunds:
+    # Why this key: it is made from the purchase, so a purchase can only have one item.
+    partition_key: {name: refund_id, type: S}

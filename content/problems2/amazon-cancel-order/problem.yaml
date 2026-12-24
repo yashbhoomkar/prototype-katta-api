@@ -1,0 +1,226 @@
+# Problem 32, amazon-cancel-order, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 32 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-cancel-order
+title: Design the Amazon cancel button
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You may cancel an **Amazon** order until the warehouse starts to pack it. Both can happen in the same second.
+
+  Design the service that keeps the state of each order.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: customer
+    name: Customer's app
+    description: Places an order, cancels it and looks at it.
+  - id: warehouse
+    name: Warehouse system
+    description: Starts to pack an order.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Place an order
+    method: POST
+    path: /orders
+    called_by:
+      - customer
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            description: Who orders
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          order_id:
+            type: string
+            description: The new order
+          status:
+            type: string
+            description: Always placed
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            customer_id: c-1
+        response:
+          status: 201
+          body:
+            order_id: o-7Qx
+            status: placed
+    safe_to_retry: false
+    work_per_request:
+      - Make an order and save it so that it survives the loss of any one machine or zone.
+  - title: Start to pack
+    method: POST
+    path: /orders/{order_id}/start
+    called_by:
+      - warehouse
+    traffic_share: 0.25
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        order_id:
+          type: string
+          description: The order
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            description: Always started
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no order with this id
+      - status: 409
+        code: cancelled
+        when: the order was cancelled
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            order_id: o-7Qx
+        response:
+          status: 200
+          body:
+            status: started
+    safe_to_retry: true
+    work_per_request:
+      - Check the state of the order.
+      - Save that it is started so that it survives the loss of any one machine or zone.
+  - title: Cancel an order
+    method: POST
+    path: /orders/{order_id}/cancel
+    called_by:
+      - customer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        order_id:
+          type: string
+          description: The order
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            description: Always cancelled
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no order with this id
+      - status: 409
+        code: started
+        when: the warehouse has started to pack it
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            order_id: o-7Qx
+        response:
+          status: 200
+          body:
+            status: cancelled
+    safe_to_retry: true
+    work_per_request:
+      - Check the state of the order.
+      - Save that it is cancelled so that it survives the loss of any one machine or zone.
+  - title: Look at an order
+    method: GET
+    path: /orders/{order_id}
+    called_by:
+      - customer
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        order_id:
+          type: string
+          description: The order
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          status:
+            type: string
+            description: placed, started or cancelled
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no order with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            order_id: o-7Qx
+        response:
+          status: 200
+          body:
+            status: placed
+    safe_to_retry: true
+    work_per_request:
+      - Read the state of one order.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: A sales day brings many new orders.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: order
+      record_bytes: 200
+      initial_records: 700000000
+      growth_per_day: 2000000
+      note: One order and its state.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: An order that is being packed is looked at often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A new order is placed. An order is started or cancelled, never both. The first one wins and stays.
+  - Repeating the winning call gives the same answer.
+  - A change is seen by the next look at the order.

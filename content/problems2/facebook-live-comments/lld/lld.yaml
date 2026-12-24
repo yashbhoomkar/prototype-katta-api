@@ -1,0 +1,48 @@
+# The LLD judge's own settings for facebook-live-comments. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: flc
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /shows/{show_id}/comments
+    body:
+      comment_key: k{n}
+      person: ana
+      text: hello
+    keep:
+      - comment_id
+  endpoints:
+    POST /shows/{show_id}/comments:
+      - paths:
+          show_id: show_id-1
+        body:
+          comment_key: new{n}
+          person: ben
+          text: hello
+    GET /shows/{show_id}/comments:
+      - paths:
+          show_id: show_id-1
+        query:
+          after: start
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A comment may show up to 3 seconds late.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 4s
+        - 1d
+  skips: []

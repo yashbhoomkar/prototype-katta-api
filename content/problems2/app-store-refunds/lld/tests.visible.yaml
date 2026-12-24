@@ -1,0 +1,50 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-asr-01
+  title: Small refunds are approved at once
+  why: Up to 500 cents, the edge included.
+  kind: example
+  catches: [ wrong/always-waits, wrong/edge-waits ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 500, reason: broken }, expect: { status: 201, body: { refund_id: $r, status: approved } } }
+    - { send: GET /refunds/$r, expect: { status: 200, body: { status: approved, cents: 500 } } }
+
+- id: L-S-asr-02
+  title: Larger ones wait for an agent
+  why: From 501 cents on.
+  kind: example
+  catches: [ wrong/approves-all ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 501, reason: broken }, expect: { status: 201, body: { refund_id: $r, status: waiting } } }
+    - { send: POST /refunds/$r/decision, body: { agent: a-1, approve: false }, expect: { status: 200, body: { status: refused } } }
+    - { send: GET /refunds/$r, expect: { status: 200, body: { status: refused } } }
+
+- id: L-S-asr-03
+  title: A decision is final
+  why: The endpoint lists 409 already_decided.
+  kind: example
+  catches: [ wrong/approves-all, wrong/second-agent-wins ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 900, reason: broken }, expect: { status: 201, body: { refund_id: $r } } }
+    - { send: POST /refunds/$r/decision, body: { agent: a-1, approve: true }, expect: { status: 200, body: { status: approved } } }
+    - { send: POST /refunds/$r/decision, body: { agent: a-2, approve: false }, expect: { status: 409, body: { error: already_decided } } }
+    - { send: GET /refunds/$r, expect: { status: 200, body: { status: approved } } }
+
+- id: L-S-asr-04
+  title: One request for each purchase
+  why: The endpoint lists 409 already_asked.
+  kind: example
+  catches: [ wrong/asks-twice ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 900, reason: broken }, expect: { status: 201 } }
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 100, reason: slow }, expect: { status: 409, body: { error: already_asked } } }
+    - { send: POST /refunds, body: { purchase_id: p-2, cents: 100, reason: slow }, expect: { status: 201 } }
+
+- id: L-S-asr-05
+  title: Zero is not an amount, and unknown refunds give 404
+  why: The other listed errors.
+  kind: example
+  catches: [ wrong/no-amount-check, wrong/unknown-crash ]
+  steps:
+    - { send: POST /refunds, body: { purchase_id: p-1, cents: 0, reason: broken }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: POST /refunds/no-refund/decision, body: { agent: a-1, approve: true }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /refunds/no-refund, expect: { status: 404, body: { error: not_found } } }

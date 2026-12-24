@@ -1,0 +1,85 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/app-store-refunds/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "app-store-refunds",
+  "number": 44,
+  "title": "Design App Store refunds",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A child buys a game by accident and a parent asks **Apple** for the money. Small refunds are paid at once. A support agent decides the others."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the requests. It takes them, lets an agent decide and shows where each one stands."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Up to 500 cents is approved at once, above that it waits.",
+            "One open request for each purchase.",
+            "A decision is final.",
+            "The status is waiting, approved or refused.",
+            "One purchase has one request, also after the decision."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "400 requests a second",
+              "note": "A popular game breaks and many parents ask on the same evening."
+            },
+            {
+              "label": "Ask for a refund",
+              "value": "40 % of the requests",
+              "note": "`POST /refunds`"
+            },
+            {
+              "label": "Approve or refuse a request",
+              "value": "20 % of the requests",
+              "note": "`POST /refunds/{refund_id}/decision`"
+            },
+            {
+              "label": "Show a request",
+              "value": "40 % of the requests",
+              "note": "`GET /refunds/{refund_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

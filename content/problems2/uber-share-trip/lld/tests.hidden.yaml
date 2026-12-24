@@ -1,0 +1,13 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ust-07
+  title: Revoked twice at the same moment
+  why: Both calls are fine and the link is closed.
+  kind: race
+  catches: [ wrong/long-cache, wrong/revoke-ignored, wrong/revoke-twice-reopens ]
+  steps:
+    - { send: POST /trips/t-1/links, body: { hours: 24 }, expect: { status: 201, body: { token: $a } } }
+    - { send: GET /links/$a, expect: { status: 200, body: { trip_id: $t } } }
+    - { at_once: [ { send: DELETE /links/$a }, { send: DELETE /links/$a } ] }
+    - { advance: 6s }
+    - { send: GET /links/$a, expect: { status: 410, body: { error: ended } } }
+  check: { name: equals, params: { values: [ $t, t-1 ] } }

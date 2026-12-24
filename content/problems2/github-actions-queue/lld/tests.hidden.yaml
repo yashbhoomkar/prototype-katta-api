@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gaq-06
+  title: Two runners ask at the same moment for one job
+  why: Exactly one gets it.
+  kind: race
+  catches: [ wrong/read-then-write ]
+  steps:
+    - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 60 } }, { send: POST /pools/p-1/take, body: { runner: r-2, hold_seconds: 60 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }

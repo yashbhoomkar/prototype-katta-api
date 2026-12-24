@@ -1,0 +1,27 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-unique-purchase
+title: One row for each request, with a unique key on the purchase
+summary: >-
+  Keep each request as one row. Let a unique key stop a second request for a purchase, and a condition stop a
+  second decision.
+how:
+  - >-
+    A request checks the amount, sets the state (approved up to 500 cents, else waiting) and inserts one row. If the
+    purchase already has a row, the insert does nothing and the answer is 409.
+  - >-
+    A decision is one update in `refund_server.py` that changes the row only while it is waiting.
+  - >-
+    If nothing changed, one read tells whether the request is unknown (404) or already decided (409).
+  - >-
+    A look reads the row by its key.
+why:
+  - >-
+    Both rules that must hold under two requests at once are held by the database, not by a look taken before.
+  - >-
+    Every request is one short statement, so no lock is kept while the server thinks.
+tradeoffs:
+  - >-
+    The table keeps every request, so that a purchase cannot be asked for again years later.
+  - >-
+    A list of the requests that wait for an agent would need its own index, which this design does not have yet.

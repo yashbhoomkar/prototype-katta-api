@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-raw-rows
+title: A row for each reading, sorted by time under its machine
+summary: >-
+  Keep every reading as its own row. The primary key is the machine and the second, so a graph is one range
+  of that key.
+how:
+  - >-
+    `cpu_server.py` checks a reading and writes it with one statement. Nothing is read first.
+  - >-
+    For the graph the database groups the seconds of the asked hours and returns the lowest, highest and count
+    of each hour.
+  - >-
+    For the busy times it queries the seconds of one day, which come back oldest first, and keeps each run of
+    3 or more readings above 90.
+why:
+  - >-
+    The key of a row is the machine and the second. A reading sent twice writes the same row, and a late
+    one lands at its own place.
+  - >-
+    Nearly all requests are writes, and 500,000 machines spread them over the shards.
+tradeoffs:
+  - >-
+    Each graph reads every reading of its range and adds it up again. Keeping ready sums for each hour would
+    make reads cheaper, but writes would then be more work and repeats harder to handle.
+  - >-
+    Readings older than 30 days stay until something deletes them.

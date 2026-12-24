@@ -1,0 +1,1 @@
+Correct: one item for each job and a list entry for each open one; a take walks the entries oldest first and claims a job with a conditional update.

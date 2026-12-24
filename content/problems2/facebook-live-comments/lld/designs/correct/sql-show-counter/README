@@ -1,0 +1,1 @@
+Correct: a counter row of the show is raised in the same transaction as the insert, so numbers appear in order; pages are cached for one second.

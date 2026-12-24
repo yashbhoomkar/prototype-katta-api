@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-aco-01
+  title: Start and cancel at the same moment
+  why: The rules say an order is started or cancelled, never both. The warehouse is one side of it.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /orders/{order_id}/start" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-aco-02
+  title: Cancel and start at the same moment
+  why: The customer is the other side.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /orders/{order_id}/cancel" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-aco-03
+  title: A cancelled order stays cancelled after the loss of a zone
+  why: A forgotten cancel is packed and sent.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /orders/{order_id}/cancel" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

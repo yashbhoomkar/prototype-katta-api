@@ -1,0 +1,12 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-flc-06
+  title: Two comments at the same moment
+  why: Everybody sees the same order.
+  kind: race
+  catches: [ wrong/time-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /shows/s-1/comments, body: { comment_key: k-1, person: ana, text: hi } }, { send: POST /shows/s-1/comments, body: { comment_key: k-2, person: ben, text: ho } } ] }
+    - { advance: 4s }
+    - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $b } ] } } }
+    - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }

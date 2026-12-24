@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-lup-01
+  title: One quote pays for one ride
+  why: Two rides ask with one quote at the same moment; one gets it.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /quotes/{quote_id}/use" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-lup-02
+  title: A promised price survives the loss of a zone
+  why: The rider has seen the price, and it is good for 5 minutes.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /quotes }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

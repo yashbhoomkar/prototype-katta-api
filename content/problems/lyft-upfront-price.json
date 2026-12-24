@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/lyft-upfront-price/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "lyft-upfront-price",
+  "number": 33,
+  "title": "Design the Lyft upfront price",
+  "difficulty": "medium",
+  "topics": [
+    "concurrency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Lyft** shows the price before you ride. That price is promised for 5 minutes, even if the area gets more expensive."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that keeps the area fees and the promised prices."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A quote keeps its price, also when the fee of the area changes. A new quote has the newest fee.",
+            "A quote ends 300 seconds after it was made.",
+            "One quote pays for one ride. Sending the same ride_id again gives the same answer, also after the 300 seconds.",
+            "Quotes are kept for one day."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "4,000 requests a second",
+              "note": "When it starts to rain, everybody asks for a price."
+            },
+            {
+              "label": "Set the fee of an area",
+              "value": "5 % of the requests",
+              "note": "`PUT /areas/{area_id}/fee`"
+            },
+            {
+              "label": "Ask for a price",
+              "value": "65 % of the requests",
+              "note": "`POST /quotes`"
+            },
+            {
+              "label": "Pay a ride with a quote",
+              "value": "30 % of the requests",
+              "note": "`POST /quotes/{quote_id}/use`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

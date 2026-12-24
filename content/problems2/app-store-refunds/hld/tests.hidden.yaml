@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-asr-04
+  title: A popular game breaks
+  why: Parents and players ask for their money at 15 times the peak.
+  kind: burst
+  load: { endpoint: POST /refunds, multiplier: 15, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/far-too-few-partitions ]

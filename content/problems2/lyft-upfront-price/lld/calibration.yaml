@@ -1,0 +1,96 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: pricing
+      kind: client
+      caller: pricing
+    - id: rider
+      kind: client
+      caller: rider
+    - id: lb
+      kind: load-balancer
+    - id: quote_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - pricing
+      - lb
+    - - rider
+      - lb
+    - - lb
+      - quote_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: quote_server
+        target_groups:
+          quote_server: {}
+  optional:
+    - file: quote_db.sql
+      part:
+        id: quote_db
+        kind: sql-database
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_table.yaml
+      part:
+        id: quote_table
+        kind: key-value-store
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_docs.yaml
+      part:
+        id: quote_docs
+        kind: document-database
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_rows.cql
+      part:
+        id: quote_rows
+        kind: wide-column-database
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_cache.yaml
+      part:
+        id: quote_cache
+        kind: cache
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_jobs.yaml
+      part:
+        id: quote_jobs
+        kind: queue
+      from:
+        - quote_server
+        - quote_worker
+    - file: quote_worker.py
+      part:
+        id: quote_worker
+        kind: worker
+        settings:
+          source: quote_jobs
+      from:
+        - quote_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/ends-early: { verdict: "Wrong Response", fails: [L-G02, L-S-lup-04, L-G04, L-G06, L-G08] }
+  wrong/fee-forgotten: { verdict: "Wrong Answer", fails: [L-S-lup-01, L-S-lup-02, L-S-lup-03, L-S-lup-09, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-lup-08] }
+  wrong/many-rides: { verdict: "Wrong Response", fails: [L-G02, L-S-lup-05, L-S-lup-07, L-G04, L-G06] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-lup-04, L-G04, L-G06, L-G11] }
+  wrong/no-fee-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lup-06, L-G04, L-G06, L-G08] }
+  wrong/old-fee: { verdict: "Wrong Answer", fails: [L-S-lup-03, L-G04, L-G06, L-G11] }
+  wrong/one-fee: { verdict: "Wrong Answer", fails: [L-S-lup-09, L-G04, L-G06, L-G08, L-G11] }
+  wrong/price-at-use: { verdict: "Wrong Answer", fails: [L-S-lup-02, L-G04, L-G06, L-G10] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-lup-07] }
+  wrong/repeat-refused: { verdict: "Wrong Response", fails: [L-G02, L-S-lup-05, L-G04, L-G06, L-G08] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-lup-06, L-G04, L-G06, L-G08, L-G11] }

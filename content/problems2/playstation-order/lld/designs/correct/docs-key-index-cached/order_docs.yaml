@@ -1,0 +1,7 @@
+# order_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  orders:
+    indexes:
+      # Why unique: one request_key makes one order, also when two requests arrive at once.
+      - keys: {request_key: 1}
+        unique: true

@@ -1,0 +1,1 @@
+Correct: the run's row keeps the sum; a new part is added to it in the same transaction, under a lock on the run.

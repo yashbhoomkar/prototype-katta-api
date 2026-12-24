@@ -49,6 +49,8 @@ designs: {sql-card-row: one line on how it works, ...}
   Every request of the sample must succeed, also the second time for the same record. If a success uses
   up its record or needs another request first, give the sample request `before: [{send, body, keep}]` (sent just before it, not measured;
   `{n}` is the same number in all of them). A path that takes only a certain form gets `paths: {name: "name{n}"}`.
+  A `{field}` in a body is filled only from a value in the answer of `record.send`; each request in `before:` needs its own `paths:`.
+  Put a text with a comma in quotes when it stands inside `[...]`.
 - `query: {"GET /homes/{home_id}/reviews/after/{after}": [after]}` moves a value of the statement's path into the query string, in the
   endpoint and in all tests: the key, also under `endpoints:`, is then `GET /homes/{home_id}/reviews`, with `query: {after: "str = 0 | ..."}` beside `params`, and the
   sample sends `{query: {after: "0"}}`. Do this for every page, day, range or other value that no answer of `record.send` holds. An id

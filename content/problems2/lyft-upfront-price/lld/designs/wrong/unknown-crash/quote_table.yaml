@@ -1,0 +1,9 @@
+# quote_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  quotes:
+    # Why this key: the quote and its use share one partition, so one query reads both.
+    partition_key: {name: quote_id, type: S}
+    sort_key: {name: sk, type: S}
+  fees:
+    # Why the area: one fee for each area.
+    partition_key: {name: area_id, type: S}

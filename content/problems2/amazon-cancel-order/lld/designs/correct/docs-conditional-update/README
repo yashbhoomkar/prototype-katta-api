@@ -1,0 +1,1 @@
+Correct: the order is one document; its state changes by one update that asks for the state it may come from.

@@ -1,0 +1,57 @@
+# The LLD judge's own settings for app-store-refunds. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: asr
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /refunds
+    body:
+      purchase_id: p{n}
+      cents: 300
+      reason: by accident
+    keep:
+      - refund_id
+  endpoints:
+    POST /refunds:
+      - body:
+          purchase_id: new{n}
+          cents: 900
+          reason: by accident
+    POST /refunds/{refund_id}/decision:
+      - before:
+          - send: POST /refunds
+            body:
+              purchase_id: dec{n}
+              cents: 900
+              reason: by accident
+            keep:
+              - refund_id
+        body:
+          agent: a-1
+          approve: true
+    GET /refunds/{refund_id}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: The example of a decision needs a request that waits, made one step before, which the generic test cannot do. The visible tests check the same answers.
