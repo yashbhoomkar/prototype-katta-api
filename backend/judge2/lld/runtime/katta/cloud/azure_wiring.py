@@ -93,6 +93,9 @@ def call(node, names, consts):
         cls = names.get(made.id) if isinstance(made, ast.Name) else None
     else:
         return None
+    # Why: a Kusto builder is made by one of its `with_..._authentication(url)` methods
+    if cls == "KustoConnectionStringBuilder" and how.startswith("with_"):
+        how = "from_connection_string"
     if how == "from_connection_string" or (isinstance(func, ast.Name) and cls in CLASSES):
         if cls not in CLASSES:
             return None
@@ -154,3 +157,7 @@ _add("notify", "notification", "sender", classes=[("EmailClient SmsClient", 0, "
 
 _add("monitoring", "monitoring", "workspace", classes=[("LogsIngestionClient", 0, "endpoint")],
      named=[("query_workspace", "LogsQueryClient", 0, "workspace_id")])
+
+
+_add("timeseries", "time-series-database", "time-series database",
+     classes=[("KustoConnectionStringBuilder", 0, "connection_string")])

@@ -542,6 +542,19 @@ const AZURE_ROWS = Object.freeze({
     ],
     down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
   }),
+  // The cluster is the part; a database is one of its buckets and a table a measurement
+  'azure.data-explorer': azure({
+    kind: 'Data Explorer database',
+    uses: () => ['KustoClient', 'KustoConnectionStringBuilder'],
+    open: (v, name) => `${v} = KustoClient(KustoConnectionStringBuilder.with_aad_managed_service_identity_authentication("https://${id(name)}.eastus.kusto.windows.net"))`,
+    rows: (v) => [
+      [`rows = ${v}.execute("metrics", "cpu | where Timestamp > ago(1h) | summarize avg(value) by host").primary_results[0]`,
+        'row["avg_value"], row["host"]; a small part of KQL is available'],
+      [`n = ${v}.execute("metrics", "cpu | count").primary_results[0][0]["Count"]`, 'write points with timeseries("name").write of katta'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+    settings: () => settings('the databases, as buckets. A table is the measurement the points are written to.', ['buckets:', '  metrics: {retention: 30d}']),
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',

@@ -153,3 +153,20 @@ def handle():
         return [table.columns, [list(r) for r in table.rows], e.status_code]`, [logs()])
   assert.deepStrictEqual(out.response, [['k', 'total', 'count_'], [['b', 5, 1], ['a', 4, 2]], 400])
 })
+
+const series = () => drawn(K.timeseriesPart('tsdb', 'buckets:\n  metrics: {retention: 30d}\n'), 'azure.data-explorer')
+
+test('every listed Data Explorer operation exists or says where to set it', () => {
+  listed(['azure.data-explorer'], [series()])
+})
+
+test('a KQL query reads what timeseries() wrote, at the cost of its query, and bad KQL is refused', async () => {
+  const write = `    t = timeseries("tsdb")\n    t.write("metrics", [Point("cpu").tag("host", "a").field("value", 2), Point("cpu").tag("host", "b").field("value", 6)])\n`
+  const theirs = await run(`from katta import timeseries, Point\nfrom katta.azure import KustoClient, KustoConnectionStringBuilder\ndef handle():\n${write}    c = KustoClient(KustoConnectionStringBuilder.with_az_cli_authentication("https://tsdb.kusto.windows.net"))\n    return [[r["host"], r["total"]] for r in c.execute("metrics", "cpu | where value > 1 | summarize total=sum(value) by host | order by total desc").primary_results[0]]`, [series()])
+  const ours = await run(`from katta import timeseries, Point\ndef handle():\n${write}    return [[r["host"], r.get_value()] for r in timeseries("tsdb").query("metrics", "cpu", "-1h", fn="sum")][::-1]`, [series()])
+  assert.deepStrictEqual(theirs.response, [['b', 6], ['a', 2]])
+  assert.deepStrictEqual(ours.response, theirs.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+  const out = await run(`from katta.azure import KustoClient, KustoServiceError\ndef handle():\n    try:\n        KustoClient("https://tsdb.kusto.windows.net").execute("metrics", "cpu | join other on host")\n    except KustoServiceError as e:\n        return e.status_code`, [series()])
+  assert.strictEqual(out.response, 400)
+})
