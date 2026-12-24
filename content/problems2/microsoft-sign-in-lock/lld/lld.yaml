@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: msl
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -41,6 +41,4 @@ generic:
         - 61s
         - 16m
         - 1d
-  skips:
-    - test: L-G12
-      reason: It takes its 30 second wait off a later clock move, but the lock of this problem starts after the wait, so the lock has not ended when the test expects it to.
+  skips: []

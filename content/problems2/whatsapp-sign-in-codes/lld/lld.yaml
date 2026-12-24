@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: wsc
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -59,5 +59,3 @@ generic:
   skips:
     - test: L-G01
       reason: The example of a check needs the code of a text, which the generic test cannot read and put into a body. The visible tests check the same answers.
-    - test: L-G12
-      reason: The wait it adds for the dead copy is put after the first code and taken from the later 299 seconds, so a second code that must have ended is still young. The visible and hidden tests of the problem check the same answers.

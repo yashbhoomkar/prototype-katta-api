@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: lup
-tests_version: 1
+tests_version: 2
 problem_version: 1
 seed: 1
 
@@ -54,5 +54,3 @@ generic:
   skips:
     - test: L-G01
       reason: The example of POST /quotes needs the fee of the area set one request before, which the generic test cannot do. The visible tests check the same answers.
-    - test: L-G12
-      reason: The wait it adds for the dead copy is put before the quotes are made and taken from the later 299 seconds, so a quote that must have ended is still young. The visible and hidden tests of the problem check the same answers.
