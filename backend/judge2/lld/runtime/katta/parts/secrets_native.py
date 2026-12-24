@@ -114,8 +114,12 @@ class SecretsNative:
         if versions is None:
             self._refuse("NotFoundException", f"Alias or key '{name}' is not found.", "Encrypt")
         self._read("Encrypt")
-        for vid, value, _ in reversed(versions):
-            if version_id in (None, vid):
+        first = self._total(name) - len(versions) + 1
+        for at in range(len(versions) - 1, -1, -1):
+            vid, value, _ = versions[at]
+            # Why a number too: Google names a key version by its number
+            if version_id in (None, vid, first + at):
                 self._nonce = getattr(self, "_nonce", 0) + 1
-                return {"VersionId": vid, "material": value, "nonce": self._nonce}
+                return {"VersionId": vid, "material": value, "nonce": self._nonce, "Number": first + at,
+                        "Primary": at == len(versions) - 1}
         self._refuse("InvalidCiphertextException", "the key version of this ciphertext is gone", "Decrypt")

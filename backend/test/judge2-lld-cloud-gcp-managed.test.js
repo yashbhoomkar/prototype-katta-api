@@ -70,3 +70,31 @@ def handle():
         return [made[-1], first, listed, names, e.code]`, [vault()])
   assert.deepStrictEqual(out.response, ['2', 'sample-key', ['2', '1'], ['app_key', 'db_password'], 404])
 })
+
+const keys = () => drawn(K.secretsPart('keys', SECRETS), 'gcp.cloud-kms')
+
+test('every listed Cloud KMS operation exists or says where to set it', () => {
+  listed(['gcp.cloud-kms'], [keys()])
+})
+
+test('encrypt is one read of the store, as get_secret_value() is; another key or changed data does not open it', async () => {
+  const theirs = await run(`from katta.gcp import kms\ndef handle():\n    c = kms.KeyManagementServiceClient()\n    c.encrypt(name=c.crypto_key_path("p", "global", "r", "app_key"), plaintext=b"x")`, [keys()])
+  const ours = await run(`from katta import secrets_manager\ndef handle():\n    secrets_manager("keys").get_secret_value(SecretId="app_key")`, [keys()])
+  assert.deepStrictEqual(theirs.trace.hops.map((h) => [h.part, h.latency_us]), ours.trace.hops.map((h) => [h.part, h.latency_us]))
+  const out = await run(`from katta.gcp import kms, exceptions
+def handle():
+    c = kms.KeyManagementServiceClient()
+    key = c.crypto_key_path("p", "global", "r", "app_key")
+    sealed = c.encrypt(request={"name": key, "plaintext": b"hello", "additional_authenticated_data": b"u1"})
+    plain = c.decrypt(request={"name": key, "ciphertext": sealed.ciphertext, "additional_authenticated_data": b"u1"}).plaintext
+    refused = []
+    for name, aad in ((key, b"u2"), (c.crypto_key_path("p", "global", "r", "db_password"), b"u1")):
+        try:
+            c.decrypt(request={"name": name, "ciphertext": sealed.ciphertext, "additional_authenticated_data": aad})
+        except exceptions.InvalidArgument as e:
+            refused.append(e.code)
+    version = key + "/cryptoKeyVersions/1"
+    mac = c.mac_sign(name=version, data=b"m").mac
+    return [sealed.name.endswith("cryptoKeyVersions/1"), plain.decode(), refused, c.mac_verify(name=version, data=b"m", mac=mac).success, len(c.generate_random_bytes(length_bytes=16).data)]`, [keys()])
+  assert.deepStrictEqual(out.response, [true, 'hello', [400, 400], true, 16])
+})

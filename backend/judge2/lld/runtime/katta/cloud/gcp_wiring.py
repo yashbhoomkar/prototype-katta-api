@@ -26,7 +26,9 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "data_store_path": ("datastore", 2, "data_store", True),
             "branch_path": ("datastore", 2, "data_store", True),
             "secret_path": ("secrets_manager", 1, "secret", True),
-            "secret_version_path": ("secrets_manager", 1, "secret", True)}
+            "secret_version_path": ("secrets_manager", 1, "secret", True),
+            "crypto_key_path": ("secrets_manager", 3, "crypto_key", True),
+            "crypto_key_version_path": ("secrets_manager", 3, "crypto_key", True)}
 # Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
 _BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
 # Why: what a file that uses Spanner imports; `.database(...)` is read only there
@@ -36,11 +38,11 @@ _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
 _URL_CALLS = frozenset(("from_string", "from_uri", "download_blob_to_file"))
 # Why: a full resource name in text is how copied code often names a topic or queue without the helper
-_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?/(topics|subscriptions|queues|"
-                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines|secrets)/([^/]+)")
+_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?(?:/keyRings/[^/]+)?/(topics|subscriptions|queues|"
+                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines|secrets|cryptoKeys)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
                 "channels": "topic", "messageBuses": "topic", "channelConnections": "topic", "dataStores": "datastore",
-                "engines": "datastore", "secrets": "secrets_manager"}
+                "engines": "datastore", "secrets": "secrets_manager", "cryptoKeys": "secrets_manager"}
 # Why the SDK's own word for a client that names no database
 _DEFAULT = "(default)"
 # Why a character no name holds: it marks the part of an f-string that is only known while running

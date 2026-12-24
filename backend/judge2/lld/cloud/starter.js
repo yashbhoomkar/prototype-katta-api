@@ -841,6 +841,19 @@ const GOOGLE = Object.freeze({
     needs: [['db_password']],
     ...DOWN,
   }),
+  'gcp.cloud-kms': gcp({
+    kind: 'Cloud KMS key store (a stand-in, not real cryptography)',
+    uses: () => ['kms', 'exceptions'],
+    open: (v) => `${v} = kms.KeyManagementServiceClient()`,
+    rows: (v) => [
+      [`sealed = ${v}.encrypt(request={"name": ${v}.crypto_key_path("p", "global", "ring", "app_key"), "plaintext": b"card 4242"}).ciphertext`, 'bytes; app_key is a name the .yaml lists under secrets:'],
+      [`mac = ${v}.mac_sign(request={"name": ${v}.crypto_key_version_path("p", "global", "ring", "app_key", "1"), "data": b"order-1"}).mac`, 'also decrypt(...) what encrypt sealed: only the same key opens it'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['app_key']],
+    ...DOWN,
+    settings: () => settings('the keys, by name, with sample key material. Never write a real one.', ['secrets:', '  app_key: sample-key-material', '  db_password: sample-password']),
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -852,7 +865,7 @@ const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
     'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
-    'gcp.secret-manager': 'secretmanager',
+    'gcp.secret-manager': 'secretmanager', 'gcp.cloud-kms': 'kms',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has

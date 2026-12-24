@@ -111,6 +111,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/common.py',
   'katta/cloud/gcp/managed.py',
   'katta/cloud/gcp/secretmanager.py',
+  'katta/cloud/gcp/kms.py',
   'katta/cloud/gcp/storage.py',
   'katta/cloud/gcp/firestore.py',
   'katta/cloud/gcp/bigtable.py',
