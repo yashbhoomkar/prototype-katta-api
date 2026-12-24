@@ -1,0 +1,28 @@
+design: sql-sum-row
+title: A total for each film, country and day, and a top 10 that is cached
+summary: >-
+  A report adds its minutes to one total row in the same transaction that remembers its watch_key. The list is the
+  first ten rows of an index and is cached for 30 seconds. Closing a day makes its totals stop changing.
+how:
+  - >-
+    The report's watch_key is inserted first. If it is there already, nothing else happens.
+  - >-
+    The report then reads one of 64 closed marks of its day. If there is no mark, its minutes are added to the total.
+  - >-
+    Closing a day writes all 64 marks in one statement.
+  - >-
+    The top 10 is read from an index on country, day, minutes and film_id, and kept in a cache for 30 seconds.
+why:
+  - >-
+    The key and the minutes are saved together, so a report counts once even when it is sent again.
+  - >-
+    Readers see a list built at most once every 30 seconds, well inside the 60 the page allows.
+  - >-
+    The marks are spread over 64 rows, so the reports of one day do not all read the same row.
+tradeoffs:
+  - >-
+    All reports of a popular film in one country change the same row and wait in turn. A larger service would split
+    that total into parts.
+  - >-
+    Every report is written to the database before the answer. A queue in front would absorb a burst, but the list
+    would then lag behind.

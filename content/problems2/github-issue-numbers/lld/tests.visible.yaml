@@ -1,0 +1,47 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gin-01
+  title: Both kinds share the numbers
+  why: 1, 2, 3 in one repo, and another one starts at 1.
+  kind: example
+  catches: [ wrong/two-rows ]
+  steps:
+    - { send: POST /repos/r-1/items, body: { item_key: k-1, kind: issue, title: bug }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-2, kind: pull, title: fix }, expect: { status: 201, body: { number: 2 } } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-3, kind: issue, title: idea }, expect: { status: 201, body: { number: 3 } } }
+    - { send: POST /repos/r-2/items, body: { item_key: k-4, kind: issue, title: bug }, expect: { status: 201, body: { number: 1 } } }
+    - { send: GET /repos/r-1/items/2, expect: { status: 200, body: { kind: pull, title: fix, is_open: true } } }
+
+- id: L-S-gin-02
+  title: One key is one item, and a refused one leaves no gap
+  why: The next number is 2.
+  kind: example
+  catches: [ wrong/gap-after-refusal, wrong/item-twice ]
+  steps:
+    - { send: POST /repos/r-1/items, body: { item_key: k-1, kind: issue, title: bug }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-1, kind: issue, title: bug }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-2, kind: issue, title: "" }, expect: { status: 400, body: { error: invalid_title } } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-3, kind: issue, title: idea }, expect: { status: 201, body: { number: 2 } } }
+
+- id: L-S-gin-03
+  title: A closed item keeps its number
+  why: It leaves the list and can come back.
+  kind: example
+  catches: [ wrong/closed-is-gone, wrong/list-not-changed ]
+  steps:
+    - { send: POST /repos/r-1/items, body: { item_key: k-1, kind: issue, title: bug }, expect: { status: 201 } }
+    - { send: POST /repos/r-1/items, body: { item_key: k-2, kind: issue, title: idea }, expect: { status: 201 } }
+    - { send: PATCH /repos/r-1/items/1, body: { title: bug, is_open: false }, expect: { status: 200, body: { number: 1, title: bug, is_open: false } } }
+    - { send: GET /repos/r-1/items/1, expect: { status: 200, body: { is_open: false } } }
+    - { send: GET /repos/r-1/open-items, query: { after: start }, expect: { status: 200, body: { numbers: [ 2 ], next: end } } }
+    - { send: PATCH /repos/r-1/items/1, body: { title: big bug, is_open: true }, expect: { status: 200 } }
+    - { send: GET /repos/r-1/open-items, query: { after: start }, expect: { status: 200, body: { numbers: [ 2, 1 ] } } }
+    - { send: GET /repos/r-1/items/1, expect: { status: 200, body: { title: big bug } } }
+
+- id: L-S-gin-04
+  title: Unknown numbers give 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: PATCH /repos/r-1/items/99, body: { title: x, is_open: true }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /repos/r-1/items/99, expect: { status: 404, body: { error: not_found } } }

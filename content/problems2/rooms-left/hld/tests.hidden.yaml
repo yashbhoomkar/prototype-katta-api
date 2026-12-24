@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-rml-03
+  title: Holiday offers
+  why: Search pages ask at 4 times the peak.
+  kind: burst
+  load: { endpoint: "POST /nights/{night}/left", multiplier: 4, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-rml-04
+  title: The dates of a tour come out
+  why: Rooms are booked at 20 times the peak for a minute.
+  kind: burst
+  load: { endpoint: "POST /hotels/{hotel_id}/nights/{night}/bookings", multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions ]

@@ -1,0 +1,1 @@
+Correct: A row for each trip and each rider; a transaction locks the row it changes.

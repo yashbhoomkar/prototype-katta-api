@@ -1,0 +1,59 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-rml-01
+  title: The search page shows what is left
+  why: At most 30 seconds old, in the order of the question.
+  kind: example
+  catches: [ wrong/room-never-taken ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 5 }, expect: { status: 200, body: { rooms: 5 } } }
+    - { send: PUT /hotels/h-2/nights/2026-12-24, body: { rooms: 3 }, expect: { status: 200 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 201, body: { left: 4 } } }
+    - { advance: 31s }
+    - { send: POST /nights/2026-12-24/left, body: { hotels: [ h-2, h-1 ] }, expect: { status: 200, body: { hotels: [ { hotel_id: h-2, left: 3 }, { hotel_id: h-1, left: 4 } ] } } }
+
+- id: L-S-rml-02
+  title: A full night refuses
+  why: The endpoint lists 409 full; the next night is free.
+  kind: example
+  catches: [ wrong/room-never-taken ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 1 }, expect: { status: 200 } }
+    - { send: PUT /hotels/h-1/nights/2026-12-25, body: { rooms: 1 }, expect: { status: 200 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-2 }, expect: { status: 409, body: { error: full } } }
+    - { send: POST /hotels/h-1/nights/2026-12-25/bookings, body: { booking_key: k-3 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-rml-03
+  title: One booking_key takes one room
+  why: Also when the night is full by now.
+  kind: example
+  catches: [ wrong/repeat-refused, wrong/room-never-taken ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 1 }, expect: { status: 200 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 201, body: { left: 0 } } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 201, body: { left: 0 } } }
+
+- id: L-S-rml-04
+  title: Fewer rooms than bookings
+  why: "A floor is closed: nobody can book, and the number is not below zero."
+  kind: example
+  catches: [ wrong/below-zero, wrong/room-never-taken, wrong/rooms-write-forgets ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 2 }, expect: { status: 200 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-2 }, expect: { status: 201 } }
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 1 }, expect: { status: 200 } }
+    - { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-3 }, expect: { status: 409, body: { error: full } } }
+    - { advance: 31s }
+    - { send: POST /nights/2026-12-24/left, body: { hotels: [ h-1 ] }, expect: { status: 200, body: { hotels: [ { hotel_id: h-1, left: 0 } ] } } }
+
+- id: L-S-rml-05
+  title: Listed errors
+  why: 2,001 rooms, an unknown hotel and 51 hotels in one question.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 2001 }, expect: { status: 400, body: { error: invalid_rooms } } }
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: -1 }, expect: { status: 400, body: { error: invalid_rooms } } }
+    - { send: POST /hotels/no-hotel/nights/2026-12-24/bookings, body: { booking_key: k-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /nights/2026-12-24/left, body: { hotels: [ h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50, h51 ] }, expect: { status: 400, body: { error: too_many_hotels } } }

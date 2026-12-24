@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-rml-01
+  title: The last room
+  why: Bookings never pass the rooms.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /hotels/{hotel_id}/nights/{night}/bookings" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-rml-02
+  title: A booking survives the loss of a zone
+  why: Nobody may pay for a room that is not there.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /hotels/{hotel_id}/nights/{night}/bookings" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

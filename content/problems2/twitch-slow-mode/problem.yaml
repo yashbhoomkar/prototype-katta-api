@@ -1,0 +1,236 @@
+# Problem 116, twitch-slow-mode, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 116 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: twitch-slow-mode
+title: Design Twitch chat slow mode
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A hundred thousand people write in one **Twitch** chat. The streamer turns on slow mode: each person
+  may then write one message, and must wait before the next one.
+
+  Design the service behind the chat: the setting, the messages and what is new for each viewer.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: streamer
+    name: Streamer's app
+    description: Sets slow mode.
+  - id: writer
+    name: Viewer who writes
+    description: Sends a message.
+  - id: viewer
+    name: Viewer's app
+    description: Asks for new messages.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set slow mode
+    method: PUT
+    path: /channels/{channel_id}/slow
+    called_by:
+      - streamer
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        channel_id:
+          type: string
+          description: The channel
+      body:
+        type: object
+        fields:
+          seconds:
+            type: integer
+            description: The wait between two messages of one person, 0 to 600; 0 is off
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          seconds:
+            type: integer
+            description: The setting
+    errors:
+      - status: 400
+        code: invalid_seconds
+        when: seconds is below 0 or above 600; nothing is changed
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            channel_id: ch-1
+          body:
+            seconds: 30
+        response:
+          status: 200
+          body:
+            seconds: 30
+    safe_to_retry: true
+    work_per_request:
+      - Check the number.
+      - Save the setting so that it survives the loss of any one machine or zone.
+  - title: Write a message
+    method: POST
+    path: /channels/{channel_id}/messages
+    called_by:
+      - writer
+    traffic_share: 0.29
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        channel_id:
+          type: string
+          description: The channel
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: Who writes
+          text:
+            type: string
+            description: The message
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          message_id:
+            type: string
+            description: The message
+    errors:
+      - status: 429
+        code: wait
+        when: the person's last accepted message here is younger than the channel's seconds; nothing is saved
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            channel_id: ch-1
+          body:
+            person_id: ana
+            text: hi
+        response:
+          status: 201
+          body:
+            message_id: m1
+    safe_to_retry: false
+    work_per_request:
+      - Check the wait of this person in this channel.
+      - Save the message so that it survives the loss of any one machine or zone.
+      - Give it its place in the channel's order.
+  - title: Show what is new
+    method: GET
+    path: /channels/{channel_id}/messages
+    called_by:
+      - viewer
+    traffic_share: 0.7
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        channel_id:
+          type: string
+          description: The channel
+      query:
+        after:
+          type: string
+          description: start the first time, afterwards the next of the answer before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          messages:
+            type: list
+            description: The messages after that point, oldest first
+            items:
+              type: object
+              fields:
+                message_id:
+                  type: string
+                  description: The message
+                text:
+                  type: string
+                  description: Its text
+            max_items: 50
+          next:
+            type: string
+            description: The after of the next question
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            channel_id: ch-1
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            messages:
+              - message_id: m1
+                text: hi
+            next: m1
+    safe_to_retry: true
+    work_per_request:
+      - Read the messages after that point.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 200000
+  note: 200,000 requests a second at peak; one channel takes 20 % of them.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: message
+      record_bytes: 300
+      initial_records: 1000000000
+      growth_per_day: 50000000
+      note: One message of a chat.
+    - name: wait
+      record_bytes: 50
+      initial_records: 100000000
+      growth_per_day: 1000000
+      note: The last accepted message of one person in one channel.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.2
+  note: One channel takes 20 % of all requests.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 7944
+  replicas: 5
+  nodes: 122
+  shards: 1514
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The wait counts from the last message that was accepted.
+  - A refused message does not start a new wait.
+  - A new setting is active within 5 seconds.
+  - Messages are in one order for all.
+  - "A channel whose setting was never changed has seconds 0: nobody waits."
+  - The wait is checked with the setting of the moment, against the time of the person's last accepted message in this channel, also one accepted while slow mode was off. A message is accepted once the full seconds have passed.
+  - Each person waits alone, and in each channel alone.
+  - A message shows within 3 seconds. A viewer who keeps asking sees every message once, in the same order as everybody else.
+  - An answer has at most 50 messages, from the oldest one after that point.
+  - With after start the answer begins at the first message of the channel. When there is nothing new the list is empty and next is the same as after. next is never end.

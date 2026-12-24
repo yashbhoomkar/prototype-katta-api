@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gin-05
+  title: Three items at the same moment
+  why: The next number must be 4.
+  kind: race
+  catches: [ wrong/read-then-write, wrong/two-rows ]
+  steps:
+    - { at_once: [ { send: POST /repos/r-1/items, body: { item_key: k-1, kind: issue, title: a } }, { send: POST /repos/r-1/items, body: { item_key: k-2, kind: pull, title: b } } ] }
+    - { send: POST /repos/r-1/items, body: { item_key: k-3, kind: issue, title: c }, expect: { status: 201, body: { number: $n } } }
+    - { send: GET /repos/r-1/open-items, query: { after: start }, expect: { status: 200, body: { numbers: $l } } }
+  check: { name: equals, params: { values: [ [ $n, $l ], [ 3, [ 3, 2, 1 ] ] ] } }

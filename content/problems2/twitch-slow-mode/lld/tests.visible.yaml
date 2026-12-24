@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-tsm-01
+  title: One message every 30 seconds
+  why: Refused at 29, fine at 31.
+  kind: example
+  catches: [ wrong/never-slow, wrong/refused-starts-wait ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 30 }, expect: { status: 200, body: { seconds: 30 } } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one }, expect: { status: 201 } }
+    - { advance: 29s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: two }, expect: { status: 429, body: { error: wait } } }
+    - { advance: 2s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: three }, expect: { status: 201 } }
+
+- id: L-S-tsm-02
+  title: A refused message starts no new wait
+  why: Ana tries at 20 seconds and again at 31.
+  kind: example
+  catches: [ wrong/never-slow, wrong/refused-starts-wait ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 30 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one }, expect: { status: 201 } }
+    - { advance: 20s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: two }, expect: { status: 429, body: { error: wait } } }
+    - { advance: 11s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: three }, expect: { status: 201 } }
+
+- id: L-S-tsm-03
+  title: Each person waits alone, in each channel
+  why: Ben may write, and Ana may write somewhere else.
+  kind: example
+  catches: [ wrong/one-wait-for-all ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 30 }, expect: { status: 200 } }
+    - { send: PUT /channels/ch-2/slow, body: { seconds: 30 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one }, expect: { status: 201 } }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ben, text: two }, expect: { status: 201 } }
+    - { send: POST /channels/ch-2/messages, body: { person_id: ana, text: three }, expect: { status: 201 } }
+
+- id: L-S-tsm-04
+  title: A new setting works within 5 seconds
+  why: From 10 minutes to off.
+  kind: example
+  catches: [ wrong/wait-saved-at-message ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 600 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one }, expect: { status: 201 } }
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 0 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: two }, expect: { status: 201 } }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: three }, expect: { status: 201 } }
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 601 }, expect: { status: 400, body: { error: invalid_seconds } } }
+
+- id: L-S-tsm-05
+  title: The chat, oldest first, and only what is new
+  why: A refused message is not in it.
+  kind: example
+  catches: [ wrong/gives-all-again, wrong/never-slow, wrong/one-wait-for-all ]
+  steps:
+    - { send: PUT /channels/ch-1/slow, body: { seconds: 30 }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: one }, expect: { status: 201, body: { message_id: $a } } }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ana, text: no }, expect: { status: 429, body: { error: wait } } }
+    - { advance: 1s }
+    - { send: POST /channels/ch-1/messages, body: { person_id: ben, text: two }, expect: { status: 201, body: { message_id: $b } } }
+    - { advance: 4s }
+    - { send: GET /channels/ch-1/messages, query: { after: start }, expect: { status: 200, body: { messages: [ { message_id: $a }, { message_id: $b } ], next: $n } } }
+    - { send: GET /channels/ch-1/messages, query: { after: $n }, expect: { status: 200, body: { messages: [] } } }

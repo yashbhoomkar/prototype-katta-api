@@ -1,0 +1,206 @@
+# Problem 117, slack-reminders, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 117 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: slack-reminders
+title: Design Slack reminders
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In Slack a person types "/remind me to call Sam at 9:00" and forgets about it.
+  The reminder must show up then, and a great many people pick the same round times.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: A person's app
+    description: Sets and deletes reminders and reads the messages.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Set a reminder
+    method: POST
+    path: /reminders
+    called_by:
+      - person
+    traffic_share: 0.25
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Who gets the reminder.
+          text:
+            type: string
+            min_length: 1
+            max_length: 500
+            description: What it says.
+          in_seconds:
+            type: integer
+            description: Seconds from now until it comes.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          reminder_id:
+            type: string
+            description: The new reminder.
+    errors:
+      - status: 400
+        code: invalid_time
+        when: in_seconds is below 1 or above 31,536,000 (365 days).
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            person_id: ana
+            text: call Sam
+            in_seconds: 60
+        response:
+          status: 201
+          body:
+            reminder_id: r-9
+    safe_to_retry: false
+    work_per_request:
+      - Save the reminder so that it survives the loss of any one machine or zone.
+  - title: Delete a reminder
+    method: DELETE
+    path: /reminders/{reminder_id}
+    called_by:
+      - person
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        reminder_id:
+          type: string
+          description: The reminder.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          deleted:
+            type: boolean
+            description: It will never come.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no reminder with this reminder_id.
+      - status: 409
+        code: already_sent
+        when: The reminder has already come.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            reminder_id: r-9
+        response:
+          status: 200
+          body:
+            deleted: true
+    safe_to_retry: true
+    work_per_request:
+      - Look up the reminder and mark it deleted so that it stays deleted after the loss of any one machine or zone.
+  - title: Read the messages
+    method: GET
+    path: /people/{person_id}/messages
+    called_by:
+      - person
+    traffic_share: 0.7
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          min_length: 1
+          max_length: 64
+          description: Whose messages.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          messages:
+            type: list
+            description: The reminders that have come, oldest first.
+            items:
+              type: object
+              fields:
+                reminder_id:
+                  type: string
+                  description: The reminder.
+                text:
+                  type: string
+                  description: What it says.
+            max_items: 100
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            messages:
+              - reminder_id: r-9
+                text: call Sam
+    safe_to_retry: true
+    work_per_request:
+      - Read the person's reminders that have come.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 8000
+  note: At nine in the morning a great many reminders are due and people read their messages.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: reminder
+      record_bytes: 300
+      initial_records: 2000000000
+      growth_per_day: 20000000
+      note: Reminders that have come are kept.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: A few people set and read far more reminders than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 40
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - "A reminder comes in_seconds after it was set: it is never in the messages before that time, and it is there at most 30 seconds after it."
+  - Once it has come it is in the person's messages exactly once, and it stays there.
+  - Messages are listed in the order they came, the oldest first; two that are due within 30 seconds of each other may stand in either order. Only the newest 100 are listed.
+  - A person who has no messages, or is not known, gets an empty list.
+  - A deleted reminder never comes. Deleting it again answers 200 with deleted true.
+  - "A reminder that has come cannot be deleted any more: the answer is 409 already_sent. A delete that answers 200 means it will never come, also when its time is only a moment away."
+  - Every request to set a reminder makes a new one, even with the same person, text and time.

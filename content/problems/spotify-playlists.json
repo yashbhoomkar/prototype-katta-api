@@ -1,0 +1,85 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/spotify-playlists/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "spotify-playlists",
+  "number": 113,
+  "title": "Design Spotify shared playlists",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In the Spotify app a group of friends builds one playlist for a party. They add, remove and drag songs, and two of them often do it at the same time."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A new playlist is empty and has version 1. Each accepted change raises the version by 1. A refused request changes nothing.",
+            "A change is accepted only if its version is the version of the list at the moment it is saved; otherwise it is refused with old_version and the app reads again.",
+            "For add, place is where the new song goes, from 0 (the front) up to the number of songs (the end).",
+            "For remove, place must be where the song with that song_id is now.",
+            "For move, place is where the song stands after the move, from 0 up to the number of songs minus 1. A move takes the song from its old place, so no song is lost or doubled.",
+            "The same song may be in the list more than once; a move then takes the one nearest the front.",
+            "Anything else is refused with invalid_place: a place outside these limits, a remove where another song stands, a move of a song that is not in the list, an unknown action.",
+            "A list holds at most 10,000 songs; an add to a full list is refused with invalid_place.",
+            "A change is checked in this order: not_found, old_version, invalid_place."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "60,000 requests a second",
+              "note": "On a Saturday night friends change and read their party lists."
+            },
+            {
+              "label": "Make a playlist",
+              "value": "2 % of the requests",
+              "note": "`POST /playlists`"
+            },
+            {
+              "label": "Change the list",
+              "value": "8 % of the requests",
+              "note": "`POST /playlists/{playlist_id}/changes`"
+            },
+            {
+              "label": "Read the list",
+              "value": "90 % of the requests",
+              "note": "`GET /playlists/{playlist_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ufs-06
+  title: A yes and the finish at the same moment
+  why: If the yes was counted, Ben pays; the parts asked for twice are the same.
+  kind: race
+  catches: [ wrong/late-yes-counts ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { at_once: [ { send: POST /splits/$s/answers, body: { friend: ben, yes: true } }, { send: POST /splits/$s/finish, body: { cents: 1000 } } ] }
+    - { send: POST /splits/$s/finish, body: { cents: 1000 }, expect: { status: 200, body: { parts: $a } } }
+    - { send: POST /splits/$s/answers, body: { friend: ben, yes: false }, expect: { status: 409, body: { error: closed } } }
+    - { send: POST /splits/$s/finish, body: { cents: 1000 }, expect: { status: 200, body: { parts: $b } } }
+  check: { name: equals, params: { values: [ $a, $b ] } }
+
+- id: L-S-ufs-07
+  title: Two friends say yes at the same moment
+  why: Both pay.
+  kind: race
+  catches: [ wrong/count-read-then-write, wrong/silence-is-yes ]
+  steps:
+    - { send: POST /splits, body: { trip_id: t-1, owner: ana, friends: [ ben, eva ] }, expect: { status: 201, body: { split_id: $s } } }
+    - { at_once: [ { send: POST /splits/$s/answers, body: { friend: ben, yes: true } }, { send: POST /splits/$s/answers, body: { friend: eva, yes: true } } ] }
+    - { send: GET /splits/$s, expect: { status: 200, body: { yes_count: $n } } }
+    - { send: POST /splits/$s/finish, body: { cents: 900 }, expect: { status: 200, body: { parts: [ { cents: 300 }, { cents: 300 }, { cents: 300 } ] } } }
+  check: { name: equals, params: { values: [ $n, 2 ] } }

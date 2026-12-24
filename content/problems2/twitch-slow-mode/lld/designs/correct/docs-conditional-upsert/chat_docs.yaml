@@ -1,0 +1,8 @@
+# chat_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  channels: {}
+  waits: {}
+  messages:
+    indexes:
+      # Why: a page walks each part of a channel in the order of the ids.
+      - keys: {room: 1, _id: 1}

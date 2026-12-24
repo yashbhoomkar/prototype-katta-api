@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/twitch-slow-mode/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "twitch-slow-mode",
+  "number": 116,
+  "title": "Design Twitch chat slow mode",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "concurrency"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A hundred thousand people write in one **Twitch** chat. The streamer turns on slow mode: each person may then write one message, and must wait before the next one."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the chat: the setting, the messages and what is new for each viewer."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The wait counts from the last message that was accepted.",
+            "A refused message does not start a new wait.",
+            "A new setting is active within 5 seconds.",
+            "Messages are in one order for all.",
+            "A channel whose setting was never changed has seconds 0: nobody waits.",
+            "The wait is checked with the setting of the moment, against the time of the person's last accepted message in this channel, also one accepted while slow mode was off. A message is accepted once the full seconds have passed.",
+            "Each person waits alone, and in each channel alone.",
+            "A message shows within 3 seconds. A viewer who keeps asking sees every message once, in the same order as everybody else.",
+            "An answer has at most 50 messages, from the oldest one after that point.",
+            "With after start the answer begins at the first message of the channel. When there is nothing new the list is empty and next is the same as after. next is never end."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "200,000 requests a second",
+              "note": "200,000 requests a second at peak; one channel takes 20 % of them."
+            },
+            {
+              "label": "Set slow mode",
+              "value": "1 % of the requests",
+              "note": "`PUT /channels/{channel_id}/slow`"
+            },
+            {
+              "label": "Write a message",
+              "value": "29 % of the requests",
+              "note": "`POST /channels/{channel_id}/messages`"
+            },
+            {
+              "label": "Show what is new",
+              "value": "70 % of the requests",
+              "note": "`GET /channels/{channel_id}/messages`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

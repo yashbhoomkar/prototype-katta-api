@@ -1,0 +1,63 @@
+# The LLD judge's own settings for verkada-doors. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: vkd
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /doors/{door_id}/rules/{group}
+    body:
+      from_hour: 0
+      to_hour: 24
+    keep:
+      - saved
+      - door_id
+      - group
+  endpoints:
+    PUT /doors/{door_id}/rules/{group}:
+      - body:
+          from_hour: 8
+          to_hour: 18
+    PUT /cards/{card_id}:
+      - paths:
+          card_id: card-{n}
+        body:
+          group: staff
+          blocked: false
+    POST /doors/{door_id}/tries:
+      - before:
+          - send: PUT /cards/{card_id}
+            paths:
+              card_id: card-{n}
+            body:
+              group: group-1
+              blocked: false
+        body:
+          try_key: key-{n}
+          card_id: card-{n}
+          day: 0
+          minute: 600
+    GET /doors/{door_id}/tries/{day}:
+      - paths:
+          day: "0"
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

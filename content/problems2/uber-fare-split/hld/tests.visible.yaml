@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ufs-01
+  title: A late yes and the finish at the same moment
+  why: The parts are made once, from the answers that were there.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /splits/{split_id}/finish" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ufs-02
+  title: An answer survives the loss of a zone
+  why: A forgotten yes makes the owner pay.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /splits/{split_id}/answers" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-ufs-03
+  title: The parts survive the loss of a zone
+  why: After the finish nothing changes.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /splits/{split_id}/finish" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

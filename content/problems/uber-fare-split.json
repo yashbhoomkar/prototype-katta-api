@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/uber-fare-split/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "uber-fare-split",
+  "number": 102,
+  "title": "Design Uber fare sharing",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "state-machines"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In the Uber app four friends share one ride, and the one who ordered it asks the others to share the fare. Each says yes or no on their own phone before the trip ends; then the fare is divided."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The app sends 1 to 5 different names in friends, none of them the owner's. cents is a whole number of at least 0.",
+            "A friend may answer again as long as the split is not finished; the last answer counts, and yes_count counts each friend at most once. The owner does not answer.",
+            "The finish divides the fare between the owner and the friends who said yes. A friend who said no or did not answer pays nothing and is not in parts.",
+            "With n payers, each friend who said yes pays cents divided by n, rounded down; the owner pays the rest, so the parts add up to cents exactly.",
+            "parts lists the owner first, then the friends who said yes in the order of friends.",
+            "After the finish nothing changes: a later finish answers with the same parts, whatever cents it sends, and a later answer is refused with closed.",
+            "An answer is checked in this order: not_found, not_invited, closed.",
+            "A trip has at most one split, ever."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "Many rides end at the same time on a Saturday night."
+            },
+            {
+              "label": "Ask friends to share",
+              "value": "15 % of the requests",
+              "note": "`POST /splits`"
+            },
+            {
+              "label": "Say yes or no",
+              "value": "40 % of the requests",
+              "note": "`POST /splits/{split_id}/answers`"
+            },
+            {
+              "label": "End the trip and divide the fare",
+              "value": "15 % of the requests",
+              "note": "`POST /splits/{split_id}/finish`"
+            },
+            {
+              "label": "Look at a split",
+              "value": "30 % of the requests",
+              "note": "`GET /splits/{split_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

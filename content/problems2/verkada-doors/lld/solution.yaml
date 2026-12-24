@@ -1,0 +1,28 @@
+design: sql-try-row
+title: Look up the card and the rule, then write the try
+summary: >-
+  A touch of a card reads two rows by their keys and adds one row to the list of tries. Nothing is cached, so a blocked
+  card is shut out at once.
+how:
+  - >-
+    The card row gives the group and whether the card is blocked.
+  - >-
+    The rule row of the door and that group gives the hours. If either row is missing, the door stays shut.
+  - >-
+    The try is inserted with a primary key of door, day and try_key, also when the door stays shut.
+  - >-
+    If that key is there already, the answer written the first time is given again.
+  - >-
+    The list of one door and day is one query on that key, sorted by minute.
+why:
+  - >-
+    Each step is a lookup by key, so the work does not grow with the number of doors.
+  - >-
+    With no cache there is no old copy that could open a door for a stolen card.
+  - >-
+    The try is saved before the answer, so a door that opened is always in the list.
+tradeoffs:
+  - >-
+    Every touch reads and writes the database, so it needs more machines at 9:00 than a design with a cache.
+  - >-
+    If the database cannot be reached the request fails, and the door stays shut.

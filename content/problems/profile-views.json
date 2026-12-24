@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/profile-views/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "profile-views",
+  "number": 111,
+  "title": "Design LinkedIn profile views",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "counting"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"38 people viewed your profile this week\" says **LinkedIn**, and shows who they were. Some of them looked in private mode: they are counted, but their names stay secret."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that takes each look at a profile and answers the owner's question about the last days."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Your own views are refused.",
+            "A private viewer is counted and never named.",
+            "A view shows within 60 seconds.",
+            "days = 7 means the looks of the last 7 times 24 hours; an older look does not count. The same holds for any number of days.",
+            "A viewer's newest look at the profile decides: if it was private, the viewer is in private_count and is not named; if not, the viewer can be named.",
+            "people counts private and named viewers together, also those beyond the 50 names.",
+            "viewers holds at most 50 people, each once, ordered by the time of their newest look, the latest first.",
+            "A profile that nobody looked at answers people 0, private_count 0 and an empty list.",
+            "Sending the same look again adds no person to any count."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "30,000 requests a second",
+              "note": "30,000 requests a second at peak; 500 million views a day."
+            },
+            {
+              "label": "Save a look at a profile",
+              "value": "80 % of the requests",
+              "note": "`POST /people/{person_id}/views`"
+            },
+            {
+              "label": "Who looked",
+              "value": "20 % of the requests",
+              "note": "`GET /people/{person_id}/views/{days}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

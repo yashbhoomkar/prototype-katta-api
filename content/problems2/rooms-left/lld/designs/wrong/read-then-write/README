@@ -1,0 +1,2 @@
+Wrong: Reads the night and writes later without a lock.
+Otherwise as correct/sql-night-row.

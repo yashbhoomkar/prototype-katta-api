@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-utr-01
+  title: Rider and driver press at the same moment
+  why: A trip has one state, so only one of the two moves may count.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /trips/{trip_id}/events" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-utr-02
+  title: One rider asks on two phones
+  why: A rider has one open trip.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /trips }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-utr-03
+  title: A press survives the loss of a zone
+  why: The ride is paid from it.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /trips/{trip_id}/events" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

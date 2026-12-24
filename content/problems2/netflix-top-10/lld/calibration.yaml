@@ -1,0 +1,95 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: player
+      kind: client
+      caller: player
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: clock
+      kind: client
+      caller: clock
+    - id: lb
+      kind: load-balancer
+    - id: film_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - player
+      - lb
+    - - viewer
+      - lb
+    - - clock
+      - lb
+    - - lb
+      - film_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: film_server
+        target_groups:
+          film_server: {}
+  optional:
+    - file: film_db.sql
+      part:
+        id: film_db
+        kind: sql-database
+      from:
+        - film_server
+        - film_worker
+    - file: film_table.yaml
+      part:
+        id: film_table
+        kind: key-value-store
+      from:
+        - film_server
+        - film_worker
+    - file: film_docs.yaml
+      part:
+        id: film_docs
+        kind: document-database
+      from:
+        - film_server
+        - film_worker
+    - file: film_rows.cql
+      part:
+        id: film_rows
+        kind: wide-column-database
+      from:
+        - film_server
+        - film_worker
+    - file: film_cache.yaml
+      part:
+        id: film_cache
+        kind: cache
+      from:
+        - film_server
+        - film_worker
+    - file: film_jobs.yaml
+      part:
+        id: film_jobs
+        kind: queue
+      from:
+        - film_server
+        - film_worker
+    - file: film_worker.py
+      part:
+        id: film_worker
+        kind: worker
+        settings:
+          source: film_jobs
+      from:
+        - film_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/counts-reports: { verdict: "Wrong Answer", fails: [L-S-nft-01, L-S-nft-03, L-S-nft-04, L-S-nft-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/late-report-counts: { verdict: "Wrong Answer", fails: [L-S-nft-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-nft-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-nft-02, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/report-twice: { verdict: "Wrong Answer", fails: [L-S-nft-03, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-nft-06] }

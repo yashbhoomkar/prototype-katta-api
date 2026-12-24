@@ -1,0 +1,5 @@
+# split_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  splits:
+    # Why the split: every request names one split.
+    partition_key: {name: split_id, type: S}

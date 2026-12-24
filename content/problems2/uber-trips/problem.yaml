@@ -1,0 +1,236 @@
+# Problem 101, uber-trips, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 101 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-trips
+title: Design Uber trip states
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In the Uber app a rider asks for a ride, and a driver accepts, starts and finishes it.
+  Rider and driver press buttons at the same time, sometimes in a tunnel where the phone sends again.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: rider
+    name: Rider's app
+    description: Asks for a ride and follows it.
+  - id: driver
+    name: Driver's app
+    description: Accepts, starts and finishes rides.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Ask for a ride
+    method: POST
+    path: /trips
+    called_by:
+      - rider
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          rider_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The rider who asks.
+          trip_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the rider's app for one ask. The same value is sent again if no answer came.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          trip_id:
+            type: string
+            description: The new trip.
+          state:
+            type: string
+            enum:
+              - asked
+              - accepted
+              - started
+              - finished
+              - cancelled
+            description: The trip's state.
+    errors:
+      - status: 409
+        code: already_riding
+        when: The rider has an open trip that was asked with another trip_key.
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            rider_id: r-1
+            trip_key: k-1
+        response:
+          status: 201
+          body:
+            trip_id: t-81
+            state: asked
+    safe_to_retry: true
+    work_per_request:
+      - Check whether the rider has an open trip.
+      - Save the trip so that it survives the loss of any one machine or zone.
+  - title: Press a button
+    method: POST
+    path: /trips/{trip_id}/events
+    called_by:
+      - driver
+    traffic_share: 0.3
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        trip_id:
+          type: string
+          description: The trip.
+      body:
+        type: object
+        fields:
+          event:
+            type: string
+            enum:
+              - accept
+              - start
+              - finish
+              - cancel
+            description: The button.
+          by:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Who pressed it.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          state:
+            type: string
+            enum:
+              - asked
+              - accepted
+              - started
+              - finished
+              - cancelled
+            description: The state this event leads to.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no trip with this trip_id.
+      - status: 409
+        code: not_possible
+        when: The trip's state does not allow the event, and this person has not already done it.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            trip_id: t-81
+          body:
+            event: accept
+            by: d-1
+        response:
+          status: 200
+          body:
+            state: accepted
+    safe_to_retry: true
+    work_per_request:
+      - Look at the trip's state.
+      - Change it if the move is possible, and save it so that it survives the loss of any one machine or zone.
+  - title: Look at a trip
+    method: GET
+    path: /trips/{trip_id}
+    called_by:
+      - rider
+    traffic_share: 0.6
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        trip_id:
+          type: string
+          description: The trip.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          state:
+            type: string
+            enum:
+              - asked
+              - accepted
+              - started
+              - finished
+              - cancelled
+            description: The state now.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no trip with this trip_id.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            trip_id: t-81
+        response:
+          status: 200
+          body:
+            state: started
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of one trip.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 60000
+  note: A concert or a match ends and many riders ask at once.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: trip
+      record_bytes: 300
+      initial_records: 10000000000
+      growth_per_day: 30000000
+      note: Trips are kept.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Running trips are looked at far more often than old ones.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 2400
+  replicas: 5
+  nodes: 38
+  shards: 380
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A new trip is in the state asked. A trip is open while it is asked, accepted or started. A rider has one open trip.
+  - accept moves asked to accepted, start moves accepted to started, finish moves started to finished, and cancel moves asked or accepted to cancelled. No other move is possible, and any other value of event is answered 409 not_possible.
+  - An event sent again to the same trip by the same person (the same by) answers 200 with the state that event led to, even if the trip has moved on since.
+  - Who may press which button is checked elsewhere. This service only records who pressed.
+  - POST /trips with a rider_id and trip_key that already made a trip answers 201 with that trip_id and the trip's state now, also after the trip has ended. No second trip is made.
+  - A refused request is not remembered.

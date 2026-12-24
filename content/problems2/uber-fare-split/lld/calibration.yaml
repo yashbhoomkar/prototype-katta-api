@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: owner
+      kind: client
+      caller: owner
+    - id: friend
+      kind: client
+      caller: friend
+    - id: lb
+      kind: load-balancer
+    - id: split_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - owner
+      - lb
+    - - friend
+      - lb
+    - - lb
+      - split_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: split_server
+        target_groups:
+          split_server: {}
+  optional:
+    - file: split_db.sql
+      part:
+        id: split_db
+        kind: sql-database
+      from:
+        - split_server
+        - split_worker
+    - file: split_table.yaml
+      part:
+        id: split_table
+        kind: key-value-store
+      from:
+        - split_server
+        - split_worker
+    - file: split_docs.yaml
+      part:
+        id: split_docs
+        kind: document-database
+      from:
+        - split_server
+        - split_worker
+    - file: split_rows.cql
+      part:
+        id: split_rows
+        kind: wide-column-database
+      from:
+        - split_server
+        - split_worker
+    - file: split_cache.yaml
+      part:
+        id: split_cache
+        kind: cache
+      from:
+        - split_server
+        - split_worker
+    - file: split_jobs.yaml
+      part:
+        id: split_jobs
+        kind: queue
+      from:
+        - split_server
+        - split_worker
+    - file: split_worker.py
+      part:
+        id: split_worker
+        kind: worker
+        settings:
+          source: split_jobs
+      from:
+        - split_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-ufs-07, L-G10] }
+  wrong/everyone-pays: { verdict: "Wrong Answer", fails: [L-S-ufs-01, L-S-ufs-02, L-S-ufs-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/late-yes-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-ufs-03, L-S-ufs-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/silence-is-yes: { verdict: "Wrong Answer", fails: [L-S-ufs-01, L-S-ufs-02, L-S-ufs-03, L-S-ufs-04, L-S-ufs-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/strangers-answer: { verdict: "Wrong Response", fails: [L-G02, L-S-ufs-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/yes-twice: { verdict: "Wrong Answer", fails: [L-S-ufs-04, L-G04, L-G06, L-G08, L-G12] }

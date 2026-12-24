@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: hotel
+      kind: client
+      caller: hotel
+    - id: guest
+      kind: client
+      caller: guest
+    - id: lb
+      kind: load-balancer
+    - id: hotel_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - hotel
+      - lb
+    - - guest
+      - lb
+    - - lb
+      - hotel_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: hotel_server
+        target_groups:
+          hotel_server: {}
+  optional:
+    - file: hotel_db.sql
+      part:
+        id: hotel_db
+        kind: sql-database
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_table.yaml
+      part:
+        id: hotel_table
+        kind: key-value-store
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_docs.yaml
+      part:
+        id: hotel_docs
+        kind: document-database
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_rows.cql
+      part:
+        id: hotel_rows
+        kind: wide-column-database
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_cache.yaml
+      part:
+        id: hotel_cache
+        kind: cache
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_jobs.yaml
+      part:
+        id: hotel_jobs
+        kind: queue
+      from:
+        - hotel_server
+        - hotel_worker
+    - file: hotel_worker.py
+      part:
+        id: hotel_worker
+        kind: worker
+        settings:
+          source: hotel_jobs
+      from:
+        - hotel_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/below-zero: { verdict: "Wrong Answer", fails: [L-S-rml-04, L-G04, L-G06, L-G12] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-rml-08, L-G14] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-rml-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-rml-06, L-G06] }
+  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-rml-03, L-G04, L-G06, L-G12] }
+  wrong/room-never-taken: { verdict: "Wrong Response", fails: [L-G02, L-S-rml-01, L-S-rml-02, L-S-rml-03, L-S-rml-04, L-S-rml-06, L-S-rml-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/rooms-write-forgets: { verdict: "Wrong Answer", fails: [L-S-rml-04, L-S-rml-07, L-G04, L-G06, L-G08, L-G12] }

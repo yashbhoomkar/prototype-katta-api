@@ -1,0 +1,9 @@
+# remind_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  reminders:
+    # Why: a delete names only the reminder.
+    partition_key: {name: reminder_id, type: S}
+  inbox:
+    # Why the person and then the time: a read takes the newest items up to now.
+    partition_key: {name: person_id, type: S}
+    sort_key: {name: place, type: S}

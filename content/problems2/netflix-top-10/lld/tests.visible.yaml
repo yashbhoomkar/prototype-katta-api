@@ -1,0 +1,70 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-nft-01
+  title: Ranked by minutes
+  why: Each country has its own list.
+  kind: example
+  catches: [ wrong/counts-reports ]
+  steps:
+    - { send: POST /watches, body: { watch_key: k-1, film_id: f-1, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202, body: { saved: true } } }
+    - { send: POST /watches, body: { watch_key: k-2, film_id: f-1, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-3, film_id: f-2, country: nl, day: 2026-12-01, minutes: 90 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-4, film_id: f-3, country: be, day: 2026-12-01, minutes: 99 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /countries/nl/top/2026-12-01, expect: { status: 200, body: { films: [ { film_id: f-2, minutes: 90 }, { film_id: f-1, minutes: 60 } ] } } }
+
+- id: L-S-nft-02
+  title: Ten films, equal ones by film_id
+  why: Eleven were watched equally long; f-09 was reported last and comes first.
+  kind: example
+  catches: [ wrong/no-limit ]
+  steps:
+    - { send: POST /watches, body: { watch_key: k-10, film_id: f-10, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-11, film_id: f-11, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-12, film_id: f-12, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-13, film_id: f-13, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-14, film_id: f-14, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-15, film_id: f-15, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-16, film_id: f-16, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-17, film_id: f-17, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-18, film_id: f-18, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-19, film_id: f-19, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-9, film_id: f-09, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /countries/nl/top/2026-12-01, expect: { status: 200, body: { films: [ { film_id: f-09 }, { film_id: f-10 }, { film_id: f-11 }, { film_id: f-12 }, { film_id: f-13 }, { film_id: f-14 }, { film_id: f-15 }, { film_id: f-16 }, { film_id: f-17 }, { film_id: f-18 } ] } } }
+
+- id: L-S-nft-03
+  title: A report counts once
+  why: The player sends again.
+  kind: example
+  catches: [ wrong/counts-reports, wrong/report-twice ]
+  steps:
+    - { send: POST /watches, body: { watch_key: k-1, film_id: f-1, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-1, film_id: f-1, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: GET /countries/nl/top/2026-12-01, expect: { status: 200, body: { films: [ { film_id: f-1, minutes: 30 } ] } } }
+
+- id: L-S-nft-04
+  title: After the close the list is final
+  why: A late report changes nothing, closing twice neither; the next day is open.
+  kind: example
+  catches: [ wrong/counts-reports, wrong/late-report-counts ]
+  steps:
+    - { send: POST /watches, body: { watch_key: k-1, film_id: f-1, country: nl, day: 2026-12-01, minutes: 30 }, expect: { status: 202 } }
+    - { advance: 61s }
+    - { send: POST /days/2026-12-01/close, expect: { status: 200, body: { day: 2026-12-01 } } }
+    - { send: POST /watches, body: { watch_key: k-2, film_id: f-2, country: nl, day: 2026-12-01, minutes: 99 }, expect: { status: 202 } }
+    - { send: POST /watches, body: { watch_key: k-3, film_id: f-2, country: nl, day: 2026-12-02, minutes: 99 }, expect: { status: 202 } }
+    - { send: POST /days/2026-12-01/close, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /countries/nl/top/2026-12-01, expect: { status: 200, body: { films: [ { film_id: f-1, minutes: 30 } ] } } }
+    - { send: GET /countries/nl/top/2026-12-02, expect: { status: 200, body: { films: [ { film_id: f-2 } ] } } }
+
+- id: L-S-nft-05
+  title: Listed errors
+  why: Minutes below 1 and days that are no days.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /watches, body: { watch_key: k-1, film_id: f-1, country: nl, day: 2026-12-01, minutes: 0 }, expect: { status: 400, body: { error: invalid_minutes } } }
+    - { send: GET /countries/nl/top/2026-13-45, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: POST /days/2026-13-45/close, expect: { status: 400, body: { error: invalid_day } } }

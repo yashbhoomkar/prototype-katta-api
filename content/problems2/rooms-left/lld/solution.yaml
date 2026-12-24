@@ -1,0 +1,27 @@
+design: sql-night-row
+title: One row for each hotel and night, locked while a room is taken
+summary: >-
+  Each night of a hotel is a row with the rooms set and the rooms booked. A booking locks that row, so bookings of one
+  night take turns. The search page reads the rows of its hotels in one query.
+how:
+  - >-
+    Setting the rooms writes the number of rooms and leaves the count of bookings as it is.
+  - >-
+    A booking locks the row of the night, then adds its booking_key to a table of bookings.
+  - >-
+    If the key was there already, the answer is the rooms left now. If the night is full, the transaction is undone.
+  - >-
+    Otherwise the count of bookings goes up by one in the same transaction.
+  - >-
+    A search asks for all its hotels in one query on the primary key and never answers less than 0.
+why:
+  - >-
+    The check for a free room and the taking of it happen under one lock, so a room cannot be sold twice.
+  - >-
+    A booking only waits for bookings of the same hotel and night.
+tradeoffs:
+  - >-
+    Searches read the database each time, so the number is fresh but the database needs more machines. The page allows a
+    number up to 30 seconds old, so a cache could take most of this work.
+  - >-
+    A very popular night has a queue at its row. That is accepted because its rooms are soon gone.

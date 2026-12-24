@@ -1,0 +1,88 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/github-issue-numbers/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "github-issue-numbers",
+  "number": 123,
+  "title": "Design GitHub issue numbers",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "transactions"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "On GitHub the issues and pull requests of a repository share one row of numbers: 1, 2, 3. People open them, rename them, close them and follow links such as number 7 years later."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Issues and pull requests of one repository share one row of numbers. The first item gets number 1, and no number is given twice or left out. Each repository counts on its own.",
+            "POST with an item_key that this repository has already used for an item answers 201 with that item's number. Nothing else changes.",
+            "A refused POST uses no number, and its item_key is not remembered.",
+            "A new item is open. A closed item keeps its number and can be opened again.",
+            "PATCH sets both title and is_open. The sender's page only sends a title of 1 to 200 characters.",
+            "The list holds the numbers of open items only, newest first (highest number first), at most 25 to a page. next is the last number of the page as text if more open items follow, otherwise end.",
+            "A repository without items has an empty list with next end."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "25,000 requests a second",
+              "note": "A release or a popular project brings many readers at once."
+            },
+            {
+              "label": "Open an issue or a pull request",
+              "value": "5 % of the requests",
+              "note": "`POST /repos/{repo}/items`"
+            },
+            {
+              "label": "Rename, close or open again",
+              "value": "5 % of the requests",
+              "note": "`PATCH /repos/{repo}/items/{number}`"
+            },
+            {
+              "label": "Look at one item",
+              "value": "70 % of the requests",
+              "note": "`GET /repos/{repo}/items/{number}`"
+            },
+            {
+              "label": "List the open items",
+              "value": "20 % of the requests",
+              "note": "`GET /repos/{repo}/open-items`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

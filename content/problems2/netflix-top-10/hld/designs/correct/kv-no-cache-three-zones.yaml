@@ -1,0 +1,70 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Key-value table with 947 partitions, no cache, 988 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: player
+    kind: client
+    name: Netflix player
+    caller: player
+  - id: viewer
+    kind: client
+    name: Home page
+    caller: viewer
+  - id: clock
+    kind: client
+    name: Day job
+    caller: clock
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 46
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 988
+    serves:
+      - POST /watches
+      - GET /countries/{country}/top/{day}
+      - POST /days/{day}/close
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 988
+    serves:
+      - POST /watches
+      - GET /countries/{country}/top/{day}
+      - POST /days/{day}/close
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 988
+    serves:
+      - POST /watches
+      - GET /countries/{country}/top/{day}
+      - POST /days/{day}/close
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 947
+arrows:
+  - { from: player, to: lb }
+  - { from: viewer, to: lb }
+  - { from: clock, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }

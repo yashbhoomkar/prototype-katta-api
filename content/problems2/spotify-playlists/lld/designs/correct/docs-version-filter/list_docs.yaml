@@ -1,0 +1,4 @@
+# list_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: every request finds its playlist by _id.
+  playlists: {}

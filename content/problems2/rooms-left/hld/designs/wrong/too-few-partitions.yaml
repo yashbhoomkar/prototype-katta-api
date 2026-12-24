@@ -1,0 +1,76 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "The store has fewer than half of the partitions that fit. Otherwise as correct/kv-cache-three-zones: Key-value table with 63 partitions, a cache of 5 nodes, 707 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-rml-04]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: hotel
+    kind: client
+    name: Hotel's system
+    caller: hotel
+  - id: guest
+    kind: client
+    name: Guest's app
+    caller: guest
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 40
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 707
+    serves:
+      - PUT /hotels/{hotel_id}/nights/{night}
+      - POST /hotels/{hotel_id}/nights/{night}/bookings
+      - POST /nights/{night}/left
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 707
+    serves:
+      - PUT /hotels/{hotel_id}/nights/{night}
+      - POST /hotels/{hotel_id}/nights/{night}/bookings
+      - POST /nights/{night}/left
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 707
+    serves:
+      - PUT /hotels/{hotel_id}/nights/{night}
+      - POST /hotels/{hotel_id}/nights/{night}/bookings
+      - POST /nights/{night}/left
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 5
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 63
+arrows:
+  - { from: hotel, to: lb }
+  - { from: guest, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

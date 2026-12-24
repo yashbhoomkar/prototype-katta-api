@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-vkd-07
+  title: Two cards at the same minute
+  why: Both tries are in the list.
+  kind: race
+  catches: [ wrong/minute-is-the-key ]
+  steps:
+    - { at_once: [ { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-1, day: 0, minute: 600 } }, { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-2, day: 0, minute: 600 } } ] }
+    - { send: GET /doors/d-1/tries/0, expect: { status: 200, body: { tries: [ { card_id: $a }, { card_id: $b } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-vkd-08
+  title: A try while the card is blocked
+  why: After the change is answered, no later answer may be the old one.
+  kind: race
+  catches: [ wrong/long-cache ]
+  steps:
+    - { send: PUT /doors/d-1/rules/staff, body: { from_hour: 0, to_hour: 24 }, expect: { status: 200 } }
+    - { send: PUT /cards/c-1, body: { group: staff, blocked: false }, expect: { status: 200 } }
+    - { advance: 3s }
+    - { at_once: [ { send: POST /doors/d-1/tries, body: { try_key: k-1, card_id: c-1, day: 0, minute: 600 } }, { send: PUT /cards/c-1, body: { group: staff, blocked: true } } ] }
+    - { advance: 3s }
+    - { send: POST /doors/d-1/tries, body: { try_key: k-2, card_id: c-1, day: 0, minute: 601 }, expect: { status: 200, body: { open: $x } } }
+  check: { name: equals, params: { values: [ $x, false ] } }

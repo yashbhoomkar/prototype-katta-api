@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-gin-03
+  title: One famous repo
+  why: Its list takes 5 % of the reads at 5 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /repos/{repo}/open-items", share: 0.05, multiplier: 5, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]
+
+- id: H-S-gin-04
+  title: A robot opens issues in all repos
+  why: Items come at 15 times the peak.
+  kind: burst
+  load: { endpoint: "POST /repos/{repo}/items", multiplier: 15, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/small-store-behind-cache, wrong/far-too-few-partitions ]

@@ -1,0 +1,83 @@
+# The LLD judge's own settings for github-issue-numbers. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gin
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /repos/{repo}/items
+    body:
+      item_key: key-{n}
+      kind: issue
+      title: bug {n}
+    keep:
+      - number
+  endpoints:
+    POST /repos/{repo}/items:
+      - paths:
+          repo: new-{n}
+        body:
+          item_key: new-{n}
+          kind: issue
+          title: bug
+    PATCH /repos/{repo}/items/{number}:
+      - paths:
+          repo: s{n}
+          number: "1"
+        body:
+          title: big bug
+          is_open: true
+        before:
+          - send: POST /repos/{repo}/items
+            paths:
+              repo: s{n}
+            body:
+              item_key: first-{n}
+              kind: issue
+              title: bug
+    GET /repos/{repo}/items/{number}:
+      - paths:
+          repo: s{n}
+          number: "1"
+        before:
+          - send: POST /repos/{repo}/items
+            paths:
+              repo: s{n}
+            body:
+              item_key: first-{n}
+              kind: issue
+              title: bug
+    GET /repos/{repo}/open-items:
+      - paths:
+          repo: s{n}
+        query:
+          after: start
+        before:
+          - send: POST /repos/{repo}/items
+            paths:
+              repo: s{n}
+            body:
+              item_key: first-{n}
+              kind: issue
+              title: bug
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

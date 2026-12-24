@@ -1,0 +1,31 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-rml-06
+  title: Two people and one room
+  why: Exactly one gets it.
+  kind: race
+  catches: [ wrong/read-then-write, wrong/room-never-taken ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 1 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 } }, { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-rml-07
+  title: The hotel changes its rooms during a booking
+  why: One room is taken, whatever comes first.
+  kind: race
+  catches: [ wrong/room-never-taken, wrong/rooms-write-forgets ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 5 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /hotels/h-1/nights/2026-12-24/bookings, body: { booking_key: k-1 } }, { send: PUT /hotels/h-1/nights/2026-12-24, body: { rooms: 8 } } ] }
+    - { advance: 31s }
+    - { send: POST /nights/2026-12-24/left, body: { hotels: [ h-1 ] }, expect: { status: 200, body: { hotels: [ { left: $n } ] } } }
+  check: { name: equals, params: { values: [ $n, 7 ] } }
+
+- id: L-S-rml-08
+  title: The largest allowed values are fine
+  why: 2,000 rooms and 50 hotels.
+  kind: example
+  catches: [ wrong/limit-off-by-one ]
+  steps:
+    - { send: PUT /hotels/h-1/nights/2026-12-01, body: { rooms: 2000 }, expect: { status: 200 } }
+    - { send: POST /nights/2026-12-01/left, body: { hotels: [ h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, h45, h46, h47, h48, h49, h50 ] }, expect: { status: 200 } }

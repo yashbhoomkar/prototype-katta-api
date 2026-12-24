@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: visitor
+      kind: client
+      caller: visitor
+    - id: owner
+      kind: client
+      caller: owner
+    - id: lb
+      kind: load-balancer
+    - id: view_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - visitor
+      - lb
+    - - owner
+      - lb
+    - - lb
+      - view_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: view_server
+        target_groups:
+          view_server: {}
+  optional:
+    - file: view_db.sql
+      part:
+        id: view_db
+        kind: sql-database
+      from:
+        - view_server
+        - view_worker
+    - file: view_table.yaml
+      part:
+        id: view_table
+        kind: key-value-store
+      from:
+        - view_server
+        - view_worker
+    - file: view_docs.yaml
+      part:
+        id: view_docs
+        kind: document-database
+      from:
+        - view_server
+        - view_worker
+    - file: view_rows.cql
+      part:
+        id: view_rows
+        kind: wide-column-database
+      from:
+        - view_server
+        - view_worker
+    - file: view_cache.yaml
+      part:
+        id: view_cache
+        kind: cache
+      from:
+        - view_server
+        - view_worker
+    - file: view_jobs.yaml
+      part:
+        id: view_jobs
+        kind: queue
+      from:
+        - view_server
+        - view_worker
+    - file: view_worker.py
+      part:
+        id: view_worker
+        kind: worker
+        settings:
+          source: view_jobs
+      from:
+        - view_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-pvw-06] }
+  wrong/counts-looks: { verdict: "Wrong Answer", fails: [L-S-pvw-01, L-S-pvw-02, L-S-pvw-03, L-S-pvw-04, L-S-pvw-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/days-ignored: { verdict: "Wrong Answer", fails: [L-S-pvw-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-pvw-05, L-S-pvw-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/names-private: { verdict: "Wrong Answer", fails: [L-S-pvw-02, L-G04, L-G06, L-G11, L-G12] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-pvw-01, L-G04, L-G06, L-G12] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-pvw-08, L-G04, L-G06, L-G08, L-G11, L-G12] }

@@ -1,0 +1,24 @@
+design: sql-room-parts
+title: Claim the wait and save the message in one transaction
+summary: >-
+  One row for each person in a channel holds the time of the last accepted message, and only a write whose
+  wait is over can move it. The messages of a channel lie in 8 parts, under ids that sort by time.
+how:
+  - >-
+    A message moves the person's row with a condition on the old time, and is inserted in the same transaction.
+  - >-
+    The id is the time in microseconds and a random end. A page is the next 50 ids of all 8 parts.
+  - >-
+    `chat_server.py` keeps a page in the cache for 1 second and the setting for 3.
+why:
+  - >-
+    Two devices cannot both pass, because the condition and the change are one write.
+  - >-
+    Messages do not wait for a shared counter, so a very busy channel is not held back by one row.
+  - >-
+    A message is read only once it is 1.5 seconds old, so a viewer's mark does not move past one still being written.
+tradeoffs:
+  - >-
+    A write that takes longer than 1.5 seconds could appear behind a mark, and that viewer would miss it.
+  - >-
+    A page reads all 8 parts of the channel.

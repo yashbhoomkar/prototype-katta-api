@@ -1,0 +1,72 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Key-value table with 90 partitions, a cache of 3 nodes, 231 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: developer
+    kind: client
+    name: Developer
+    caller: developer
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 14
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 231
+    serves:
+      - POST /repos/{repo}/items
+      - PATCH /repos/{repo}/items/{number}
+      - GET /repos/{repo}/items/{number}
+      - GET /repos/{repo}/open-items
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 231
+    serves:
+      - POST /repos/{repo}/items
+      - PATCH /repos/{repo}/items/{number}
+      - GET /repos/{repo}/items/{number}
+      - GET /repos/{repo}/open-items
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 231
+    serves:
+      - POST /repos/{repo}/items
+      - PATCH /repos/{repo}/items/{number}
+      - GET /repos/{repo}/items/{number}
+      - GET /repos/{repo}/open-items
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 3
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 90
+arrows:
+  - { from: developer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

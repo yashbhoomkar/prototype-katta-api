@@ -1,0 +1,29 @@
+design: sql-row-lock
+title: One row for each playlist, locked while it changes
+summary: >-
+  A playlist is one row that holds its version and its songs in order. A change locks the row, compares the version
+  and writes the new list in the same transaction. Reads come from a cache.
+how:
+  - >-
+    A new playlist is a row with version 1 and no songs, under a random id.
+  - >-
+    A change locks the row. An unknown id gives 404 and a version that is not the current one gives 409.
+  - >-
+    `list_server.py` makes the new list and checks the place on it, then writes the songs and the next version.
+  - >-
+    A read takes the version and the songs from the cache, else from the one row, and keeps them for 600 seconds.
+  - >-
+    A change empties the cache entry before it writes and puts the new version there afterwards.
+why:
+  - >-
+    The second friend waits for the lock, then sees the new version and is told to read again, so no change is
+    silently overwritten.
+  - >-
+    A move rewrites the whole list at once, so a song is never lost or left in two places.
+tradeoffs:
+  - >-
+    If the cache fails just after a write, a read can show the list of a moment before for up to 600 seconds. A change
+    made on it is still refused.
+  - >-
+    Every change writes the whole list again, even to move one song. This is simple and fine for a list of at most
+    10,000 songs.

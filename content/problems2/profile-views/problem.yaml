@@ -1,0 +1,182 @@
+# Problem 111, profile-views, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 111 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: profile-views
+title: Design LinkedIn profile views
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "38 people viewed your profile this week" says **LinkedIn**, and shows who they were. Some of them
+  looked in private mode: they are counted, but their names stay secret.
+
+  Design the service that takes each look at a profile and answers the owner's question about the last days.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: visitor
+    name: Visitor's app
+    description: Says that one person looked at a profile.
+  - id: owner
+    name: Profile owner's app
+    description: Asks who looked.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save a look at a profile
+    method: POST
+    path: /people/{person_id}/views
+    called_by:
+      - visitor
+    traffic_share: 0.8
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: Whose profile was looked at
+      body:
+        type: object
+        fields:
+          viewer_id:
+            type: string
+            description: Who looked
+          private:
+            type: boolean
+            description: True if the viewer looked in private mode
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 400
+        code: own_profile
+        when: viewer_id is the same as person_id; nothing is saved
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+          body:
+            viewer_id: ben
+            private: false
+        response:
+          status: 202
+          body:
+            saved: true
+    safe_to_retry: true
+    work_per_request:
+      - Check that nobody views their own profile.
+      - Save the look so that it survives the loss of any one machine or zone.
+  - title: Who looked
+    method: GET
+    path: /people/{person_id}/views/{days}
+    called_by:
+      - owner
+    traffic_share: 0.2
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: Whose profile
+        days:
+          type: integer
+          description: How many days back, 1 to 90
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          people:
+            type: integer
+            description: How many different people looked in those days
+          private_count:
+            type: integer
+            description: How many of them are private
+          viewers:
+            type: list
+            description: The named viewers, newest look first
+            items:
+              type: object
+              fields:
+                viewer_id:
+                  type: string
+                  description: A viewer who is not private
+            max_items: 50
+    errors:
+      - status: 400
+        code: invalid_days
+        when: days is below 1 or above 90
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+            days: 7
+        response:
+          status: 200
+          body:
+            people: 1
+            private_count: 0
+            viewers:
+              - viewer_id: ben
+    safe_to_retry: true
+    work_per_request:
+      - Read the looks of this profile in those days.
+      - Count each viewer once and leave private names out.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 30000
+  note: 30,000 requests a second at peak; 500 million views a day.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: view
+      record_bytes: 100
+      initial_records: 1000000000
+      growth_per_day: 100000000
+      note: The newest look of one viewer at one profile.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.1
+  note: A few well known people are looked at far more than the others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1368
+  replicas: 5
+  nodes: 24
+  shards: 704
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Your own views are refused.
+  - A private viewer is counted and never named.
+  - A view shows within 60 seconds.
+  - days = 7 means the looks of the last 7 times 24 hours; an older look does not count. The same holds for any number of days.
+  - "A viewer's newest look at the profile decides: if it was private, the viewer is in private_count and is not named; if not, the viewer can be named."
+  - people counts private and named viewers together, also those beyond the 50 names.
+  - viewers holds at most 50 people, each once, ordered by the time of their newest look, the latest first.
+  - A profile that nobody looked at answers people 0, private_count 0 and an empty list.
+  - Sending the same look again adds no person to any count.

@@ -1,0 +1,287 @@
+# Problem 102, uber-fare-split, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 102 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-fare-split
+title: Design Uber fare sharing
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In the Uber app four friends share one ride, and the one who ordered it asks the others to share the fare.
+  Each says yes or no on their own phone before the trip ends; then the fare is divided.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: owner
+    name: Owner's app
+    description: Asks the friends, ends the split and looks at it.
+  - id: friend
+    name: A friend's app
+    description: Says yes or no.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Ask friends to share
+    method: POST
+    path: /splits
+    called_by:
+      - owner
+    traffic_share: 0.15
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          trip_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The ride.
+          owner:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Who ordered the ride.
+          friends:
+            type: list
+            description: 1 to 5 friends who are asked.
+            items:
+              type: string
+              description: A friend.
+            max_items: 5
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          split_id:
+            type: string
+            description: The new split.
+    errors:
+      - status: 409
+        code: already_split
+        when: There is already a split for this trip_id.
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            trip_id: t-5
+            owner: ana
+            friends:
+              - ben
+              - eva
+        response:
+          status: 201
+          body:
+            split_id: s-3
+    safe_to_retry: false
+    work_per_request:
+      - Check that the trip has no split.
+      - Save the split so that it survives the loss of any one machine or zone.
+  - title: Say yes or no
+    method: POST
+    path: /splits/{split_id}/answers
+    called_by:
+      - friend
+    traffic_share: 0.4
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        split_id:
+          type: string
+          description: The split.
+      body:
+        type: object
+        fields:
+          friend:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Who answers.
+          yes:
+            type: boolean
+            description: Whether they will share.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          yes_count:
+            type: integer
+            description: How many friends say yes now.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no split with this split_id.
+      - status: 403
+        code: not_invited
+        when: friend is not one of the friends of the split.
+      - status: 409
+        code: closed
+        when: The split is already finished.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            split_id: s-3
+          body:
+            friend: ben
+            yes: true
+        response:
+          status: 200
+          body:
+            yes_count: 1
+    safe_to_retry: true
+    work_per_request:
+      - Look at the split.
+      - Save the answer so that it survives the loss of any one machine or zone.
+  - title: End the trip and divide the fare
+    method: POST
+    path: /splits/{split_id}/finish
+    called_by:
+      - owner
+    traffic_share: 0.15
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        split_id:
+          type: string
+          description: The split.
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            min: 0
+            max: 100000000
+            description: The fare in cents.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          parts:
+            type: list
+            description: The owner first, then the friends who said yes.
+            items:
+              type: object
+              fields:
+                person:
+                  type: string
+                  description: Who pays.
+                cents:
+                  type: integer
+                  description: How much.
+            max_items: 6
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no split with this split_id.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            split_id: s-3
+          body:
+            cents: 1000
+        response:
+          status: 200
+          body:
+            parts:
+              - person: ana
+                cents: 500
+    safe_to_retry: true
+    work_per_request:
+      - Close the split so that no answer can change it, and save that so that it survives the loss of any one machine or zone.
+  - title: Look at a split
+    method: GET
+    path: /splits/{split_id}
+    called_by:
+      - owner
+    traffic_share: 0.3
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        split_id:
+          type: string
+          description: The split.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          closed:
+            type: boolean
+            description: Whether it is finished.
+          yes_count:
+            type: integer
+            description: How many friends say yes.
+    errors:
+      - status: 404
+        code: not_found
+        when: There is no split with this split_id.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            split_id: s-3
+        response:
+          status: 200
+          body:
+            closed: false
+            yes_count: 1
+    safe_to_retry: true
+    work_per_request:
+      - One lookup of one split.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: Many rides end at the same time on a Saturday night.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: split
+      record_bytes: 300
+      initial_records: 500000000
+      growth_per_day: 1000000
+      note: Splits are kept.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Splits of rides that are running are read far more than old ones.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The app sends 1 to 5 different names in friends, none of them the owner's. cents is a whole number of at least 0.
+  - A friend may answer again as long as the split is not finished; the last answer counts, and yes_count counts each friend at most once. The owner does not answer.
+  - The finish divides the fare between the owner and the friends who said yes. A friend who said no or did not answer pays nothing and is not in parts.
+  - With n payers, each friend who said yes pays cents divided by n, rounded down; the owner pays the rest, so the parts add up to cents exactly.
+  - parts lists the owner first, then the friends who said yes in the order of friends.
+  - "After the finish nothing changes: a later finish answers with the same parts, whatever cents it sends, and a later answer is refused with closed."
+  - "An answer is checked in this order: not_found, not_invited, closed."
+  - A trip has at most one split, ever.

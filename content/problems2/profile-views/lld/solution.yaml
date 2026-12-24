@@ -1,0 +1,24 @@
+design: sql-latest-view
+title: One row for each viewer, moved to the newest look
+summary: >-
+  Keep one row for each pair of profile and viewer, with the time and the privacy of the newest look.
+  The database counts the rows inside the window and lists the newest named ones.
+how:
+  - >-
+    A look is one upsert: it adds the row of this viewer, or moves it to the new time and privacy.
+  - >-
+    An index on the profile and the time lets both questions walk only the rows of the last days.
+  - >-
+    `view_server.py` asks once for the two counts and once for the newest 50 named viewers.
+why:
+  - >-
+    A viewer has one row, so looking many times adds nobody, also when two looks arrive at the same moment.
+  - >-
+    A look shows in the very next answer.
+  - >-
+    A private viewer is counted by the first question and left out of the second.
+tradeoffs:
+  - >-
+    A very famous profile has many rows, and every question counts them again.
+  - >-
+    Only the newest look of a viewer is kept, so a list of past visits cannot be shown.
