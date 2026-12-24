@@ -102,6 +102,18 @@ def _has_attribute_target(target):
     return False
 
 
+def _declared_fields(tree):
+    """The Name targets that only declare a class field (`open: bool`, with or without a default).
+
+    Why these are let through the banned names: a model names its fields after the payload (`open`, `input`, `help`),
+    and declaring one reads nothing and reaches no builtin. Why only an annotated assignment standing directly in the
+    class body: that stores into the class's own namespace; anywhere else the name would be a variable the reader's
+    code goes on to use, and reading or calling it stays refused.
+    """
+    return {stmt.target for node in ast.walk(tree) if isinstance(node, ast.ClassDef) for stmt in node.body
+            if isinstance(stmt, ast.AnnAssign) and stmt.simple and isinstance(stmt.target, ast.Name)}
+
+
 def check_source(source, filename, allowed_modules, local_modules=()):
     """Return the list of rule violations in one file's source (empty when clean).
 
@@ -119,6 +131,8 @@ def check_source(source, filename, allowed_modules, local_modules=()):
         return [{"file": filename, "line": 1, "column": 0, "rule": "syntax", "message": str(err)}]
 
     out = []
+    # Why once, before the walk: a Name node does not know its parent, and one pass over the classes answers for all
+    fields = _declared_fields(tree)
     # Why: `logging` is allowed only beside Azure Functions or Cloud Run functions, whose documented code logs with
     # it; every other file keeps the usual refusal
     hosted = {"katta.azure": ("functions", "FunctionApp", "Blueprint"), "katta.gcp": ("functions_framework",)}
@@ -170,7 +184,8 @@ def check_source(source, filename, allowed_modules, local_modules=()):
                 # later request in the process.
                 add(node, "attribute", f"assigning `.{node.attr}` is not allowed: it would change a class for everyone")
         elif isinstance(node, ast.Name):
-            why = BANNED_NAMES.get(node.id)
+            # Why only the banned reason is waived: a declared field named like a dunder is still refused below
+            why = None if node in fields else BANNED_NAMES.get(node.id)
             if why:
                 add(node, "name", f"`{node.id}` is not allowed: it {why}")
             elif is_dunder(node.id) and node.id not in ALLOWED_DUNDER_NAMES:

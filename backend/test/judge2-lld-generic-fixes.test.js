@@ -201,3 +201,55 @@ test('a race pair whose query uses a capture the set-up does not make is not bui
   assert.strictEqual(made({ after: 'x' }).length, 1)
   assert.strictEqual(made({ after: '$later' }).length, 0)
 })
+
+// Why: without a listed 400 or 422 the answer to a value outside an enum depends on the order of the checks (issue 230)
+const trips = (errors) => {
+  const state = { type: 'string', enum: ['asked', 'done'], max_length: 8 }
+  return {
+    slug: 'made-up-trips',
+    endpoints: [
+      {
+        method: 'POST', path: '/trips/{kind}', errors,
+        request: { path_params: { kind: { type: 'string', enum: ['car', 'bike'] } }, body: { type: 'object', fields: { event: state, by: { type: 'string', max_length: 8 } } } },
+        response: { status: 201, body: { type: 'object', fields: {} } },
+        // Why an example outside the enum: an example of another error may carry one
+        examples: [{ request: { path: { kind: 'boat' }, body: { event: 'asked', by: 'd1' } } }],
+      },
+      {
+        method: 'GET', path: '/trips', errors,
+        request: { query: { state } },
+        response: { status: 200, body: { type: 'object', fields: {} } },
+      },
+    ],
+  }
+}
+const enumSends = (errors) => {
+  const sends = sendsOf(sequences(trips(errors)))
+  const posts = sends.filter((s) => s.method === 'POST')
+  return {
+    kinds: posts.map((s) => s.path.split('/')[2]),
+    events: posts.map((s) => s.body.event),
+    states: sends.filter((s) => s.method === 'GET').map((s) => s.query.state),
+    by: posts.map((s) => s.body.by),
+  }
+}
+const outside = (values, allowed) => values.filter((v) => !allowed.includes(v))
+
+test('L-G11: a value outside an enum is not sent when no 400 or 422 is listed', () => {
+  const made = enumSends([{ status: 404, code: 'not_found' }])
+  assert.deepStrictEqual(outside(made.kinds, ['car', 'bike']), [])
+  assert.deepStrictEqual(outside(made.events, ['asked', 'done']), [])
+  assert.deepStrictEqual(outside(made.states, ['asked', 'done']), [])
+  // Why: an empty pool must not leave a field without a value, and a length break elsewhere is still sent
+  assert.ok([...made.events, ...made.states].every((v) => typeof v === 'string'))
+  assert.ok(made.by.some((v) => v && v.length > 8), 'no length break was sent')
+})
+
+test('L-G11: a value outside an enum is still sent when a 400 or 422 is listed', () => {
+  for (const status of [400, 422]) {
+    const made = enumSends([{ status, code: 'bad_request' }])
+    assert.ok(outside(made.kinds, ['car', 'bike']).length, `${status}: path`)
+    assert.ok(outside(made.events, ['asked', 'done']).length, `${status}: body`)
+    assert.ok(outside(made.states, ['asked', 'done']).length, `${status}: query`)
+  }
+})
