@@ -40,7 +40,7 @@ function inputs(ctx, test) {
   // Why failed too: the engine has no time or load for a full read, and it is the reader's query (L-G14 names the line)
   if (out.costs.queries.some((q) => q.fullReads.length)) return { broken: { failure: { where: '', reason: 'a query reads a whole table, so its load cannot be judged; fix it first' }, traces: [] } }
   if (!designs.has(ctx)) designs.set(ctx, engineDesign(ctx.setup.parts))
-  return { design: designs.get(ctx), costs: out.costs, goals, params }
+  return { design: designs.get(ctx), costs: out.costs, goals, params, traces: out.traces }
 }
 
 // The run() of a re-test kind. `check` gets the inputs and gives null (passed), a reason, or { skip }.
