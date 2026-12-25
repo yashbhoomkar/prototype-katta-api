@@ -282,6 +282,14 @@ test('an answer from Python that cannot be read is a verdict, not a crash', () =
   assert.strictEqual(failureVerdict('behaviour', { kind: out.violations[0].kind }), 'Memory Limit Exceeded')
 })
 
+// Why: a Python error is the reader's own bug to find, so it must not be shown as too much output
+test('an error raised in Python names itself, not the output size', () => {
+  const raised = Object.assign(new Error('Traceback (most recent call last):\n  File "x.py"\nValueError: bad topic\n'), { name: 'PythonError', type: 'ValueError' })
+  const out = new PythonRuntime({ pyimport: () => ({ run_test: () => { throw raised } }) }).runTest({})
+  assert.match(out.violations[0].message, /stopped with an error: ValueError: bad topic$/)
+  assert.notStrictEqual(out.violations[0].kind, 'OutputTooLarge')
+})
+
 // Why: a problem test must be able to make the outside service refuse, not answer and be out, and count what it was
 // asked for each Idempotency-Key
 test('the stand_in step scripts the outside service and outside_calls counts what it got', async () => {

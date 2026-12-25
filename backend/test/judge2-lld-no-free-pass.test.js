@@ -23,7 +23,7 @@ const onSampleOnly = (action) => (files) => {
 }
 
 // Intent: code that fails only on the sample workload must not escape the re-test by having it skipped
-for (const [how, action, said] of [['crashes', 'raise RuntimeError("meter")', /POST \/links answered 500/], ['refuses', 'fail(429, "later")', /POST \/links answered 429/]]) {
+for (const [how, action, said] of [['crashes', 'raise RuntimeError("meter")', /POST \/links answered 500/], ['refuses', 'fail(429, "later")', /POST \/links with .* answered 429/]]) {
   test(`a design whose create ${how} on the sample requests only is not accepted`, async () => {
     const result = await judge(jobFor('correct/sql-unique-catch', onSampleOnly(action)))
     assert.notEqual(result.verdict, 'Accepted')
@@ -86,4 +86,17 @@ test('canvas values outside the drawing hash buy no capacity', () => {
   ])
   assert.equal(parts.get('f').concurrency, parts.get('f').model.slotsMax)
   assert.equal(parts.get('s').groups, 1)
+})
+
+// Item K: a boundary bug was reported as "Doesn't Scale" and an index test (amazon-flex-shifts)
+test('a valid request refused with 4xx says which request, as a wrong answer', () => {
+  const { sampleFailure } = require('../judge2/lld/meter/meter')
+  const { testResult } = require('../judge2/lld/tests/result')
+  const { unmeasured } = require('../judge2/lld/tests/retest')
+  const steps = [{ send: { method: 'POST', path: '/shifts', body: { places: 500 } } }]
+  const failure = sampleFailure(steps, [{ trace: { response: { status_code: 400, body: { error: 'invalid' } } } }])
+  const test = { id: 'L-G14', title: 'Queries on big tables use an index', visibility: 'visible', stage: 'design', endpoints: [] }
+  const result = testResult(test, unmeasured({ ok: true, failure }))
+  assert.strictEqual(result.verdict, 'Wrong Answer')
+  assert.strictEqual(result.summary, 'Your code refused a valid request: POST /shifts with {"places":500} answered 400 {"error":"invalid"}')
 })

@@ -106,6 +106,10 @@ _DATE_FUNC_MESSAGE = ("{name}() is not available: SQLite's date and time functio
                       "PostgreSQL; use now(), CURRENT_TIMESTAMP or CURRENT_DATE, and compare timestamp columns directly")
 
 
+# Why these two: the words after which a table's name may be followed by "("
+_BEFORE_TABLE_NAME = frozenset({"INTO", "REFERENCES"})
+
+
 def refuse_subset(sig, allow_casts=False):
     """Raise `Refused` for the first construct of `sig` outside the subset (24-FORMATS.md section 1.2).
 
@@ -132,7 +136,9 @@ def refuse_subset(sig, allow_casts=False):
                 raise Refused("arrays are not available; write IN (%s, %s) instead of ANY(...)")
             if up == "ARRAY" and nxt is not None and nxt.text in ("[", "("):
                 raise Refused("arrays are not available")
-            if nxt is not None and nxt.text == "(":
+            # Why the name before it: `INSERT INTO changes (...)` and `REFERENCES date (id)` name a table, not a function
+            named = i > 0 and sig[i - 1].up in _BEFORE_TABLE_NAME
+            if nxt is not None and nxt.text == "(" and not named:
                 if up in _SQLITE_DATE_FUNCS:
                     raise Refused(_DATE_FUNC_MESSAGE.format(name=t.text.lower()))
                 if up in _SQLITE_ONLY_FUNCS:

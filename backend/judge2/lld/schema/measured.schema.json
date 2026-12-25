@@ -106,7 +106,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["part", "statement", "plan", "column", "file", "line", "fullReads", "request"],
+        "required": ["part", "statement", "plan", "column", "file", "line", "fullReads", "request", "endpoints"],
         "properties": {
           "part": { "type": "string" },
           "statement": { "type": "string" },
@@ -118,7 +118,8 @@
             "type": "array",
             "items": { "type": "object", "additionalProperties": false, "required": ["table", "rows"], "properties": { "table": { "type": "string" }, "rows": { "type": "number" } } }
           },
-          "request": { "description": "The id of the sampled request's trace that first made it.", "type": "string" }
+          "request": { "description": "The id of the sampled request's trace that first made it.", "type": "string" },
+          "endpoints": { "description": "The endpoints whose sample requests ran it; empty when none did (a timer's work).", "type": "array", "items": { "type": "string" } }
         }
       }
     }

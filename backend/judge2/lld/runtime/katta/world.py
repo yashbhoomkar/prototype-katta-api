@@ -210,6 +210,7 @@ class World:
         self._parts = {}
         # Why: a cloud client that sends later (a buffered producer) is run by the timeline as time passes
         self.flushers = []
+        self.first_error = None   # the first exception the reader's code did not handle (run_reader)
         self._files = files
         self.part_errors = []
         # Why a hook and a depth (L5): the race runner (race.py) must see every call a racing request makes to a part,
@@ -492,6 +493,9 @@ class World:
             with self._session(caller):
                 return self.sandbox.run_in(table, self._trace, thunk, passthrough)
         except ReaderError as err:
+            # Why kept for the world: a worker's crash shows in no response, only in what a later request misses
+            if self.first_error is None:
+                self.first_error = err.record
             if self._trace is not None and self._trace.error is None:
                 self._trace.error = err.record
             raise

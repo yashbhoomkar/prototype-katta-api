@@ -6,8 +6,8 @@ of a URL shortener is one SELECT and one INSERT, repeated), so the text is analy
 """
 
 from ..errors import FeatureNotSupported, ProgrammingError, SqlSyntaxError, UndefinedTable
-from .sql_lex import Refused, refuse_subset, render, rewrite_functions, significant, tokenize
-from .sql_rewrite import rewrite_operators
+from .sql_lex import Refused, Tok, refuse_subset, render, rewrite_functions, significant, tokenize
+from .sql_rewrite import rewrite_intervals, rewrite_operators
 
 # Why this constant: 24-FORMATS.md section 1.4 lists "syntax error, refused statement" as SyntaxError (42601), while
 # the note below the table proposes FeatureNotSupported (0A000). One name here makes switching one line.
@@ -176,6 +176,12 @@ def _origins(sig, kind):
     if items and items[0] and items[0][0].kind == "word" and items[0][0].up == "DISTINCT":
         items[0] = items[0][1:]
     for item in items:
+        if len(item) > 6 and item[0].up == "CAST" and _casts_to_date(item):
+            close = _closing(item, 1)
+            alias = _alias_of(item[close + 1:]) if close is not None else None
+            if alias is not None:
+                out[_name_of(alias)] = CAST_DATE
+                continue
         pair = _item_alias(item)
         if pair is not None:
             out[pair[0]] = pair[1]
@@ -373,7 +379,99 @@ def _targets(tokens, kind):
             tuple(slices))
 
 
-def translate_statement(text, params_given, schema_file):
+# Why a name of its own in `origins`: an aliased CAST(x AS DATE) copies no column, yet comes back as a date
+CAST_DATE = "katta_cast_date"
+# Why these end a list of SET assignments or of inserted SELECT items: what follows is not a value
+_VALUES_END = frozenset({"FROM", "WHERE", "RETURNING", "ON", "ORDER", "GROUP", "LIMIT", "UNION", "HAVING", "WINDOW"})
+
+
+def _closing(sig, i):
+    """Index of the `)` of the `(` at `i`, or None. Why None and not an error: SQLite then names the syntax error."""
+    depth = 0
+    for j in range(i, len(sig)):
+        depth += 1 if sig[j].text == "(" else -1 if sig[j].text == ")" else 0
+        if depth == 0:
+            return j
+    return None
+
+
+def _up_to_clause(sig, i):
+    """The comma-separated items from `i` to the next clause word outside brackets."""
+    end = next((i + j for j, t in _depth_zero(sig[i:]) if t.kind == "word" and t.up in _VALUES_END), len(sig))
+    return [item for item in _split_items(sig[i:end]) if item]
+
+
+def _without_alias(item):
+    """The value of a select item. Why: a function around `value AS name` is a syntax error."""
+    if len(item) > 2 and item[-2].up == "AS":
+        return item[:-2]
+    bare = (len(item) > 1 and item[-1].kind in ("word", "qident") and item[-1].up not in ("END", "NULL", "TRUE", "FALSE")
+            and (item[-2].text == ")" or item[-2].kind in ("word", "qident", "string", "number", "ppos", "pname")))
+    return item[:-1] if bare else item
+
+
+def _stored_dates(sig, dates):
+    """The value expressions (token lists) that an INSERT or UPDATE stores in a DATE column. Why found in the statement
+    and not fixed after the write: ON CONFLICT and UNIQUE must compare the day, not the time that was sent."""
+    at = next((i for i, t in _depth_zero(sig) if t.kind == "word" and t.up in ("INSERT", "UPDATE")), None)
+    if at is None:
+        return []
+    n = len(sig)
+    i = at + (2 if sig[at].up == "INSERT" else 1)
+    if i + 2 < n and sig[i + 1].text == ".":
+        i += 2
+    table = dates.get(_name_of(sig[i])) if i < n else None
+    if table is None:
+        return []
+    columns, days = table
+    found = []
+    if sig[at].up == "INSERT":
+        i += 1
+        if i < n and sig[i].up == "AS":
+            i += 2
+        if i < n and sig[i].text == "(":
+            end = _closing(sig, i)
+            if end is None:
+                return []
+            columns, i = [_name_of(t) for t in sig[i + 1:end] if t.text != ","], end + 1
+        rows = []
+        if i < n and sig[i].up == "VALUES":
+            i += 1
+            while i < n and sig[i].text == "(":
+                end = _closing(sig, i)
+                if end is None:
+                    break
+                rows.append(_split_items(sig[i + 1:end]))
+                i = end + 2 if end + 1 < n and sig[end + 1].text == "," else end + 1
+        elif i < n and sig[i].up == "SELECT":
+            i += 2 if i + 1 < n and sig[i + 1].up == "DISTINCT" else 1
+            rows.append([_without_alias(item) for item in _up_to_clause(sig, i)])
+        for row in rows:
+            for column, value in zip(columns, row):
+                # Why stop at a star: the columns after it can no longer be counted
+                if value and value[-1].text == "*":
+                    break
+                if column in days and value:
+                    found.append(value)
+    sets = next((j for j, t in _depth_zero(sig) if j > at and t.kind == "word" and t.up == "SET"), None)
+    if sets is not None:
+        found += [item[2:] for item in _up_to_clause(sig, sets + 1)
+                  if len(item) > 2 and item[1].text == "=" and _name_of(item[0]) in days]
+    return found
+
+
+def _casts_to_date(sig):
+    """(CAST, AS, DATE, closing bracket) of every CAST(x AS DATE). Why: SQLite reads DATE as a number, so it gave 2026."""
+    found = []
+    for i, t in enumerate(sig):
+        if t.up == "CAST" and i + 1 < len(sig) and sig[i + 1].text == "(":
+            end = _closing(sig, i + 1)
+            if end is not None and end - i > 4 and sig[end - 1].up == "DATE" and sig[end - 2].up == "AS":
+                found.append((t, sig[end - 2], sig[end - 1], sig[end]))
+    return found
+
+
+def translate_statement(text, params_given, schema_file, not_null=frozenset(), dates=None):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
     sig = significant(tokens)
@@ -453,7 +551,20 @@ def translate_statement(text, params_given, schema_file):
     origins = _origins(sig, kind)
     rewrite_functions(sig)
     try:
-        rewrite_operators(sig)
+        # Why a plain test first: statements without the words pay nothing
+        if any(t.up in ("INTERVAL", "MAKE_INTERVAL") for t in sig):
+            tokens = rewrite_intervals(tokens, lambda text: Tok("other", text))
+            sig = [t for t in significant(tokens) if t.text]
+        # Why found before the next rewrite and written after it: that one changes token texts that are compared here
+        casts = _casts_to_date(sig) if any(t.up == "CAST" for t in sig) else []
+        stored = _stored_dates(sig, dates) if dates and kind in ("insert", "update") else []
+        rewrite_operators(sig, not_null)
+        for value in stored:
+            value[0].text = "katta_day(" + value[0].text
+            value[-1].text += ")"
+        for cast, as_word, date_word, close in casts:
+            cast.text, as_word.text, date_word.text = "katta_day", "", ""
+            close.text += " COLLATE katta_date"
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
     probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)

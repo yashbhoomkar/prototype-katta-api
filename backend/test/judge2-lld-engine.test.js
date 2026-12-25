@@ -157,3 +157,13 @@ test('a key-value table takes what its partitions add up to, and one key only on
   assert.match(hot.says, /^t, the partition with one much-read key/)
   assert.doesNotMatch(hot.says, /80 partitions/)
 })
+
+// Why: a finding about one endpoint quoted other endpoints' SELECTs, which sends the reader to the wrong code
+test('an overload quotes only the queries its endpoint ran', () => {
+  const query = (statement, line, endpoints) => ({ part: 'db', statement, file: 'api.py', line, fullReads: [], endpoints })
+  const costs = { ...costsWith(12), queries: [query('SELECT mine', 1, ['GET /x']), query('SELECT theirs', 2, ['GET /y']), query('SELECT unknown', 3)] }
+  const design = engineDesign(SPECS)
+  const result = evaluate(design, costs, GOALS)
+  const said = overload(design, costs, result, busiestPool(result.pools))
+  assert.match(said, /api\.py line 1\).*It ran: SELECT mine$/)
+})

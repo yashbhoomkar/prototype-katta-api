@@ -32,6 +32,11 @@ const CLIENTS = Object.freeze({
       [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
     ],
     tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
+    // Why both lists: a reader must not learn at run time which time functions there are
+    also: [
+      'Time: now(), CURRENT_TIMESTAMP, CURRENT_DATE, t + or - interval \'5 minutes\' (seconds to weeks), make_interval(secs => %s), %s * interval \'1 second\'.',
+      'Not available: months, years, extract, date_trunc, age, subtracting two times (compute it in Python), date(), ::casts.',
+    ],
     // Why apart from `rows`: its lines only run together, where every row above is a call of its own
     block: (v) => [
       `with ${v}.transaction():   # all or nothing: commits at the end, rolls back if an exception leaves it`,
@@ -66,8 +71,12 @@ const CLIENTS = Object.freeze({
       [`${v}.put_item(Item={"id": "a1", "n": 1}, ConditionExpression="attribute_not_exists(id)")`, 'writes only a new item'],
       [`item = ${v}.get_item(Key={"id": "a1"}).get("Item")`, 'a dict, or None; numbers are Decimal'],
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
+      [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1}, ReturnValues="ALL_NEW")["Attributes"]["n"]`, 'the value after the change; without ReturnValues nothing comes back'],
+      [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD tags :t", ExpressionAttributeValues={":t": {"red"}})`, 'a set: each value once; DELETE tags :t takes it out; a set cannot be empty'],
+      [`${v}.get_item(Key={"id": "a1"}, ConsistentRead=True).get("Item")`, 'the newest write for sure; a plain read may lag at work, though not here'],
+      [`${v}.query(KeyConditionExpression="id = :id", ExpressionAttributeValues={":id": "a1"})["Items"]`, 'all items of one partition key, in sort key order'],
     ],
-    tip: () => 'A false condition raises ClientError ConditionalCheckFailedException. Also query and delete_item; keyword arguments only.',
+    tip: () => 'The .yaml names the key: every Key holds partition_key, and sort_key too if the table has one. A false condition raises ClientError ConditionalCheckFailedException. Also delete_item; keyword arguments only.',
     down: ['ClientError'], slow: ['ReadTimeoutError'],
   },
   'document-database': {
@@ -349,6 +358,7 @@ const partBlock = (to, { byStem, out, endpoints }) => {
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
       ...(client.tip ? [`  ${client.tip(to.name)}`] : []),
+      ...(client.also || []).map((line) => `  ${line}`),
       raises(client.down, client.slow),
     ]
   }
@@ -595,7 +605,8 @@ const FILES = Object.freeze({
   }),
   'key-value-store': (self) => ({
     does: 'the tables and their keys.',
-    lines: ['tables:', `  ${self.name}:`, '    partition_key: {name: id, type: S}   # required; S text, N number, B bytes', '    sort_key: {name: at, type: N}        # optional', '    ttl_attribute: expires_at            # optional, in Unix seconds'],
+    lines: ['tables:', `  ${self.name}:`, '    partition_key: {name: id, type: S}   # required; S text, N number, B bytes', '    sort_key: {name: at, type: N}        # optional', '    ttl_attribute: expires_at            # optional, in Unix seconds', '    stream: NEW_AND_OLD_IMAGES           # optional; also KEYS_ONLY, NEW_IMAGE, OLD_IMAGE'],
+    also: 'Changes to a worker: `stream:` and arrows store -> event stream -> worker. msg.value is JSON {"eventName": "INSERT" | "MODIFY" | "REMOVE", "table", "Keys", "NewImage", "OldImage"} (the images the stream: value asks for), msg.key the partition key.',
   }),
   'document-database': (self) => ({
     does: 'the collections and their indexes.',
@@ -656,7 +667,9 @@ const FILES = Object.freeze({
   },
   'external-service': (self) => ({
     does: 'an outside service the judge plays. List every call your code makes to it.',
-    lines: ['outside_service:', `  name: ${self.stem}`, '  endpoints:', '    - route: "GET /status"', '      success: { status: 200, body: { status: string } }', '  rate_limit: { requests_per_second: 100 }   # optional'],
+    lines: ['outside_service:', `  name: ${self.stem}`, '  endpoints:', '    - route: "GET /status"', '      success: { status: 200, body: { status: string } }', '      idempotency_key: supported   # or required: send headers={"Idempotency-Key": "a1"}; a repeat does nothing new'],
+    // Why said: the judge writes the problem's figure over any rate_limit of this file (build.js setOutsideRates)
+    also: 'How many calls a second it takes is fixed by the problem (100 if it names none): a rate_limit written here changes nothing.',
   }),
   'load-balancer': (self, targets) => {
     const to = behind(targets)[0]?.stem
@@ -671,7 +684,7 @@ const FILES = Object.freeze({
   },
   cdn: (self, targets) => ({
     does: 'what the CDN keeps, and for how long. It keeps nothing until a behavior says so.',
-    lines: ['cdn:', `  origin: ${behind(targets)[0]?.stem || targets[0]?.stem || 'none'}`, '  behaviors:', '    - path: "*"', '      cache: false   # true keeps answers', '      ttl: {default_seconds: 60}'],
+    lines: ['cdn:', `  origin: ${behind(targets)[0]?.stem || targets[0]?.stem || 'none'}`, '  behaviors:', '    - path: "*"', '      cache: false   # true keeps answers', '      ttl: {default_seconds: 60}', '      error_ttl_seconds: 10   # default 10: a 404, 500 or other error answer is kept this long; 0 keeps none'],
   }),
   waf: () => ({ does: 'firewall rules, top to bottom.', lines: ['waf:', '  mode: prevention        # or detection', '  default_action: allow   # or block', '  rules: []'] }),
   dns: (self, targets) => ({

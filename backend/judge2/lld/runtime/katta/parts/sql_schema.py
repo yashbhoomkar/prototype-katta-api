@@ -10,6 +10,7 @@ import re
 
 from .base import PartConfigError
 from .sql_lex import Refused, refuse_subset, rewrite_functions, significant, tokenize
+from .sql_rewrite import rewrite_intervals
 
 
 class SchemaError(PartConfigError):
@@ -135,7 +136,7 @@ def _expression(sig):
     sig = _strip_casts(_strip_public(sig))
     refuse_subset(sig)
     rewrite_functions(sig)
-    return sig
+    return rewrite_intervals(sig, _text_tok)
 
 
 def _clause_end(tail, j):
@@ -201,7 +202,7 @@ def _column_type(tokens, table, column_text):
     if base in _TS:
         return "TEXT", False, "ts", []
     if base == "DATE":
-        return "TEXT", False, "date", []
+        return "TEXT COLLATE katta_date", False, "date", []
     if base == "UUID":
         return "TEXT", False, "uuid", [
             f"{q('uuid')} (length({column_text}) = 36 AND {column_text} NOT GLOB '*[^0-9a-fA-F-]*')"]
@@ -274,9 +275,11 @@ def _parse_column(item, table):
                 raise Refused("DEFAULT needs a value")
             # Why parentheses: SQLite accepts a bare literal after DEFAULT but needs ( ) around anything else, such
             # as katta_now(); wrapping every default is valid for both.
-            out.append(_text_tok("DEFAULT ("))
+            # Why katta_day: `DEFAULT now()` on a DATE column stores the day, not the time
+            day = col.tag == "date"
+            out.append(_text_tok("DEFAULT (katta_day(" if day else "DEFAULT ("))
             out.extend(expr)
-            out.append(_text_tok(")"))
+            out.append(_text_tok("))" if day else ")"))
             i = j
             continue
         if up == "CONSTRAINT" and i + 2 < len(tail) and tail[i + 2].kind == "word" and tail[i + 2].up == "PRIMARY":
@@ -317,7 +320,8 @@ def _render_tokens(sig):
 
 
 def translate_create_table(sig, file_name):
-    """(ddl text, {column: tag or None}) for one CREATE TABLE statement given as significant tokens."""
+    """(ddl text, {column: tag or None}, the columns that are never NULL) for one CREATE TABLE statement given as
+    significant tokens."""
     i = 2
     if [t.up for t in sig[i:i + 3]] == ["IF", "NOT", "EXISTS"]:
         i += 3
@@ -379,9 +383,11 @@ def translate_create_table(sig, file_name):
         tags[c.name] = c.tag
         is_pk = c.name in pk
         inline_pk = ""
-        if c.serial:
-            if not (is_pk and len(pk) == 1):
-                raise Refused(f"column {c.name}: SERIAL and IDENTITY work only on the primary key column")
+        numbered = ""
+        if c.serial and not (is_pk and len(pk) == 1):
+            # Why a function of ours: SQLite numbers only the key column; PostgreSQL numbers any SERIAL column
+            numbered = f" DEFAULT (katta_serial('{table}.{c.name}'))" + ("" if c.notnull else " NOT NULL")
+        elif c.serial:
             inline_pk = " PRIMARY KEY AUTOINCREMENT"
         elif is_pk and len(pk) == 1:
             inline_pk = " PRIMARY KEY"
@@ -395,13 +401,17 @@ def translate_create_table(sig, file_name):
         # reader's missing-id bug must fail here too. INT is a 64-bit STRICT type with the same range.
         if is_pk and len(pk) == 1 and not c.serial and sqlite_type == "INTEGER":
             sqlite_type = "INT"
-        pieces.append(f"{c.text} {sqlite_type}{inline_pk}{add_not_null}{(' ' + rest) if rest else ''}"
+        pieces.append(f"{c.text} {sqlite_type}{inline_pk}{add_not_null}{numbered}{(' ' + rest) if rest else ''}"
                       + "".join(f" {chk}" for chk in c.checks))
     if len(pk) > 1:
         pieces.append("PRIMARY KEY (" + ", ".join(by_name[n].text for n in pk) + ")")
     for seg in kept_constraints:
         pieces.append(_render_tokens(seg))
-    return f"CREATE TABLE {table_tok.text} (\n  " + ",\n  ".join(pieces) + "\n) STRICT", tags
+    filled = {c.name for c in columns if c.notnull or c.serial or c.name in pk}
+    days = frozenset(c.name for c in columns if c.tag == "date")
+    # Why in column order: an INSERT without a column list fills them in this order
+    dated = {table: (tuple(c.name for c in columns), days)} if days else {}
+    return f"CREATE TABLE {table_tok.text} (\n  " + ",\n  ".join(pieces) + "\n) STRICT", tags, filled, dated
 
 
 def translate_create_index(sig):
@@ -462,7 +472,8 @@ def translate_schema(statements, file_name):
     appears in two tables with different tags is dropped from `tags` (a result column is converted by name, so an
     ambiguous name is left as stored rather than converted wrongly).
     """
-    ddl, seen = [], {}
+    ddl, seen, dates = [], {}, {}
+    never_null, can_be_null = set(), set()
     for st in statements:
         line = st["line"]
         try:
@@ -476,7 +487,10 @@ def translate_schema(statements, file_name):
                 raise Refused(f"{first} is not allowed in {file_name}: write CREATE TABLE and CREATE INDEX only")
             kind = sig[1].up if len(sig) > 1 and sig[1].kind == "word" else ""
             if kind == "TABLE":
-                text, table_tags = translate_create_table(sig, file_name)
+                text, table_tags, filled, dated = translate_create_table(sig, file_name)
+                dates.update(dated)
+                never_null.update(filled)
+                can_be_null.update(set(table_tags) - filled)
                 for col, tag in table_tags.items():
                     seen.setdefault(col, set()).add(tag)
                 ddl.append((text, line))
@@ -492,4 +506,6 @@ def translate_schema(statements, file_name):
     tags = {col: next(iter(kinds)) for col, kinds in seen.items() if len(kinds) == 1 and None not in kinds}
     # Why every column name too: a result column that is not a table column is an expression (max(ts), now()), and
     # `SqlPart` types those by the value's format; a plain column keeps the type it was declared with.
-    return {"ddl": ddl, "tags": tags, "columns": frozenset(seen)}
+    # Why only names that are NOT NULL in every table: a statement's ORDER BY is read by the column's name alone
+    return {"ddl": ddl, "tags": tags, "columns": frozenset(seen), "not_null": frozenset(never_null - can_be_null),
+            "dates": dates}

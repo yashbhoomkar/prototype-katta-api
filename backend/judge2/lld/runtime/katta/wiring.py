@@ -796,11 +796,51 @@ def _reference_part(world, ref, queue_only):
     return None
 
 
+# Why these kinds: they hold data, and only a key-value table with `stream:` can send its changes on
+_DATA_STORES = frozenset({"sql-database", "document-database", "wide-column-database", "key-value-store"})
+
+
+def _check_feeds(world, specs, found):
+    """An event stream that something reads and that only data stores point to, none of which can send its changes,
+    stays empty for ever. Why said here: the test would only say that a count is 0."""
+    kinds = {spec.get("name"): getattr(world.part(spec.get("name")), "kind", None) for spec in specs}
+    for spec in specs:
+        name = spec.get("name")
+        if kinds[name] != "event-stream" or not any(kinds.get(to) in ("worker", "function") for to in spec.get("arrows") or ()):
+            continue
+        into = [s.get("name") for s in specs if name in (s.get("arrows") or ()) and kinds[s.get("name")] != "worker"]
+        stores = [p for p in into if kinds[p] in _DATA_STORES]
+        if not stores or len(stores) != len(into) or any(getattr(world.part(p), "feed", None) for p in stores):
+            continue
+        found.add(spec.get("file") or name, 1,
+                  f"nothing is ever sent to {name!r}: {', '.join(sorted(stores))} does not send its changes to it. Send from "
+                  "your server's code (arrow server -> stream), or keep the data in a key-value store whose table says "
+                  "`stream: NEW_AND_OLD_IMAGES`")
+
+
+def _check_feed_topics(world, specs, found):
+    """A table that sends its changes to a stream with several topics, none named like it, never delivers one. Why said
+    here: the send only times out, and the test would only say that a count is 0."""
+    for spec in specs:
+        name = spec.get("name")
+        part = world.part(name)
+        feed = getattr(part, "feed", None)
+        if feed is None:
+            continue
+        for table in feed.unsendable(part.tables.values()):
+            found.add(spec.get("file") or name, 1,
+                      f"the changes of table {table!r} have no topic to go to: {feed.stream.name!r} declares "
+                      f"{', '.join(sorted(feed.stream.topics))} and none is named {table!r}. Name a topic {table!r}, declare "
+                      "only one topic, or set `auto_create_topics: true`")
+
+
 def check_wiring(world, specs, sources, arrows):
     """Stage 2's own findings for a world whose files passed stage 1. `arrows` is the canvas's [{from, to}].
     Why calls, then consumers, then references: the reader's own code first, as the screen lists it."""
     found = _Findings({(a.get("from"), a.get("to")) for a in arrows if isinstance(a, dict)})
     _check_calls(world, specs, sources, found)
     _check_consumers(world, specs, found)
+    _check_feeds(world, specs, found)
+    _check_feed_topics(world, specs, found)
     _check_references(world, specs, found)
     return found.items

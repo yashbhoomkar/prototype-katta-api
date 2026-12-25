@@ -27,8 +27,8 @@ const designs = new WeakMap()
 function unmeasured(out) {
   if (!out.ok) return { failure: { where: '', reason: `the sample requests could not run: ${out.reason}` }, traces: [] }
   if (!out.failure) return null
-  const { reason, trace } = out.failure
-  return { failure: { where: '', reason, ...(trace ? { trace } : {}) }, traces: trace ? [trace] : [] }
+  const { reason, trace, refused } = out.failure
+  return { failure: { where: '', reason, ...(trace ? { trace } : {}), ...(refused ? { refused } : {}) }, traces: trace ? [trace] : [] }
 }
 
 // { design, costs, goals, params } for the checks, or { broken: outcome } when the design cannot be measured.
@@ -40,7 +40,7 @@ function inputs(ctx, test) {
   // Why failed too: the engine has no time or load for a full read, and it is the reader's query (L-G14 names the line)
   if (out.costs.queries.some((q) => q.fullReads.length)) return { broken: { failure: { where: '', reason: 'a query reads a whole table, so its load cannot be judged; fix it first' }, traces: [] } }
   if (!designs.has(ctx)) designs.set(ctx, engineDesign(ctx.setup.parts))
-  return { design: designs.get(ctx), costs: out.costs, goals, params }
+  return { design: designs.get(ctx), costs: out.costs, goals, params, traces: out.traces }
 }
 
 // The run() of a re-test kind. `check` gets the inputs and gives null (passed), a reason, or { skip }.

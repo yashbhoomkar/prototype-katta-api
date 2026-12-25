@@ -91,6 +91,11 @@ function addHotKey(design, state, pools, endpoints, share) {
   // the same key; each of them loads the same unit and the same row
   const hotPools = new Map()
   const hotRows = new Map()
+  // pool -> the call that loads it most with the one key. Why kept: the message must name the item and the call
+  const sources = new Map()
+  const source = (key, endpoint, operation, load) => {
+    if (!(sources.get(key)?.load >= load)) sources.set(key, { endpoint, part: key.split(' ')[0], operation, load })
+  }
   const add = (map, key, entry, field, amount) => {
     if (!map.has(key)) map.set(key, { ...entry, own: 0, all: 0 })
     map.get(key)[field] += amount
@@ -115,6 +120,8 @@ function addHotKey(design, state, pools, endpoints, share) {
       const heldMs = calls * (row.heldMs ?? (holds * 1000) / part.model.rowWrites)
       const long = row.heldMs === undefined ? 0 : changes
       add(hotPools, poolKey(row.part, kind), { part, kind }, 'own', hot)
+      source(poolKey(row.part, kind), e.name, row.operation, hot)
+      if (changes) source(poolKey(row.part, 'row'), e.name, row.operation, changes)
       for (const name of holders) {
         add(hotPools, poolKey(name, kind), { part: design.parts.get(name), kind }, 'all', hot)
         if (!changes) continue
@@ -129,6 +136,7 @@ function addHotKey(design, state, pools, endpoints, share) {
     const pool = pools.get(key)
     // Why skipped: a store of a split that takes this kind of call only on a miss has no steady load to add to
     if (!pool) continue
+    pool.from = sources.get(key)
     const partState = state.parts.get(part.name)
     if (part.model.keyRate) {
       pool.hot = { demand: all, capacity: part.model.keyRate[kind] / slowRate(part, state) }
@@ -145,6 +153,7 @@ function addHotKey(design, state, pools, endpoints, share) {
     const rowWrites = long ? (all * 1000) / ms : part.model.rowWrites
     const row = { part: name, pool: 'row', live: all, later: 0, capacity: rowWrites / slowRate(part, state), failed: 0 }
     if (long) row.heldMs = ms / all
+    row.from = sources.get(poolKey(name, 'row'))
     pools.set(poolKey(name, 'row'), row)
   }
 }

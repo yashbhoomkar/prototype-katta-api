@@ -136,12 +136,27 @@ class Timeline:
                     self._wire_worker(part, spec)
                 elif hasattr(part, "run_queue_batch") and spec.get("source") is not None:
                     self._wire_mapping(part, spec)
+                if part.kind == "key-value-store":
+                    self._wire_feed(part, spec)
             except PartConfigError as err:
                 errors.append({"file": spec.get("file") or str(name), "line": err.line, "column": 0,
                                "rule": "wiring", "message": err.message})
         if world.lambda_host is not None:
             self._apps.append(world.lambda_host.queued())
         return errors
+
+    def _wire_feed(self, part, spec):
+        """A table with `stream:` and an arrow to an event stream sends its changes there (parts/change_feed.py).
+        Why only the first such stream: a table has one destination in this simulator."""
+        if not any(t.stream for t in part.tables.values()):
+            return
+        for to in spec.get("arrows") or ():
+            target = self._world.part(to)
+            if target is not None and target.kind == "event-stream":
+                from .parts.change_feed import ChangeFeed
+                part.feed = ChangeFeed(self._world, target, self._stream)
+                self._world.add_flusher(part.feed)
+                return
 
     def _resolve_source(self, owner, spec, worker_file=None):
         """(kind, part, queue or topic name) a worker or function reads, checked against the parts on the canvas."""

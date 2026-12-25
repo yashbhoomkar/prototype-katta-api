@@ -6,6 +6,7 @@ PostgreSQL are closed in the translators (sql_schema.py, sql_statement.py) and t
 24-FORMATS.md section 1 is the contract.
 """
 
+import datetime
 import re
 import sqlite3
 import uuid
@@ -18,9 +19,9 @@ from .base import Failable, Part, Stateful, Transactional, approx_bytes, ms_to_u
 from .registry import register
 from .sql_race import RaceTransactions, RaceWait
 from .sql_schema import SchemaError, translate_schema
-from .sql_statement import translate_statement
+from .sql_statement import CAST_DATE, translate_statement
 from .sql_tx import ALONE, LOST_MESSAGE, Transactions
-from .sql_values import adapt_param, date_from_epoch_ms, iso_from_epoch_ms, make_converters
+from .sql_values import adapt_param, by_date, date_from_epoch_ms, day_of, iso_from_epoch_ms, make_converters
 
 # Why a cap: a reader that builds SQL text with string formatting makes a new distinct statement per call; without a
 # cap the cache (and the plan list) would grow without bound. The oldest entry is dropped first.
@@ -128,6 +129,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         # Why a field: a user-defined SQL function cannot raise a chosen class through SQLite (the driver reports only
         # "user-defined function raised exception"), so the function leaves the real error here for `handle` to raise.
         self._udf_error = None
+        self._serials = {}   # "table.column" -> the last number given to a SERIAL column that is not the key
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "rows_returned": 0, "rows_changed": 0, "errors": 0}
 
         self._native = None      # what only Spanner asks, on its first call (parts/sql_native.py)
@@ -149,6 +151,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 raise SchemaError(f"{err}", line) from None
         self._col_tags = translated["tags"]
         self._all_columns = translated["columns"]
+        self._not_null = translated["not_null"]
+        self._dates = translated["dates"]
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
@@ -171,6 +175,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 last[0], last[1] = ms, iso_from_epoch_ms(ms)
             return last[1]
 
+        # Why on every copy too: the schema names them, so a snapshot's database cannot be read without them
+        db.create_collation("katta_date", by_date)
+        db.create_function("katta_day", 1, day_of, deterministic=True)
         db.create_function("katta_now", 0, katta_now)
         db.create_function("katta_today", 0, lambda: date_from_epoch_ms(now_ms()))
         db.create_function("katta_uuid", 0, lambda: str(uuid.UUID(int=stream.getrandbits(128), version=4)))
@@ -187,6 +194,28 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             return divisor
 
         db.create_function("katta_nz", 1, katta_nz)
+
+        def katta_shift(moment, seconds):
+            # Why the stored format again: a shifted time is compared with stored ones as text
+            if moment is None or seconds is None:
+                return None
+            try:
+                at = datetime.datetime.fromisoformat(moment)
+            except (TypeError, ValueError):
+                self._udf_error = DataError("an interval can only be added to a time")
+                raise
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=datetime.timezone.utc)
+            return (at + datetime.timedelta(seconds=seconds)).isoformat(timespec="microseconds")
+
+        db.create_function("katta_shift", 2, katta_shift)
+
+        def katta_serial(column):
+            # Why never taken back: a PostgreSQL sequence does not roll back either
+            self._serials[column] = self._serials.get(column, 0) + 1
+            return self._serials[column]
+
+        db.create_function("katta_serial", 1, katta_serial)
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def spanner_schema(self):
@@ -463,7 +492,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         key = (query, params_given)
         prepared = self._cache.get(key)
         if prepared is None:
-            prepared = _Prepared(translate_statement(query, params_given, self._file))
+            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null, self._dates))
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
             self._cache[key] = prepared
@@ -550,9 +579,14 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 names.append(owned[0])
                 converters.append((i, conv_by_tag[owned[1]]))
                 continue
+            # Why: PostgreSQL names an unaliased CAST(x AS DATE) `date` and types it so
+            if key.startswith("katta_day("):
+                names.append("date")
+                converters.append((i, conv_by_tag["date"]))
+                continue
             names.append(raw)
             origin = origins.get(key, key)
-            tag = self._col_tags.get(origin)
+            tag = "date" if origin == CAST_DATE else self._col_tags.get(origin)
             if tag is not None:
                 converters.append((i, conv_by_tag[tag]))
             elif origin not in self._all_columns:
@@ -570,6 +604,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 self._db.execute(f'DELETE FROM "{table}"')
             if self._db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").fetchone():
                 self._db.execute("DELETE FROM sqlite_sequence")
+            self._serials.clear()
         finally:
             self._db.execute("PRAGMA foreign_keys = ON")
 

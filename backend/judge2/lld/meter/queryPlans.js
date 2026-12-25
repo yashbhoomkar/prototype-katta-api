@@ -100,8 +100,27 @@ function tableRows(before, after, records) {
   return out
 }
 
-// Every distinct query of the traces, with the reader's file and line and the big tables it reads in full.
-function queries(traces, rows, smallTableRows) {
+// Hop detail -> the endpoints whose sample requests caused that call, before or after the answer. Why by the detail:
+// a shared delivery's hop is copied per request and keeps it
+function endpointsOf(samples) {
+  const out = new Map()
+  for (const [endpoint, list] of samples) {
+    for (const sample of list) {
+      for (const trace of [sample.trace, ...(sample.asRun || []), ...sample.after]) {
+        for (const hop of trace.hops) {
+          if (!out.has(hop.detail)) out.set(hop.detail, new Set())
+          out.get(hop.detail).add(endpoint)
+        }
+      }
+    }
+  }
+  return out
+}
+
+// Every distinct query of the traces, with the reader's file and line, the big tables it reads in full, and the
+// endpoints that ran it (so a finding about one endpoint quotes only its own queries).
+function queries(traces, rows, smallTableRows, samples = new Map()) {
+  const ranBy = endpointsOf(samples)
   const out = new Map()
   for (const trace of traces) {
     for (const hop of trace.hops) {
@@ -109,10 +128,13 @@ function queries(traces, rows, smallTableRows) {
       if (!query) continue
       const at = hop.detail.meter && hop.detail.meter.at
       const key = JSON.stringify([hop.part, query.statement, at, query.plan])
-      if (out.has(key)) continue
-      const { scans, ...rest } = query
-      const fullReads = scans.map((table) => ({ table, rows: rows.get(`${hop.part} ${table}`) || 0 })).filter((r) => r.rows > smallTableRows)
-      out.set(key, { part: hop.part, ...rest, file: at ? at[0] : null, line: at ? at[1] : null, fullReads, request: trace.request_id })
+      if (!out.has(key)) {
+        const { scans, ...rest } = query
+        const fullReads = scans.map((table) => ({ table, rows: rows.get(`${hop.part} ${table}`) || 0 })).filter((r) => r.rows > smallTableRows)
+        out.set(key, { part: hop.part, ...rest, file: at ? at[0] : null, line: at ? at[1] : null, fullReads, request: trace.request_id, endpoints: [] })
+      }
+      const { endpoints } = out.get(key)
+      for (const endpoint of ranBy.get(hop.detail) || []) if (!endpoints.includes(endpoint)) endpoints.push(endpoint)
     }
   }
   return [...out.values()]

@@ -94,7 +94,7 @@ test('L-G14: a query with no index on a big table names the file and line', asyn
   assert.strictEqual(r.stage, 'design')
   const source = design('wrong/url-lookup-no-index').files['link_server.py'].split('\n')
   const line = source.findIndex((l) => l.includes('WHERE url = %s')) + 1
-  assert.strictEqual(r.results[0].summary, `Queries on big tables use an index: links_db: the query on line ${line} of link_server.py reads all of links (about 429 million rows). Add an index on url.`)
+  assert.strictEqual(r.results[0].summary, `Queries on big tables use an index: links_db: the query on line ${line} of link_server.py reads all of links (about 429 million rows). Add an index on url. It ran: SELECT count(*) FROM links WHERE url = %s`)
 })
 
 test('L-G14: a document find with no index is a full read, and an index on the field clears it', async () => {
