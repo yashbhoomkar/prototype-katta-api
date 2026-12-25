@@ -12,7 +12,7 @@ const { STORE_KINDS } = require('../../faults/fail_next')
 const { eventOf } = require('../../checks/matches_model')
 const { pythonSteps } = require('../steps')
 const { isRead, scenariosOf } = require('./sequences')
-const { lagOf } = require('./probes')
+const { lagOf, saysOnce } = require('./probes')
 
 // Why queues too: work a queue never got is lost like a row the database never got
 const KINDS = Object.freeze([...STORE_KINDS, 'queue', 'pubsub', 'event-stream'])
@@ -159,8 +159,8 @@ module.exports = {
       // Why read back at the end: a write answered as saved must still be there, also when the test itself never looks
       const reads = [...new Map(s.filter((x) => x.type === 'send' && isRead(x)).map((x) => [JSON.stringify([x.path, x.query]), x])).values()]
       const steps = [...s, wait, ...reads]
-      // Why from the rules' own word ("at once" is another word): only then is a second time wrong
-      const once = /(?<!at )\bonce\b/i.test((problem.rules || []).join(' ')) ? Math.max(lagOf(problem), 200_000) : 0
+      // Why from the rules' own word: only then is a second time wrong
+      const once = saysOnce(problem) ? Math.max(lagOf(problem), 200_000) : 0
       return { id: 'L-G08', steps, once, wait: wait.ms, python: pythonSteps(steps), safe, max: settings.max_runs, endpoints: [...new Set(steps.map((x) => x.endpoint).filter(Boolean))] }
     })
     return [{ visibility: 'hidden', runs, none: 'the description has no writing endpoint' }]

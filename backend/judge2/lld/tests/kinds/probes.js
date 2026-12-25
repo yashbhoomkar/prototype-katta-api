@@ -56,19 +56,32 @@ function rename(problem, steps, name, from, to) {
 
 // ---- what the description says ------------------------------------------------------------------------------------
 
+// Every rule of the description: the general ones, then those of each endpoint. Why both: a delay or a limit may be
+// written at the endpoint alone, and a probe that misses it does not wait long enough and lets a wrong design pass
+function rulesOf(problem) {
+  return [...(problem.rules || []), ...(problem.endpoints || []).flatMap((ep) => ep.rules || [])].join(' ')
+}
+
+// Whether a rule says that something happens one time only. Why not "at once" (right away) and not "Once a link has
+// expired" (after): neither forbids a second time
+function saysOnce(problem) {
+  return /(?<!at )\bonce\b(?! (?:a|an|the|that|it) )/i.test(rulesOf(problem))
+}
+
 // The longest "N seconds" or "N minutes" of the rules, in ms. Why: a kept copy or a queue may be that late, so the
 // probes wait it out before they read. Why ten minutes at most: a longer time is a lifetime, not a delay
 function lagOf(problem) {
-  const text = (problem.rules || []).join(' ')
+  const text = rulesOf(problem)
   const found = [...text.matchAll(/(\d+)\s*(second|minute)s?/g)].map((m) => Number(m[1]) * (m[2] === 'minute' ? 60 : 1)).filter((s) => s <= 600)
   return (Math.max(0, ...found) + 1) * 1000
 }
 
 // Whole numbers of the rules that can be the size of a page or of a list. Why from 4 to 60: smaller ones are reached
-// by the written tests, larger ones would make a run too long
+// by the written tests, larger ones would make a run too long. Why "5th" too: "the 5th wrong try locks" is a limit of
+// 5. Why not "6 digits": that is the length of a code
 function sizesOf(problem) {
-  const text = (problem.rules || []).join(' ')
-  const found = [...text.matchAll(/\b(\d+)\b(?!\s*(?:second|minute|hour|day|ms|cents|year))/g)].map((m) => Number(m[1])).filter((n) => n >= 4 && n <= 60)
+  const text = rulesOf(problem)
+  const found = [...text.matchAll(/\b(\d+)(?:st|nd|rd|th)?\b(?!\s*(?:second|minute|hour|day|ms|cents|year|digit))/g)].map((m) => Number(m[1])).filter((n) => n >= 4 && n <= 60)
   // Why "at most N" up to a hundred too: a list that is never cut shows only past its limit
   const most = [...text.matchAll(/at most (\d+)(?!\s*(?:second|minute|hour|day|cents))/gi)].map((m) => Number(m[1])).filter((n) => n > 60 && n <= 100)
   return [...new Set([...most.slice(0, 1), ...found])].slice(0, 2)
@@ -373,6 +386,9 @@ function idRuns(problem, scenarios) {
 
 module.exports = {
   lagOf,
+  saysOnce,
+  // Why shown: a reworded description must not quietly change what the probes send
+  sizesOf,
   // Why shown: its choice of requests is tested without a world
   idRuns,
   id: 'probes',

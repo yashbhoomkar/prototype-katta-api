@@ -2,7 +2,7 @@
 // judge must never crash, because of how a probe was made.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { idRuns } = require('../judge2/lld/tests/kinds/probes')
+const { idRuns, lagOf, saysOnce, sizesOf } = require('../judge2/lld/tests/kinds/probes')
 const faultSweep = require('../judge2/lld/tests/kinds/fault_sweep')
 const { pythonSteps } = require('../judge2/lld/tests/steps')
 const { runWorld, docsPart } = require('./judge2LldKit')
@@ -56,4 +56,17 @@ def handle():
   })
   assert.equal(trace.error, null, JSON.stringify(trace.error))
   assert.deepEqual(trace.response, [1, 0, [2, 3]])
+})
+
+// Why: descriptions were shortened by moving rules to their endpoint; the probes then read too early and wrong designs
+// passed the two-writes-at-once test
+test('delays, limits and "once" are read from the rules of the endpoints too', () => {
+  const said = (rule) => ({ rules: ['Newest first.'], endpoints: [{ rules: [rule] }, {}] })
+  assert.equal(lagOf(said('A post shows in the feed within 30 seconds.')), 31_000)
+  assert.deepEqual(sizesOf(said('A feed keeps only the newest 20 posts.')), [20])
+  assert.deepEqual(sizesOf(said('The 5th wrong try locks the account.')), [5])
+  assert.deepEqual(sizesOf(said('A code is 6 digits.')), [])
+  assert.equal(saysOnce(said('A group is called once.')), true)
+  assert.equal(saysOnce(said('Once a link has expired, its alias is free.')), false)
+  assert.equal(saysOnce(said('The change shows at once.')), false)
 })
