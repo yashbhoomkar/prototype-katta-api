@@ -10,6 +10,8 @@ const { signedOutAfterWrite } = require('../services/accountDeletion')
 
 // a whole number from 1 without sign or leading zero; anything else (also ?page=1&page=2, an array) is a bad request
 const PAGE = /^[1-9]\d*$/
+// starts pressed together may remove each other's run; more than this in one request means something else is wrong
+const VIRTUAL_TRIES = 3
 
 function createContestController({ contests, pool, draws, ranking, now }) {
   // once, not per request
@@ -123,7 +125,7 @@ function createContestController({ contests, pool, draws, ranking, now }) {
     }
     if (await gone(req, res)) return
     // a cached ranking from before the join would not show the reader their own row
-    ranking.clearOne(contest.id)
+    ranking.addOne(contest, made)
     res.status(201).json({ entry: entryView(made) })
   }
 
@@ -139,16 +141,21 @@ function createContestController({ contests, pool, draws, ranking, now }) {
     // one virtual run per reader and contest; the old one goes with its Submits (section 4)
     if (old) await repo.removeRun(old._id)
     let made
-    try {
-      made = await repo.insertEntry({
-        contest: contest.id, userId: user._id, name, nameKey: key, kind: 'virtual',
-        // its own clock, the contest's length
-        startedAt: new Date(t), endsAt: new Date(t + (contest.end - contest.start)), joinedAt: new Date(t),
-      })
-    } catch (err) {
-      // two starts at once: the unique index kept one run, and both presses get it
-      if (err.code !== 11000) throw err
-      return res.status(200).json({ virtual: virtualView(contest, await mine(), t) })
+    for (let attempt = 1; !made; attempt += 1) {
+      try {
+        made = await repo.insertEntry({
+          contest: contest.id, userId: user._id, name, nameKey: key, kind: 'virtual',
+          // its own clock, the contest's length
+          startedAt: new Date(t), endsAt: new Date(t + (contest.end - contest.start)), joinedAt: new Date(t),
+        })
+      } catch (err) {
+        if (err.code !== 11000) throw err
+        // two starts at once: the unique index kept one run, and both presses get it
+        const winner = await mine()
+        if (winner) return res.status(200).json({ virtual: virtualView(contest, winner, t) })
+        // a third start has just removed that run, so the place is free again; bounded, so no request can go round for ever
+        if (attempt === VIRTUAL_TRIES) throw err
+      }
     }
     if (await gone(req, res)) return
     res.status(201).json({ virtual: virtualView(contest, made, t) })

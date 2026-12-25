@@ -63,15 +63,16 @@ const onDeleted = (fn) => deletionListeners.push(fn)
 
 // account deletion and its retry pass many readers at once; draws hold no user, so they stay
 const deleteForUsers = async (userIds) => {
-  try {
-    await Promise.all([
-      ContestEntry.deleteMany({ userId: { $in: userIds } }),
-      ContestSubmit.deleteMany({ userId: { $in: userIds } }),
-    ])
-  } finally {
-    // after the deletes, so a read the listeners cause cannot see the old rows; also when one failed, since the other may have gone through
-    deletionListeners.forEach((fn) => fn())
-  }
+  // allSettled: when one delete fails the other is still running, and a cache cleared too early could store the old name again
+  const done = await Promise.allSettled([
+    ContestEntry.deleteMany({ userId: { $in: userIds } }),
+    ContestSubmit.deleteMany({ userId: { $in: userIds } }),
+  ])
+  // after both, so a read the listeners cause cannot see the old rows; also when one failed, since the other may have gone through
+  deletionListeners.forEach((fn) => fn())
+  const failed = done.find((r) => r.status === 'rejected')
+  // the caller retries a failed deletion later
+  if (failed) throw failed.reason
 }
 
 module.exports = {
