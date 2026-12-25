@@ -5,212 +5,379 @@
   "no": "COMPONENT // 07",
   "tag": "MANAGED KEY-VALUE",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "DynamoDB: a table you never have to run",
-  "dek": "DynamoDB is a key-value and document store where you never pick a server size, patch an engine or plan a failover. You pay for that with discipline: every query must use a key you designed in advance, and every partition has its own limit. Here is how keys, indexes, capacity and consistency work.",
+  "date": "25 Dec 2026",
+  "title": "DynamoDB: design the keys before the table",
+  "dek": "A key-value database you never have to run, as long as every question has a key. Design FoodApp's keys from four questions, see why a filter doesn't save money, and fix a coupon that breaks one partition.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Keys and queries"
+      "x": "Write the questions first"
+    },
+    {
+      "t": "p",
+      "x": "DynamoDB is a database service of AWS that stores items under a key. You never choose a machine or plan a failover, and a lookup by key stays fast whether the table holds a thousand items or a billion."
+    },
+    {
+      "t": "p",
+      "x": "The price is freedom. In SQL you can store orders today and think of a new question tomorrow. Here, a question is fast only if a key was made for it. So before you create FoodApp's orders table, write down what the app will ask:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Sofia opens \"My orders\" and sees the newest 20.",
+        "Mina's kitchen screen shows today's orders of the restaurant.",
+        "The support page opens one order by its number.",
+        "The dispatcher needs every order that still waits for a rider."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One key answers one question"
+    },
+    {
+      "t": "p",
+      "x": "An item's key can have two parts. The partition key decides in which partition the item is stored, so you must always know it exactly. The sort key keeps the items inside that partition in order, so you can ask for a range, or for the newest 20."
+    },
+    {
+      "t": "p",
+      "x": "For Sofia, take `customer_id` as the partition key and `placed_at` plus the order number as the sort key. Her orders lie together, sorted by time. \"The newest 20\" reads 20 neighbours and stops."
+    },
+    {
+      "t": "p",
+      "x": "But Mina asks by restaurant, and Sofia's key says nothing about restaurants. Without a second key, the database would have to read the whole table. That is a scan: at 500 million orders of 2 KB, it reads 1 TB to fill one kitchen screen."
+    },
+    {
+      "t": "p",
+      "x": "So keep a second copy of the data under another key. DynamoDB maintains it for you: a global secondary index."
     },
     {
       "t": "fig",
       "id": "ddb-keys",
-      "cap": "Design the keys from the questions: the table answers one, each index answers another. A question with no matching key is a scan."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Partition key only: get one item by ID, such as a session or a rider's latest location.",
-        "Partition key plus sort key: get a range inside a partition, such as a customer's orders between two dates, in order.",
-        "Items are up to 400 KB; bigger things go to object storage with the key in the item.",
-        "Some teams keep several entity types in one table with generic key names (single-table design) so one Query returns related items together. It is efficient, and harder to read and change."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Indexes"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Global secondary indexes have their own partition and sort keys and their own capacity. They are updated asynchronously, so reads from them are always eventually consistent.",
-        "Local secondary indexes share the table's partition key with a different sort key; they must be created with the table and limit each partition key's data to 10 GB.",
-        "Each index copies the attributes you project into it, so storage and write costs grow with every index."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "FoodApp's orders, key by key"
+      "cap": "The same order, stored twice: in the table under the customer, in the index under the restaurant and the day. Each question reads one partition."
     },
     {
       "t": "table",
-      "label": "Access patterns and the key that serves each",
+      "label": "FoodApp's four questions",
       "head": [
         "Question",
-        "Served by",
-        "Key"
+        "Read from",
+        "Partition key",
+        "Sort key"
       ],
       "rows": [
         [
-          "A customer's orders, newest first",
+          "Sofia's newest orders",
           "The table",
-          "partition customer_id, sort placed_at"
+          "customer_id",
+          "placed_at + order_id"
         ],
         [
-          "A restaurant's orders today",
+          "Today's orders of a restaurant",
           "Index by_restaurant_day",
-          "partition restaurant_id#2026-11-08, sort placed_at"
+          "restaurant_id + date",
+          "placed_at"
         ],
         [
-          "One order by its ID",
+          "One order by number",
           "Index by_order",
-          "partition order_id (an index read is eventually consistent, so it can miss an order written a moment ago)"
+          "order_id",
+          "Not needed"
         ],
         [
-          "Orders waiting for a rider",
-          "Sparse index awaiting_rider",
-          "only items with an awaiting_rider attribute are in it; remove the attribute once assigned"
+          "Orders without a rider",
+          "Index waiting",
+          "waiting_area, set only while no rider is assigned",
+          "placed_at"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "Putting the date into the restaurant key keeps each partition to one day, so a busy restaurant never builds one ever-growing partition. A sparse index holds only the items that have its key attribute, which makes \"everything still waiting\" a small, cheap query."
+      "x": "The last index is small on purpose. An item without the attribute `waiting_area` isn't copied into it. When Leo takes an order, the app removes the attribute, and the order leaves the index."
+    },
+    {
+      "t": "p",
+      "x": "Each index is one more copy that every write must update, and you pay for that write. The copy also arrives slightly later, so a read from a global secondary index can miss an order written a moment ago."
     },
     {
       "t": "h2",
-      "x": "Capacity and hot partitions"
+      "x": "A filter doesn't make a read smaller"
+    },
+    {
+      "t": "p",
+      "x": "Ben has ordered 1,000 times. He opens his list and chooses \"cancelled\"; there are 3. The query asks for his partition with a filter on the status."
+    },
+    {
+      "t": "p",
+      "x": "The filter runs after the read. DynamoDB reads all 1,000 orders, about 2 MB, throws away 997 and charges for everything. One query returns at most 1 MB read from disk, so the app even has to ask more than once."
+    },
+    {
+      "t": "table",
+      "label": "What the read costs, at 2 KB per order",
+      "head": [
+        "Read",
+        "Data read",
+        "Read units (eventually consistent)"
+      ],
+      "rows": [
+        [
+          "All 1,000 orders, filtered to 3",
+          "about 2 MB",
+          "about 250"
+        ],
+        [
+          "The newest 20",
+          "about 40 KB",
+          "5"
+        ],
+        [
+          "3 cancelled orders from an index made for it",
+          "about 6 KB",
+          "1"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A read unit is one strongly consistent read of up to 4 KB, or two eventually consistent ones. A write unit is one write of up to 1 KB. If people often ask for one status, put the status in a key. If they rarely do, the filter is fine."
+    },
+    {
+      "t": "h2",
+      "x": "One coupon stops, the table is almost idle"
+    },
+    {
+      "t": "p",
+      "x": "At 19:00 FoodApp shows a coupon during a football final. Each use adds 1 to the item `coupon#FINAL`. Four thousand people a second try it, and three out of four get an error. Yet the table as a whole could take 40,000 writes a second."
+    },
+    {
+      "t": "p",
+      "x": "The limit that counts here belongs to the partition: about 1,000 writes and 3,000 reads a second. One item lives in one partition, so buying more capacity for the table changes nothing. DynamoDB can move busy items apart from each other, but it can't split one item."
+    },
+    {
+      "t": "p",
+      "x": "Split it yourself. Make ten items, `coupon#FINAL#0` to `coupon#FINAL#9`, and let each request choose one at random. Each takes about 400 writes a second. To show the total, read all ten and add them up."
     },
     {
       "t": "fig",
       "id": "ddb-hot",
-      "cap": "The table's total capacity hides a per-partition limit. A key that everyone writes to is throttled, and the fix is in the key design, not in buying more capacity."
-    },
-    {
-      "t": "list",
-      "items": [
-        "On-demand mode bills per request and absorbs changes in traffic; provisioned mode is cheaper for steady load and can autoscale.",
-        "A read unit covers a strongly consistent read of up to 4 KB per second, or two eventually consistent ones; a write unit covers one write of up to 1 KB.",
-        "Adaptive capacity shifts throughput to busy partitions, but it can't take one partition past its own limit. Spread hot keys with a suffix and combine on read.",
-        "Throttled requests come back with an error; SDKs retry with backoff, which hides short bursts and makes long ones slow."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Consistency and transactions"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Reads are eventually consistent by default; ask for a strongly consistent read and pay twice the read units, within one region.",
-        "Conditional writes (`attribute_not_exists`, a version check) make compare-and-set safe without locks.",
-        "Transactions group up to 100 actions across items and tables, all or nothing, at twice the cost of normal writes.",
-        "Global tables replicate across regions; by default concurrent writes to the same item are resolved by last writer wins."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Around the table"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Streams record every change for 24 hours, so a function or consumer can update search, caches or counters: change-data capture built in.",
-        "TTL deletes expired items for free, usually within a few days of expiry, so don't rely on it for exact timing.",
-        "Backups and point-in-time recovery are settings, not projects."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Not the Dynamo paper"
+      "cap": "Left: 4,000 writes a second reach one item, and its partition accepts 1,000. Right: ten items take about 400 each."
     },
     {
       "t": "p",
-      "x": "DynamoDB shares a name with Amazon's 2007 Dynamo paper, but works differently. The paper describes a leaderless ring with sloppy quorums and vector clocks. DynamoDB keeps each partition on a small replica group with a leader, replicated with Multi-Paxos, and offers strongly consistent reads. The paper's ideas live on more directly in Cassandra and Riak."
+      "x": "The new problem: \"stop after 100,000 uses\" has no single number to check any more. Give each of the ten items its own 10,000 uses and check that. Near the end one part can be empty while another still has some, so the request must try another part before it says no."
     },
     {
       "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "Two people, one item"
+    },
+    {
+      "t": "p",
+      "x": "Two riders accept the same order in the same second. If the app reads the order, sees no rider and then writes a name, the second write replaces the first, and two riders drive to the restaurant."
+    },
+    {
+      "t": "p",
+      "x": "Put the check inside the write, so that nothing can happen in between:"
+    },
+    {
+      "t": "code",
+      "label": "ONLY IF NOBODY HAS IT YET",
+      "x": "UpdateItem  order 812\n  SET    rider_id = 'leo'\n  REMOVE waiting_area\n  IF     attribute_not_exists(rider_id)\n\nLeo's write     succeeds\nsecond write    ConditionalCheckFailed -> \"already taken\"",
+      "say": "An update of order 812 sets the rider to Leo and removes the waiting area, but only if no rider is set. Leo's write succeeds. The second write fails its condition, and that rider sees that the order is taken."
+    },
+    {
+      "t": "p",
+      "x": "If several items must change together, such as an order and a wallet balance, use a transaction. It covers up to 100 items and costs twice as many units as the same writes without it."
+    },
+    {
+      "t": "p",
+      "x": "Reads have a choice as well. By default a read may be slightly old. A strongly consistent read of the table returns the latest confirmed write, costs twice as much, and isn't available on a global secondary index."
+    },
+    {
+      "t": "lab",
+      "x": "Two people want one limited thing at the same second. Try it as a design problem.",
+      "to": "problems/amazon-stock",
+      "go": "Open the problem"
+    },
+    {
+      "t": "h2",
+      "x": "What comes with the table"
     },
     {
       "t": "table",
-      "label": "Rough figures; check the current documentation",
+      "label": "Useful features and their limits",
       "head": [
-        "What",
-        "Roughly"
+        "Feature",
+        "Use it for",
+        "Know this"
       ],
       "rows": [
         [
-          "Largest item",
-          "400 KB"
+          "Streams",
+          "Every change goes to a function that updates search or sends a message",
+          "Changes are kept for 24 hours; a consumer that is down longer misses some"
         ],
         [
-          "One partition",
-          "about 1,000 writes and 3,000 reads a second, and about 10 GB"
+          "Expiry time (TTL)",
+          "Sessions, old carts",
+          "Deletion can come days late, so also check the time when you read"
         ],
         [
-          "Read and write units",
-          "a 4 KB strong read, or two eventual ones; a 1 KB write"
+          "Global tables",
+          "Writes in several regions",
+          "By default the last write wins when two regions change one item"
         ],
         [
-          "Transaction size",
-          "up to 100 actions"
-        ],
-        [
-          "Global secondary indexes per table",
-          "20 by default"
-        ],
-        [
-          "Stream retention",
-          "24 hours"
-        ],
-        [
-          "Latency of a key lookup",
-          "single-digit milliseconds"
+          "On-demand capacity",
+          "New products and uneven load",
+          "You pay per request; steady load is often cheaper with a fixed capacity"
         ]
       ]
+    },
+    {
+      "t": "p",
+      "x": "An item can hold at most 400 KB. Keep photos and long documents in object storage, and store only their address in the item."
+    },
+    {
+      "t": "h2",
+      "x": "DynamoDB or a relational database"
+    },
+    {
+      "t": "table",
+      "label": "What decides",
+      "head": [
+        "If this is true",
+        "Take",
+        "Because"
+      ],
+      "rows": [
+        [
+          "Few, known questions, all by key, at a very high rate",
+          "DynamoDB",
+          "Partitions are added for you"
+        ],
+        [
+          "Reports, joins and questions you don't know yet",
+          "A relational database",
+          "SQL answers them without a new key"
+        ],
+        [
+          "A few hundred writes a second and many rules between tables",
+          "A relational database",
+          "One node takes about 1,000 small writes a second"
+        ],
+        [
+          "Nobody to run databases, and the data fits simple keys",
+          "DynamoDB",
+          "There are no machines to update"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Many systems use both: relational tables for orders and money, DynamoDB for carts, sessions and events."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Write the key schema for each access pattern: table keys first, then each index and the question it answers.",
-        "Check every key for heat: a celebrity, a match, today's date.",
-        "Say where you need strong reads or conditional writes, and where eventual is fine.",
-        "Name the stream for anything derived: search index, counters, notifications.",
-        "Where it appears here: the Key-value store problem designs a store of this kind yourself."
+      "t": "p",
+      "x": "Name the questions, then the keys: \"The table has the customer as partition key and the time as sort key. An index by restaurant and day serves the kitchen screen. The hottest key is the coupon, 4,000 writes a second against a limit of 1,000 per partition, so I split it into ten.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "The product team wants a new question answered. What now?",
+          "A new global secondary index. It can be added later and is filled from the existing items; until it is ready, the question waits."
+        ],
+        [
+          "Your index is one day of a big restaurant. Can it get hot?",
+          "1,000 writes a second for one restaurant is far away. For a key such as today's date alone, all orders would meet in one partition."
+        ],
+        [
+          "When do you need a strongly consistent read?",
+          "When the next step depends on the latest value, such as a balance shown before a payment. A condition in the write is safer still."
+        ],
+        [
+          "What if an index can't keep up?",
+          "It slows down writes to the table as well. Give the index enough capacity and a key that spreads."
+        ],
+        [
+          "Is it the database of the Dynamo paper?",
+          "Only by name and some ideas. In the paper any copy takes writes; in DynamoDB each partition has a leader that orders them."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: on-demand or provisioned",
-      "body": [
-        {
-          "t": "p",
-          "x": "On-demand suits new products and spiky traffic: no planning, no throttling from mis-set capacity, a higher price per request. Provisioned with autoscaling is cheaper once traffic is steady and known, but autoscaling reacts in minutes, so a sudden spike can be throttled first. Many teams start on-demand and switch tables to provisioned once a few months of traffic show the pattern."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Choosing DynamoDB \"because it scales\" without a single key on the board.",
+        "Using a scan, or a filter over a large partition, for a page that users open often.",
+        "Taking today's date or a status as the only partition key.",
+        "Reading, checking in the app and then writing, instead of a condition in the write.",
+        "Expecting an index to show a write at once."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "First the questions, then the keys.",
+        "An index is another copy: it costs writes and runs slightly behind.",
+        "You pay for what is read, not for what is returned.",
+        "The limit that hurts is per partition: about 1,000 writes and 3,000 reads a second.",
+        "Put the check into the write."
       ]
     }
   ],
   "sources": [
     {
-      "label": "DeCandia et al.: Dynamo: Amazon's Highly Available Key-value Store (SOSP 2007)",
-      "url": "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
+      "label": "Amazon DynamoDB: reads, writes and their units",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html"
     },
     {
-      "label": "Elhemali et al.: Amazon DynamoDB: A Scalable, Predictably Performant, and Fully Managed NoSQL Database Service (USENIX ATC 2022)",
+      "label": "Amazon DynamoDB: limits per partition",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html"
+    },
+    {
+      "label": "Amazon DynamoDB: filters run after the read",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.FilterExpression.html"
+    },
+    {
+      "label": "Amazon DynamoDB: global secondary indexes",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html"
+    },
+    {
+      "label": "Amazon DynamoDB: spreading writes with a suffix",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-sharding.html"
+    },
+    {
+      "label": "Amazon DynamoDB: transactions",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html"
+    },
+    {
+      "label": "Amazon DynamoDB: expiry times",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html"
+    },
+    {
+      "label": "Elhemali et al.: Amazon DynamoDB, a paper by its engineers (USENIX ATC 2022)",
       "url": "https://www.usenix.org/conference/atc22/presentation/elhemali"
-    },
-    {
-      "label": "AWS documentation: DynamoDB core components",
-      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.CoreComponents.html"
     }
   ]
 }
