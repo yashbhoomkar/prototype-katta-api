@@ -151,6 +151,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 raise SchemaError(f"{err}", line) from None
         self._col_tags = translated["tags"]
         self._all_columns = translated["columns"]
+        self._not_null = translated["not_null"]
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
@@ -487,7 +488,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         key = (query, params_given)
         prepared = self._cache.get(key)
         if prepared is None:
-            prepared = _Prepared(translate_statement(query, params_given, self._file))
+            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null))
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
             self._cache[key] = prepared

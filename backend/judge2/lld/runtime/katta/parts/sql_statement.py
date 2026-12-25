@@ -373,7 +373,7 @@ def _targets(tokens, kind):
             tuple(slices))
 
 
-def translate_statement(text, params_given, schema_file):
+def translate_statement(text, params_given, schema_file, not_null=frozenset()):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
     sig = significant(tokens)
@@ -457,7 +457,7 @@ def translate_statement(text, params_given, schema_file):
         if any(t.up in ("INTERVAL", "MAKE_INTERVAL") for t in sig):
             tokens = rewrite_intervals(tokens, lambda text: Tok("other", text))
             sig = [t for t in significant(tokens) if t.text]
-        rewrite_operators(sig)
+        rewrite_operators(sig, not_null)
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
     probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)

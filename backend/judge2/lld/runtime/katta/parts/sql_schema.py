@@ -318,7 +318,8 @@ def _render_tokens(sig):
 
 
 def translate_create_table(sig, file_name):
-    """(ddl text, {column: tag or None}) for one CREATE TABLE statement given as significant tokens."""
+    """(ddl text, {column: tag or None}, the columns that are never NULL) for one CREATE TABLE statement given as
+    significant tokens."""
     i = 2
     if [t.up for t in sig[i:i + 3]] == ["IF", "NOT", "EXISTS"]:
         i += 3
@@ -404,7 +405,8 @@ def translate_create_table(sig, file_name):
         pieces.append("PRIMARY KEY (" + ", ".join(by_name[n].text for n in pk) + ")")
     for seg in kept_constraints:
         pieces.append(_render_tokens(seg))
-    return f"CREATE TABLE {table_tok.text} (\n  " + ",\n  ".join(pieces) + "\n) STRICT", tags
+    filled = {c.name for c in columns if c.notnull or c.serial or c.name in pk}
+    return f"CREATE TABLE {table_tok.text} (\n  " + ",\n  ".join(pieces) + "\n) STRICT", tags, filled
 
 
 def translate_create_index(sig):
@@ -466,6 +468,7 @@ def translate_schema(statements, file_name):
     ambiguous name is left as stored rather than converted wrongly).
     """
     ddl, seen = [], {}
+    never_null, can_be_null = set(), set()
     for st in statements:
         line = st["line"]
         try:
@@ -479,7 +482,9 @@ def translate_schema(statements, file_name):
                 raise Refused(f"{first} is not allowed in {file_name}: write CREATE TABLE and CREATE INDEX only")
             kind = sig[1].up if len(sig) > 1 and sig[1].kind == "word" else ""
             if kind == "TABLE":
-                text, table_tags = translate_create_table(sig, file_name)
+                text, table_tags, filled = translate_create_table(sig, file_name)
+                never_null.update(filled)
+                can_be_null.update(set(table_tags) - filled)
                 for col, tag in table_tags.items():
                     seen.setdefault(col, set()).add(tag)
                 ddl.append((text, line))
@@ -495,4 +500,5 @@ def translate_schema(statements, file_name):
     tags = {col: next(iter(kinds)) for col, kinds in seen.items() if len(kinds) == 1 and None not in kinds}
     # Why every column name too: a result column that is not a table column is an expression (max(ts), now()), and
     # `SqlPart` types those by the value's format; a plain column keeps the type it was declared with.
-    return {"ddl": ddl, "tags": tags, "columns": frozenset(seen)}
+    # Why only names that are NOT NULL in every table: a statement's ORDER BY is read by the column's name alone
+    return {"ddl": ddl, "tags": tags, "columns": frozenset(seen), "not_null": frozenset(never_null - can_be_null)}

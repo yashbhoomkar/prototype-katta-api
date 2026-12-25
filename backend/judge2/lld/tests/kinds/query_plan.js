@@ -3,6 +3,7 @@
 const { measureOnce } = require('../../meter/meter')
 const { buildWorkload } = require('../../meter/workload')
 const { unmeasured } = require('../retest')
+const { shortSql } = require('../../engine/explain')
 
 // "428500000" -> "about 429 million". Why rounded: the size is the problem's estimate, and the reader needs its scale
 function about(rows) {
@@ -10,12 +11,16 @@ function about(rows) {
   return `about ${rows.toLocaleString('en-US')} rows`
 }
 
+// Why the statement itself: a line of code is often one `execute` shared by several statements
+// Why SQL only: a document or key-value read is named by its call, not by a statement
+const ran = (statement) => (/^\s*(select|insert|update|delete|with)\b/i.test(statement) ? ` It ran: ${shortSql(statement)}` : '')
+
 // Why short, with the fix: the reader must know which line, why it hurts and what to do
 function reason(query) {
   const { table, rows } = query.fullReads[0]
   const where = query.file ? `the query on line ${query.line} of ${query.file}` : 'a query'
   const fix = query.column ? `Add an index on ${query.column}.` : 'Use a condition an index can answer, or a limit.'
-  return `${query.part}: ${where} reads all of ${table} (${about(rows)}). ${fix}`
+  return `${query.part}: ${where} reads all of ${table} (${about(rows)}). ${fix}${ran(query.statement)}`
 }
 
 module.exports = {

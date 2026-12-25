@@ -45,3 +45,21 @@ test('months are refused by name', async () => {
   const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, at TIMESTAMPTZ)'], ['out = db.execute("SELECT id FROM t WHERE at > now() - interval \'1 month\'").fetchall()'])
   assert.match(trace.error.message, /months, years/)
 })
+
+// Item E: SQLite could not walk an index in an order with NULLS LAST, so this was called a full read
+test('ORDER BY the columns of an index with a LIMIT and no WHERE does not sort the table', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, age BIGINT NOT NULL, url TEXT NOT NULL, seen BIGINT)', 'CREATE INDEX i ON t (age, url)'], [
+    'db.execute("INSERT INTO t (id, age, url) VALUES (%s, 1, %s)", ("a", "u"))',
+    'out = [list(r) for r in db.execute("SELECT url FROM t ORDER BY age, url LIMIT 21").fetchall()]',
+  ])
+  const plan = trace.hops.find((h) => /ORDER BY/.test(h.detail?.sql || '')).detail.plan.map((p) => p.detail)
+  assert.ok(!plan.some((p) => p.startsWith('USE TEMP B-TREE')), JSON.stringify(plan))
+})
+
+test('a column that may be NULL still sorts as PostgreSQL sorts it', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, seen BIGINT)'], [
+    'db.execute("INSERT INTO t (id, seen) VALUES (%s, 1), (%s, NULL)", ("a", "b"))',
+    'out = [r[0] for r in db.execute("SELECT id FROM t ORDER BY seen").fetchall()]',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, ['a', 'b'])
+})

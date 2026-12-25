@@ -109,7 +109,7 @@ def _guard_divisions(sig, texts, pre, post):
         post[end - 1] += ")"
 
 
-def _null_ordering(sig, texts, post):
+def _null_ordering(sig, texts, post, filled):
     """Add PostgreSQL's NULL placement to every ORDER BY term that has none: ASC NULLS LAST, DESC NULLS FIRST.
 
     Why appended to the last token of the term: `ORDER BY a DESC, b` becomes `ORDER BY a DESC NULLS FIRST, b NULLS LAST`
@@ -133,17 +133,36 @@ def _null_ordering(sig, texts, post):
                 depth -= 1
             elif depth == 0:
                 if text == ",":
-                    _mark_term(sig, texts, post, start, j)
+                    _mark_term(sig, texts, post, start, j, filled)
                     start = j + 1
                 elif sig[j].kind == "semi" or (sig[j].kind == "word" and sig[j].up in _ORDER_END
                                                # Why `j > start`: a column may be called `range` or `rows`; at the start of a term it is a name
                                                and (j > start or sig[j].up not in _FRAME_WORDS)):
                     break
             j += 1
-        _mark_term(sig, texts, post, start, j)
+        _mark_term(sig, texts, post, start, j, filled)
 
 
-def _mark_term(sig, texts, post, a, b):
+# Why these words: a column name may follow them without being another expression's alias
+_BEFORE_COLUMN = frozenset({"SELECT", "DISTINCT", "BY", "WHERE", "AND", "OR", "NOT", "ON", "SET"})
+# Why these: an outer join or a set operation can put a NULL where the schema allows none
+_MAKES_NULLS = frozenset({"LEFT", "RIGHT", "FULL", "UNION", "INTERSECT", "EXCEPT"})
+
+
+def _never_null(sig, texts, not_null):
+    """The NOT NULL columns whose name in this statement can only mean the column. Why: SQLite cannot walk an index in
+    an order with NULLS LAST, so `ORDER BY a, b LIMIT n` with an index on (a, b) was called a full read; where no NULL
+    is possible the words change nothing and are left out."""
+    if any(t.kind == "word" and t.up in _MAKES_NULLS for t in sig):
+        return frozenset()
+    names = {i: t.text.strip('"').lower() for i, t in enumerate(sig) if t.kind in ("word", "qident")}
+    renamed = {name for i, name in names.items() if i and name in not_null and (
+        texts[i - 1] == ")" or sig[i - 1].kind in ("number", "string", "ppos", "pname", "qident")
+        or (sig[i - 1].kind == "word" and sig[i - 1].up not in _BEFORE_COLUMN))}
+    return not_null - renamed
+
+
+def _mark_term(sig, texts, post, a, b, filled):
     """Add the default NULL placement to the term in sig[a:b] unless it has a NULLS clause or is empty."""
     if b <= a:
         return
@@ -157,10 +176,14 @@ def _mark_term(sig, texts, post, a, b):
             return
     last = sig[b - 1]
     desc = last.kind == "word" and last.up == "DESC"
+    # Why only a bare column (`a`, `t.a DESC`): an expression of one may still be NULL
+    end = b - 1 if desc or (last.kind == "word" and last.up == "ASC") else b
+    if end - a in (1, 3) and (end - a == 1 or texts[a + 1] == ".") and texts[end - 1].strip('"').lower() in filled:
+        return
     post[b - 1] += " NULLS FIRST" if desc else " NULLS LAST"
 
 
-def rewrite_operators(sig):
+def rewrite_operators(sig, not_null=frozenset()):
     """Apply both rewrites to the tokens of one statement (in place); raises `Refused` for a divisor it cannot find."""
     n = len(sig)
     texts = [t.text for t in sig]
@@ -176,7 +199,7 @@ def rewrite_operators(sig):
     if needs_division:
         _guard_divisions(sig, texts, pre, post)
     if needs_order:
-        _null_ordering(sig, texts, post)
+        _null_ordering(sig, texts, post, _never_null(sig, texts, not_null))
     for i, t in enumerate(sig):
         if pre[i] or post[i]:
             t.text = pre[i] + texts[i] + post[i]

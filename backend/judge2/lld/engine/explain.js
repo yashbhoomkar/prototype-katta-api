@@ -39,6 +39,18 @@ function lines(design, costs, pool, operations) {
   return text.length ? ` (${text.join('; ')})` : ''
 }
 
+// One line of at most 160 characters. Why cut: a long statement must not push the message off the screen
+const shortSql = (statement) => { const line = statement.replace(/\s+/g, ' ').trim(); return line.length > 160 ? `${line.slice(0, 157)}...` : line }
+
+// The statements that load a SQL pool, the first two. Why: "4 writes of db (line 12)" does not say which statement ran
+function statements(design, costs, pool, operations) {
+  const part = design.parts.get(pool.part)
+  if (part.kind !== 'sql-database') return ''
+  const verbs = new Set([...operations].map((o) => o.split(' ')[0]))
+  const ran = [...new Set(costs.queries.filter((q) => q.part === pool.part && verbs.has(q.statement.trim().split(/\s+/)[0].toUpperCase())).map((q) => shortSql(q.statement)))]
+  return ran.length ? ` It ran: ${ran.slice(0, 2).join(' ; ')}` : ''
+}
+
 // Why a cache answers so little: the two things the reader sets that decide it, when the meter saw them
 function cacheWhy(cache) {
   if (cache.ttlSeconds !== null && cache.ttlSeconds < 3600) return ` Its entries live only ${fmt(cache.ttlSeconds)} s.`
@@ -72,9 +84,10 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   // Why upper case on both sides: a document call is "find" in the rows and the statement's first word in the queries
   const operations = new Set(rows.filter(mine).map((r) => r.operation.toUpperCase()))
   const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations)}`
-  if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine))}`
+  const ran = statements(design, costs, pool, operations)
+  if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine))}${ran}`
   const cache = costs.caches.find((c) => c.part === e.cache)
-  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine))}`
+  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine))}${ran}`
 }
 
 // Why said: the calls alone do not show why one statement that changes many rows fills a database
@@ -154,4 +167,4 @@ function tooSlow(design, costs, result, e, target) {
   return `${e.name}: the 99th percentile is ${fmt(e.p99)} ms, over the ${fmt(target)} ms target. Most of it is ${slowest.row.part}: ${plural(Math.max(1, Math.round(slowest.row.count)), 'calls')} of about ${fmt(slowest.typical)} ms, ${fmt(slowest.worst)} ms at worst.`
 }
 
-module.exports = { fmt, percent, plural, overload, tooSlow, unitWord, perMessage, lines }
+module.exports = { fmt, percent, plural, overload, tooSlow, unitWord, perMessage, lines, shortSql }
