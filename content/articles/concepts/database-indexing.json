@@ -22,7 +22,7 @@
     },
     {
       "t": "p",
-      "x": "Think about logging in to Zotato with a phone number. The users table has 5 crore rows. With no help, the database checks every row in turn until it finds the one with that phone number, like looking for one book in a library by walking every shelf. For a table this size that takes seconds, and the login screen has to answer in milliseconds."
+      "x": "Think about logging in to FoodApp with a phone number. The users table has 5 crore rows. With no help, the database checks every row in turn until it finds the one with that phone number, like looking for one book in a library by walking every shelf. For a table this size that takes seconds, and the login screen has to answer in milliseconds."
     },
     {
       "t": "p",
@@ -212,7 +212,7 @@
     },
     {
       "t": "p",
-      "x": "Picture Zotato's rider tracking: every active rider's phone sends a location every few seconds, lakhs of writes a second at dinner. Or a metrics system taking millions of measurements a second from thousands of servers. With a B-tree, each insert lands somewhere in the tree and updates pages at random places on disk; at these rates the random writes become the bottleneck."
+      "x": "Picture FoodApp's rider tracking: every active rider's phone sends a location every few seconds, lakhs of writes a second at dinner. Or a metrics system taking millions of measurements a second from thousands of servers. With a B-tree, each insert lands somewhere in the tree and updates pages at random places on disk; at these rates the random writes become the bottleneck."
     },
     {
       "t": "h3",

@@ -224,7 +224,7 @@ test('article routes', async (t) => {
     assert.strictEqual(article.slug, 'caching')
     assert.strictEqual(article.section, 'concepts')
     assert.ok(article.body.some((b) => b.t === 'fig'))
-    assert.strictEqual(article.example.name, 'Zotato')
+    assert.strictEqual(article.example.name, 'FoodApp')
     assert.ok(article.readingMinutes >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(article.updated))
     assert.ok(!article.locked)
   })
