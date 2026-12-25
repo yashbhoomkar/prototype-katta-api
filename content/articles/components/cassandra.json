@@ -5,185 +5,237 @@
   "no": "COMPONENT // 06",
   "tag": "WIDE-COLUMN DATABASE",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Cassandra: a ring of equals built for writes",
-  "dek": "Cassandra has no leader: every node takes reads and writes, data is copied around a ring, and writes are cheap appends. The catch is that you design one table per question, and deletes behave in ways that surprise people. Here is how to model for it, tune its consistency, and keep it healthy.",
+  "date": "25 Dec 2026",
+  "title": "Cassandra: many writes, and questions you know in advance",
+  "dek": "10,000 rider positions a second are too much for one database. Cassandra spreads them over many equal machines, if you choose the right key.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "How data is placed"
+      "x": "10,000 writes a second, all day"
     },
     {
-      "t": "list",
-      "items": [
-        "Each partition key is hashed to a token on a ring; virtual nodes (16 per node by default since 4.0) give each node many small ranges.",
-        "With replication factor 3, a partition lives on three nodes. NetworkTopologyStrategy places copies in different racks and data centres.",
-        "Any node can receive a request and coordinate it with the replicas. There is no leader to fail over.",
-        "Writes go to a commit log and a memtable, then to immutable SSTables merged by compaction: the Bigtable write path on Dynamo's ring."
-      ]
+      "t": "p",
+      "x": "On a Friday evening FoodApp has 50,000 riders on the road. Each phone sends its position every 5 seconds, so 10,000 positions arrive every second. FoodApp keeps them for 7 days, to answer complaints such as \"my rider went the wrong way\"."
+    },
+    {
+      "t": "p",
+      "x": "A PostgreSQL server of the size used in our problems confirms about 1,000 single-row writes a second. Read copies don't help, because every copy must repeat every write. Ten separate databases could take the load, but then FoodApp has to split the data, move it when an eleventh is added, and handle the death of each one."
+    },
+    {
+      "t": "p",
+      "x": "Cassandra is a database that does this splitting itself. It runs on many equal machines, called nodes. Any node can take a request, there is no leader, and each row is stored on several nodes, usually three. The price is that you must know your questions before you create a table."
     },
     {
       "t": "h2",
-      "x": "Modelling: one table per question"
+      "x": "The key decides where a row lives"
+    },
+    {
+      "t": "p",
+      "x": "Every table has a partition key. Cassandra hashes the key, and the hash says which three nodes hold the row. All rows with the same key form one partition and are stored together, sorted by the columns that follow the key."
+    },
+    {
+      "t": "code",
+      "label": "FOODAPP · ONE ORDER'S PATH",
+      "x": "CREATE TABLE path_by_order (\n  order_id  bigint,\n  at        timestamp,\n  lat       double,\n  lng       double,\n  PRIMARY KEY ((order_id), at)   -- where it lives, then how it is sorted\n) WITH default_time_to_live = 604800   -- 7 days, in seconds\n  AND compaction = {'class': 'TimeWindowCompactionStrategy'};",
+      "say": "A table of a rider's positions. order_id is the partition key, so one order's positions are stored together, sorted by time. Each row disappears by itself after 7 days."
+    },
+    {
+      "t": "p",
+      "x": "\"Show the path of order 812\" now goes to one partition and reads rows that already lie in order. The writes spread as well: 50,000 active orders are 50,000 partitions, and each receives one write every 5 seconds."
+    },
+    {
+      "t": "p",
+      "x": "But ask \"where was rider Leo yesterday?\" and the table can't help. The question doesn't contain an order number, so Cassandra has no address to go to. It would have to look on every node."
     },
     {
       "t": "fig",
       "id": "cass-model",
-      "cap": "The partition key is the address of the data. A query that gives it goes to three nodes; a query that doesn't goes to all of them."
+      "cap": "With the partition key, a question goes to the three nodes that hold the answer. Without it, every node has to search."
     },
     {
-      "t": "list",
-      "items": [
-        "List the queries first. 'Messages of a chat, newest first' becomes `messages_by_chat`, partitioned by chat_id and clustered by sent_at DESC.",
-        "Another question, such as 'chats of a user', is another table. The application writes both; batches keep writes to several tables together, at some cost.",
-        "Keep partitions bounded: well under about 100 MB. A chat that runs for years needs a time bucket in its key: (chat_id, month).",
-        "Secondary indexes and `ALLOW FILTERING` exist, but on big tables they ask every node. Treat them as a sign the model is missing a table."
-      ]
+      "t": "p",
+      "x": "So you make another table, `path_by_rider`, with the rider and the day as its key, and the application writes each position to both. This is the rule of the whole database: one table per question. Storage and extra writes pay for quick reads. If new kinds of questions appear every month, Cassandra will be tiring to work with."
     },
     {
       "t": "h2",
-      "x": "Consistency you choose per query"
+      "x": "A partition that never stops growing"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp also gives the riders of New York one shared chat. It receives 100,000 messages a day, about 500 bytes each. With `chat_id` as the partition key, reading the newest 50 messages is easy. The problem comes slowly:"
     },
     {
       "t": "table",
-      "label": "Consistency levels with replication factor 3",
+      "label": "One chat as one partition",
       "head": [
-        "Level",
-        "Waits for",
-        "Use for"
+        "After",
+        "Size of the partition"
       ],
       "rows": [
         [
-          "ONE",
-          "1 replica",
-          "Fast reads where slightly old data is fine; logs and metrics"
+          "1 day",
+          "50 MB"
         ],
         [
-          "QUORUM",
-          "2 of 3 replicas, anywhere",
-          "Reads that must see the latest QUORUM write, in one data centre"
+          "1 week",
+          "350 MB"
         ],
         [
-          "LOCAL_QUORUM",
-          "2 of 3 in the local data centre",
-          "The usual choice with several data centres: strong locally, no cross-region wait"
+          "1 year",
+          "about 18 GB"
         ],
         [
-          "ALL",
-          "All 3",
-          "Rarely: one replica down and the request fails"
+          "400 days",
+          "20 GB, the limit in our problems"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "Writing and reading at QUORUM gives read-your-latest-write, because 2 + 2 > 3. Conditional writes (`INSERT … IF NOT EXISTS`) use Paxos and take several round trips, so use them only where you need compare-and-set, such as claiming a username."
+      "x": "Cassandra's own guide advises less than 100 MB and fewer than 100,000 values per partition. A huge partition is slow to compact, slow to copy to a new node, and always sits on the same three nodes."
+    },
+    {
+      "t": "p",
+      "x": "The fix is to put time in the key: `((chat_id, bucket), sent_at)`, where each bucket covers 6 hours. A bucket then holds about 25,000 messages and 12.5 MB. To show the newest messages, the application reads the current bucket, and the one before it if there are fewer than 50."
+    },
+    {
+      "t": "p",
+      "x": "The length is a trade. Short buckets stay small, but a quiet chat with two messages a week would need many empty reads to fill a screen. Choose it from the busiest and the quietest chats you expect."
     },
     {
       "t": "h2",
-      "x": "Deletes and tombstones"
+      "x": "How many copies must answer"
     },
     {
-      "t": "fig",
-      "id": "cass-tombstone",
-      "cap": "In a system without a leader, a delete must be remembered for a while, or a replica that missed it would bring the row back. That memory is the tombstone."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Don't use Cassandra as a queue: insert-then-delete patterns build up tombstones in exactly the partitions you read most.",
-        "Prefer TTLs on time-series data with TimeWindowCompactionStrategy, so whole files expire together.",
-        "Run repair regularly, more often than gc_grace_seconds, so every replica has seen each delete before its tombstone is dropped.",
-        "Overwrites are cheap, but updating a collection by replacing it entirely also writes tombstones."
-      ]
-    },
-    {
-      "t": "code",
-      "label": "FOODAPP · A RIDER'S PATH, EXPIRING ON ITS OWN",
-      "x": "CREATE TABLE rider_path (\n  order_id bigint, at timestamp, lat double, lng double,\n  PRIMARY KEY ((order_id), at)\n) WITH CLUSTERING ORDER BY (at DESC)\n  AND default_time_to_live = 604800                -- 7 days\n  AND compaction = {'class': 'TimeWindowCompactionStrategy'};",
-      "say": "A table of a rider's path for each order: one partition per order, points sorted newest first. Every row expires after 7 days, and time-window compaction groups rows by time so whole files expire together instead of leaving tombstones scattered through the table."
-    },
-    {
-      "t": "h2",
-      "x": "Running it"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Nodes are added or removed while the cluster serves traffic; data streams to the new owner of each range.",
-        "Compaction needs spare disk (up to half the disk for the default strategy), so don't fill nodes past about half.",
-        "ScyllaDB is a compatible rewrite in C++; managed versions exist on the big clouds.",
-        "It shines for heavy, steady writes with known queries: messages, events, sensor data, rider locations. It is a poor fit for ad hoc queries, joins and transactions."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Cassandra, DynamoDB or PostgreSQL"
+      "t": "p",
+      "x": "With three copies, the nodes can disagree for a moment: one may have missed the last write. For each request you choose how many copies must answer. This is the consistency level."
     },
     {
       "t": "table",
-      "label": "Choosing a store for heavy writes",
+      "label": "Three copies in each region",
       "head": [
-        "Store",
-        "Choose it when",
-        "Think twice when"
+        "Level",
+        "Waits for",
+        "What you get"
       ],
       "rows": [
         [
-          "Cassandra",
-          "Very high, steady writes; several regions taking writes; you can run a cluster",
-          "Queries change often; you need joins or transactions"
+          "`ONE`",
+          "1 copy",
+          "The quickest answer. It may be old. Fine for rider positions"
         ],
         [
-          "DynamoDB",
-          "You want the same key-first model with no servers to run",
-          "You are not on that cloud, or traffic is steady enough that a cluster is cheaper"
+          "`QUORUM`",
+          "More than half of all copies",
+          "A read sees the latest confirmed write, but with two regions this is 4 of 6 copies, so every request waits for the other region"
         ],
         [
-          "PostgreSQL",
-          "Data with relations and rules; queries you can't predict",
-          "Writes outgrow one primary and sharding by hand looks worse"
+          "`LOCAL_QUORUM`",
+          "2 of the 3 copies in this region",
+          "A read sees the latest write confirmed in the same region. The usual choice"
+        ],
+        [
+          "`ALL`",
+          "Every copy",
+          "One dead node stops the request. Rarely right"
         ]
       ]
     },
     {
+      "t": "p",
+      "x": "Two is enough for a reason. If a write reached two of three copies and a read asks two of three, at least one copy is in both groups, and it has the new value. The newest timestamp wins."
+    },
+    {
+      "t": "p",
+      "x": "The choice has a limit between regions. With `LOCAL_QUORUM`, a message written in Virginia can be missing in Frankfurt for a moment. For a chat this is fine. For the last $50 on a gift card it isn't, and that belongs in another database."
+    },
+    {
       "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "The newest timestamp wins, even when it is wrong"
+    },
+    {
+      "t": "p",
+      "x": "A mistake is easy to miss here. Leo writes \"I'm at gate B\" and corrects it to \"gate C\" one second later. If the first write got its timestamp from a machine whose clock is 2 seconds fast, \"gate B\" carries the later time and wins. The correction is lost and nobody sees an error."
+    },
+    {
+      "t": "p",
+      "x": "Keep clocks in step, and don't let two writers change the same value when both changes matter. For \"only if nobody has this name yet\", Cassandra offers a conditional write, `INSERT … IF NOT EXISTS`. The copies first have to agree with each other, which takes several round trips, so use it for claiming a name and not for every message."
+    },
+    {
+      "t": "h2",
+      "x": "A deleted row can come back"
+    },
+    {
+      "t": "p",
+      "x": "Sofia asks FoodApp to delete a chat message with her phone number. One of the three nodes is down at that moment, so only two of them remove the row. When the third returns, it still has the message, and the other two have nothing. Did they lose it, or was it deleted? Without more information, the repair would copy the message back."
+    },
+    {
+      "t": "p",
+      "x": "For this reason a delete is itself a write. Cassandra stores a marker, called a tombstone, that says \"deleted at this time\". It is kept for 10 days by default, so that every node can hear about it. A node that stays away longer than that must be wiped before it returns, and repair must run on every node more often than every 10 days."
+    },
+    {
+      "t": "fig",
+      "id": "cass-tombstone",
+      "cap": "Node C missed the delete. With no marker, its old row is copied back to A and B. With a marker, C learns that the row is gone."
+    },
+    {
+      "t": "p",
+      "x": "Tombstones have a cost: a read has to step over them. By default Cassandra warns when one read meets 1,000 and stops the read at 100,000. This is why a job queue is a bad use. Finished jobs are deleted at exactly the place where the next read begins."
+    },
+    {
+      "t": "p",
+      "x": "Rider positions avoid the problem. All rows in one time window expire together, and `TimeWindowCompactionStrategy` keeps each window in its own files, so a whole file can be thrown away at once."
+    },
+    {
+      "t": "h2",
+      "x": "What happened at Discord"
+    },
+    {
+      "t": "p",
+      "x": "Discord has described its own case. It stored messages in Cassandra, with the channel and a time bucket as the partition key. The cluster grew from 12 nodes in 2017 to 177 nodes at the beginning of 2022."
+    },
+    {
+      "t": "p",
+      "x": "Good keys didn't solve everything. When many people opened the same busy channel, one partition got most of the reads and slowed requests across the whole cluster. Pauses for Java's memory cleaning added more delay."
+    },
+    {
+      "t": "p",
+      "x": "Discord changed two things. It put a small service in front that joins equal reads: if a thousand people ask for the same row together, the database is asked once. And it moved to ScyllaDB, which speaks the same language and uses the same kind of tables but is written in C++. The company reports 72 nodes in place of 177, and that 99% of reads of old messages finished in 15 ms, where it had been between 40 and 125 ms."
+    },
+    {
+      "t": "p",
+      "x": "The part worth remembering is the first one. Splitting data spreads many keys. It never makes one popular key cheaper."
+    },
+    {
+      "t": "h2",
+      "x": "When to choose it"
     },
     {
       "t": "table",
-      "label": "Rough figures; check the current documentation",
+      "label": "Three homes for data that is written a lot",
       "head": [
-        "What",
-        "Roughly"
+        "Database",
+        "Choose it when",
+        "Think again when"
       ],
       "rows": [
         [
-          "Usual replication factor",
-          "3 in each data centre"
+          "Cassandra",
+          "Writes are many and steady, the questions are known, and several regions must accept writes",
+          "You need joins or transactions, or have nobody to run a cluster"
         ],
         [
-          "Keep partitions under",
-          "about 100 MB"
+          "DynamoDB",
+          "You want the same way of working with keys and no servers to run",
+          "You can't depend on one cloud provider"
         ],
         [
-          "Tombstones per read",
-          "warning at 1,000, failure at 1,00,000"
-        ],
-        [
-          "Tombstones kept for",
-          "gc_grace_seconds, 10 days by default"
-        ],
-        [
-          "Virtual nodes per node",
-          "16 by default since 4.0"
-        ],
-        [
-          "Writes per node",
-          "thousands to tens of thousands a second, by hardware and row size"
+          "PostgreSQL",
+          "The data has rules and relations, and questions change",
+          "Writes pass what one main server can take"
         ]
       ]
     },
@@ -192,33 +244,96 @@
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Write the table: partition key, clustering columns, order, and the query it serves.",
-        "Bound partition size with a time bucket, and mention hot partitions.",
-        "Give the consistency level: LOCAL_QUORUM for reads and writes, and why.",
-        "Mention tombstones if the design deletes a lot, and avoid queue-like tables."
+      "t": "p",
+      "x": "Say the key and the reason together: \"Messages go to Cassandra because we write 10,000 a second and only ever read one chat, newest first. The partition key is the chat and a 6-hour bucket, sorted by time. Three copies, reads and writes with LOCAL_QUORUM.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "One chat is suddenly very popular. What now?",
+          "It is one partition on three nodes, so more nodes don't help. Join equal reads in front of the database or cache the newest messages"
+        ],
+        [
+          "How do you list a user's chats?",
+          "A second table, with the user as its key. The application writes both"
+        ],
+        [
+          "A node dies. What do users notice?",
+          "With three copies and LOCAL_QUORUM, nothing: two copies still answer. A second loss in the same three stops those partitions"
+        ],
+        [
+          "Why are its writes quick?",
+          "A node adds the write to a log and to a table in memory, then writes sorted files later. It doesn't search for the old row first"
+        ],
+        [
+          "How would you prevent two equal usernames?",
+          "A conditional write, or keep usernames in a database with a unique rule"
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: why last write wins",
-      "body": [
-        {
-          "t": "p",
-          "x": "Every cell carries a write timestamp, and when replicas disagree the newest timestamp wins. That makes conflicts simple but means clocks matter: a node with a clock running ahead can make its writes win over later ones. Keep clocks in sync, and for a value that must not be lost to a race, such as a counter, use Cassandra's counter type or a conditional write."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Choosing Cassandra \"because it scales\" without naming the table and its key.",
+        "A key that grows for ever, such as the chat alone.",
+        "The date alone as the key: all of today's writes go to the same three nodes.",
+        "Using it for a job queue, for payments, or for stock that must never go below zero.",
+        "Saying QUORUM with several regions and forgetting that each request now waits for another continent."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Write down the questions first. Each one gets a table.",
+        "The partition key is the address, and the next columns are the order.",
+        "Keep a partition under about 100 MB, with time in the key if needed.",
+        "Two of three to write and two of three to read always share a copy.",
+        "A delete leaves a marker, so tables with many deletes become slow to read."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Lakshman and Malik: Cassandra, a decentralized structured storage system (LADIS 2009)",
-      "url": "https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf"
+      "label": "Apache Cassandra: data modelling",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/intro.html"
     },
     {
-      "label": "Apache Cassandra documentation: Dynamo",
+      "label": "Apache Cassandra: Dynamo, copies and consistency levels",
       "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"
+    },
+    {
+      "label": "Apache Cassandra: storage engine",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html"
+    },
+    {
+      "label": "Apache Cassandra: tombstones",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html"
+    },
+    {
+      "label": "Apache Cassandra: time window compaction",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/twcs.html"
+    },
+    {
+      "label": "Apache Cassandra: settings and their defaults",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html"
+    },
+    {
+      "label": "Discord: how we store trillions of messages",
+      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
     }
   ]
 }
