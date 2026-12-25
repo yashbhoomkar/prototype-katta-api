@@ -56,9 +56,9 @@ const hidden = (lld) => path.join(lld, 'tests.hidden.yaml')
 test('the URL shortener lld/ folder passes the checker', () => {
   const { errors, tests, lld } = checkProblemFiles(SLUG, { root: REAL_ROOT })
   assert.deepStrictEqual(errors, [])
-  assert.strictEqual(tests.length, 8)
-  assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
-  assert.strictEqual(lld.tests_version, 5)
+  assert.strictEqual(tests.length, 9)
+  assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
+  assert.strictEqual(lld.tests_version, 6)
 })
 
 // Why: the 23 section 7.2 list must be covered with the description's exact error codes, not near-synonyms.
@@ -134,7 +134,7 @@ test('lld.yaml: the sample workload covers every endpoint and keeps what paths n
 })
 
 test('lld.yaml: tests_version is required', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 5\n', ''))
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 6\n', ''))
   assertError(errors, 'lld/lld.yaml', '"tests_version" is required')
 })
 
@@ -200,7 +200,7 @@ test('ids: every test of a problem has the same short slug', () => {
 // the wrong prefix they are the ones refused, and no answer depends on file order or counts.
 test('ids: the expected prefix is lld.yaml short, and short is required', () => {
   const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'short: us\n', 'short: ux\n'))
-  assert.strictEqual(errors.filter((e) => e.includes("this problem's ids start with L-S-ux-")).length, 8, errors.join('\n'))
+  assert.strictEqual(errors.filter((e) => e.includes("this problem's ids start with L-S-ux-")).length, 9, errors.join('\n'))
   const missing = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'short: us\n', ''))
   assertError(missing, 'lld/lld.yaml', '"short" is required')
 })
@@ -312,7 +312,7 @@ test('CLI: --all checks every problem that has an lld/ folder', () => {
     fs.mkdirSync(path.join(root, 'no-lld-yet'))
     const lines = []
     assert.strictEqual(main(['--all'], { root, log: (l) => lines.push(l) }), 0)
-    assert.deepStrictEqual(lines, ['url-shortener: lld/ files OK (8 tests)'])
+    assert.deepStrictEqual(lines, ['url-shortener: lld/ files OK (9 tests)'])
     fs.rmSync(path.join(lld, 'model.py'))
     assert.strictEqual(main(['--all'], { root, log: () => {} }), 1)
   } finally {
