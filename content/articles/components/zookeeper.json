@@ -5,190 +5,286 @@
   "no": "COMPONENT // 10",
   "tag": "COORDINATION",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "ZooKeeper: a small tree that a whole cluster agrees on",
-  "dek": "ZooKeeper stores a little data, configuration, membership, who leads, in a tree of nodes that a small ensemble of servers keeps consistent. Clients can watch nodes and have nodes vanish when they die. From those few pieces come leader election, locks and service discovery.",
+  "date": "25 Dec 2026",
+  "title": "ZooKeeper: one answer for many servers",
+  "dek": "A nightly job runs on three servers so that it never fails, and pays everyone three times. Here is how servers agree on who is in charge, why a slow leader is worse than a dead one, and when a database row is enough.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "The building blocks"
+      "x": "Who is in charge?"
+    },
+    {
+      "t": "p",
+      "x": "Every night a job pays 30,000 restaurants. It runs on one server, A. One night A is down, and no one gets paid. So you start the job on three servers. The next night all three run, and Mina gets her money three times."
+    },
+    {
+      "t": "p",
+      "x": "Exactly one of them must do it, and if that one dies, another must take over. That sounds like one line in the setup: \"A is in charge, and if A doesn't answer, B.\" But B can't know whether A is dead or only the cable between them. If the cable is broken, both think they are in charge."
+    },
+    {
+      "t": "p",
+      "x": "So the three need a place outside themselves that gives one answer. A place that can be trusted, even if one of its own machines fails. ZooKeeper is such a place."
+    },
+    {
+      "t": "h2",
+      "x": "A small tree with two tricks"
+    },
+    {
+      "t": "p",
+      "x": "ZooKeeper stores small pieces of data under names that look like file paths, for example `/payouts/batch-size` with the value 500. Each piece is limited to 1 MB, and should be some kilobytes at most. It isn't a database for orders. It's for the few facts that all servers must agree on."
+    },
+    {
+      "t": "p",
+      "x": "What makes it special are two kinds of entries:"
     },
     {
       "t": "list",
       "items": [
-        "Persistent znodes stay until deleted: `/config/payouts/batch_size`.",
-        "Ephemeral znodes belong to a client session and vanish when it ends, which is how 'this worker is alive' is represented.",
-        "Sequential znodes get a counter appended (`n_0000000017`), which gives every candidate a place in line.",
-        "Watches are one-time notifications that a znode or its children changed; the client reads again and sets a new watch (newer versions also offer persistent watches)."
+        "An entry that lives only as long as its owner. A server keeps a connection open and sends signs of life. When they stop, ZooKeeper deletes the entry by itself.",
+        "An entry with a number. ZooKeeper adds a number that always grows, so the order of arrival is clear."
       ]
     },
     {
-      "t": "code",
-      "label": "FOODAPP · A FEW ZNODES",
-      "x": "/foodapp\n  /config/payouts/batch_size          \"500\"        persistent\n  /election/payouts/n_0000000017      \"worker-a\"   ephemeral, sequential\n  /services/dispatch/10.0.4.7:8080    \"\"           ephemeral: present while that server's session lives",
-      "say": "Three kinds of znode under /foodapp. A persistent setting, the payout batch size, 500. An ephemeral sequential znode for worker A in the payouts election. And an ephemeral znode for one dispatch server, which disappears when its session ends, so the list of children is the list of live servers."
+      "t": "p",
+      "x": "A client can also ask to be told when an entry changes. This is called a watch. It fires once, so the client must read again and set a new one."
     },
     {
-      "t": "h2",
-      "x": "Leader election, done properly"
+      "t": "h3",
+      "x": "Choosing one of three"
+    },
+    {
+      "t": "p",
+      "x": "Now put them together. Each server creates an entry under `/payouts/leader` that has both properties:"
+    },
+    {
+      "t": "code",
+      "label": "Three servers stand in line",
+      "x": "/payouts/leader/n_0000000017    server A    lowest number: in charge\n/payouts/leader/n_0000000018    server B    watches 17\n/payouts/leader/n_0000000019    server C    watches 18",
+      "say": "Three entries with growing numbers. Server A has the lowest and is in charge, B watches A's entry, and C watches B's entry."
+    },
+    {
+      "t": "p",
+      "x": "The lowest number is in charge. If A dies, its entry disappears, B is told, sees that it's now the lowest, and starts to work. C hears nothing, because nothing has changed for C."
     },
     {
       "t": "fig",
       "id": "zk-election",
-      "cap": "Watching only your predecessor means a leader's death wakes one waiting worker, not all of them. With a thousand candidates, that matters."
+      "cap": "Everyone watches only the one in front. If A leaves, one server wakes up, not all of them."
     },
     {
-      "t": "list",
-      "items": [
-        "Locks work the same way: the lowest sequential znode under `/locks/payout-42` holds the lock.",
-        "Pass the znode's number, or the session's, to whatever the leader writes to as a fencing token, so a paused old leader is refused.",
-        "Session timeouts are a trade-off: a short timeout replaces a dead leader quickly but can also expire a leader that was only slow.",
-        "Use the Curator library's recipes rather than writing these yourself."
-      ]
+      "t": "p",
+      "x": "With three servers this hardly matters. With 1,000 waiting servers, it's the difference between one message and 1,000 at the same moment."
     },
     {
       "t": "h2",
-      "x": "Writes, reads and the ensemble"
+      "x": "When A isn't dead, only slow"
+    },
+    {
+      "t": "p",
+      "x": "Here is the case that costs money. A is in charge and starts to pay. Then its program stands still for 40 seconds, maybe because the machine is overloaded. ZooKeeper hears nothing for 30 seconds, deletes entry 17, and B takes over. Then A wakes up. It doesn't know that time has passed, and pays the next restaurant. Now two are paying."
+    },
+    {
+      "t": "p",
+      "x": "No setting prevents this. A can check \"am I still in charge?\" and stand still right after the check. So the last word belongs to the place where the work ends up. A sends its number, 17, with every payment. B sends 18. The payments database remembers the highest number it has seen, and refuses anything lower. After B's first payment, A's 17 is too old."
+    },
+    {
+      "t": "p",
+      "x": "This number is called a fencing token. Without it, an election in ZooKeeper makes double work rare. With it, the database can refuse the old one."
+    },
+    {
+      "t": "h3",
+      "x": "How long to wait?"
+    },
+    {
+      "t": "p",
+      "x": "The 30 seconds are a choice. With 5 seconds, B takes over faster, but every short pause of A looks like death, and the job jumps back and forth. With 60 seconds, a real failure means a minute without anyone in charge. For a nightly job a minute is nothing, so wait longer."
+    },
+    {
+      "t": "h2",
+      "x": "Why you can trust it"
+    },
+    {
+      "t": "p",
+      "x": "ZooKeeper itself runs on several machines, normally three or five. One of them leads. Each change goes through it, and counts only when a majority has stored it. Two majorities of the same group always share at least one machine, so there can never be two different answers."
     },
     {
       "t": "fig",
       "id": "zk-quorum",
-      "cap": "A write is safe once a majority has it, so five servers survive two failures. Reads are local and fast, which is why they can lag."
-    },
-    {
-      "t": "list",
-      "items": [
-        "All updates from all clients are applied in one order, and each client's own operations happen in the order it sent them.",
-        "A client always sees its own writes and never goes back in time, even if it reconnects to another server.",
-        "For a read that must reflect every committed write, call `sync` first.",
-        "Everything is held in memory and every write goes through one leader, so ZooKeeper suits thousands of small writes a second, not your application's data."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Where you meet it"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Older Kafka clusters used it for metadata and controller election; Kafka 4.0 removed that dependency.",
-        "HBase, Hadoop's high-availability setup and Solr use it for masters and cluster state.",
-        "Many companies use it for service discovery and configuration.",
-        "etcd (Raft-based, used by Kubernetes) and Consul fill the same role in newer stacks."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "ZooKeeper, etcd or Consul"
+      "cap": "Five machines, two fail: three are still a majority and go on."
     },
     {
       "t": "table",
-      "label": "Coordination services",
+      "label": "How many machines?",
       "head": [
-        "Service",
-        "Agrees using",
-        "Typical home"
+        "Machines",
+        "Majority",
+        "May fail"
       ],
       "rows": [
         [
-          "ZooKeeper",
-          "Zab, a leader-based atomic broadcast",
-          "The Hadoop and older Kafka world; Java systems"
+          "3",
+          "2",
+          "1"
         ],
         [
-          "etcd",
-          "Raft",
-          "Kubernetes and Go systems; leases and watches over gRPC"
+          "4",
+          "3",
+          "1"
         ],
         [
-          "Consul",
-          "Raft",
-          "Service discovery and health checks across data centres"
+          "5",
+          "3",
+          "2"
+        ],
+        [
+          "7",
+          "4",
+          "3"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "What it costs you"
+      "t": "p",
+      "x": "Four machines survive no more failures than three. So take an odd number. And more machines don't make it faster: every change must reach more of them."
     },
     {
-      "t": "list",
-      "items": [
-        "Another small cluster that must be up: if the ensemble loses its majority, everything waiting on it stalls.",
-        "Careful client code for session expiry, reconnection and watches that fire once.",
-        "Limited write throughput; misuse as a database or a queue overloads it."
-      ]
+      "t": "p",
+      "x": "What if the network splits and only two of five can see each other? These two stop accepting changes. ZooKeeper would rather give no answer than a wrong one. Everyone who depends on it then has to wait, so decide what your service does during that time."
+    },
+    {
+      "t": "h3",
+      "x": "A read can be a little old"
+    },
+    {
+      "t": "p",
+      "x": "Every machine answers reads from its own memory. That's fast, but this machine may not have heard of the last change yet. You always see your own changes, and never go back in time. If you must see the newest value, call `sync` before you read."
     },
     {
       "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "Where the idea is useful"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's chat runs on 20 servers, and every customer is connected to one of them. If a server dies, the others must know quickly, so that its customers get a new one. Each server creates an entry that lives as long as it does. The list of entries is then the list of living servers."
+    },
+    {
+      "t": "p",
+      "x": "But which customer is connected to which server doesn't belong there. That's millions of entries, and they change all the time. Keep that in Redis. ZooKeeper is made for data that is read far more often than changed; its own documentation names ten reads for each write."
     },
     {
       "t": "table",
-      "label": "Rough figures; check the current documentation",
+      "label": "Do you need it?",
       "head": [
-        "What",
-        "Roughly"
+        "Your situation",
+        "Take"
       ],
       "rows": [
         [
-          "Data in one znode",
-          "at most about 1 MB; keep it to a few KB"
+          "A job that must run once per night, and you have PostgreSQL",
+          "A row in the database with owner, number and end time"
         ],
         [
-          "Ensemble size",
-          "3 survives 1 failure, 5 survives 2"
+          "A lock that only saves double work",
+          "Redis with a time limit"
         ],
         [
-          "Session timeout",
-          "between 2 and 20 ticks; 4 to 40 s with the default 2 s tick"
+          "You use Kubernetes",
+          "What it offers for choosing a leader; its own data is in etcd, a relative of ZooKeeper"
         ],
         [
-          "Writes",
-          "thousands a second, all through the leader"
-        ],
-        [
-          "Reads",
-          "served by every server, so they grow with the ensemble"
+          "You build a system where many machines share out the work",
+          "ZooKeeper, etcd or Consul"
         ]
       ]
+    },
+    {
+      "t": "p",
+      "x": "For most applications the first line is the answer. You'll meet ZooKeeper mainly inside other systems, such as HBase. Kafka needed it for years and has replaced it with its own solution since version 4.0."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Use a coordination service for leader election, locks, membership and small shared configuration; say ZooKeeper or etcd.",
-        "Explain ephemeral sequential znodes for election, and fencing for safety.",
-        "Size the ensemble: 3 survives 1 failure, 5 survives 2.",
-        "Keep application data out of it.",
-        "Where it appears here: the Job scheduler problem uses a lease with fencing for exactly this job."
+      "t": "p",
+      "x": "Say what must be agreed on, and how you handle the slow leader: \"One of the workers has to be in charge. I'd choose it with a coordination service such as ZooKeeper. Each leader gets a growing number, and the payments database refuses an older one.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not a lock in Redis?",
+          "Fine if a mistake only costs time. If Redis fails over to a copy that hasn't seen the lock yet, two can hold it."
+        ],
+        [
+          "What happens if ZooKeeper is down?",
+          "No new leader can be chosen. The current one has to stop when it can no longer be sure, or the token must protect the data."
+        ],
+        [
+          "Can I spread it over three regions?",
+          "Yes, but each change then waits for a majority across the distance, for example 80 ms between New York and London."
+        ],
+        [
+          "What is etcd's difference?",
+          "The same job with another protocol, Raft. It stores keys and values instead of a tree, and it's the usual choice around Kubernetes."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: why one write order is enough",
-      "body": [
-        {
-          "t": "p",
-          "x": "ZooKeeper doesn't make every read linearizable; it guarantees that all writes happen in one order and that each client sees a consistent, ever-advancing view. That turns out to be enough to build locks and elections, because the decision ('my znode is the lowest') is made from a single ordered history. Keeping reads local is what lets ZooKeeper serve many more reads than writes."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A lock without a fencing token, and the claim that only one can ever work.",
+        "Two or four machines.",
+        "Orders, sessions or messages stored in ZooKeeper.",
+        "A new cluster for one nightly job, though a database is there."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "It answers one question for many servers: who, or what, is it now?",
+        "Entries that vanish with their owner show who is alive.",
+        "A change counts when a majority has it. Three machines survive one failure, five survive two.",
+        "A slow leader still believes in itself. Only the target of the work can refuse it."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Hunt et al.: ZooKeeper: Wait-free coordination for Internet-scale systems (USENIX ATC 2010)",
-      "url": "https://www.usenix.org/legacy/event/atc10/tech/full_papers/Hunt.pdf"
+      "label": "ZooKeeper: Overview",
+      "url": "https://zookeeper.apache.org/doc/r3.9.5/zookeeperOver.html"
     },
     {
-      "label": "Apache ZooKeeper documentation",
-      "url": "https://zookeeper.apache.org/doc/current/index.html"
+      "label": "ZooKeeper: Programmer's guide",
+      "url": "https://zookeeper.apache.org/doc/r3.9.5/zookeeperProgrammers.html"
+    },
+    {
+      "label": "ZooKeeper: Recipes for locks and leader election",
+      "url": "https://zookeeper.apache.org/doc/r3.9.5/recipes.html"
+    },
+    {
+      "label": "Martin Kleppmann: How to do distributed locking",
+      "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html"
+    },
+    {
+      "label": "etcd: etcd versus other key-value stores",
+      "url": "https://etcd.io/docs/v3.6/learning/why/"
     }
   ]
 }
