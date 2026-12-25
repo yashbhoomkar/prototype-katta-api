@@ -11,7 +11,7 @@ const { names } = require('../../contract/shapes')
 const { isRead, scenariosOf } = require('./sequences')
 
 // Why these caps: each run is a new world, and judging a design must stay well under a minute
-const MAX_PER_FAMILY = { limits: 24, replay: 14, scope: 14, twin: 3, again: 6, bulk: 8, stale: 3 }
+const MAX_PER_FAMILY = { retry: 8, limits: 24, replay: 14, scope: 14, twin: 3, again: 6, bulk: 8, stale: 3 }
 // Why eleven: "10" sorts before "2" as text and after it as a number, so an order by the wrong one shows
 const BULK = 11
 
@@ -171,13 +171,14 @@ function keySlots(problem, step) {
 // ---- the probes -----------------------------------------------------------------------------------------------------
 
 function families(problem, scenarios) {
-  const rules = (problem.rules || []).join(' ')
+  // Why the whole description: what a refusal or a repeat does is often said at the endpoint, not among the rules
+  const rules = JSON.stringify(problem)
   // Why only when the description says so: otherwise a repeat with other content is outside the contract, and two
   // right designs may answer it differently
   const changedRepeats = /even (with|if|when)|another (time|amount|value|seller)|gets the first|the first \w+ (again|counts|wins)/i.test(rules)
   const refusedRetries = /refus|retry|not remembered/i.test(rules)
   const wait = { type: 'advance', ms: lagOf(problem) }
-  const out = { limits: [], replay: [], scope: [], twin: [], again: [], bulk: [], stale: [] }
+  const out = { retry: [], limits: [], replay: [], scope: [], twin: [], again: [], bulk: [], stale: [] }
   const sends = (s) => s.filter((x) => x.type === 'send')
   const writesOf = (s) => sends(s).filter((x) => !isRead(x))
   const readsOf = (s) => [...new Map(sends(s).filter(isRead).map((x) => [JSON.stringify([x.path, x.query]), x])).values()]
@@ -215,13 +216,14 @@ function families(problem, scenarios) {
           return moved === step ? [] : [setSlot(moved, slot, e.v)]
         })
         // Why the refused ones before the request itself: a refused request must leave its key free
-        out.limits.push([...s.slice(0, i), ...bad, step, ...endOf(s), ...good, ...endOf(s), ...s.slice(i + 1), ...endOf(s)])
+        out.limits.push([...s.slice(0, i), ...bad, step, ...endOf(s), ...good.flatMap((item) => [item, ...endOf(s)]), ...s.slice(i + 1), ...endOf(s)])
       }
-      // Why a very large amount first: more than there is must be refused and must not be remembered
-      if (refusedRetries && typeof slot.value === 'number' && slot.where === 'body') {
-        const huge = nudge(found.ep, slot, 1_000_000)
-        const big = nudge(found.ep, slot, 900)
-        for (const v of [huge, big]) if (v !== slot.value) out.limits.push([...s.slice(0, i), setSlot(step, slot, v), step, ...s.slice(i + 1), ...endOf(s)])
+      // Why the largest amount the field takes first: more than there is must be refused and must not be remembered,
+      // and only an endpoint that can refuse so (409) has something to remember
+      if (refusedRetries && typeof slot.value === 'number' && slot.where === 'body' && (found.ep.errors || []).some((e) => e.status === 409)) {
+        const huge = shapeOf(found.ep, 'body', slot.name).max ?? slot.value + 1_000_000
+        // Why refused twice: each of the two server copies then has refused it, whichever one the retry reaches
+        if (huge > slot.value) out.retry.push([...s.slice(0, i), setSlot(step, slot, huge), setSlot(step, slot, huge), step, ...s.slice(i + 1), ...endOf(s)])
       }
     }
   }
@@ -335,23 +337,25 @@ function capped(list, max) {
 
 const rowOf = (steps, check = { name: 'model_probe', params: {} }) => ({ id: 'L-G16', steps, atOnceIndex: null, lastSendIndex: null, check, python: pythonSteps(steps), endpoints: [...new Set(steps.map((x) => x.endpoint).filter(Boolean))] })
 
-// Values the service picks, asked for several times. Why only when the description says so: otherwise a counter is fine
+// Values the service picks, asked for several times. Why only when the description says so (anywhere in it, a field's
+// words too): otherwise a counter is fine
 function idRuns(problem, scenarios) {
-  if (!/guess|at random|work out/i.test((problem.rules || []).join(' '))) return []
+  if (!/guess|at random|work out/i.test(JSON.stringify(problem))) return []
   const out = new Map()
   for (const s of scenarios) s.forEach((step, i) => {
     if (step.type !== 'send' || isRead(step) || out.has(step.endpoint)) return
     const found = partsOf(problem, step)
-    const picked = found && Object.keys((found.ep.response.body || {}).fields || {}).find((f) => /(^|_)(id|code|key|token|secret|number)$/.test(f) && !slotsOf(problem, step).some((x) => x.name === f))
-    if (!picked) return
+    const picked = found ? Object.keys((found.ep.response.body || {}).fields || {}).filter((f) => /(^|_)(id|code|key|token|secret|number)$/.test(f) && !slotsOf(problem, step).some((x) => x.name === f)) : []
+    if (!picked.length) return
     const copies = Array.from({ length: 6 }, (_, k) => {
       // Why another caller's values each time: a repeat of one request may rightly give the same value
       const item = keySlots(problem, step).reduce((x, slot) => { const v = other(shapeOf(found.ep, slot.where, slot.name), slot.value, k + 1); return v === null ? x : setSlot(x, slot, v) }, step)
-      return { ...item, captures: [{ name: `picked_${k}`, path: [picked] }] }
+      return { ...item, captures: picked.map((f, n) => ({ name: `picked_${n}_${k}`, path: [f] })) }
     })
-    out.set(step.endpoint, rowOf([...s.slice(0, i), ...copies], { name: 'unguessable', params: { values: copies.map((_, k) => `$picked_${k}`) } }))
+    // Why one row for each value the service picks: an id may be new each time while the code is always the same
+    out.set(step.endpoint, picked.map((_, n) => rowOf([...s.slice(0, i), ...copies], { name: 'unguessable', params: { values: copies.map((_c, k) => `$picked_${n}_${k}`) } })))
   })
-  return [...out.values()]
+  return [...out.values()].flat()
 }
 
 module.exports = {
@@ -366,5 +370,7 @@ module.exports = {
     const runs = [...idRuns(problem, scenarios), ...Object.entries(made).flatMap(([family, list]) => capped(list, MAX_PER_FAMILY[family]).map((steps) => rowOf(steps)))]
     return [{ visibility: 'hidden', runs, none: 'the description has no writing endpoint' }]
   },
-  run: runTest,
+  // Why on two copies, whatever the drawing says: a copy a server keeps in its own memory is met again only when the
+  // same copy answers again, which with forty copies no short run reaches. A right design works with any number (L-G03)
+  run: (ctx, test) => runTest({ ...ctx, setup: { ...ctx.setup, parts: ctx.setup.parts.map((p) => (p.kind === 'server' ? { ...p, copies: 2, sizes: { ...p.sizes, copies: 2 } } : p)) } }, test),
 }

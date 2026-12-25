@@ -72,9 +72,9 @@
   shown: hidden
   kind: fault_sweep
   verdict: Wrong Answer
-  # Why 90: each different call of a request fails in turn, refused and timed out; a run costs about 30 ms, so this
+  # Why 140: each different call of a request fails in turn, refused and timed out; a run costs about 30 ms, so this
   # keeps Submit inside its time budget. Claude's choice, owner to confirm.
-  defaults: { max_runs: 90 }
+  defaults: { max_runs: 140 }
 
 - id: L-G09
   title: The cache cannot be reached

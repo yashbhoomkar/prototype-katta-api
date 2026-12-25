@@ -71,18 +71,16 @@ function twiceFailure(ctx, scenarios) {
 // and right designs differ in which of them they name
 const unsaidStatus = (status, lenient) => status === 502 || status === 503 || status === 504 || (lenient && status === 500)
 
-// One run with the fault at one call: the failure, or null
-function runPoint(ctx, test, { i, part, k, queue }, mode, safe, wait) {
+// One run with the fault at one call: { failure, unsaid }. Why `retried` apart: a retry finishes what a lost write left
+// undone, so it would hide an answer that wrongly reported success; that run sends the request once
+function runPoint(ctx, test, { i, part, k, queue }, mode, retried, wait) {
   const step = test.steps[i]
-  const retried = safe.includes(step.endpoint)
   const lenient = queue || mode === 'timeout'
   const fault = (params) => ({ type: 'fault', fault: 'fail_next', params })
-  // Why the retry always, when the description says a request is safe to send again: it must finish what the failed one
-  // began, and after a success it must change nothing. Why after a wait: a lock or a lease the failed one left has
-  // then ended
+  // Why after a wait: a lock or a lease the failed one left has then ended
   const steps = [...test.steps.slice(0, i), fault({ part, skip: k, mode }), step, fault({ on: false, part }), ...(retried ? [{ type: 'advance', ms: wait }, step] : []), ...test.steps.slice(i + 1)]
   const out = ctx.runtime.runTest({ ...ctx.setup, steps: resolveFaults(pythonSteps(steps), ctx.setup.parts) })
-  if (!out.ok) return null
+  if (!out.ok) return {}
   const events = []
   let faulted = null
   let unsaid = null
@@ -93,9 +91,9 @@ function runPoint(ctx, test, { i, part, k, queue }, mode, safe, wait) {
     if (at === i + 1) {
       faulted = result.trace
       if (unsaidStatus(status, lenient)) {
-        // Why the run ends for a request that may not be sent again: nobody knows whether it happened
-        if (!retried) break
         unsaid = { request: result.request, trace: result.trace, at: events.length }
+        // Why the run ends without a retry: nobody knows whether the request happened
+        if (!retried) break
         continue
       }
     } else if (faulted && status === 503) continue // Why: "right or 503" holds for the requests after the fault too
@@ -113,11 +111,11 @@ function runPoint(ctx, test, { i, part, k, queue }, mode, safe, wait) {
     }
   } catch {
     // Why passed: a model that breaks on an answer it never saw says nothing about the design
-    return null
+    return {}
   }
-  if (verdict.pass) return null
+  if (verdict.pass) return { unsaid: !!unsaid }
   const crashed = out.steps.map((r) => r && r.trace).find((t) => t && t.error)
-  return { failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: ${verdict.reason}`, ...(crashed ? { error: crashed.error, trace: crashed } : {}) }, traces: [faulted].filter(Boolean) }
+  return { found: true, failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: ${verdict.reason}`, ...(crashed ? { error: crashed.error, trace: crashed } : {}) }, traces: [faulted].filter(Boolean) }
 }
 
 module.exports = {
@@ -147,8 +145,14 @@ module.exports = {
     for (const point of points) {
       for (const mode of MODES) {
         if (left-- <= 0) return { failure: null, traces: [] }
-        const found = runPoint(ctx, test.runs[point.n], point, mode, test.runs[0].safe, test.runs[0].wait)
-        if (found) return found
+        const test0 = test.runs[point.n]
+        let out = runPoint(ctx, test0, point, mode, false, test.runs[0].wait)
+        // Why only after an answer that said nothing: then the description's safe request is sent again and must work
+        if (!out.found && out.unsaid && test.runs[0].safe.includes(test0.steps[point.i].endpoint)) {
+          left--
+          out = runPoint(ctx, test0, point, mode, true, test.runs[0].wait)
+        }
+        if (out.found) return { failure: out.failure, traces: out.traces }
       }
     }
     return { failure: null, traces: [] }
