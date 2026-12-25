@@ -6,8 +6,8 @@ of a URL shortener is one SELECT and one INSERT, repeated), so the text is analy
 """
 
 from ..errors import FeatureNotSupported, ProgrammingError, SqlSyntaxError, UndefinedTable
-from .sql_lex import Refused, refuse_subset, render, rewrite_functions, significant, tokenize
-from .sql_rewrite import rewrite_operators
+from .sql_lex import Refused, Tok, refuse_subset, render, rewrite_functions, significant, tokenize
+from .sql_rewrite import rewrite_intervals, rewrite_operators
 
 # Why this constant: 24-FORMATS.md section 1.4 lists "syntax error, refused statement" as SyntaxError (42601), while
 # the note below the table proposes FeatureNotSupported (0A000). One name here makes switching one line.
@@ -453,6 +453,10 @@ def translate_statement(text, params_given, schema_file):
     origins = _origins(sig, kind)
     rewrite_functions(sig)
     try:
+        # Why a plain test first: statements without the words pay nothing
+        if any(t.up in ("INTERVAL", "MAKE_INTERVAL") for t in sig):
+            tokens = rewrite_intervals(tokens, lambda text: Tok("other", text))
+            sig = [t for t in significant(tokens) if t.text]
         rewrite_operators(sig)
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None

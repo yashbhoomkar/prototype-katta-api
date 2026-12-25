@@ -10,6 +10,7 @@ import re
 
 from .base import PartConfigError
 from .sql_lex import Refused, refuse_subset, rewrite_functions, significant, tokenize
+from .sql_rewrite import rewrite_intervals
 
 
 class SchemaError(PartConfigError):
@@ -135,7 +136,7 @@ def _expression(sig):
     sig = _strip_casts(_strip_public(sig))
     refuse_subset(sig)
     rewrite_functions(sig)
-    return sig
+    return rewrite_intervals(sig, _text_tok)
 
 
 def _clause_end(tail, j):
@@ -379,9 +380,11 @@ def translate_create_table(sig, file_name):
         tags[c.name] = c.tag
         is_pk = c.name in pk
         inline_pk = ""
-        if c.serial:
-            if not (is_pk and len(pk) == 1):
-                raise Refused(f"column {c.name}: SERIAL and IDENTITY work only on the primary key column")
+        numbered = ""
+        if c.serial and not (is_pk and len(pk) == 1):
+            # Why a function of ours: SQLite numbers only the key column; PostgreSQL numbers any SERIAL column
+            numbered = f" DEFAULT (katta_serial('{table}.{c.name}'))" + ("" if c.notnull else " NOT NULL")
+        elif c.serial:
             inline_pk = " PRIMARY KEY AUTOINCREMENT"
         elif is_pk and len(pk) == 1:
             inline_pk = " PRIMARY KEY"
@@ -395,7 +398,7 @@ def translate_create_table(sig, file_name):
         # reader's missing-id bug must fail here too. INT is a 64-bit STRICT type with the same range.
         if is_pk and len(pk) == 1 and not c.serial and sqlite_type == "INTEGER":
             sqlite_type = "INT"
-        pieces.append(f"{c.text} {sqlite_type}{inline_pk}{add_not_null}{(' ' + rest) if rest else ''}"
+        pieces.append(f"{c.text} {sqlite_type}{inline_pk}{add_not_null}{numbered}{(' ' + rest) if rest else ''}"
                       + "".join(f" {chk}" for chk in c.checks))
     if len(pk) > 1:
         pieces.append("PRIMARY KEY (" + ", ".join(by_name[n].text for n in pk) + ")")

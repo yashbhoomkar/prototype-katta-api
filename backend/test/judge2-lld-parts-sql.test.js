@@ -220,7 +220,6 @@ for (const [label, text, line, needle] of [
   ['unknown type', 'CREATE TABLE t (a FOOBAR);', 1, /type FOOBAR is not available/],
   ['another schema', 'CREATE TABLE app.t (a TEXT);', 1, /schema 'app' is not available/],
   ['partitioning', 'CREATE TABLE t (a TEXT) PARTITION BY RANGE (a);', 1, /PARTITION is not available/],
-  ['serial off the key', 'CREATE TABLE t (id SERIAL, k TEXT PRIMARY KEY);', 1, /SERIAL and IDENTITY work only on the primary key column/],
   ['two primary keys', 'CREATE TABLE t (a TEXT PRIMARY KEY, b TEXT, PRIMARY KEY (b));', 1, /more than one PRIMARY KEY/],
   ['unnamed index', 'CREATE TABLE t (a TEXT);\nCREATE INDEX ON t (a);', 2, /name the index/],
   ['gin index', 'CREATE TABLE t (a TEXT);\nCREATE INDEX i ON t USING gin (a);', 2, /index method gin is not available/],

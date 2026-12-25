@@ -1,0 +1,47 @@
+// Why: `now() - interval '1 day'`, make_interval and a SERIAL column that is not the key are right PostgreSQL that the
+// SQL part refused (item D of the solver reports).
+const test = require('node:test')
+const assert = require('node:assert')
+const { getPythonRuntime } = require('../judge2/lld/env/pyodideNode')
+const { loadLatencyTable } = require('../judge2/lld/load/latencyTable')
+
+const latency = loadLatencyTable()
+const frontdoor = { endpoints: [{ method: 'GET', path: '/x', called_by: ['u'] }], callers: { u: 'api' }, caller_names: { u: 'User' } }
+
+// One request that runs the lines and answers what they leave in `out`
+async function run(schema, lines) {
+  const runtime = await getPythonRuntime()
+  const statements = schema.map((text, i) => ({ text, line: i + 1 }))
+  const parts = [{ name: 'api', kind: 'server', file: 'api.py', copies: 2, arrows: ['db'] }, { name: 'db', kind: 'sql-database', file: 'db.sql', statements, arrows: [] }]
+  const code = `from katta import APIRouter, sql\nrouter = APIRouter()\ndb = sql("db")\n\n@router.get("/x")\ndef x():\n${lines.map((l) => `    ${l}`).join('\n')}\n    return {"out": out}\n`
+  const out = runtime.runInWorld({ seed: 1, files: { 'api.py': code }, parts, latency, frontdoor, calls: [{ send: { method: 'GET', path: '/x' } }] })
+  assert.ok(out.ok, JSON.stringify(out.violations))
+  return out.traces[0]
+}
+
+test('interval arithmetic answers as PostgreSQL does', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL, until TIMESTAMPTZ NOT NULL DEFAULT now() + interval \'1 hour\')'], [
+    'db.execute("INSERT INTO t (id, at) VALUES (%s, now() - interval \'2 days\')", ("old",))',
+    'db.execute("INSERT INTO t (id, at) VALUES (%s, now())", ("new",))',
+    'q = lambda s, p=(): [r[0] for r in db.execute(s, p).fetchall()]',
+    'out = [q("SELECT id FROM t WHERE at > now() - interval \'1 day\'"),',
+    '       q("SELECT id FROM t WHERE at > CURRENT_TIMESTAMP - make_interval(days => %s, hours => 1) ORDER BY id", (3,)),',
+    '       q("SELECT id FROM t WHERE at + %s * interval \'1 second\' > now() ORDER BY at - interval \'1 day\' DESC", (60,)),',
+    '       q("SELECT id FROM t WHERE at > (now() - interval \'3 days\') + interval \'2 days\' - interval \'1 hour\'"),',
+    '       q("SELECT id FROM t WHERE until > now() + interval \'59 minutes\' AND id = %s", ("new",))]',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, [['new'], ['new', 'old'], ['new'], ['new'], ['new']], JSON.stringify(trace.error))
+})
+
+test('a SERIAL column that is not the key is numbered', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, seq BIGSERIAL, body TEXT)'], [
+    'db.execute("INSERT INTO t (id) VALUES (%s), (%s)", ("a", "b"))',
+    'out = [list(r) for r in db.execute("SELECT id, seq FROM t ORDER BY seq").fetchall()]',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, [['a', 1], ['b', 2]], JSON.stringify(trace.error))
+})
+
+test('months are refused by name', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, at TIMESTAMPTZ)'], ['out = db.execute("SELECT id FROM t WHERE at > now() - interval \'1 month\'").fetchall()'])
+  assert.match(trace.error.message, /months, years/)
+})

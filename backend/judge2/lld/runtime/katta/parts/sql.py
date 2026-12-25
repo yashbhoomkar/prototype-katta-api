@@ -6,6 +6,7 @@ PostgreSQL are closed in the translators (sql_schema.py, sql_statement.py) and t
 24-FORMATS.md section 1 is the contract.
 """
 
+import datetime
 import re
 import sqlite3
 import uuid
@@ -128,6 +129,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         # Why a field: a user-defined SQL function cannot raise a chosen class through SQLite (the driver reports only
         # "user-defined function raised exception"), so the function leaves the real error here for `handle` to raise.
         self._udf_error = None
+        self._serials = {}   # "table.column" -> the last number given to a SERIAL column that is not the key
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "rows_returned": 0, "rows_changed": 0, "errors": 0}
 
         self._native = None      # what only Spanner asks, on its first call (parts/sql_native.py)
@@ -187,6 +189,28 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             return divisor
 
         db.create_function("katta_nz", 1, katta_nz)
+
+        def katta_shift(moment, seconds):
+            # Why the stored format again: a shifted time is compared with stored ones as text
+            if moment is None or seconds is None:
+                return None
+            try:
+                at = datetime.datetime.fromisoformat(moment)
+            except (TypeError, ValueError):
+                self._udf_error = DataError("an interval can only be added to a time")
+                raise
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=datetime.timezone.utc)
+            return (at + datetime.timedelta(seconds=seconds)).isoformat(timespec="microseconds")
+
+        db.create_function("katta_shift", 2, katta_shift)
+
+        def katta_serial(column):
+            # Why never taken back: a PostgreSQL sequence does not roll back either
+            self._serials[column] = self._serials.get(column, 0) + 1
+            return self._serials[column]
+
+        db.create_function("katta_serial", 1, katta_serial)
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def spanner_schema(self):
@@ -570,6 +594,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 self._db.execute(f'DELETE FROM "{table}"')
             if self._db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").fetchone():
                 self._db.execute("DELETE FROM sqlite_sequence")
+            self._serials.clear()
         finally:
             self._db.execute("PRAGMA foreign_keys = ON")
 

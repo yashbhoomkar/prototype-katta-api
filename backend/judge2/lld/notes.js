@@ -32,6 +32,11 @@ const CLIENTS = Object.freeze({
       [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
     ],
     tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
+    // Why both lists: a reader must not learn at run time which time functions there are
+    also: [
+      'Time: now(), CURRENT_TIMESTAMP, CURRENT_DATE, t + or - interval \'5 minutes\' (seconds to weeks), make_interval(secs => %s), %s * interval \'1 second\'.',
+      'Not available: months, years, extract, date_trunc, age, subtracting two times (compute it in Python), date(), ::casts.',
+    ],
     // Why apart from `rows`: its lines only run together, where every row above is a call of its own
     block: (v) => [
       `with ${v}.transaction():   # all or nothing: commits at the end, rolls back if an exception leaves it`,
@@ -353,6 +358,7 @@ const partBlock = (to, { byStem, out, endpoints }) => {
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
       ...(client.tip ? [`  ${client.tip(to.name)}`] : []),
+      ...(client.also || []).map((line) => `  ${line}`),
       raises(client.down, client.slow),
     ]
   }
