@@ -7,6 +7,7 @@ const { AT_ONCE_LIMITS } = require('./common')
 const { runTest } = require('../run')
 const { pythonSteps } = require('../steps')
 const { VAR_RE } = require('../../checks/values')
+const { lagOf } = require('./probes')
 
 // Why success and 409 only: a request refused for its own input (400, 404) writes nothing, so it cannot race
 const writes = (step) => step.type === 'send' && step.method !== 'GET' && step.method !== 'HEAD' && !!step.expect && (step.expect.status < 400 || step.expect.status === 409)
@@ -19,15 +20,17 @@ function refs(value, out = []) {
 
 // One pair of writes as a test: the set-up, then both at once.
 // Why no expectations on the racing requests: the behaviour model decides which answers are allowed together
-function pairTest(test, setup, a, b) {
+function pairTest(test, setup, a, b, after) {
   const racing = [a, b].map((s) => ({ ...s, expect: null, expectAny: null, captures: [] }))
-  const steps = [...setup, { type: 'at_once', sends: racing }]
+  // Why the reads afterwards: two writes may both answer right and still lose one of them (read, then write), which
+  // only a later look shows
+  const steps = [...setup, { type: 'at_once', sends: racing }, ...after]
   return { ...test, source: test.id, steps, atOnceIndex: setup.length, lastSendIndex: null, check: { name: 'matches_model', params: {} }, python: pythonSteps(steps), endpoints: [...new Set(racing.map((s) => s.endpoint))] }
 }
 
 // The pairs of a problem, the likeliest conflicts first: two different writes of one test, then each write with a
 // second copy of itself (two callers asking for the same thing). `max` caps them.
-function pairsOf(visible, max) {
+function pairsOf(visible, max, wait) {
   const seen = new Set()
   const pairs = []
   const tests = visible.filter((t) => t.atOnceIndex === null)
@@ -38,7 +41,10 @@ function pairsOf(visible, max) {
     // Why de-duplicated by what is run: several tests start with the same create
     const request = (s) => JSON.stringify([s.method, s.path, s.body ?? null, s.query ?? null])
     const key = JSON.stringify([pythonSteps(setup).map((p) => p.send || p), [request(a), request(b)].sort()])
-    if (!seen.has(key)) { seen.add(key); pairs.push(pairTest(test, setup, a, b)) }
+    const reads = test.steps.filter((s) => s.type === 'send' && (s.method === 'GET' || s.method === 'HEAD') && refs([s.path.split('/'), s.query]).every((name) => bound.has(name)))
+      .map((s) => ({ ...s, expect: null, expectAny: null, captures: [], skipUnbound: true }))
+    const after = reads.length ? [{ type: 'advance', ms: wait }, ...new Map(reads.map((s) => [JSON.stringify([s.path, s.query]), s])).values()] : []
+    if (!seen.has(key)) { seen.add(key); pairs.push(pairTest(test, setup, a, b, after)) }
   }
   for (const test of tests) test.steps.forEach((a, i) => { if (writes(a)) test.steps.forEach((b, j) => { if (j > i && writes(b)) add(test, i, a, b) }) })
   for (const test of tests) test.steps.forEach((a, i) => { if (writes(a)) add(test, i, a, a) })
@@ -54,8 +60,8 @@ module.exports = {
   },
   // L-G10's rows: the first pair is visible (shown with its requests), the rest hidden.
   // Why the caps go on each run: the replay reads them per race (katta/race.py)
-  generate({ visible, settings }) {
-    const pairs = pairsOf(visible, settings.max_pairs).map((t) => ({ ...t, race: { max_single: settings.max_single, max_double: settings.max_double } }))
+  generate({ problem, visible, settings }) {
+    const pairs = pairsOf(visible, settings.max_pairs, lagOf(problem)).map((t) => ({ ...t, race: { max_single: settings.max_single, max_double: settings.max_double } }))
     const none = 'the visible tests have no two writing requests'
     return [
       { visibility: 'visible', runs: pairs.slice(0, settings.visible_pairs), none },
