@@ -47,6 +47,10 @@ const settleMany = async (list) => {
 
 const submitsOfEntry = (entryId) => ContestSubmit.find({ entry: entryId }, SUBMIT_FIELDS).lean()
 
+// whether a judge's job is this reader's Submit of this problem in this contest; submissionId is unique, so its index finds the one row at once
+const hasLldSubmit = async ({ submissionId, userId, contest, problem }) =>
+  !!(await ContestSubmit.exists({ submissionId, userId, contest, problem, half: 'lld' }))
+
 // one read for the whole ranking; 'void' counts for nothing, so it is not loaded
 const liveSubmits = (contest) =>
   ContestSubmit.find({ contest, kind: 'live', state: { $in: ['pending', 'right', 'wrong'] } }, SUBMIT_FIELDS).lean()
@@ -77,5 +81,5 @@ const deleteForUsers = async (userIds) => {
 
 module.exports = {
   findDraw, insertDraw, recentDraws, findEntries, insertEntry, liveEntries,
-  insertSubmit, removeSubmit, settle, settleMany, submitsOfEntry, liveSubmits, removeRun, deleteForUsers, onDeleted,
+  insertSubmit, removeSubmit, settle, settleMany, submitsOfEntry, hasLldSubmit, liveSubmits, removeRun, deleteForUsers, onDeleted,
 }

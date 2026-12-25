@@ -171,12 +171,16 @@ function createContestSubmit({ contests, draws, judges, now }) {
     }
   }
 
-  // the page polls this; settles the contest row in case the queue's callback was lost (only a pending row moves)
+  // the page polls this, for a job of this contest only: a normal-page job or one of a replaced private run is no contest result. It settles the contest row in case the queue's callback was lost (only a pending row moves)
   const getLld = async (req, res) => {
-    const { params: { slug, submission }, user } = req
+    const { contest, params: { slug, submission }, user } = req
+    const notFound = () => res.status(404).json({ error: 'Submission not found' })
     // checked: a junk id would make the query throw, and a 500 is not "not found"
-    const row = mongoose.isValidObjectId(submission) ? await judges.lld.repo.findOne(user._id, slug, submission) : null
-    if (!row) return res.status(404).json({ error: 'Submission not found' })
+    if (!mongoose.isValidObjectId(submission)) return notFound()
+    // the contest's row first, so a job that is not this contest's never reaches the settle step
+    if (!(await repo.hasLldSubmit({ submissionId: submission, userId: user._id, contest: contest.id, problem: slug }))) return notFound()
+    const row = await judges.lld.repo.findOne(user._id, slug, submission)
+    if (!row) return notFound()
     const state = stateOfLld(row)
     if (state) await settle(row._id, state)
     res.status(200).json(view(row))
