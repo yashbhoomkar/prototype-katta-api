@@ -8,9 +8,10 @@ const { isLldJob } = require('../../judge2/lld/submit/runner/job')
 const limits = require('../../judge2/lld/submit/limits')
 
 const CHILD = path.join(__dirname, 'child.js')
-// Why these two: measured, they take the peak of a Submit down by about a quarter at the cost of some seconds, which
-// matters more than speed on a shared 2 GB server. They are V8 flags, so they also cover the worker thread inside the child
-const CHILD_FLAGS = Object.freeze(['--optimize-for-size', '--liftoff-only'])
+// Why this flag and not --liftoff-only too: measured on one CPU, the slowest correct design (yelp-waitlist) took 47 s and 196 MB
+// with it alone, 75 s and 170 MB with both, 65 s and 278 MB with none; the backstop is 90 s and the unit has 640 MB. It is a
+// V8 flag, so it also covers the worker thread inside the child
+const CHILD_FLAGS = Object.freeze(['--optimize-for-size'])
 // Why the same word as a failed worker: the API retries it once and then says Judge Error, never a pass
 const FAILED = Object.freeze({ stage: 'judge_error' })
 // Why short: exit and the last message can arrive in either order; this only bounds the wait when the channel stays open
