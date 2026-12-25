@@ -51,6 +51,8 @@ _KEEPALIVE_MS = _CONSUMER_DEFAULTS["max_poll_interval_ms"] // 2
 # one injected fault and its retry stay as they were. Why at most 10 s: far inside every "within 30 seconds" of a test.
 _FREE_FAILURES = 3
 _RETRY_HOLD_MAX_MS = 10_000
+# Why 8: a few copies beyond the partitions still join and wait, as at work, and are there to take over
+_STREAM_COPIES_MIN = 8
 
 
 class WorkerCopy:
@@ -192,11 +194,11 @@ class WorkerPart(Part, Failable):
         # Why a stream keeps None unless set: a raw Kafka loop has no handler timeout; max_poll_interval_ms is the
         # limit that bites, through the group (24 11.2).
         self._kind, self._client, self._source = kind, client, source
-        # Why only as many as partitions for a stream: the rest can never get a record, and joining a thousand of
+        # Why about as many as partitions for a stream: the rest can never get a record, and joining a thousand of
         # them in every test took a Run past its time limit
         topic = source.topics.get(client.topic) if kind == "event-stream" else None
         if topic is not None:
-            self._running = self.copies[:len(topic.logs)]
+            self._running = self.copies[:max(len(topic.logs), _STREAM_COPIES_MIN)]
 
     # ---- the Part contract --------------------------------------------------------------------------------------
     # Why refused: nothing calls a worker; it pulls its own work (24 11.1), so a request here is a wiring bug.

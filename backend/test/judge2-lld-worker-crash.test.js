@@ -35,7 +35,7 @@ test('copies beyond the partitions do not join the group', async () => {
   const out = runtime.runInWorld({ seed: 1, files: files('pass'), parts: parts(1000), latency, frontdoor, calls: [{ send: { method: 'POST', path: '/v' } }, { advance_ms: 1000 }] })
   assert.ok(out.ok, JSON.stringify(out.violations))
   assert.strictEqual(out.part_stats.w.processed, 1)
-  assert.ok(out.part_stats.w.polls <= 8, String(out.part_stats.w.polls))
+  assert.ok(out.part_stats.w.polls <= 16, String(out.part_stats.w.polls))
 })
 
 test('a failed test says what the worker raised', async () => {
