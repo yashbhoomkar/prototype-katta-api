@@ -5,8 +5,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-# Why 3: the examples use the same links and dates as the page.
-version: 3
+version: 2
 slug: url-shortener
 title: Design a URL shortener
 # Why easy: it is the same level as the problem it replaces (content/problems/url-shortener.json).
