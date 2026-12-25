@@ -70,7 +70,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          SAFE='^(ops/|docs/|README\.md$|content/articles/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|test)/)'
+          SAFE='^(ops/|docs/|README\.md$|content/articles/|content/contests/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|contest|test)/)'
           judge=true
           if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
             printf '%s\n' "$files" | grep -qvE "$SAFE" || judge=false
