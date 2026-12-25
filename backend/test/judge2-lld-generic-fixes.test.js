@@ -14,6 +14,7 @@ const { judgeDesign } = require('../judge2/lld/runner/runner')
 const { checkProblemFiles } = require('../judge2/lld/load/problemFiles')
 const { genericProblems, settingsFor } = require('../judge2/lld/load/genericTests')
 const { TRANSFORMERS } = require('../judge2/lld/transformers')
+const { isSend, sourceSteps, faultStep, tolerate, withSteps } = require('../judge2/lld/transformers/common')
 const { endpointIndex } = require('../judge2/lld/contract/shapes')
 const { normalizeRow, eventOf } = require('../judge2/lld/tests/steps')
 const { getCheck } = require('../judge2/lld/checks')
@@ -29,6 +30,12 @@ const visible = (steps, check) => normalizeRow(
 
 // The runs one transformer makes of it, without the ones it says it cannot make
 const runsOf = (id, generic, source) => [].concat(TRANSFORMERS[id].transform(source, { problem: FILES.problem, settings: settingsFor(null, generic) })).filter((r) => !r.skip)
+
+// One run per request, with the store failing at that request only and 503 tolerated there.
+// Why made here: L-G08 is a test kind now (fault_sweep), and no transformer refuses one single store call any more
+const storeFaultRuns = (source) => sourceSteps(source).flatMap((s, i, all) => (!isSend(s) ? [] : [withSteps(source, [
+  ...all.slice(0, i), faultStep('fail_next'), tolerate(s, [503]), faultStep('fail_next', { on: false }), ...all.slice(i + 1),
+])]))
 
 // Judges a design against generic runs; returns the failures. Why one row: it is how tests/generic.js hands them over
 async function failures(name, id, runs) {
@@ -46,7 +53,7 @@ test('1: a tolerated answer to a read is not judged by the check, and a capture 
   const captured = visible([create('tolr1'), open('tolr1', { status: 200, body: { url: '$u' } }), open('tolr1', { status: 200, body: { url: '$u' } })])
   const checked = visible([create('tolr2'), open('tolr2', OPEN_OK), open('tolr2', OPEN_OK)], { same_response: { steps: [1, 2] } })
   for (const source of [captured, checked]) {
-    assert.deepStrictEqual(await failures('correct/sql-unique-catch', 'L-G08', runsOf('database_fault', 'L-G08', source)), [])
+    assert.deepStrictEqual(await failures('correct/sql-unique-catch', 'L-G08', storeFaultRuns(source)), [])
   }
 })
 

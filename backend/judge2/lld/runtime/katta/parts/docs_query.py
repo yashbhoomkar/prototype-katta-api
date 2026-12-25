@@ -344,7 +344,10 @@ def apply_update(doc, update, inserting):
                 keep = arg.get("$slice") if type(arg) is dict and "$each" in arg else None
                 if type(keep) is int:
                     held = _get(parent, last)
-                    _put(parent, last, held[keep:] if keep < 0 else held[:keep])
+                    kept = held[keep:] if keep < 0 else held[:keep]
+                    # Why: an empty $each with $slice is how a list is only trimmed; unmarked, the trim was not saved
+                    changed = changed or len(kept) < len(held)
+                    _put(parent, last, kept)
                 changed = changed or bool(items) or old is _MISSING
     return changed
 

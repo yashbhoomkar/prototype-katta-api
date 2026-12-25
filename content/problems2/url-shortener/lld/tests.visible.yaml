@@ -104,7 +104,7 @@
   why: What the description's examples show must happen.
   kind: example
   from_description: true
-  catches: []
+  catches: [wrong/alias-overwrite, wrong/cache-ignores-expiry, wrong/expiry-in-memory, wrong/in-memory-links, wrong/no-expiry-check, wrong/slow-expiry]
   steps:
     - send: POST /links
       body:

@@ -56,6 +56,7 @@ generic:
     L-G09: [wrong/cache-outage-crashes]
     L-G10: [wrong/check-then-insert]
     L-G11: [wrong/no-expiry-limit]
+    L-G16: [wrong/counter-per-copy]
     L-G12: [wrong/slow-health-check]
     L-G13: [wrong/slow-expiry]
     L-G14: [wrong/url-lookup-no-index]
