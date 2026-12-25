@@ -5,151 +5,299 @@
   "no": "CONCEPT // 11",
   "tag": "CONTENTION",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Contention: when everyone wants the last one",
-  "dek": "The last plate of biryani, seat 14C, a shared wallet: when many requests change the same thing at once, code that reads and then writes sells it twice. Here is how to let the database pick one winner, when to lock and when to retry, and what to do about one very hot item.",
+  "date": "25 Dec 2026",
+  "title": "Contention: one table left, two people press \"Book\"",
+  "dek": "Two people book the last table in the same 20 ms, and both get a confirmation. Here is how to let exactly one win: with one statement, with a lock, with a hold that ends by itself, and what to do when 100,000 people want the same thing.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "What goes wrong"
+      "x": "One table left, two bookings"
     },
     {
-      "t": "fig",
-      "id": "race-oversell",
-      "cap": "Reading and then writing leaves a gap in which another request reads the same value. A single conditional update has no gap: the database applies it to the row one request at a time."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Lost update: two requests read the same balance, both add to it, and the second write wipes out the first. One of two top-ups vanishes.",
-        "Overselling: both requests see one plate left, and both buy it.",
-        "Double booking: both see seat 14C free, and both book it.",
-        "None of this shows up when you test alone. It appears at 8 pm on a sale day, when requests for the same row arrive within milliseconds of each other."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Let the database decide"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Conditional update: `UPDATE items SET stock = stock - 1 WHERE id = 7 AND stock > 0`, then check how many rows changed. One means sold; zero means sold out.",
-        "Unique constraint: a unique index on (show_id, seat_id) in the bookings table makes a second booking of the same seat fail, however the code around it is written.",
-        "Row lock: `SELECT … FOR UPDATE` inside a transaction locks the row until commit, and the next request waits. Use it when the decision needs several reads first, and keep the transaction short.",
-        "Stricter isolation: at SERIALIZABLE, PostgreSQL detects these races itself and aborts one of the transactions, which you retry. It is the safest setting and costs some throughput."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Optimistic or pessimistic"
+      "t": "p",
+      "x": "Friday, 8 pm. A restaurant on FoodApp has one free table. Sofia and Ben both press \"Book\". The code is what most people would write: read the number of free tables, and if there is one, save the booking and lower the number."
     },
     {
       "t": "table",
-      "label": "Two ways to handle conflicts",
+      "label": "What happens within 20 ms",
       "head": [
-        "Compared",
-        "Optimistic: version numbers",
-        "Pessimistic: locks"
+        "Time",
+        "Sofia's request",
+        "Ben's request",
+        "Free tables"
       ],
       "rows": [
         [
-          "How it works",
-          "Read the row with its version; update `WHERE id = 7 AND version = 12`; if no row changed, someone else got there first, so read again and retry",
-          "Lock the row first; everyone else waits until you commit"
+          "0 ms",
+          "reads: 1 free",
+          "-",
+          "1"
         ],
         [
-          "Good when",
-          "Conflicts are rare: editing a profile, a menu, a document",
-          "Conflicts are common: the last few seats, a busy wallet"
+          "5 ms",
+          "-",
+          "reads: 1 free",
+          "1"
         ],
         [
-          "Cost",
-          "Wasted work and retries when conflicts do happen",
-          "Waiting, and deadlocks if two requests lock rows in different orders"
+          "10 ms",
+          "saves a booking, sets 0",
+          "-",
+          "0"
         ],
         [
-          "Over HTTP",
-          "Works well: send the version as an ETag and check it with If-Match",
-          "Never hold a lock across requests; only inside one transaction"
+          "15 ms",
+          "-",
+          "saves a booking, sets 0",
+          "0"
         ]
       ]
     },
     {
+      "t": "p",
+      "x": "Both get a confirmation. No error, no crash, and the number in the database looks right. In tests it never happens, because there one person clicks at a time."
+    },
+    {
+      "t": "p",
+      "x": "The fault is the gap between reading and writing. Ben decides on a number that is no longer true. This is called a race condition, and everything in this article closes that gap in some way."
+    },
+    {
       "t": "h2",
-      "x": "Hold it, then sell it"
+      "x": "Let one statement decide"
+    },
+    {
+      "t": "p",
+      "x": "The simplest way is to have no gap. Put the check and the change into one statement:"
+    },
+    {
+      "t": "code",
+      "label": "Check and change together",
+      "x": "UPDATE tables_free\nSET    free = free - 1\nWHERE  slot = 'fri-20:00' AND free > 0;",
+      "say": "The statement lowers the number only when it is above zero."
+    },
+    {
+      "t": "p",
+      "x": "Then look at how many rows changed. One: you have the table. Zero: it was gone. If two of these arrive together, the database makes the second wait, looks at the row again, and finds 0."
     },
     {
       "t": "fig",
-      "id": "seat-hold",
-      "cap": "A hold with an expiry ends by itself. Nobody has to remember to release the seat, so an app that crashes mid-payment can't keep it forever."
+      "id": "race-gap",
+      "cap": "Above, both requests read before either writes. Below, one statement does both, and the second request finds nothing left."
+    },
+    {
+      "t": "p",
+      "x": "When each table has a name, the database can enforce the rule itself. Add a unique constraint on table and time to the bookings. The second insert for table 7 at 20:00 fails, whatever the code around it forgot."
+    },
+    {
+      "t": "p",
+      "x": "These two solve most cases, and they are the first thing to say in an interview. They stop being enough when the decision needs more than one row."
+    },
+    {
+      "t": "h2",
+      "x": "When the decision takes several steps"
+    },
+    {
+      "t": "p",
+      "x": "A group of ten needs two tables next to each other. The code must read the free tables, pick a pair and save both. One statement can't do that well. There are two ways to protect it, and they differ in what they expect."
+    },
+    {
+      "t": "p",
+      "x": "The first expects trouble. It locks the rows as it reads them, `SELECT … FOR UPDATE`, and everyone else who wants them waits until it has finished. That is a pessimistic lock."
+    },
+    {
+      "t": "p",
+      "x": "The second expects none. Each row has a version number. Read the rows and remember the versions, decide, then write with the condition that the versions are still the same. If somebody was faster, no row changes, and you start again. That is optimistic locking, although nothing is locked."
+    },
+    {
+      "t": "table",
+      "label": "Which one?",
+      "head": [
+        "Question",
+        "Lock first",
+        "Check the version at the end"
+      ],
+      "rows": [
+        [
+          "While two people want the same thing",
+          "The second waits",
+          "The second does its work again"
+        ],
+        [
+          "Costs most when",
+          "Work inside the lock is slow",
+          "Many people want the same row, so many attempts are wasted"
+        ],
+        [
+          "Take it when",
+          "Conflicts are common: the last tables on Friday",
+          "Conflicts are rare: two people editing one menu"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "With locks comes a new failure. Sofia's request locks table 7 and wants 8. Ben's has locked 8 and wants 7. Both wait for ever. PostgreSQL notices and ends one of them, which must then try again. Better is to make it impossible: always lock in the same order, the lower number first."
+    },
+    {
+      "t": "h2",
+      "x": "When a person takes minutes"
+    },
+    {
+      "t": "p",
+      "x": "Sofia has chosen her table and now looks for her card. That takes three minutes. A lock held for three minutes blocks a database connection, and everyone who wants that table hangs without an answer."
+    },
+    {
+      "t": "p",
+      "x": "So don't lock. Write down that the table is held, for whom, and until when. That is one quick statement: it succeeds if the table is free, or if the old hold is over."
+    },
+    {
+      "t": "code",
+      "label": "A hold that ends by itself",
+      "x": "UPDATE tables\nSET    held_by = 'sofia', held_until = now() + interval '5 minutes'\nWHERE  id = 7 AND slot = 'fri-20:00' AND booked_by IS NULL\nAND    (held_until IS NULL OR held_until < now());",
+      "say": "The table is held for five minutes when nobody has booked it and no earlier hold is still running."
+    },
+    {
+      "t": "p",
+      "x": "If she pays, the hold becomes a booking. If her phone dies, the time runs out and the table is free. Nothing has to clean up."
+    },
+    {
+      "t": "p",
+      "x": "One case remains. She pays after 5 minutes and 2 seconds, and Ben has the table. The final booking must therefore check once more that the hold is still hers. If it isn't, give the money back at once. It will be rare, and it will happen."
+    },
+    {
+      "t": "h2",
+      "x": "When 100,000 people want one row"
+    },
+    {
+      "t": "p",
+      "x": "At noon FoodApp sells 500 burgers for $1. A hundred thousand people press \"Buy\" in the first seconds. One conditional update per person is correct, and still the site goes down."
+    },
+    {
+      "t": "p",
+      "x": "All of them change the same row, one after another. If each transaction holds it for 5 ms, that is 200 a second. The 500 burgers are sold in 2.5 seconds. But the other 99,500 requests are standing in the same line, and answering them all takes more than eight minutes. They use up the database connections, and somebody who orders soup can't get one."
+    },
+    {
+      "t": "p",
+      "x": "Three things help, from simple to large:"
     },
     {
       "t": "list",
       "items": [
-        "When choosing and paying take minutes, don't lock a row that long. Mark the item held, with an expiry, in one conditional update.",
-        "The hold ends in one of two ways: payment turns it into a sale, or time runs out and it's free again.",
-        "Show held items as unavailable, and show the person holding one how long they have left.",
-        "If a payment arrives after the hold expired and someone else took the seat, refund it automatically. It is rare, and it will happen."
+        "Keep the transaction short. Do the slow parts, such as charging the card, outside it. At 1 ms, the row allows 1,000 changes a second.",
+        "Stop asking when the answer is known. Once the burgers are gone, keep \"sold out\" in the cache and turn people away before they reach the database.",
+        "Let people in at a pace. A waiting room gives each person a place in line and lets a few hundred through every second. They see a number instead of an error."
       ]
     },
     {
-      "t": "h2",
-      "x": "One very hot item"
-    },
-    {
       "t": "p",
-      "x": "In a flash sale, 1 lakh people want the same 500 phones in the first second. Thousands of conditional updates on one row wait for its lock in turn, and the database spends its time on that row while every other order waits. Ways out:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Queue the requests, in a queue or one partition of a log, and let one worker sell the stock in order. Customers see 'you're in line' and get the answer a moment later.",
-        "Split the stock into buckets, say 10 rows of 50, and send each request to a random bucket that still has stock.",
-        "Keep the count in memory, in Redis, and write orders to the database behind it. A bare `DECR` can take the count below zero, so use a small script that decrements only if enough is left (and returns the new count). It is fast, but plan for Redis failing halfway through the sale.",
-        "Turn most requests away early, with a waiting room or a lottery for the right to buy."
-      ]
+      "x": "What doesn't help is more app servers. They bring more people to the same row."
     },
     {
       "t": "h2",
-      "x": "Locks across machines"
+      "x": "When the thing isn't a row"
     },
     {
       "t": "p",
-      "x": "When the thing to protect isn't a database row, such as 'only one worker pays this restaurant', you need a distributed lock: a lease with an expiry in Redis, etcd or ZooKeeper. A holder can stall (a long garbage-collection pause, a slow network) past its expiry while someone else takes the lock. So hand out a fencing token, a number that grows with each new lock, pass it with every write, and have the storage refuse writes with an older token. The ZooKeeper component shows how a lock service hands out these tokens."
+      "x": "Every night one worker, and only one, must send the money to the restaurants. The bank is not in your database, so no constraint protects it. Workers often use a lock in Redis for this: whoever sets the key first does the work, and the key expires after 30 seconds in case the worker dies."
+    },
+    {
+      "t": "p",
+      "x": "Now worker A takes the lock and freezes for 40 seconds. The lock expires, worker B takes it and starts paying. Then A wakes up, still believes it has the lock, and pays too."
+    },
+    {
+      "t": "p",
+      "x": "No expiry time fixes this, because A can always freeze a little longer. The receiver has to help. Each time the lock is given out, a number goes up: A got 33, B got 34. The number goes along with every write, and whoever stores the write refuses anything lower than the highest it has seen. That number is a fencing token."
+    },
+    {
+      "t": "p",
+      "x": "A bank won't check your token. It will usually accept a key for each payment and ignore the second one with the same key. So treat the lock as a way to avoid double work, and the key as the thing that prevents double payment."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Name the contended thing out loud: the seat, the stock, the wallet.",
-        "Pick the mechanism: a conditional update or a unique constraint for one row, a hold with an expiry when paying takes minutes, a queue for one very hot item.",
-        "Say what the loser sees: 'sold out', 'someone just took this seat', or a quiet retry.",
-        "Mention idempotency: a retried 'buy' must not buy twice."
+      "t": "p",
+      "x": "Name the thing people fight over, then pick the lightest tool: \"The conflict is about one seat. A unique constraint on seat and show makes a double booking impossible. While the user pays, the seat is held for five minutes.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "What does the loser see?",
+          "\"Just taken\", and the seats that are still free. Not an error page."
+        ],
+        [
+          "The user presses \"Buy\" twice. What now?",
+          "The app sends the same key both times. The server stores it with the order, and returns the first answer again."
+        ],
+        [
+          "Two rows in two databases?",
+          "One transaction no longer covers them. Keep them together if you can. Otherwise go step by step, and undo the earlier step if a later one fails."
+        ],
+        [
+          "Why compare a version and not the value?",
+          "The value may have changed and changed back. A version only goes up."
+        ],
+        [
+          "Isn't a stricter isolation level enough?",
+          "Serializable does find such conflicts. It ends one transaction, and your code must be ready to run it again."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: deadlocks",
-      "body": [
-        {
-          "t": "p",
-          "x": "Two transactions each lock one row and then wait for the other's row, so neither can go on. Databases notice this and abort one of them, which then has to retry."
-        },
-        {
-          "t": "list",
-          "items": [
-            "Lock rows in the same order everywhere, for example by ID, so two transactions can't wait on each other in a circle.",
-            "Keep transactions short, and never wait for a network call or a person while holding a lock."
-          ]
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Reading, checking in the code, and then writing without a condition.",
+        "Reaching for a Redis lock when the data is in one database that can decide by itself.",
+        "Holding a database lock while a person types or a payment service answers.",
+        "A hold without an end.",
+        "Solving who wins, and forgetting the crowd that loses."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The danger is the gap between reading and writing.",
+        "First choice: one conditional statement or a unique constraint.",
+        "Often in conflict: lock. Seldom: check a version.",
+        "A person thinking needs a hold with an end, not a lock.",
+        "One hot row is a queue. Make it short and keep people out of it."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "PostgreSQL: transaction isolation (a second update waits and looks again)",
+      "url": "https://www.postgresql.org/docs/current/transaction-iso.html"
+    },
+    {
+      "label": "PostgreSQL: explicit locking and deadlocks",
+      "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+    },
+    {
+      "label": "Martin Kleppmann: how to do distributed locking (fencing tokens)",
+      "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html"
+    },
+    {
+      "label": "Stripe: idempotent requests",
+      "url": "https://docs.stripe.com/api/idempotent_requests"
     }
   ]
 }

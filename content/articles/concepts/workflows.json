@@ -5,126 +5,302 @@
   "no": "CONCEPT // 12",
   "tag": "WORKFLOWS",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Processes with many steps: state machines and durable workflows",
-  "dek": "Placing an order means charging a card, telling the restaurant, finding a rider and telling the customer, over minutes and across services. Any step can fail or stall. Here is how to keep such a process in a known state, move it on when nothing happens, and survive a crash halfway through.",
+  "date": "25 Dec 2026",
+  "title": "Workflows: paid, but no pizza",
+  "dek": "An order is four steps in four different systems, and the server can stop between any two of them. Here is how to continue where it stopped, how to repair what can't be undone, and when a status column is enough.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Why one request can't do it all"
+      "x": "Paid, but no pizza"
     },
     {
       "t": "p",
-      "x": "The simplest way to place an order is one request handler that charges the card, tells the restaurant, finds a rider and tells the customer. If the server dies just after the charge, nobody knows the order exists. If finding a rider takes ten minutes, the request times out long before. A process this long needs its progress written down somewhere that outlives any one server."
+      "x": "Sofia orders a pizza for $20. The server does four things, one after the other: take the money, send the order to the restaurant, find a rider, tell Sofia. After the first step the server is restarted for a new version."
     },
     {
-      "t": "h2",
-      "x": "One state, a few allowed moves"
+      "t": "p",
+      "x": "Sofia has paid. The restaurant knows nothing. No error is written anywhere, because the program that would have written it is gone. FoodApp finds out when she calls."
     },
     {
-      "t": "fig",
-      "id": "order-states",
-      "cap": "Every order is in one state, and the table of allowed moves rules out the impossible ones, like accepting an order that was already cancelled."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Keep the state on the record (`orders.status`) and change it with a conditional update: `SET status = 'accepted' WHERE id = 9051 AND status = 'placed'`. A move that isn't allowed changes no rows.",
-        "Keep the table of allowed moves in one place in the code, and record every change with its time and reason. That history answers most support questions.",
-        "Timers belong to the design: 'no answer in 5 minutes', 'not picked up in 30'. Store a due time with the state, and let a scheduler pick up overdue records every few seconds.",
-        "A move often triggers work, such as a charge, a message or a refund. Save the state change and the message together with an outbox: write the message to an outbox table in the same transaction, and let a separate process send it. The Change data capture concept shows how."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Who runs the steps"
+      "t": "p",
+      "x": "One database would solve this with a transaction: all or nothing. But the money is at a payment service, the restaurant has its own system and the rider is a person. No transaction covers them. Let's see what can go wrong at each point:"
     },
     {
       "t": "table",
-      "label": "Orchestration or choreography",
+      "label": "The server stops…",
       "head": [
-        "Compared",
-        "Orchestration",
-        "Choreography"
+        "When",
+        "What is true then"
       ],
       "rows": [
         [
-          "How it works",
-          "One coordinator calls each service in turn and decides what comes next",
-          "Each service reacts to the others' events: 'payment done' makes the kitchen start"
+          "before the payment",
+          "Nothing happened. Sofia tries again"
         ],
         [
-          "Good for",
-          "Processes with many steps, branches and timeouts",
-          "A few loosely related reactions"
+          "after the payment was sent, before the answer",
+          "Nobody knows whether she paid"
         ],
         [
-          "Easy",
-          "Answering 'where is order 9051, and why?': the coordinator knows",
-          "Adding a new reaction without touching the other services"
+          "after the payment",
+          "Paid, and no order at the restaurant"
         ],
         [
-          "Watch out for",
-          "All the business rules piling up in the coordinator",
-          "Nobody sees the whole process; events bouncing between services in loops"
+          "after the restaurant said yes",
+          "The pizza is being made, and nobody will fetch it"
         ]
       ]
     },
     {
+      "t": "p",
+      "x": "Three of the four are bad, and each is bad in its own way."
+    },
+    {
       "t": "h2",
-      "x": "Durable workflows"
+      "x": "Write down where you are"
+    },
+    {
+      "t": "p",
+      "x": "The first fix is a column. The order has a status in the database, and it is changed after every step: placed, paid, accepted, picked up, delivered. When a server dies, the status is still there."
+    },
+    {
+      "t": "p",
+      "x": "Then somebody has to look. A small program searches every minute for orders that have been in one status for too long, and does the next step for them. For Sofia's order it finds \"paid, two minutes ago\" and sends it to the restaurant."
+    },
+    {
+      "t": "p",
+      "x": "The status also protects against impossible things. Change it only from the right place:"
+    },
+    {
+      "t": "code",
+      "label": "Only a paid order can be accepted",
+      "x": "UPDATE orders\nSET    status = 'accepted'\nWHERE  id = 9051 AND status = 'paid';",
+      "say": "The order becomes accepted only when it is in the status paid."
+    },
+    {
+      "t": "p",
+      "x": "If Sofia cancels in the same moment, one of the two changes finds no row, and the program knows it was too late."
     },
     {
       "t": "fig",
-      "id": "workflow-resume",
-      "cap": "The history is what makes the crash harmless. Replaying it tells the new worker which steps are done and what they returned."
-    },
-    {
-      "t": "p",
-      "x": "A workflow engine (Temporal, Cadence, or the one your cloud provider offers) runs process code as if crashes didn't happen; the Temporal page in Components goes further. It records the result of every step in a history. When a worker dies, another one replays the history: finished steps hand back their saved results at once, and the code carries on from the first step that hasn't run."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Steps still run at least once: a worker can finish a step and die before it is recorded. Make every step idempotent, for example by using the order ID as the payment's idempotency key.",
-        "The workflow code must be deterministic, so a replay takes the same path: no reading the clock or random numbers directly. Engines give you their own versions of both.",
-        "Waiting is cheap. A workflow can sleep for days, as in 'remind the restaurant in 30 days', without holding a thread.",
-        "Undoing is explicit: when step 3 fails for good, run the compensating steps for 2 and 1 in reverse, as in a saga."
-      ]
+      "id": "order-states",
+      "cap": "Every order is in exactly one state. The arrows are the only moves allowed."
     },
     {
       "t": "h2",
-      "x": "When an engine is too much"
+      "x": "Not knowing whether it happened"
     },
     {
       "t": "p",
-      "x": "Many processes need only the state machine: a status column, the table of allowed moves, a scheduler for timeouts and a queue for the work each move starts. Bring in a workflow engine when processes have many steps, branches and long waits, or when you notice you are writing a scheduler, retries and step history by hand."
+      "x": "One line of the table is still open. The server asked for $20 and died before the answer came. The status says \"placed\". Did she pay?"
+    },
+    {
+      "t": "p",
+      "x": "Asking again could take the money twice. Not asking could give her a free pizza. The way out is to send a key with the request, made from the order: `order-9051-payment`. The payment service remembers it. If the same key comes again, it does nothing new and returns the first answer."
+    },
+    {
+      "t": "p",
+      "x": "Now \"try again\" is always safe. That is the rule for every step in such a process: doing it twice must have the same effect as doing it once."
+    },
+    {
+      "t": "h2",
+      "x": "When a step can't succeed"
+    },
+    {
+      "t": "p",
+      "x": "The restaurant says no, because the dough is gone. Trying again won't help. But the money has been taken, and that has to be undone."
+    },
+    {
+      "t": "p",
+      "x": "There is no undo button for a payment. What exists is a second action that makes up for the first: a refund. So each step that changes something gets a partner that repairs it, and when a step fails for good, the partners of the finished steps run in reverse order."
+    },
+    {
+      "t": "table",
+      "label": "Steps and their repair",
+      "head": [
+        "Step",
+        "If a later step fails"
+      ],
+      "rows": [
+        [
+          "Take $20",
+          "Refund $20"
+        ],
+        [
+          "Send the order to the restaurant",
+          "Send a cancellation"
+        ],
+        [
+          "Assign a rider",
+          "Release the rider, and pay for the way"
+        ],
+        [
+          "Send the message \"on its way\"",
+          "Can't be taken back. Send an apology"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "This pattern is called a saga. It has a price that a transaction doesn't have: for a few seconds others can see a state in which Sofia has paid and nothing is ordered. And the repair can fail as well, so it needs the same key and the same patience."
+    },
+    {
+      "t": "p",
+      "x": "It also tells you how to order the steps. Put those that fail often and are easy to undo first. Often a payment can be reserved first and taken only when the restaurant agrees. Then a \"no\" costs nothing."
+    },
+    {
+      "t": "fig",
+      "id": "saga-refund",
+      "cap": "The restaurant refuses. The steps already done are repaired in reverse order, and the order ends as cancelled."
+    },
+    {
+      "t": "h2",
+      "x": "Who leads?"
+    },
+    {
+      "t": "p",
+      "x": "There are two ways to run the steps. In one, a single program knows the whole process and calls the others: take the money, now ask the restaurant. That is orchestration. In the other, each service reacts to what it hears: payments announces \"paid\", the restaurant service hears it and starts. That is choreography."
+    },
+    {
+      "t": "table",
+      "label": "One leader or none",
+      "head": [
+        "Question",
+        "One leader",
+        "Each reacts"
+      ],
+      "rows": [
+        [
+          "Where is order 9051?",
+          "Ask the leader",
+          "Collect the events of five services"
+        ],
+        [
+          "Adding a step",
+          "Change one program",
+          "Add a listener. Nobody else changes"
+        ],
+        [
+          "What goes wrong",
+          "The leader must not stop, so its state has to be saved",
+          "Nobody notices that an event was never answered"
+        ],
+        [
+          "Take it when",
+          "The steps depend on each other, as in an order",
+          "The reactions are independent: loyalty points, statistics, email"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Most systems use both. The order has a leader. The loyalty points listen."
+    },
+    {
+      "t": "h2",
+      "x": "When the leader gets complicated"
+    },
+    {
+      "t": "p",
+      "x": "Then the wishes come. If the restaurant doesn't answer in 5 minutes, ask Sofia whether she wants to wait. If no rider is found in 10, raise the pay. If she is on her third delay, give her a voucher. The status column now has 25 values, and the program that searches every minute has become the most feared one in the company."
+    },
+    {
+      "t": "p",
+      "x": "A workflow engine takes over that part. You write the process as ordinary code: pay, wait for the restaurant or 5 minutes, find a rider. The engine saves the result of every step in a history. When the server dies, another one runs the code from the top, but for each finished step it takes the result from the history and doesn't do the step again. After a moment it is where the first one stopped."
+    },
+    {
+      "t": "p",
+      "x": "This has conditions. The code must take the same way each time it is replayed, so it can't look at the clock or roll dice on its own. A step can still run twice, if the server dies before its result is saved, so the keys stay. And orders that are under way when you deploy a new version still have a history from the old one, so both versions must be able to run for a while."
+    },
+    {
+      "t": "p",
+      "x": "When is it worth it? Count the waits. Four steps in a few seconds: a status column, a queue and the program that looks for stuck orders. Steps with deadlines, people who have to agree, processes that run for days: take an engine before you have written half of one yourself. The Temporal article shows one at work."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Draw the states and moves of the main record (order, booking, payment) before drawing the services.",
-        "Name the timers: what happens when nobody accepts, nobody pays, nobody picks up.",
-        "Say where progress is saved, so a crash resumes the process instead of restarting it.",
-        "Make every step safe to run twice, and say how a failed process is undone."
+      "t": "p",
+      "x": "Draw the states before the boxes. Then ask yourself aloud, at every arrow, \"what if we stop here?\" For example: \"If we die after the payment, the order stays in 'paid', and a check every minute sends it on.\" That one question shows more than the name of any product."
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not a transaction across the services?",
+          "All of them would have to support it, and hold their locks until the slowest has answered. A payment service doesn't offer that."
+        ],
+        [
+          "The refund fails. What now?",
+          "Try again with the same key, for days if necessary. Then a person gets it on a list."
+        ],
+        [
+          "You save the status and send an event. What if you die in between?",
+          "Save the event as a row in the same transaction, and let another program send it. This is called an outbox."
+        ],
+        [
+          "The restaurant's \"yes\" arrives after the deadline.",
+          "The order is already cancelled, so the change finds no row. Answer with a cancellation."
+        ],
+        [
+          "How do you find stuck orders?",
+          "For each state, the longest time it should last. Everything older is an alarm."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: steps that wait for a person",
-      "body": [
-        {
-          "t": "p",
-          "x": "Some steps wait for a person: a restaurant approving a refund, a check of a rider's documents. Model each as a state with a deadline and a reminder, such as 'waiting for approval; remind after 4 hours, escalate after 24', not as a request left hanging. The process should always know who it is waiting for, and until when."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A chain of calls in one request, without a saved state.",
+        "Trying a payment again without a key.",
+        "Saying \"we roll back\" for things that can't be rolled back.",
+        "No deadline for a step that waits for a person.",
+        "A workflow engine for three steps that take one second."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Save the state after every step, and have something look for orders that stand still.",
+        "Every step must be safe to repeat.",
+        "What can't be undone is repaired by a second action.",
+        "A status column is enough for a short process. Many waits and deadlines call for an engine."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "Stripe: idempotent requests",
+      "url": "https://docs.stripe.com/api/idempotent_requests"
+    },
+    {
+      "label": "microservices.io: the saga pattern",
+      "url": "https://microservices.io/patterns/data/saga.html"
+    },
+    {
+      "label": "microservices.io: the transactional outbox",
+      "url": "https://microservices.io/patterns/data/transactional-outbox.html"
+    },
+    {
+      "label": "Temporal: workflows and replay",
+      "url": "https://docs.temporal.io/workflows"
     }
   ]
 }
