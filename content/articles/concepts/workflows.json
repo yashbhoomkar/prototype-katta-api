@@ -168,7 +168,7 @@
       "t": "table",
       "label": "One leader or none",
       "head": [
-        "",
+        "Question",
         "One leader",
         "Each reacts"
       ],

@@ -33,24 +33,24 @@
         [
           "0 ms",
           "reads: 1 free",
-          "",
+          "-",
           "1"
         ],
         [
           "5 ms",
-          "",
+          "-",
           "reads: 1 free",
           "1"
         ],
         [
           "10 ms",
           "saves a booking, sets 0",
-          "",
+          "-",
           "0"
         ],
         [
           "15 ms",
-          "",
+          "-",
           "saves a booking, sets 0",
           "0"
         ]
@@ -115,7 +115,7 @@
       "t": "table",
       "label": "Which one?",
       "head": [
-        "",
+        "Question",
         "Lock first",
         "Check the version at the end"
       ],
