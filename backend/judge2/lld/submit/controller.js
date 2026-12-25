@@ -2,7 +2,7 @@
 // Why this file exists: the HTTP side of Submit for LLD: the gate first, then the input's shape and size, then the queue.
 // It answers at once (202) and the page polls; the judging happens on a runner (queue.js).
 const mongoose = require('mongoose')
-const { createQuota, tooMany } = require('../../../middleware/rateLimit')
+const { createQuota } = require('../../../middleware/rateLimit')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
 const gates = require('../../../gates/hldPassed')
 const { checkGate } = require('../gate/hldGate')
@@ -37,10 +37,8 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
     next()
   }
 
-  const pending = (res) => {
-    res.set('Retry-After', String(limits.PENDING_RETRY_AFTER))
-    return res.status(429).json({ error: 'submission_pending' })
-  }
+  const pending = () => ({ status: 429, body: { error: 'submission_pending' }, retryAfter: limits.PENDING_RETRY_AFTER })
+  const refused = (status, error, more) => ({ status, body: { error, ...more } })
 
   // { open: true } or why not, for the page's "Go for LLD". Why its own route and always a 200: asking is not a Submit, so it queues and counts nothing, and
   // "not yet" is a normal answer that must not show as a failed request
@@ -51,49 +49,57 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
     res.status(200).json(gate.open ? { open: true } : { open: false, reason: gate.reason, message: gate.message })
   }
 
-  // Refusals in order of cost: a second press, the limits, a drawing that is not one, the gate, the names, the files, a full line
-  const postSubmission = async (req, res) => {
-    const { slug } = req.params
-    const userId = req.user._id
+  // Refusals in order of cost: a second press, the limits, a drawing that is not one, the gate, the names, the files, a full line.
+  // Why it returns the answer instead of sending it: the contest runs the same Submit and must see what was decided (backend/contest/submit.js)
+  const submit = async ({ userId, slug, problem, body: sent, submissionId }) => {
     const key = String(userId)
-    if (await repo.hasPending(userId)) return pending(res)
+    if (await repo.hasPending(userId)) return pending()
     const wait = Math.max(perMinute.check(key), perDay.check(key))
-    if (wait) return tooMany(res, wait)
+    // the same words as the shared tooMany answer (middleware/rateLimit.js)
+    if (wait) return { status: 429, body: { error: 'too_many_requests' }, retryAfter: wait }
 
-    const drawing = checkCanvas(req.body && req.body.drawing)
-    if (drawing.error) return res.status(400).json({ error: drawing.error })
+    const drawing = checkCanvas(sent && sent.drawing)
+    if (drawing.error) return refused(400, drawing.error)
     // Why the checked drawing is what is hashed: the judged canvas below is built from it and from nothing else the reader sends about parts
     const gate = await checkGate({ mode: 'submit', userId, problem: slug, canvas: drawing.canvas, records })
-    if (!gate.open) return res.status(409).json({ error: 'hld_required', reason: gate.reason, message: gate.message })
+    if (!gate.open) return refused(409, 'hld_required', { reason: gate.reason, message: gate.message })
 
-    const built = canvasFromDrawing({ drawing: drawing.canvas, names: req.body.names, blockOf })
-    if (built.error) return res.status(400).json({ error: built.error })
+    const built = canvasFromDrawing({ drawing: drawing.canvas, names: sent.names, blockOf })
+    if (built.error) return refused(400, built.error)
 
-    const upload = checkFiles(req.body.files)
-    if (upload.error) return res.status(400).json({ error: upload.error })
+    const upload = checkFiles(sent.files)
+    if (upload.error) return refused(400, upload.error)
 
     if ((await repo.countQueued()) >= maxWaiting) {
-      res.set('Retry-After', String(limits.BUSY_RETRY_AFTER))
-      return res.status(503).json({ error: 'judge_busy' })
+      return { status: 503, body: { error: 'judge_busy' }, retryAfter: limits.BUSY_RETRY_AFTER }
     }
     let row
     try {
       row = await repo.insert({
-        userId, problem: slug, testsVersion: req.lldProblem.testsVersion, problemVersion: req.lldProblem.problemVersion,
+        // a contest writes its own row first and names the id, so it can find this Submit again after a crash
+        ...(submissionId && { _id: submissionId }),
+        userId, problem: slug, testsVersion: problem.testsVersion, problemVersion: problem.problemVersion,
         hldTestsVersion: gate.record.testsVersion, drawingHash: gate.drawingHash,
         input: JSON.stringify({ canvas: built.canvas, files: upload.files }), createdAt: new Date(now()),
       })
     } catch (err) {
       // the unique index refused: two presses arrived at once
-      if (err && err.code === 11000) return pending(res)
+      if (err && err.code === 11000) return pending()
       throw err
     }
     // the account may have been deleted while this ran: remove what was just written
-    if (await signedOutAfterWrite(userId, () => repo.deleteForUsers([userId]))) return res.status(401).json({ error: 'Signed out' })
+    if (await signedOutAfterWrite(userId, () => repo.deleteForUsers([userId]))) return refused(401, 'Signed out')
     perMinute.record(key)
     perDay.record(key)
     queue.kick()
-    res.status(202).json({ submission: submissionView(row) })
+    return { status: 202, body: { submission: submissionView(row) } }
+  }
+
+  // the HTTP side of submit: the header and the status are all it adds
+  const postSubmission = async (req, res) => {
+    const out = await submit({ userId: req.user._id, slug: req.params.slug, problem: req.lldProblem, body: req.body })
+    if (out.retryAfter) res.set('Retry-After', String(out.retryAfter))
+    res.status(out.status).json(out.body)
   }
 
   // The reader's newest Submit on the problem and whether it is Solved; nulls, not a 404, when there is none
@@ -118,7 +124,7 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
     res.status(200).json({ submissions: await repo.list(req.user._id, req.params.slug) })
   }
 
-  return { requireProblem, postGate, postSubmission, getLatest, getOne, getList }
+  return { requireProblem, postGate, submit, postSubmission, getLatest, getOne, getList }
 }
 
-module.exports = { createLldSubmitController }
+module.exports = { createLldSubmitController, view }

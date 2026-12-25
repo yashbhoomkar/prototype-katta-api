@@ -6,11 +6,13 @@
 //   POST /:id/join         take part, with a display name
 //   POST /:id/virtual      after the end: a private run with its own clock
 //   GET  /:id/ranking      the ranking, 50 per page
+//   POST /:id/problems/:slug/hld, /lld        Submit in the contest (only with judges)
+//   GET  /:id/problems/:slug/lld/:submission  the reader's own LLD Submit
 const express = require('express')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
 
 // requireAuth and optionalAuth are the app's own guards, so "signed in" has one definition
-function createContestRoutes({ clientOrigin, writeLimit }, requireAuth, optionalAuth, controller) {
+function createContestRoutes({ clientOrigin, writeLimit }, requireAuth, optionalAuth, controller, submit) {
   const router = express.Router()
   // first on every route: answers hold the reader's own state and a moving clock, so nothing may cache them, refusals included
   const open = [noStore, controller.stamp]
@@ -23,6 +25,15 @@ function createContestRoutes({ clientOrigin, writeLimit }, requireAuth, optional
   router.get('/:id/ranking', ...open, controller.requireContest, optionalAuth, controller.getRanking)
   router.post('/:id/join', ...write, controller.requireContest, controller.postJoin)
   router.post('/:id/virtual', ...write, controller.requireContest, controller.postVirtual)
+  if (submit) {
+    for (const half of ['hld', 'lld']) {
+      // arrive first: the received time is taken before anything, the body included; the parser runs only for a Submit that can count
+      router.post(`/:id/problems/:slug/${half}`, submit.arrive, ...write, controller.requireContest, submit.requirePlace(half),
+        express.json({ limit: submit.bodyLimits[half] }), submit.post(half))
+    }
+    // the write guards let a GET through without the Origin check or the limit, as on the judge's own poll
+    router.get('/:id/problems/:slug/lld/:submission', ...write, controller.requireContest, submit.getLld)
+  }
   return router
 }
 

@@ -28,7 +28,8 @@ function createLldSubmit({ instances, root, now, records, limit, blockOf = defau
   const problems = createLldProblems({ root })
   const queue = createLldQueue({ instances, problems, now, ...queueOptions })
   const controller = createLldSubmitController({ problems, queue, now, blockOf, records, limit })
-  return { controller, queue }
+  // problems too: the contest checks the problem has an LLD judge before it reads a body
+  return { controller, queue, problems }
 }
 
 module.exports = { createLldSubmit, createLldSubmitRoutes, limits }
