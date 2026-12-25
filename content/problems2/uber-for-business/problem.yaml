@@ -1,7 +1,7 @@
 # Problem 50, uber-for-business, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 50 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: uber-for-business
 title: Design Uber for Business limits
 difficulty: hard
@@ -222,7 +222,7 @@ data:
 key_skew:
   top_fraction: 0.01
   top_share: 0.3
-  note: A few large companies have most of the workers.
+  note: These are companies, not rides. A few large companies have most of the workers.
 
 # Why: the limits that the failure tests compare against.
 targets:
@@ -241,9 +241,10 @@ caps:
 rules:
   - A ride is counted only if it keeps both limits. A ride that reaches a limit exactly is counted.
   - A ride over both limits answers worker_limit.
-  - A ride_id counts once for a company. Sending it again changes nothing and answers what is left now for the worker, day and month of the first one, also if the limits are lower now.
+  - A ride_id counts once for a company. Sending it again changes nothing and answers what is left now, for the first ride's worker, day and month, also if the limits are lower now.
   - A refused ride is not remembered, so its ride_id may be used again.
   - The month of a ride is the month of its day.
   - What is left is never shown below 0.
-  - day is a real date written as YYYY-MM-DD and month is written as YYYY-MM; anything else is refused with status 422.
+  - "Status 422 refuses: ride_id or worker_id empty or over 64 characters, and cents outside 1 to 1000000."
+  - "Status 422 also refuses: a day that is no real date as YYYY-MM-DD, or a month that is no real YYYY-MM."
   - Every answer shows all changes that were answered before.

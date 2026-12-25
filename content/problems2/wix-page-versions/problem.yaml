@@ -1,7 +1,7 @@
 # Problem 29, wix-page-versions, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 29 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: wix-page-versions
 title: Design Wix page versions
 difficulty: medium
@@ -81,6 +81,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - A save that is sent again, with the same based_on and blocks as the one that made the draft as it is now, changes nothing and answers the same draft_version.
+      - Over 100 blocks, a block over 500 characters, or based_on below 0 is refused with status 422.
     work_per_request:
       - Check based_on against the draft as it is now and save in one step.
       - Save the draft so that it survives the loss of any one machine or zone.
@@ -243,7 +244,7 @@ data:
       record_bytes: 20000
       initial_records: 3000000
       growth_per_day: 5000
-      note: One version of one page. There are 1 million sites.
+      note: A stored page version, not a whole site. There are 1 million sites.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -270,4 +271,3 @@ rules:
   - Customers see a whole page of one version, never a part of a new one.
   - A publish or a restore shows within 60 seconds.
   - The versions of the draft and of the page are numbers that count up from 1 for each site.
-  - A blocks list with more than 100 blocks, or with a block of more than 500 characters, is refused with status 422.
