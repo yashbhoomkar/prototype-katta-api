@@ -40,6 +40,14 @@ test('same pass counted once, earliest right wins, wrong after solved is free', 
   assert.deepEqual([r.points, r.seconds, r.halves[0].hld.wrong], [100, 50, 0])
 })
 
+// Intent: the order of rule 1 holds in the score itself, not only in the route's check: an LLD from before the HLD pass neither pays nor costs
+test('an LLD received before its HLD was solved is ignored', () => {
+  const early = [sub('p-one', 'lld', 1, 'right'), sub('p-one', 'lld', 2, 'wrong'), sub('p-one', 'hld', 5, 'right')]
+  assert.deepEqual([score(early).points, score(early).seconds], [100, 5])
+  const later = score([...early, sub('p-one', 'lld', 9, 'right')])
+  assert.deepEqual([later.points, later.seconds, later.halves[0].lld.wrong], [300, 9, 0])
+})
+
 // Intent: an LLD without its HLD solved in this contest gives nothing; a Submit outside the draw is ignored
 test('LLD without HLD and unknown problems give nothing', () => {
   const r = score([sub('p-one', 'lld', 10, 'right'), sub('not-drawn', 'hld', 20, 'right')])
