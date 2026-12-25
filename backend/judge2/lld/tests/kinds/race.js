@@ -43,7 +43,7 @@ function pairsOf(visible, max, wait) {
     const key = JSON.stringify([pythonSteps(setup).map((p) => p.send || p), [request(a), request(b)].sort()])
     const reads = test.steps.filter((s) => s.type === 'send' && (s.method === 'GET' || s.method === 'HEAD') && refs([s.path.split('/'), s.query]).every((name) => bound.has(name)))
       .map((s) => ({ ...s, expect: null, expectAny: null, captures: [], skipUnbound: true }))
-    const after = reads.length ? [{ type: 'advance', ms: wait }, ...new Map(reads.map((s) => [JSON.stringify([s.path, s.query]), s])).values()] : []
+    const after = wait && reads.length ? [{ type: 'advance', ms: wait }, ...new Map(reads.map((s) => [JSON.stringify([s.path, s.query]), s])).values()] : []
     if (!seen.has(key)) { seen.add(key); pairs.push(pairTest(test, setup, a, b, after)) }
   }
   for (const test of tests) test.steps.forEach((a, i) => { if (writes(a)) test.steps.forEach((b, j) => { if (j > i && writes(b)) add(test, i, a, b) }) })
@@ -61,7 +61,7 @@ module.exports = {
   // L-G10's rows: the first pair is visible (shown with its requests), the rest hidden.
   // Why the caps go on each run: the replay reads them per race (katta/race.py)
   generate({ problem, visible, settings }) {
-    const pairs = pairsOf(visible, settings.max_pairs, lagOf(problem)).map((t) => ({ ...t, race: { max_single: settings.max_single, max_double: settings.max_double } }))
+    const pairs = pairsOf(visible, settings.max_pairs, settings.read_back && lagOf(problem)).map((t) => ({ ...t, race: { max_single: settings.max_single, max_double: settings.max_double } }))
     const none = 'the visible tests have no two writing requests'
     return [
       { visibility: 'visible', runs: pairs.slice(0, settings.visible_pairs), none },

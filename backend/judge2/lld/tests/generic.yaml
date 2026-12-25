@@ -92,7 +92,9 @@
   verdict: Wrong Answer
   # Why 32 and 16: the replay's caps (23 section 5, "Spike result"). Why 1 visible pair: the plan.
   # Claude's choice, owner to confirm: at most 8 pairs a problem, to keep Submit inside its time budget.
-  defaults: { max_pairs: 8, visible_pairs: 1, max_single: 32, max_double: 16 }
+  # Why read_back can be switched off: a description may let a write answer what counts at the moment of answering, not
+  # what counted when it was applied; no one order then explains both the answer and a later read.
+  defaults: { max_pairs: 8, visible_pairs: 1, max_single: 32, max_double: 16, read_back: true }
 
 - id: L-G11
   title: Random request sequences
