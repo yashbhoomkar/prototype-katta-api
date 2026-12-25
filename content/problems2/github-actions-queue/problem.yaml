@@ -1,7 +1,7 @@
 # Problem 51, github-actions-queue, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 51 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: github-actions-queue
 title: Design the GitHub Actions job queue
 difficulty: hard
@@ -186,7 +186,7 @@ data:
       record_bytes: 300
       initial_records: 10000000
       growth_per_day: 1000000
-      note: One job with its state.
+      note: Its pool, key, state and hold.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -209,7 +209,6 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Oldest first.
   - Two runners never hold one job.
-  - A job that is not done in time goes back to the front.
+  - A job that is not done in time waits again, in its place by when it was added.
   - A done job never returns.

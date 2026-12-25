@@ -3,7 +3,7 @@
 // through the queue, stores the result, and writes the "HLD passed" record when the verdict is Design Accepted.
 // Used by submit/routes.js. It never imports the old judge or the LLD judge; the only things it shares with the app are the rate-limit
 // counter, the signed-out-after-write guard, the heat map's day counter and the "HLD passed" gate module, none of which belongs to a judge.
-const { createQuota, tooMany } = require('../../../middleware/rateLimit')
+const { createQuota } = require('../../../middleware/rateLimit')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
 const { recordSubmitDay, forgetSubmitDays } = require('../../../services/finalStats')
 const gates = require('../../../gates/hldPassed')
@@ -65,7 +65,7 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
   // Order of the writes: the "HLD passed" record first, the submission row after. If the row failed after the record, the reader sees an error,
   // presses again and the record is simply refreshed; the other order could show "passed" in the history with no record, which would shut
   // the LLD gate on a design the reader was told passed.
-  const judgeAndStore = async ({ userId, slug, design }) => {
+  const judgeAndStore = async ({ userId, slug, design, submissionId }) => {
     const result = await judge({ problem: slug, design, store, mode: 'submit' })
     const banded = bandResult(result)
     const passed = result.verdict === PASSED
@@ -73,6 +73,8 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     const at = now()
     if (passed) await gates.recordPassed({ userId, problem: slug, drawingHash, testsVersion: result.testsVersion, problemVersion: result.problemVersion, passedAt: at })
     const row = await repo.insert({
+      // a contest writes its own row first and names the id, so it can find this Submit again after a crash
+      ...(submissionId && { _id: submissionId }),
       userId, problem: slug, verdict: result.verdict, passed, testsVersion: result.testsVersion, problemVersion: result.problemVersion ?? null, drawingHash, result: JSON.stringify(banded), brief: JSON.stringify(briefOf(banded)), createdAt: at,
     })
     // the history limit is housekeeping: its failure must not turn a stored Submit into an error
@@ -91,43 +93,51 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     return { row, banded, passed }
   }
 
-  // The refusals come in a fixed order so the cheapest and most useful comes first: bad body (free), reader already in the line, then the limits, then a full line
-  const postSubmission = async (req, res) => {
-    const { slug } = req.params
-    const userId = req.user._id
-    const design = req.body && req.body.design
+  // The refusals come in a fixed order so the cheapest and most useful comes first: bad body (free), reader already in the line, then the limits, then a full line.
+  // Why it returns the answer instead of sending it: the contest runs the same Submit and must see what was decided (backend/contest/submit.js)
+  const submit = async ({ userId, slug, body: sent, submissionId }) => {
+    const design = sent && sent.design
     const bad = checkDesign(design)
-    if (bad) return res.status(400).json({ error: bad })
+    if (bad) return { status: 400, body: { error: bad } }
 
-    const pending = () => {
-      res.set('Retry-After', String(limits.PENDING_RETRY_AFTER))
-      return res.status(429).json({ error: 'submission_pending' })
-    }
+    const pending = () => ({ status: 429, body: { error: 'submission_pending' }, retryAfter: limits.PENDING_RETRY_AFTER })
     // a read first so a refused second press costs nothing; the queue's own check is the guarantee when two arrive at once
     if (queue.has(userId)) return pending()
     const key = String(userId)
     const wait = Math.max(perMinute.check(key), perDay.check(key))
-    if (wait) return tooMany(res, wait)
+    // the same words as the shared tooMany answer (middleware/rateLimit.js)
+    if (wait) return { status: 429, body: { error: 'too_many_requests' }, retryAfter: wait }
 
     let out
     try {
-      out = await queue.enqueue(userId, () => judgeAndStore({ userId, slug, design }))
+      out = await queue.enqueue(userId, () => judgeAndStore({ userId, slug, design, submissionId }))
     } catch (err) {
       if (err instanceof QueueRefusal) {
         if (err.code === 'pending') return pending()
-        res.set('Retry-After', String(limits.BUSY_RETRY_AFTER))
-        return res.status(503).json({ error: 'judge_busy' })
+        return { status: 503, body: { error: 'judge_busy' }, retryAfter: limits.BUSY_RETRY_AFTER }
       }
       // Why only the error's name: its message or stack could hold a part of the reader's drawing, which is never logged
       console.error(`HLD Submit failed: ${err && err.name}`)
-      return res.status(500).json({ error: 'judge_error' })
+      return { status: 500, body: { error: 'judge_error' } }
     }
-    if (out.signedOut) return res.status(401).json({ error: 'Signed out' })
-    res.status(200).json({
-      submission: { id: String(out.row._id), createdAt: out.row.createdAt, verdict: out.row.verdict, passed: out.passed, testsVersion: out.row.testsVersion, drawingHash: out.row.drawingHash },
-      hldDone: out.passed || (await gates.hasPassedProblem(userId, slug)),
-      result: out.banded,
-    })
+    if (out.signedOut) return { status: 401, body: { error: 'Signed out' } }
+    return {
+      status: 200,
+      body: {
+        submission: { id: String(out.row._id), createdAt: out.row.createdAt, verdict: out.row.verdict, passed: out.passed, testsVersion: out.row.testsVersion, drawingHash: out.row.drawingHash },
+        hldDone: out.passed || (await gates.hasPassedProblem(userId, slug)),
+        result: out.banded,
+      },
+      // only for a caller in this process: what counts, without reading the answer's shape
+      outcome: { passed: out.passed },
+    }
+  }
+
+  // the HTTP side of submit: the header and the status are all it adds
+  const postSubmission = async (req, res) => {
+    const out = await submit({ userId: req.user._id, slug: req.params.slug, body: req.body })
+    if (out.retryAfter) res.set('Retry-After', String(out.retryAfter))
+    res.status(out.status).json(out.body)
   }
 
   // The reader's newest Submit on this problem and whether HLD is done for it; one read each, in parallel. A reader with no Submit gets nulls, not a 404:
@@ -151,7 +161,7 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     res.status(200).json({ submissions: await repo.list(req.user._id, slug) })
   }
 
-  return { requireProblem, postSubmission, getLatest, getList }
+  return { requireProblem, submit, postSubmission, getLatest, getList }
 }
 
 module.exports = { createHldSubmitController }

@@ -5,174 +5,278 @@
   "no": "COMPONENT // 09",
   "tag": "STREAM PROCESSOR",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Flink: answers from a stream while it is still flowing",
-  "dek": "Batch jobs answer yesterday's questions. Flink answers them as events arrive: clicks per ad this minute, a card used in two cities within ten minutes, the live ETA of every order. Here is how it handles time, keeps state, and recovers without counting anything twice.",
+  "date": "25 Dec 2026",
+  "title": "Flink: counting while the events still arrive",
+  "dek": "An ad budget is used up in 20 minutes, and the nightly count notices at midnight. Here is when a stream is worth it, which minute a late click belongs to, and how a count survives a crash.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Event time, windows and watermarks"
+      "x": "Do you need the answer now?"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp shows ads for restaurants, and a restaurant pays for each click. The bill is made once a night: a query counts yesterday's clicks. It's simple, it's right, and if it breaks you run it again."
+    },
+    {
+      "t": "p",
+      "x": "Then Mina sets a limit: \"Not more than $50 a day.\" At noon a football match ends, everyone looks for pizza, and by 12:20 her $50 are gone. The nightly query finds out at midnight. By then she has had $400 of clicks, and FoodApp can't charge her for $350 of them."
+    },
+    {
+      "t": "p",
+      "x": "So ask this first: does someone act on the number within seconds? A budget, a fraud alarm, the delivery time on a screen: yes. A monthly report: no. If a delay of five minutes is fine, a query that runs every five minutes is the better system. Only if it isn't, read on."
+    },
+    {
+      "t": "h2",
+      "x": "Count while it flows"
+    },
+    {
+      "t": "p",
+      "x": "The first try is a small consumer. It reads clicks from Kafka and adds them up in memory, per ad and minute. For 200 lines of code this works surprisingly well, until two things happen."
+    },
+    {
+      "t": "list",
+      "items": [
+        "It restarts. The counts were in memory, so they are gone. If it reads the last hour again, it counts some clicks twice.",
+        "Some clicks come late. A phone in the subway clicks at 12:00:50 and sends it at 12:03. Which minute does it belong to?"
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Flink is a program that solves these two problems and spreads the work over many machines. You describe the calculation, and it runs without end."
+    },
+    {
+      "t": "h2",
+      "x": "Which minute does a click belong to?"
+    },
+    {
+      "t": "p",
+      "x": "If you use the time when a click arrives, the result depends on the network. Read the same clicks again tomorrow, and all of them fall into tomorrow. So Flink can use the time that's written in the click itself. This is called event time, and with it a second run gives the same result."
+    },
+    {
+      "t": "p",
+      "x": "But then, when is the minute 12:00 complete? No one can know, because another phone may still be in the subway. You have to choose how long to wait."
+    },
+    {
+      "t": "p",
+      "x": "Say you wait 5 seconds. When Flink has seen a click from 12:01:05, it assumes that everything up to 12:01:00 has arrived. It closes the minute 12:00 and sends the count on. This moving mark, \"everything up to here has arrived\", is called a watermark."
     },
     {
       "t": "fig",
       "id": "flink-window",
-      "cap": "Arrival order is an accident of the network. Counting by event time, with a watermark to decide when to stop waiting, gives the same answer every time."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Tumbling windows cut time into fixed blocks (clicks per minute); sliding windows overlap (the last 10 minutes, every minute); session windows close after a gap of inactivity.",
-        "A watermark is Flink's estimate that no events older than it are still coming, usually 'the newest event time seen, minus a few seconds'.",
-        "Allowed lateness keeps a window open a little longer and updates its result; events later than that go to a side output instead of disappearing.",
-        "Processing time, the clock at the moment of processing, is simpler and faster, but results change if the job is replayed."
-      ]
+      "cap": "The mark runs 5 seconds behind the newest click. When it passes 12:01:00, the minute 12:00 closes."
     },
     {
       "t": "code",
-      "label": "FLINK SQL · CLICKS PER AD PER MINUTE",
-      "x": "CREATE TABLE ad_clicks (\n  ad_id BIGINT,\n  click_time TIMESTAMP(3),\n  WATERMARK FOR click_time AS click_time - INTERVAL '5' SECOND\n) WITH ('connector' = 'kafka', 'topic' = 'ad-clicks' /* plus broker and format settings */);\n\nSELECT ad_id, window_start, COUNT(*) AS clicks\nFROM TABLE(TUMBLE(TABLE ad_clicks, DESCRIPTOR(click_time), INTERVAL '1' MINUTE))\nGROUP BY ad_id, window_start, window_end;",
-      "say": "A Flink SQL table over the ad-clicks Kafka topic, with the click time as event time and a watermark 5 seconds behind the newest click seen. The query counts clicks per ad in one-minute tumbling windows by event time."
+      "label": "Clicks per ad and minute, in Flink SQL",
+      "x": "CREATE TABLE clicks (\n  ad_id BIGINT,\n  clicked_at TIMESTAMP(3),\n  WATERMARK FOR clicked_at AS clicked_at - INTERVAL '5' SECOND\n) WITH ('connector' = 'kafka', 'topic' = 'ad-clicks' /* and more settings */);\n\nSELECT ad_id, window_start, COUNT(*) AS n\nFROM TABLE(TUMBLE(TABLE clicks, DESCRIPTOR(clicked_at), INTERVAL '1' MINUTE))\nGROUP BY ad_id, window_start, window_end;",
+      "say": "SQL that defines a click table with a watermark of five seconds, and counts clicks per ad in windows of one minute."
+    },
+    {
+      "t": "h3",
+      "x": "And the click from the subway?"
+    },
+    {
+      "t": "p",
+      "x": "It comes two minutes after its window closed. By default Flink throws it away, and says nothing. You have three choices:"
+    },
+    {
+      "t": "table",
+      "label": "What to do with late events",
+      "head": [
+        "Choice",
+        "Result",
+        "Fits"
+      ],
+      "rows": [
+        [
+          "Wait longer, for example 5 minutes",
+          "Fewer are missed, but every number comes 5 minutes later",
+          "Reports"
+        ],
+        [
+          "Send the number early and correct it later",
+          "Fast, but the reader must be able to replace a number",
+          "A live budget, a dashboard"
+        ],
+        [
+          "Put late events into a separate stream",
+          "Nothing is lost, and the count stays as it was",
+          "Billing, together with a nightly count"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "For money, many teams do both. The stream stops Mina's ad in seconds, and a nightly query over all stored clicks makes the bill."
     },
     {
       "t": "h2",
-      "x": "State, checkpoints and recovery"
+      "x": "After a crash"
+    },
+    {
+      "t": "p",
+      "x": "Flink counts in memory or on a local disk, because asking a database for each click would be far too slow. So what happens to the counts when a machine dies?"
+    },
+    {
+      "t": "p",
+      "x": "Every minute, say, Flink saves two things that belong together: all counts, and how far it had read in Kafka at exactly this point. This is a checkpoint, and it's stored outside, for example in object storage."
+    },
+    {
+      "t": "p",
+      "x": "At 12:20:00 it saves \"ad 7: 340 clicks, read up to message 81,000\". At 12:20:40 a machine dies, when the count was 365. Flink goes back to 340 and to message 81,000, and reads the 40 seconds again. It arrives at 365, not at 390."
     },
     {
       "t": "fig",
       "id": "flink-checkpoint",
-      "cap": "Saving all operators' state and the input positions at the same logical moment is what makes a replay consistent."
+      "cap": "The count and the place in the input are saved as a pair, so reading again doesn't count twice."
     },
     {
-      "t": "list",
-      "items": [
-        "State is partitioned by key (`keyBy(ad_id)`), so it scales with parallelism. Large state lives in RocksDB on local disk, with checkpoints in object storage.",
-        "Checkpoints run every few seconds to minutes; savepoints are manual checkpoints you take before upgrading the job, then restore from.",
-        "Exactly once applies to Flink's own state. For outputs, use sinks that commit with the checkpoint (such as Kafka's transactional sink) or writes that are idempotent.",
-        "A job can rescale from a savepoint to more or fewer parallel tasks; key groups are redistributed."
-      ]
+      "t": "p",
+      "x": "This is what \"exactly once\" means here. Some clicks are processed twice, but each one counts once in the result."
     },
     {
-      "t": "h2",
-      "x": "What people build with it"
+      "t": "h3",
+      "x": "The limit of this promise"
     },
     {
-      "t": "list",
-      "items": [
-        "Live counts and dashboards: ad clicks, orders per area per minute, the Ad clicks problem's real-time half.",
-        "Fraud and abuse rules over sequences: the same card in two cities within 10 minutes, many failed OTPs from one device.",
-        "Features for machine learning and live ETAs: a rider's average speed over the last 5 minutes, joined with order events.",
-        "Change-data-capture pipelines that join, clean and route database changes into search, warehouses and caches. Flink SQL covers many of these without Java."
-      ]
+      "t": "p",
+      "x": "It holds inside Flink. If your code sends an email for every full budget, the email goes out again after a crash. There are two ways out. Write results so that a repeat does no harm, for example \"set ad 7, minute 12:20, to 58\" instead of \"add 58\". Or write to a target that takes part in the checkpoint, as Kafka can. Then readers see the results only after the checkpoint, so up to a minute later."
     },
     {
       "t": "h2",
-      "x": "Choosing a stream processor"
+      "x": "When it gets slow"
+    },
+    {
+      "t": "p",
+      "x": "Flink sends all clicks of one ad to the same worker, because the count lives there. Now one ad gets a third of all clicks. Its worker is full, the others are bored, and adding machines changes nothing."
+    },
+    {
+      "t": "p",
+      "x": "So count in two steps. First each worker counts the ad 7 clicks it happens to have, for one second. Then only these part sums go to the one worker: from 20 workers that's 20 numbers a second instead of 30,000 clicks. This works for sums and counts. It doesn't work for a median."
+    },
+    {
+      "t": "p",
+      "x": "The second problem is a quiet input. The mark follows the slowest part of the stream. If one Kafka partition has no clicks at night, the mark stands still, and no window closes for anyone. Tell Flink to ignore a part that has been silent for, say, 30 seconds."
+    },
+    {
+      "t": "h2",
+      "x": "What else could do it"
     },
     {
       "t": "table",
-      "label": "Common options",
+      "label": "From simple to powerful",
       "head": [
-        "Option",
-        "What it is",
-        "Good for"
+        "Way",
+        "Good when"
       ],
       "rows": [
+        [
+          "A query every few minutes",
+          "A delay of minutes is fine"
+        ],
+        [
+          "A consumer with counters in Redis",
+          "Simple counts, and a small error is fine"
+        ],
+        [
+          "Kafka Streams, a library in your own service",
+          "Data comes from Kafka and goes back to Kafka"
+        ],
         [
           "Flink",
-          "A cluster that runs streaming jobs, with event time and large state",
-          "Complex, stateful streaming at scale"
-        ],
-        [
-          "Kafka Streams",
-          "A library inside your own service, reading and writing Kafka",
-          "Simpler per-key processing without another cluster"
-        ],
-        [
-          "Spark Structured Streaming",
-          "Streaming as small, frequent batches",
-          "Teams already on Spark; latency of seconds is fine"
-        ],
-        [
-          "Plain consumers",
-          "Your own code reading a topic",
-          "Stateless or simple stateful work"
+          "Late events, large state, joining several streams, or patterns over time"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "What it costs you"
-    },
-    {
-      "t": "list",
-      "items": [
-        "A cluster to run (or a managed service), plus object storage for checkpoints.",
-        "Operational skill: backpressure, checkpoint sizes, skewed keys and upgrades with savepoints.",
-        "Results that depend on watermark choices: too tight and late events are dropped, too loose and results arrive late."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Numbers worth remembering"
-    },
-    {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "Checkpoint interval",
-          "seconds to a few minutes"
-        ],
-        [
-          "End-to-end latency",
-          "milliseconds to seconds"
-        ],
-        [
-          "State per job",
-          "up to terabytes, on local disk with RocksDB"
-        ],
-        [
-          "Watermark delay",
-          "a few seconds is common; it is a trade of lateness against completeness"
-        ]
-      ]
+      "t": "p",
+      "x": "Flink is one more cluster to run, or a service to pay for. It also needs people who can update a running job without losing its state."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "When numbers are needed within seconds, describe a stream job: source, key, window, state, sink.",
-        "Say event time with a watermark, and what happens to late events.",
-        "Explain recovery: checkpoints with offsets, replay, exactly-once state, idempotent or transactional output.",
-        "Keep a batch job beside it to recompute exact numbers daily, if billing depends on them.",
-        "Where it appears here: the Ad clicks problem counts clicks in minute windows with a watermark, which is this design."
+      "t": "p",
+      "x": "Start with who needs the number and how fast: \"The budget must stop within seconds, so I count clicks in a stream, per ad and minute, by the time of the click. The bill comes from a nightly count over the stored clicks.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "A click arrives twice. What now?",
+          "Checkpoints don't help, because these are two events. Give each click an ID and let Flink remember the IDs for some minutes."
+        ],
+        [
+          "How often do you save a checkpoint?",
+          "Often means less to read again after a crash, but more work all the time. A minute is a common start."
+        ],
+        [
+          "Which kinds of windows are there?",
+          "Fixed (each minute), sliding (the last 10 minutes, every minute), and sessions that end after a pause."
+        ],
+        [
+          "You find a bug in the calculation. How do you repair old results?",
+          "Read the stored events again with the new code. This works because the time is in the event."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: skew",
-      "body": [
-        {
-          "t": "p",
-          "x": "Keyed state means all events for one key go to one task. If one ad gets a third of all clicks, one task does a third of the work while others idle, and the whole job slows to its pace. Pre-aggregate with a salted key (ad_id plus a random number 0 to 9), then combine the ten partial counts in a second step: the same trick as splitting a hot counter in a database."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A stream for a number that someone reads once a day.",
+        "Counting by arrival time and not saying so.",
+        "No word about late events.",
+        "\"Exactly once\" for emails or payments.",
+        "Only a stream, and no stored events to count again."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "First ask whether anyone acts within seconds.",
+        "Use the time in the event, and decide how long you wait for late ones.",
+        "A checkpoint saves the counts together with the place in the input.",
+        "Exactly once is true for Flink's own counts. Outside, make a repeat harmless."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Apache Flink documentation: concepts overview",
-      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/overview/"
+      "label": "Flink: Timely stream processing",
+      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/"
+    },
+    {
+      "label": "Flink: Stateful stream processing",
+      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/"
+    },
+    {
+      "label": "Flink: Windows and late data",
+      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/"
+    },
+    {
+      "label": "Flink: Generating watermarks",
+      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/event-time/generating_watermarks/"
+    },
+    {
+      "label": "Flink: Kafka connector",
+      "url": "https://nightlies.apache.org/flink/flink-docs-stable/docs/connectors/datastream/kafka/"
     }
   ]
 }

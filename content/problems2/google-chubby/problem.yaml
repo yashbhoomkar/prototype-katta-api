@@ -1,7 +1,8 @@
 # Problem 80, google-chubby, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 80 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+# Why 3: how a part of a second in `until` is rounded.
+version: 3
 slug: google-chubby
 title: Design Google's Chubby lock service
 difficulty: hard
@@ -46,7 +47,7 @@ endpoints:
             type: integer
             min: 1
             max: 300
-            description: How long the lock holds, 1 to 300 seconds
+            description: How long the lock holds, in seconds
     response:
       status: 201
       body:
@@ -57,7 +58,7 @@ endpoints:
             description: The number of this holding
           until:
             type: integer
-            description: When the lock ends by itself, in seconds since 1970
+            description: When the lock ends by itself, in whole seconds since 1970; a part of a second may be rounded either way
     errors:
       - status: 400
         code: invalid_seconds
@@ -108,7 +109,7 @@ endpoints:
             type: integer
             min: 1
             max: 300
-            description: The lock now ends this many seconds from now, 1 to 300
+            description: The lock now ends this many seconds from now
     response:
       status: 200
       body:
@@ -116,7 +117,7 @@ endpoints:
         fields:
           until:
             type: integer
-            description: The new end, in seconds since 1970
+            description: The new end, in whole seconds since 1970; a part of a second may be rounded either way
     errors:
       - status: 400
         code: invalid_seconds
@@ -228,8 +229,6 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - One owner at a time.
-  - The lock ends by itself.
-  - Every new owner gets a higher number.
-  - An old owner cannot extend or release the lock of a new one.
+  - An old owner cannot keep or give back the lock of a new one.
   - A lock taken or kept for N seconds is held until N seconds have passed, and free after that.
   - The number of a new holding of a name is higher than every number that this name had before.

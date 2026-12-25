@@ -354,9 +354,15 @@ function idRuns(problem, scenarios) {
     const found = partsOf(problem, step)
     const picked = found ? Object.keys((found.ep.response.body || {}).fields || {}).filter((f) => /(^|_)(id|code|key|token|secret|number)$/.test(f) && !slotsOf(problem, step).some((x) => x.name === f)) : []
     if (!picked.length) return
-    const copies = Array.from({ length: 6 }, (_, k) => {
+    const vary = (slots, k) => slots.reduce((x, slot) => { const v = other(shapeOf(found.ep, slot.where, slot.name), slot.value, k + 1); return v === null ? x : setSlot(x, slot, v) }, step)
+    // Why every text of the body when no key can change: a body like { long_url } names nothing by our key names
+    const texts = slotsOf(problem, step).filter((x) => x.where === 'body' && typeof x.value === 'string' && literal(x.value))
+    const items = [keySlots(problem, step), texts].map((slots) => Array.from({ length: 6 }, (_, k) => vary(slots, k)))
+      .find((list) => new Set(list.map((x) => JSON.stringify(x))).size === list.length)
+    // Why skipped: six equal requests may rightly get one value, so they prove nothing
+    if (!items) return
+    const copies = items.map((item, k) => {
       // Why another caller's values each time: a repeat of one request may rightly give the same value
-      const item = keySlots(problem, step).reduce((x, slot) => { const v = other(shapeOf(found.ep, slot.where, slot.name), slot.value, k + 1); return v === null ? x : setSlot(x, slot, v) }, step)
       return { ...item, captures: picked.map((f, n) => ({ name: `picked_${n}_${k}`, path: [f] })) }
     })
     // Why one row for each value the service picks: an id may be new each time while the code is always the same
@@ -367,6 +373,8 @@ function idRuns(problem, scenarios) {
 
 module.exports = {
   lagOf,
+  // Why shown: its choice of requests is tested without a world
+  idRuns,
   id: 'probes',
   paramsSchema: { type: 'object' },
   generate({ problem, written, hasModel }) {

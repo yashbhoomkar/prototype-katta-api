@@ -1,7 +1,7 @@
 # Problem 66, facebook-unread, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 66 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: facebook-unread
 title: Design the Facebook unread number
 difficulty: easy
@@ -158,7 +158,7 @@ endpoints:
 # Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
 traffic:
   peak_rps: 50000
-  note: Evening. Three of every four requests only ask for the number.
+  note: The evening. Three of every four requests only ask for the number.
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
@@ -192,5 +192,4 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - The number is never below zero and never wrong for longer than 5 seconds.
-  - Reading a message twice counts once.
   - The number in an answer is the number right after this request's own change; requests for one person that arrive at once count as if they took turns.

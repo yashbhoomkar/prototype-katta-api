@@ -5,174 +5,269 @@
   "no": "CONCEPT // 17",
   "tag": "PROXIMITY SEARCH",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Finding what's nearby: cells, trees and distances",
-  "dek": "\"Restaurants that deliver to me\" and \"the nearest free rider\" are questions an ordinary index can't answer well, because nearness is in two dimensions. Here is how geohashes, quadtrees, hexagon grids and R-trees turn them into fast lookups, and how static places differ from riders who move every few seconds.",
+  "date": "25 Dec 2026",
+  "title": "Nearby search: who is close, and how to find out quickly",
+  "dek": "Why an ordinary index is bad at \"near me\", how cells fix it, and what changes when the things on the map move.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Why an ordinary index struggles"
+      "x": "Two numbers for one question"
     },
     {
-      "t": "list",
-      "items": [
-        "Nearness needs latitude and longitude together. A B-tree on (lat, lng) narrows by latitude well, then has to scan every longitude in that band.",
-        "Checking every place is fine for a few thousand restaurants; at 10,000 searches a second over lakhs of restaurants it is crores of distance calculations a second.",
-        "The fix in every method below is the same: map positions to cells or boxes, fetch the few near the customer, then measure real distances on that small set."
-      ]
+      "t": "p",
+      "x": "Sofia opens FoodApp in New York and wants restaurants within 3 km. Each restaurant has a latitude and a longitude, and the table has an index on both. Say FoodApp has a million restaurants, and 400 of them are close enough."
+    },
+    {
+      "t": "p",
+      "x": "An index is a sorted list, and it's sorted by latitude first. So the database finds the right latitudes quickly: a strip 6 km high that runs around the whole earth. Say 20,000 restaurants lie in this strip. Their longitudes are mixed, so the database checks all 20,000 to keep 400."
+    },
+    {
+      "t": "p",
+      "x": "One search like this is quick enough. At 1,000 searches a second it is 20 million rows a second, and nearly all of them are thrown away. The index can only sort by one thing, and \"near\" is made of two."
     },
     {
       "t": "h2",
-      "x": "Geohash: cells with names"
+      "x": "Give every place a cell"
+    },
+    {
+      "t": "p",
+      "x": "Cut the map into squares and give each square a name. Store the name with every restaurant. Now \"near\" is one value, and an ordinary index can find it."
+    },
+    {
+      "t": "p",
+      "x": "A geohash is such a name. The first letter stands for a large piece of the earth, and every further letter cuts the piece into 32 smaller ones. Places with the same beginning are in the same piece."
+    },
+    {
+      "t": "table",
+      "label": "How big is a cell?",
+      "head": [
+        "Letters",
+        "Width and height at the equator"
+      ],
+      "rows": [
+        [
+          "4",
+          "39 km by 19.5 km"
+        ],
+        [
+          "5",
+          "4.9 km by 4.9 km"
+        ],
+        [
+          "6",
+          "1.2 km by 0.6 km"
+        ],
+        [
+          "7",
+          "153 m by 152 m"
+        ]
+      ],
+      "say": "The size of a geohash cell for four to seven letters."
+    },
+    {
+      "t": "p",
+      "x": "Towards the poles the cells get narrower. In New York, a cell of five letters is only about 3.7 km wide."
+    },
+    {
+      "t": "h3",
+      "x": "The restaurant across the street"
+    },
+    {
+      "t": "p",
+      "x": "Sofia lives at the edge of her cell. The pizza place opposite is 50 m away, but in the next cell. A search in her own cell misses it. So the search always takes her cell and the eight around it."
     },
     {
       "t": "fig",
-      "id": "prox-sizes",
-      "cap": "Every extra character divides the cell into 32. The length you index decides how many cells a search touches."
+      "id": "geo-cells",
+      "cap": "Nine cells hold every restaurant within 3 km, and some that are too far. The distance decides at the end."
     },
     {
-      "t": "list",
-      "items": [
-        "A geohash interleaves the bits of longitude and latitude and writes them in base 32, so `tek92e` is a cell about 1.2 by 0.6 km in central Pune.",
-        "Places in the same cell share the prefix, so an ordinary string index finds a cell's places: `WHERE geohash6 = 'tek92e'`.",
-        "The catch is the border: a restaurant 50 m away in the next cell has a different prefix. Search the cell and its eight neighbours, then sort by true distance (the Restaurants near me problem draws this).",
-        "Cells near the poles get thin and the grid isn't uniform, which matters little for a delivery app in one country."
-      ]
+      "t": "p",
+      "x": "How long should the name be? With five letters, the nine cells reach at least 3.7 km in each direction, enough for a 3 km search. With six letters a cell is 0.6 km high, and nine of them reach too short. You would need more than 70. Choose the longest name whose cell is still at least as large as the distance you search."
     },
     {
       "t": "code",
-      "label": "ZOTATO · A GEOHASH SEARCH IN SQL",
-      "x": "-- restaurants carry geohash6, indexed; the customer is in tek92e\nSELECT id, name, lat, lng FROM restaurants\nWHERE geohash6 IN ('tek92k','tek92s','tek92u',\n                   'tek927','tek92e','tek92g',\n                   'tek926','tek92d','tek92f')   -- the cell and its 8 neighbours\n  AND open_now;\n-- then compute the real distance for these few rows and keep those within 3 km",
-      "say": "A query for restaurants whose six-character geohash is the customer's cell, tek92e, or one of its eight neighbours, and that are open now. The application then computes the real distance for these few rows and keeps those within 3 kilometres."
+      "label": "Cells first, distance second",
+      "x": "SELECT id, name, lat, lng\nFROM restaurants\nWHERE cell5 IN (:own, :n, :ne, :e, :se, :s, :sw, :w, :nw);\n-- the app then measures the real distance of each row\n-- and keeps those within 3 km",
+      "say": "A query that reads the restaurants of nine cells through an ordinary index."
+    },
+    {
+      "t": "p",
+      "x": "This is the pattern behind every nearby search: a cheap step that returns a few too many, then an exact step on the few. PostGIS does both for you. Its `ST_DWithin` uses an index of boxes first and measures afterwards."
     },
     {
       "t": "h2",
-      "x": "Quadtrees, hexagons and R-trees"
+      "x": "When one cell holds half the city"
+    },
+    {
+      "t": "p",
+      "x": "Squares of equal size don't hold equal numbers. A cell in Manhattan may contain 3,000 restaurants, one in the countryside two. The search is slow in the first and finds nothing in the second."
     },
     {
       "t": "fig",
       "id": "prox-quadtree",
-      "cap": "A fixed grid wastes cells on empty land and overloads cells in the busy centre. A quadtree splits only where the restaurants are."
+      "cap": "A cell is split only when it's too full. The busy centre gets small squares, the countryside keeps large ones."
+    },
+    {
+      "t": "p",
+      "x": "A quadtree solves this by splitting a square into four whenever it holds more than, say, 100 places. The cost is a tree that must be kept in order as places come and go. Uber's H3 takes another way: hexagons, because all six neighbours of a hexagon are equally far away."
     },
     {
       "t": "table",
-      "label": "Ways to index places",
+      "label": "Ways to cut the map",
       "head": [
         "Method",
-        "How it works",
         "Good for",
-        "Watch out for"
+        "Cost"
       ],
       "rows": [
         [
           "Geohash",
-          "Fixed square cells named by a string prefix",
-          "Any database or cache; simple prefix lookups",
-          "Border effects; cells don't match density"
+          "Any database or cache, no extension needed",
+          "Fixed sizes, and neighbours must be added"
+        ],
+        [
+          "Boxes in a tree (PostGIS)",
+          "Areas with real borders, exact distances",
+          "An extension, and more work for each write"
         ],
         [
           "Quadtree",
-          "Split a square into four wherever it holds too many places",
-          "Uneven density, in memory",
-          "Rebuilding as points move; not built into most databases"
+          "Places that crowd in a few spots",
+          "Your own structure in memory to look after"
         ],
         [
-          "Hexagon grid (H3)",
-          "The earth tiled with hexagons at 16 resolutions",
-          "Supply and demand per area, rider zones, heat maps",
-          "Hexagons don't nest perfectly; it is a grid, not a database"
-        ],
-        [
-          "S2 cells",
-          "The sphere projected on a cube, cells numbered along a space-filling curve",
-          "Covering shapes with cells; very large datasets",
-          "More concepts to learn"
-        ],
-        [
-          "R-tree (PostGIS GiST)",
-          "A tree of bounding rectangles inside the database",
-          "Shapes: delivery zones, 'is this point inside the polygon'",
-          "One database's capacity"
+          "Hexagons (H3)",
+          "Counting and pricing by area",
+          "A library, and small cells don't fit exactly into large ones"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "Restaurants rarely deliver in a perfect circle. Store each delivery zone as a polygon and ask which zones contain the customer: `ST_Contains(zone, point)` with a GiST index, or precompute which cells each zone covers and look up the customer's cell."
+      "x": "Most apps need the first or the second. If your data is already in PostgreSQL, start with PostGIS."
     },
     {
       "t": "h2",
-      "x": "Places that move"
+      "x": "Riders don't stand still"
     },
     {
-      "t": "list",
-      "items": [
-        "Restaurants never move; riders move every few seconds. With 2 lakh riders online, a disk index would be updated tens of thousands of times a second: the wrong tool.",
-        "Keep each rider's latest position in memory, in a map from cell to riders (or Redis geo commands), and update the cell when the rider crosses a border.",
-        "Expire riders who stop sending pings, so a phone that died doesn't stay 'nearest' for ever.",
-        "Straight-line distance only shortlists. Rank the shortlist by travel time from a routing service, because a river or a one-way street can make 500 m a 15-minute ride."
-      ]
+      "t": "p",
+      "x": "Restaurants stay where they are. Leo and 50,000 other riders move, and each phone sends its position every 4 seconds. That's 12,500 writes a second, and in the problems on this site a small SQL database takes about 1,000."
+    },
+    {
+      "t": "p",
+      "x": "Yet nobody needs these positions in 10 seconds' time. So they don't belong on disk. Keep only the latest one, in memory. Redis has commands for this: `GEOADD` stores a position and `GEOSEARCH` finds those within a distance. One node handles about 80,000 simple commands a second, and a separate key for each city keeps the searches small and lets you add nodes."
+    },
+    {
+      "t": "p",
+      "x": "But a phone that is switched off doesn't say goodbye. Its last position stays in memory, and the app offers an order to a rider who went home an hour ago. Store the time next to the position, and skip riders who have been silent for 30 seconds."
+    },
+    {
+      "t": "p",
+      "x": "If Redis fails, the positions are lost. Within a few seconds the phones send them again. That's why no copy on disk is needed here, and why the same choice would be wrong for orders."
     },
     {
       "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "Near on the map, far on the road"
     },
     {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "One degree of latitude",
-          "about 111 km"
-        ],
-        [
-          "Geohash length 5 / 6 / 7",
-          "about 4.9 km square / 1.2 × 0.6 km / 153 m square"
-        ],
-        [
-          "H3 resolution 7 / 9",
-          "about 5 km² / 0.1 km² per hexagon"
-        ],
-        [
-          "Cells read per geohash search",
-          "9: the cell and its 8 neighbours"
-        ],
-        [
-          "Rider location updates",
-          "about every 4 seconds per active rider"
-        ]
-      ]
+      "t": "p",
+      "x": "The nearest rider is 400 m away, on the other side of the East River. The next is 900 m away on the same street. Straight distance picks the wrong one."
+    },
+    {
+      "t": "p",
+      "x": "Travel time is the right measure, but it's expensive to work out. So use the same pattern once more: cells give 200 riders, straight distance keeps the best 10, and only for these the map service works out the time. Then one rider gets the order, with a change that only succeeds if the rider is still free. Otherwise two orders end up with one rider."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Say the two-step shape: cells to find candidates, then real distance or travel time to rank them.",
-        "Pick a cell size from the search radius, and mention the border fix (neighbouring cells).",
-        "Separate static places (an index in the database) from moving ones (latest positions in memory).",
-        "Use polygons when delivery areas aren't circles.",
-        "Where it appears here: the Restaurants near me problem builds the static side; Rider dispatch keeps moving riders in a grid in memory."
+      "t": "p",
+      "x": "Start with what moves: \"Restaurants change rarely, so they go into the database with an index for places. Riders send 12,500 positions a second, so only their latest position is kept, in memory. Both searches first take cells and then measure the distance.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why nine cells and not one?",
+          "Someone at the edge has neighbours in the next cell"
+        ],
+        [
+          "How do you find the five nearest, with no fixed distance?",
+          "Search the nine cells, then widen ring by ring until the fifth is nearer than the border of what you searched"
+        ],
+        [
+          "How do you split the data over machines?",
+          "By city or region. A search rarely crosses the border, and one that does asks two machines"
+        ],
+        [
+          "Isn't one big city a hot spot?",
+          "Yes. Give it several keys by cell, or copies for reading"
+        ],
+        [
+          "Can results be cached?",
+          "Yes, by cell and not by exact position, since no two people stand on the same spot"
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: k nearest, not just within a radius",
-      "body": [
-        {
-          "t": "p",
-          "x": "'Within 3 km' is easy with cells. 'The 5 nearest riders' is harder, because you don't know how far to look. Start with the customer's cell and its neighbours; if fewer than 5 riders turn up, widen to the next ring of cells, and stop once the fifth-nearest found is closer than any unsearched cell could be. R-trees and PostGIS answer k-nearest directly with `ORDER BY location <-> point LIMIT 5`."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "An index on latitude and longitude, and no word about the strip.",
+        "Only the customer's own cell.",
+        "Every rider position written to the main database.",
+        "Riders who are offline but still on the map.",
+        "The nearest by straight line called the fastest."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A cell name turns two numbers into one that can be indexed.",
+        "Cells find candidates, distance decides.",
+        "The cell must be at least as large as the distance you search.",
+        "Places that move live in memory, with a time."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "Elastic: geohash cell sizes",
+      "url": "https://www.elastic.co/docs/reference/aggregations/search-aggregations-bucket-geohashgrid-aggregation"
+    },
+    {
+      "label": "Redis: GEOADD",
+      "url": "https://redis.io/docs/latest/commands/geoadd/"
+    },
+    {
+      "label": "Redis: GEOSEARCH",
+      "url": "https://redis.io/docs/latest/commands/geosearch/"
+    },
+    {
+      "label": "PostGIS: ST_DWithin",
+      "url": "https://postgis.net/docs/ST_DWithin.html"
+    },
+    {
+      "label": "H3: a grid of hexagons",
+      "url": "https://h3geo.org/docs/"
     }
   ]
 }

@@ -6,10 +6,10 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 2
+version: 3
 slug: order-status-updates
 title: Design order status updates
-# Why medium: the level of the problem it replaces.
+# Why easy: the level of the problem it replaces.
 difficulty: easy
 
 # Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
@@ -62,7 +62,7 @@ endpoints:
         response: { status: 200, body: { order_id: o81, status: preparing, seq: 2 } }
     safe_to_retry: true
     rules:
-      - A change is shown at once, not after a kept copy expires.
+      - A change shows at once.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
       - One lookup of the order's status.
@@ -234,5 +234,5 @@ rules:
   - An order only moves forward, one step at a time, even when two changes arrive together, and one key makes one order.
   - A placed order and an accepted change are never lost, even if a whole zone is lost.
   - Every change after the order is placed is told to the customer with one push notification, once; a message delivered twice must not send two.
-  - A status still shows, and a change is still accepted, when a kept copy does not answer.
+  - A status still shows, and a change is still accepted, when a cache does not answer.
   - The design keeps working when the customer briefly loses connection, when any one part fails and when a whole zone is lost.

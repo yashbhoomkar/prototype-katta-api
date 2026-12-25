@@ -7,7 +7,8 @@
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: the page now says that all matches are listed, that two words must be the whole dish, and what a blank dish is.
-version: 2
+# Why 3: the page now says where words are split, and says the one minute and the failing copy once.
+version: 3
 slug: restaurant-search
 title: Design a restaurant search
 # Why medium: the level of the problem it replaces.
@@ -65,7 +66,7 @@ endpoints:
                 name: { type: string }
                 eta_minutes: { type: integer }
     errors:
-      - { status: 400, code: empty_query, when: the query has nothing but spaces or nothing at all }
+      - { status: 400, code: empty_query, when: "the query is empty or has only spaces" }
     examples:
       - name: a dish search
         request: { query: { query: pad thai, area: a1 } }
@@ -75,9 +76,9 @@ endpoints:
         response: { status: 400, body: { error: empty_query } }
     safe_to_retry: true
     rules:
-      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (thai and pad find pad thai, th does not; green curry does not find thai green curry)."
+      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (words are split at spaces; thai and pad find pad thai, th does not; green curry does not find thai green curry)."
       - "A whole dish comes before a word of a dish, then the soonest delivery, then the name, then the id. A restaurant is shown once."
-      - A search that finds nothing answers an empty list, and the answer may be up to a minute behind the listings.
+      - A search that finds nothing answers an empty list.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
       - Find the open restaurants in the area with a matching dish, and rank them.
@@ -206,7 +207,6 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - A menu change, an opening or closing and a move to another area are searchable within a minute.
+  - Every change to a listing, and every opening or closing, is searchable within a minute.
   - A listing that was accepted is never lost, even if a whole zone is lost.
-  - A search is still answered when a kept copy does not answer.
   - The design keeps working when any one part fails and when a whole zone is lost.

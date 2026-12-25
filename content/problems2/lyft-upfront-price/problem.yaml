@@ -1,7 +1,7 @@
 # Problem 33, lyft-upfront-price, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 33 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: lyft-upfront-price
 title: Design the Lyft upfront price
 difficulty: medium
@@ -157,7 +157,7 @@ endpoints:
         when: there is no quote with this id
       - status: 410
         code: expired
-        when: the quote was made more than 300 seconds ago and no ride has used it
+        when: the quote is unused and more than 300 seconds old
       - status: 409
         code: already_used
         when: another ride has used the quote
@@ -190,7 +190,7 @@ data:
       record_bytes: 150
       initial_records: 100000000
       growth_per_day: 100000
-      note: One quote; kept one day.
+      note: A price, its end time and the ride that used it.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:

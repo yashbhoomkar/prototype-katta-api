@@ -51,7 +51,7 @@ parts:
     kind: event-stream
     name: "Send stream"
     zone: null
-    sizes: { shards: 16 }
+    sizes: { shards: 64 }
   # Within the cap and more than enough, so that nothing else fails.
   - id: w_a
     kind: worker

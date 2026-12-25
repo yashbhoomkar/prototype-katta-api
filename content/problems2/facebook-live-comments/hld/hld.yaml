@@ -1,7 +1,8 @@
 # The HLD judge's own file for facebook-live-comments: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: a comment costs 3 writes.
+tests_version: 2
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
@@ -11,9 +12,10 @@ costs:
     - role: server
       op: handle
       count: 1
+    # Why 3: the comment, its number in the show and its comment_key are each written, as the LLD judge measures
     - role: db
       op: write
-      count: 1
+      count: 3
       bytes: 300
   GET /shows/{show_id}/comments:
     - role: server

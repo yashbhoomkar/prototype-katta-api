@@ -5,265 +5,234 @@
   "no": "COMPONENT // 03",
   "tag": "EVENT LOG",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Kafka in practice: topics, groups and not losing events",
-  "dek": "The stream most systems reach for: how it differs from a queue, choosing keys and partitions, the settings that decide whether an acknowledged event can be lost, how consumer groups share work and rebalance, and what to do when consumers fall behind.",
+  "date": "25 Dec 2026",
+  "title": "Kafka: a log that many services read",
+  "dek": "How one event reaches many services, how to choose the key and the number of partitions, and which settings keep an event from getting lost.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Queue, stream or pub/sub"
+      "x": "One order, four listeners"
     },
     {
-      "t": "fig",
-      "id": "queue-vs-stream",
-      "cap": "The same order events, two ways. On a queue each job goes to one of the workers and is deleted when done, so adding workers shares the load. On a stream the events stay in order for days; notifications, analytics and the restaurant tablet service each read every event at their own offset, so analytics can be behind, or replay last week, without touching the others."
+      "t": "p",
+      "x": "Sofia orders dinner. The kitchen needs to know, the notification service, the fraud check and the reports. In the first version the order service calls all four, one after another."
     },
     {
-      "t": "type",
-      "name": "Queue",
-      "kind": "SQS, RABBITMQ",
-      "what": "Messages wait until a worker takes one. The worker deletes it when the job is done; if it doesn't, the message comes back after a timeout.",
-      "use": "Jobs: one message, one piece of work, done once. Send an SMS, resize a photo, generate an invoice, pay out a restaurant.",
-      "avoid": "Many services needing the same message, or reading old messages again: once a job is done, it's gone.",
-      "ex": "`send-sms` queue: the Order API adds a job, ten SMS workers share them.",
-      "like": "The order rail in a kitchen."
+      "t": "p",
+      "x": "On Friday the reports service is slow and takes 8 seconds to answer. So Sofia's order takes 8 seconds too, although she doesn't care about reports. And when a fifth team wants to know about orders, the order service has to be changed again."
     },
     {
-      "t": "type",
-      "name": "Stream",
-      "kind": "KAFKA, KINESIS, PULSAR",
-      "what": "An append-only log split into partitions, kept for a set time (often 7 days). Readers track their own position and move forward.",
-      "use": "Events several services react to, high volumes, keeping order per key, and replaying history to rebuild a view or fix a bug.",
-      "avoid": "Simple one-off jobs, or teams that can't run it: a self-managed Kafka cluster is real work. Managed versions (MSK, Confluent) help.",
-      "ex": "`orders` topic: every placed, accepted, picked-up and delivered event, read by notifications, analytics, fraud and the rider app.",
-      "like": "The scorer's book at a match."
-    },
-    {
-      "t": "type",
-      "name": "Pub/sub",
-      "kind": "SNS, GOOGLE PUB/SUB",
-      "what": "A topic that copies each message to every subscriber, often into one queue per subscriber.",
-      "use": "Fan-out to a few services without running a stream: each gets its own queue and works at its own pace.",
-      "avoid": "Replay and long history: messages aren't kept once delivered.",
-      "ex": "`order-placed` topic copied into the SMS queue, the email queue and the loyalty-points queue.",
-      "like": "A WhatsApp group: everyone gets the message, nobody can scroll back past joining."
-    },
-    {
-      "t": "more",
-      "label": "Queue, stream and pub/sub compared",
-      "body": [
-        {
-          "t": "table",
-          "label": "Three ways to pass messages",
-          "head": [
-            "Feature",
-            "Queue",
-            "Stream",
-            "Pub/sub"
-          ],
-          "rows": [
-            [
-              "Who gets a message",
-              "One worker",
-              "Every reader group",
-              "Every subscriber"
-            ],
-            [
-              "After it's handled",
-              "Deleted",
-              "Kept until retention ends",
-              "Deleted per subscriber"
-            ],
-            [
-              "Order",
-              "None, or FIFO per group",
-              "Per partition",
-              "Usually none"
-            ],
-            [
-              "Replay",
-              "No",
-              "Yes, from any offset",
-              "No"
-            ],
-            [
-              "Grows by",
-              "More workers",
-              "More partitions and readers",
-              "More subscribers"
-            ]
-          ]
-        },
-        {
-          "t": "p",
-          "x": "The line between queue and stream is softening. Kafka 4.0 added share groups, in which several consumers take messages from the same partition and acknowledge each one, a queue-style way to use Kafka. Classic consumer groups, one owner per partition and replay by offset, remain the model for ordered streams."
-        }
-      ]
+      "t": "p",
+      "x": "It would be better if the order service wrote down once what happened, and everyone else read it when they are ready. Kafka is a place for that."
     },
     {
       "t": "h2",
-      "x": "Keys, partitions and order"
+      "x": "A log that many can read"
     },
     {
-      "t": "list",
-      "items": [
-        "The producer hashes the key to pick a partition, so every event for order 9051 goes to the same partition and stays in order.",
-        "Choose the key from what must stay in order: the order ID for order events, the restaurant ID for kitchen events. Events without a key are spread for throughput, with no order between them.",
-        "You can add partitions later but not remove them, and adding them changes which partition a key maps to, so new events for a key may land elsewhere. Size for the busiest day ahead.",
-        "Partitions cap parallelism: a group can't have more busy consumers than partitions."
+      "t": "p",
+      "x": "Kafka keeps events in a list on disk. New ones are added at the end, and nothing in the list is changed. Such a list is called a topic, here `orders`."
+    },
+    {
+      "t": "p",
+      "x": "Reading doesn't remove anything. Each service remembers how far it has read, a number called the offset. If the reports are an hour behind, the kitchen doesn't notice. If a bug made yesterday's reports wrong, set the offset back and read the day again."
+    },
+    {
+      "t": "p",
+      "x": "A queue works differently. There a message is one piece of work for one worker, and it's deleted when it's done."
+    },
+    {
+      "t": "table",
+      "label": "Queue or log",
+      "head": [
+        "Question",
+        "Queue",
+        "Kafka"
+      ],
+      "rows": [
+        [
+          "Who gets a message?",
+          "One worker",
+          "Every service that reads the topic"
+        ],
+        [
+          "When does it disappear?",
+          "When the work is done",
+          "After a set time, by default 7 days"
+        ],
+        [
+          "Can you read it again?",
+          "No",
+          "Yes, while it's kept"
+        ],
+        [
+          "Is there an order?",
+          "Often not",
+          "Yes, inside one partition"
+        ],
+        [
+          "Good for",
+          "Sending an email, making a PDF",
+          "Events that several services need"
+        ]
       ]
+    },
+    {
+      "t": "p",
+      "x": "If one service has jobs to do and nobody else cares, take the queue. It is simpler and does retries for you. Newer Kafka versions can also share out single messages like a queue, but that's not the reason to choose it."
+    },
+    {
+      "t": "h2",
+      "x": "Partitions, and the key that keeps order"
+    },
+    {
+      "t": "p",
+      "x": "One list on one machine has a limit, so a topic is split into several lists, the partitions. Which partition gets an event? Kafka hashes its key. The same key always lands in the same partition."
+    },
+    {
+      "t": "p",
+      "x": "This matters for order, because Kafka keeps order only inside a partition. Suppose events have no key. \"Order 812 placed\" goes to partition 3 and \"order 812 cancelled\" to partition 5. If partition 5 is read faster, the kitchen sees the cancellation first and then starts to cook."
+    },
+    {
+      "t": "p",
+      "x": "With the order number as the key, both are in one partition, one after the other. So ask: which events must stay in order? What they have in common is the key."
+    },
+    {
+      "t": "p",
+      "x": "But the key also decides how evenly the work is spread. With the city as key, all of New York is one partition, and a very busy one. The order number spreads well."
     },
     {
       "t": "h2",
       "x": "Consumer groups"
     },
     {
+      "t": "p",
+      "x": "Several copies of one service share the work as a group. Kafka gives each partition to exactly one member of the group. If a member dies, the others get its partitions."
+    },
+    {
       "t": "fig",
       "id": "kafka-group",
-      "cap": "The group, not the code, decides who reads what. Adding a consumer is how you scale reading, up to one per partition."
+      "cap": "Six partitions, four notification workers: two workers have two partitions, two have one. The reports group reads the same six on its own."
+    },
+    {
+      "t": "p",
+      "x": "From this follows the most important limit: more workers than partitions don't help. With 8 partitions, a ninth worker has nothing to do."
+    },
+    {
+      "t": "h2",
+      "x": "How far behind are we?"
+    },
+    {
+      "t": "p",
+      "x": "On a normal evening there are 600 events a second. On Friday there are 3,000, for 30 minutes. One notification worker manages 250 a second, and the topic has 8 partitions. Is that enough?"
     },
     {
       "t": "list",
       "items": [
-        "Each partition is owned by one consumer in the group at a time; different groups (notifications, analytics) each read everything independently.",
-        "When a consumer joins, leaves or stops sending heartbeats, the group rebalances. Older protocols paused the whole group during it; cooperative rebalancing moves only the partitions that change owner.",
-        "A consumer that takes too long between polls is assumed dead and loses its partitions, so keep processing per batch short, or hand slow work to a queue.",
-        "Offsets live in Kafka itself, in an internal topic. Commit them after the work is done."
+        "Eight workers manage 8 × 250 = 2,000 a second. Every second, 1,000 events are left over.",
+        "After 30 minutes, 1.8 million events are waiting. A new one waits 1,800,000 ÷ 2,000 = 15 minutes.",
+        "Then it's 600 a second again, so 1,400 a second are free to catch up. That takes about 21 minutes more."
       ]
     },
     {
+      "t": "fig",
+      "id": "kafka-lag",
+      "cap": "The waiting events grow for 30 minutes to 1.8 million and need another 21 minutes to disappear."
+    },
+    {
+      "t": "p",
+      "x": "\"Your food is ready\" 15 minutes late is useless. For 3,000 a second you need 12 workers, so at least 12 partitions. Take 24, because adding partitions later has a price: the hash then points to other partitions, and events of one order can be in two of them. Making it fewer isn't possible at all."
+    },
+    {
+      "t": "p",
+      "x": "The number of waiting events is called lag. Put an alarm on it, and state it in time: \"notifications are 2 minutes behind\" says more than \"240,000 events\"."
+    },
+    {
       "t": "h2",
-      "x": "Settings that decide whether you lose events"
+      "x": "Not losing an event"
+    },
+    {
+      "t": "h3",
+      "x": "When writing"
+    },
+    {
+      "t": "p",
+      "x": "Each partition has copies on several machines, usually three. One is the leader and takes the writes. When may it say \"I have it\"? If it answers at once and then dies, the event is gone with it."
+    },
+    {
+      "t": "code",
+      "label": "THE SETTINGS FOR ORDERS",
+      "x": "replication.factor=3       # three copies of each partition\nmin.insync.replicas=2      # refuse writes if fewer than two copies are up to date\nacks=all                   # answer only when all up-to-date copies have the event\nenable.idempotence=true    # a repeated send is not stored twice",
+      "say": "With these, one machine can fail without losing a confirmed event, and writing still goes on."
     },
     {
       "t": "fig",
       "id": "kafka-isr",
-      "cap": "acks=all waits for every in-sync copy, and min.insync.replicas sets how few copies are still acceptable. Together they turn 'acknowledged' into 'on at least two disks'."
+      "cap": "The leader waits for the up-to-date copies before it confirms. With one machine down, two copies are left and writes continue. With two down, writes are refused."
     },
     {
-      "t": "table",
-      "label": "Producer acks",
-      "head": [
-        "Setting",
-        "Producer is told OK when",
-        "Risk"
-      ],
-      "rows": [
-        [
-          "acks=0",
-          "It sent the event",
-          "Lost on any hiccup; fine only for metrics you can drop"
-        ],
-        [
-          "acks=1",
-          "The leader has written it",
-          "Lost if the leader dies before followers copy it"
-        ],
-        [
-          "acks=all",
-          "Every in-sync replica has it",
-          "None beyond losing all in-sync copies at once"
-        ]
-      ]
+      "t": "h3",
+      "x": "When reading"
     },
     {
-      "t": "list",
-      "items": [
-        "Since Kafka 3.0 producers are idempotent by default: a retried send isn't written twice into the log.",
-        "Keep unclean leader election off, so an out-of-date replica can never become leader and silently drop acknowledged events.",
-        "Transactions give exactly-once processing for read-from-Kafka, write-to-Kafka pipelines; effects outside Kafka still need idempotency."
-      ]
+      "t": "p",
+      "x": "A worker reads an event, does the work and saves its offset. In which order? If it saves first and dies before the work, the event is lost for this service. If it does the work first and dies before saving, the next worker does it again."
     },
     {
-      "t": "code",
-      "label": "ZOTATO · THE ORDERS TOPIC AND ITS CLIENTS",
-      "x": "# topic\npartitions=48  replication.factor=3  min.insync.replicas=2\nretention.ms=604800000            # 7 days\n\n# producer\nacks=all\nenable.idempotence=true            # the default since Kafka 3.0\nlinger.ms=5                        # wait up to 5 ms to fill a batch\ncompression.type=lz4\n\n# consumer (group: notifications)\nenable.auto.commit=false           # commit offsets after the work is done",
-      "say": "The orders topic: 48 partitions, three copies, at least two in sync to accept a write, kept 7 days. The producer waits for all in-sync copies, is idempotent, waits up to 5 milliseconds to fill a batch and compresses it. The notifications consumer commits offsets itself, after processing."
+      "t": "p",
+      "x": "Work first, then save. Doing it twice can be handled, losing it can't. But note that many clients save the offset by themselves every few seconds. If your work goes on in the background, that can be too early. And make the work safe to repeat: keep the event's number together with its result, and skip numbers you already have."
+    },
+    {
+      "t": "h3",
+      "x": "Between database and Kafka"
+    },
+    {
+      "t": "p",
+      "x": "The order service saves the order in its database and then sends the event. If it dies in between, the order exists and nobody hears of it. The way out is to write the event into a table in the same transaction, and to send it from there. The article \"Change data capture\" shows this."
     },
     {
       "t": "h2",
-      "x": "Retention and compaction"
+      "x": "One event that always fails"
     },
     {
-      "t": "list",
-      "items": [
-        "Time or size retention deletes old segments, often after 7 days, whether or not anyone read them.",
-        "Log compaction keeps the latest event per key forever: the current state of every restaurant, rebuildable by reading the topic from the start.",
-        "Storage is the cost: 2,000 events a second of 1 KB, kept 7 days with 3 copies, is about 3.6 TB."
-      ]
+      "t": "p",
+      "x": "An order has an empty address, and the worker stops with an error each time. Because a partition is read in order, everything behind this event waits as well. That can be a 24th of all orders."
     },
     {
-      "t": "h2",
-      "x": "Kafka or a plain queue"
+      "t": "p",
+      "x": "So try a few times and then put the event into a second topic, `orders-retry`, which is read later. If it still fails there, it goes to `orders-failed`, where a person looks at it. The partition moves on."
     },
     {
-      "t": "list",
-      "items": [
-        "A queue (SQS, RabbitMQ) suits jobs: each message done once by one worker, with per-message retries, delays and dead-letter handling built in.",
-        "Kafka suits events: several services reading the same stream, replay from any point, order per key, and very high volume.",
-        "Many systems use both: Kafka for the events, and a queue for the jobs one service derives from them."
-      ]
+      "t": "p",
+      "x": "This gives up the order for that one event. If later events of the same order must wait for it, put them aside too."
     },
     {
       "t": "h2",
-      "x": "When consumers fall behind"
+      "x": "What it costs"
     },
     {
-      "t": "list",
-      "items": [
-        "Watch consumer lag per group, in events and in time: 'notifications are 7 minutes behind' is the alert that matters.",
-        "Add consumers up to the partition count; beyond that, make each consumer faster or add partitions for future keys.",
-        "A poison event that always fails blocks its partition. Retry a few times, then park it in a dead-letter topic and move on.",
-        "Keep retention longer than your worst plausible lag, or events expire before they're read."
-      ]
+      "t": "p",
+      "x": "Kafka keeps everything, also what all have read. At 600 events a second of 1 KB, seven days are about 360 GB. With three copies that is 1.1 TB."
     },
     {
-      "t": "h2",
-      "x": "Running it"
+      "t": "p",
+      "x": "Keep events small. By default Kafka refuses anything above about 1 MB. A photo belongs in object storage, and the event carries its address."
     },
     {
-      "t": "list",
-      "items": [
-        "Since Kafka 4.0 the cluster manages its own metadata with a built-in Raft quorum (KRaft); older clusters needed ZooKeeper.",
-        "Three brokers across three zones is the usual minimum for replication factor 3.",
-        "Managed services take away broker operations, but keys, partitions, acks and lag are still your design."
-      ]
+      "t": "p",
+      "x": "As a service, streams are often sold in units of 1 MB or 1,000 events a second for writing. Friday's 3,000 events of 1 KB need three of them, better four."
     },
     {
-      "t": "h2",
-      "x": "Numbers worth remembering"
-    },
-    {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "One partition",
-          "tens of MB a second, written and read sequentially"
-        ],
-        [
-          "Default retention",
-          "7 days"
-        ],
-        [
-          "Largest message by default",
-          "about 1 MB; put big payloads in object storage"
-        ],
-        [
-          "Latency with acks=all, in one region",
-          "a few to a few tens of milliseconds"
-        ],
-        [
-          "Brokers for replication factor 3",
-          "at least 3, one per zone"
-        ]
+      "t": "more",
+      "label": "Why is a list on disk so fast?",
+      "body": [
+        {
+          "t": "p",
+          "x": "Kafka only adds at the end and reads forward, so the disk doesn't have to jump around. New events are mostly still in the operating system's memory when they are read. And without encryption, the system can pass them from there to the network without copying them through Kafka first."
+        }
       ]
     },
     {
@@ -271,30 +240,92 @@
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Name the topic, the key and why: 'orders, keyed by order ID, so each order's events stay in order'.",
-        "Give the durability settings: replication 3, acks=all, min.insync.replicas=2.",
-        "Say consumers commit after processing and are idempotent.",
-        "Size partitions from the peak and the consumer throughput, and mention lag monitoring.",
-        "Where it appears here: the Ad clicks problem streams clicks through Kafka, and the URL shortener sends click events to it for analytics."
+      "t": "p",
+      "x": "Name the topic, the key and the reason: \"Orders go to a topic with the order number as key, so each order's events stay in order. Kitchen, notifications and reports are separate groups.\" Then do the sum for the partitions."
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not a queue?",
+          "Several services need each event, or we want to read it again. For simple jobs I'd take the queue."
+        ],
+        [
+          "How many partitions?",
+          "Peak divided by what one worker manages, then some room, because adding later changes where keys go."
+        ],
+        [
+          "What if a worker dies?",
+          "Its partitions go to others. They start at the last saved offset, so some events come twice."
+        ],
+        [
+          "Do you get exactly once?",
+          "From Kafka to Kafka, with transactions. For an email or a payment, the work must be safe to repeat."
+        ],
+        [
+          "One key is very busy?",
+          "If its order matters, one worker must keep up. If not, add a number to the key and spread it."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: how many partitions",
-      "body": [
-        {
-          "t": "p",
-          "x": "Work backwards from throughput. If one consumer handles 500 events a second and the peak is 20,000, you need at least 40 consumers, so at least 40 partitions; round up for growth, since adding partitions later reshuffles keys. Very many partitions per broker cost memory and slow down leader elections, so thousands per cluster are fine, but not lakhs."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Kafka for a few hundred jobs a day that a queue or a table could hold.",
+        "Promising order for the whole topic.",
+        "Adding workers beyond the number of partitions.",
+        "Saving the offset before the work is done.",
+        "No plan for an event that always fails."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A log is read by many and deleted by time, not by reading.",
+        "The key decides both the order and the spread.",
+        "Partitions are the upper limit for workers in a group.",
+        "Three copies, two up to date, `acks=all`. Work first, then save the offset.",
+        "Expect every event twice."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Apache Kafka documentation",
-      "url": "https://kafka.apache.org/documentation/"
+      "label": "Apache Kafka: design",
+      "url": "https://kafka.apache.org/41/design/design/"
+    },
+    {
+      "label": "Apache Kafka: producer settings",
+      "url": "https://kafka.apache.org/41/configuration/producer-configs/"
+    },
+    {
+      "label": "Apache Kafka: topic settings",
+      "url": "https://kafka.apache.org/41/configuration/topic-configs/"
+    },
+    {
+      "label": "Apache Kafka: consumer settings",
+      "url": "https://kafka.apache.org/41/configuration/consumer-configs/"
+    },
+    {
+      "label": "Apache Kafka: changing the number of partitions",
+      "url": "https://kafka.apache.org/41/operations/basic-kafka-operations/"
+    },
+    {
+      "label": "Amazon Kinesis: limits per shard",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html"
     }
   ]
 }

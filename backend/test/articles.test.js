@@ -224,7 +224,7 @@ test('article routes', async (t) => {
     assert.strictEqual(article.slug, 'caching')
     assert.strictEqual(article.section, 'concepts')
     assert.ok(article.body.some((b) => b.t === 'fig'))
-    assert.strictEqual(article.example.name, 'Zotato')
+    assert.strictEqual(article.example.name, 'FoodApp')
     assert.ok(article.readingMinutes >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(article.updated))
     assert.ok(!article.locked)
   })
@@ -272,7 +272,7 @@ test('gated routes: free whole, paid preview, list public', async (t) => {
   // the header, at most two paragraphs and the headings, nothing else
   assert.ok(article.body.length <= 2 && article.body.every((b) => b.t === 'p'))
   assert.ok(article.headings.length > 0)
-  assert.strictEqual(article.title, 'Caching: when to add a cache, and how to explain it')
+  assert.strictEqual(article.title, 'Caching: serve the same answer without asking the database again')
   assert.ok(!JSON.stringify(article).includes('"t":"fig"'))
 })
 

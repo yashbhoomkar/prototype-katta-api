@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 2
+version: 3
 slug: notification-sender
 title: Design a notification sender
 # Why medium: the level of the problem it replaces.
@@ -70,7 +70,6 @@ endpoints:
     safe_to_retry: true
     rules:
       - A send repeated with the same idempotency key is the same notification and one push.
-      - A refused send is not delivered and does not use up its key.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
       - Accept the send and answer at once with the notification's id.
@@ -111,7 +110,7 @@ endpoints:
 traffic:
   # Why 1,000: the old statement's normal load, 999 sends and 1 status check a second.
   peak_rps: 1000
-  note: The normal load. When a match starts, sends jump to 12,000 a second for a minute.
+  note: Here the peak means the steady rate. When a match starts, sends jump to 12,000 a second for a minute.
 
 # Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
 data:
@@ -151,8 +150,8 @@ caps:
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16
-  # Why 32: most partitions of one stream (capacity.yaml).
-  shards: 32
+  # Why 64: a partition is read by one worker, and the spike needs 47 or more workers at once.
+  shards: 64
   parts: 30
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.

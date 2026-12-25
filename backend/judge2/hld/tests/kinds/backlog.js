@@ -17,7 +17,7 @@ module.exports = {
   },
   run(ctx, p) {
     const within = p.queue_drain_within_s ?? ctx.spec.targets.queueDrainWithinS
-    if (within === null || within === undefined) return skip('This problem has no queue to drain.')
+    if (within === null || within === undefined) return skip('Not checked: this problem sets no time in which a queue must be empty again.')
     const endsAt = p.start_s + p.duration_s
     const durationS = Math.max(60, Math.ceil(endsAt + within + 10))
     const report = ctx.timeline({ burst: { at: p.start_s, forS: p.duration_s, multiplier: p.multiplier } }, { durationS })

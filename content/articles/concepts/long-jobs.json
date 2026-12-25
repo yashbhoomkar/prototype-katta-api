@@ -5,105 +5,263 @@
   "no": "CONCEPT // 16",
   "tag": "BACKGROUND JOBS",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Jobs that run for minutes: queues, leases and retries",
-  "dek": "Reports, payouts, exports and video conversions take too long for a request. Here is how a job gets from the API to a worker, how a lease notices a worker that died, how retries and a dead-letter queue keep one bad job from blocking the rest, and how to show progress.",
+  "date": "25 Dec 2026",
+  "title": "Long jobs: a report that takes four minutes",
+  "dek": "A request that runs for minutes ends in an error, and the user presses again. Here is how to answer at once and do the work later, how to notice a worker that died, what to do with a job that always fails, and how many workers you need.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "From request to job"
+      "x": "The report that nobody gets"
     },
     {
       "t": "p",
-      "x": "On the API side, answer 202 with a job ID, and let the app check the job's status. Behind it sit a jobs table or queue and a pool of workers. Each job record holds its type, its input, its state (queued, running, done, failed), its attempts and its result."
+      "x": "Mina owns a restaurant on FoodApp. On January 1 she presses \"Report for last year\". The server reads 40,000 orders, adds them up and draws a PDF, which takes four minutes. After 60 seconds she sees an error."
+    },
+    {
+      "t": "p",
+      "x": "The report was fine. But between her browser and the server stands a proxy, and many proxies give up when a server says nothing for a minute. Mina presses again, and again. Now three servers make the same report, and nobody will ever receive it."
+    },
+    {
+      "t": "p",
+      "x": "A longer time limit only moves the problem. Her laptop goes to sleep, or a new version is deployed and the server restarts. Work that takes minutes can't depend on one open connection."
     },
     {
       "t": "h2",
-      "x": "Leases: who is working on what"
+      "x": "Take the order, do the work later"
+    },
+    {
+      "t": "p",
+      "x": "So split it in two. The API writes down what is wanted, gives it a number and answers at once: \"Report 812 is being made.\" That takes a few milliseconds. Another program, a worker, picks up the job and does it."
+    },
+    {
+      "t": "p",
+      "x": "Between them stands a queue. It keeps the jobs until a worker is free. And a row in the database says how each job is doing, because Mina's page has to show something:"
+    },
+    {
+      "t": "table",
+      "label": "The row for job 812",
+      "head": [
+        "Column",
+        "Value",
+        "Needed for"
+      ],
+      "rows": [
+        [
+          "status",
+          "waiting, running, done, failed",
+          "What Mina sees"
+        ],
+        [
+          "progress",
+          "26,000 of 40,000 orders",
+          "A bar instead of a spinner"
+        ],
+        [
+          "result",
+          "where the finished PDF lies",
+          "The download link"
+        ],
+        [
+          "request key",
+          "Mina, 2025, report",
+          "Pressing twice gives the same job, not a second one"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Her page asks for the status every few seconds, and FoodApp sends an email at the end. She can close the laptop."
+    },
+    {
+      "t": "h2",
+      "x": "What if the worker dies?"
+    },
+    {
+      "t": "p",
+      "x": "After three minutes the worker crashes. If the queue had deleted the job when it handed it out, the job would be gone, and Mina's bar would stand still for ever."
+    },
+    {
+      "t": "p",
+      "x": "So the queue doesn't delete it. It only hides it for a while, say two minutes. When the worker has finished, it tells the queue to delete the job. If the time runs out first, the job becomes visible again and another worker takes it. The time is called a lease, or in some queues a visibility timeout."
+    },
+    {
+      "t": "p",
+      "x": "But the report takes four minutes, and the lease is two. After two minutes a second worker starts the same report, although the first is doing well. A lease of ten minutes would avoid that, and then every crash costs ten minutes of waiting."
+    },
+    {
+      "t": "p",
+      "x": "The way out is a sign of life. The worker extends the lease every 30 seconds for as long as it works. This is a heartbeat. When it stops, the job is free again within two minutes, however long the job is."
     },
     {
       "t": "fig",
-      "id": "job-lease",
-      "cap": "A lease is a promise with an expiry. Renewals keep it alive while the worker is healthy; silence lets the job go to someone else."
-    },
-    {
-      "t": "list",
-      "items": [
-        "A worker claims a job by setting `locked_until = now() + interval '60 seconds'` in one conditional update, or by receiving it from a queue with a 60-second visibility timeout.",
-        "In PostgreSQL, `SELECT … FOR UPDATE SKIP LOCKED` lets many workers take different jobs from one table without waiting on each other.",
-        "The worker renews the lease while it works, a heartbeat. A job whose lease runs out is assumed abandoned and handed out again.",
-        "Choosing the length is a trade-off. A short lease restarts a dead worker's job sooner; a long one needs fewer renewals and is less likely to expire under a worker that is merely slow.",
-        "Two workers can briefly run the same job, so jobs must be idempotent: store results under the job ID, and make side effects such as payouts and emails check whether they already happened."
-      ]
+      "id": "lease-heartbeat",
+      "cap": "Each heartbeat moves the end of the lease. The worker dies at 3:00, its lease ends, and a second worker starts."
     },
     {
       "t": "h2",
-      "x": "Retries and the dead-letter queue"
+      "x": "The same job can run twice"
+    },
+    {
+      "t": "p",
+      "x": "Suppose the worker finishes, and dies just before it says so. The job comes back and runs again. For a report that is only wasted time. For the job \"pay the restaurant $400\", it is $400."
+    },
+    {
+      "t": "p",
+      "x": "You can't prevent the second run. A queue can't know whether a silent worker did its work. So make the second run harmless: give the payment a key made from the job, such as `payout-2025-12-31-mina`, and send it to the payment service each time. The service sees that it has done this one and doesn't pay again. An operation you can safely repeat is called idempotent."
+    },
+    {
+      "t": "p",
+      "x": "The second worker also should not start from zero. If it saves the sums after every 5,000 orders, a crash costs half a minute of work, not four."
+    },
+    {
+      "t": "h2",
+      "x": "The job that always fails"
+    },
+    {
+      "t": "p",
+      "x": "One restaurant has a dish whose name breaks the PDF program. The worker crashes, the job comes back, the next worker crashes. Every two minutes, day and night. Ten such jobs keep ten workers busy with crashing."
+    },
+    {
+      "t": "p",
+      "x": "So count the attempts. After the fifth, the queue moves the job to a second queue that no worker reads, the dead-letter queue. Mina's page says \"failed\", and an engineer gets a message, looks at the job, fixes the program and sends the job back."
+    },
+    {
+      "t": "p",
+      "x": "Not every failure deserves five attempts. If the email service is down for a minute, try again, with a longer pause each time and a little chance in the length, so that a thousand jobs don't all return in the same second. If the input is wrong, it will be wrong tomorrow too. Fail it at once."
+    },
+    {
+      "t": "h2",
+      "x": "How many workers?"
+    },
+    {
+      "t": "p",
+      "x": "At 9:00 on January 1, 1,200 owners want their report. FoodApp has 10 workers, and each makes two reports at a time."
+    },
+    {
+      "t": "code",
+      "label": "When is the last report ready?",
+      "x": "at the same time     10 workers x 2          = 20 reports\neach takes           4 minutes\nso per minute        20 / 4                  = 5 reports\nall of them          1,200 / 5               = 240 minutes",
+      "say": "Ten workers make five reports a minute, so 1,200 reports take four hours."
+    },
+    {
+      "t": "p",
+      "x": "The last owner waits until 13:00. With 80 workers it would be half an hour. But 80 workers also read 160 times 40,000 orders from the database at once, and customers want to order lunch. The number of workers is limited by what they use, not by what they cost. Let the reports read from a replica, and stop adding workers when that is busy."
+    },
+    {
+      "t": "p",
+      "x": "To decide when to add workers, look at how long the oldest job has been waiting. The number of jobs says little: a thousand emails are gone in seconds, a thousand reports take hours."
+    },
+    {
+      "t": "p",
+      "x": "That is also why the two shouldn't share a queue. Somebody who forgot a password would wait for the email behind 1,200 reports. Give short and long jobs their own queues and their own workers."
     },
     {
       "t": "fig",
-      "id": "job-retries",
-      "cap": "Growing waits give a struggling service room to recover, and the dead-letter queue takes the job out of the way after the last try."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Retry only what can succeed later: timeouts, 503s, a service that is briefly down. A job with bad input fails the same way every time.",
-        "Wait longer each time (30 seconds, 2 minutes, 10 minutes) and add jitter, a random part, so failed jobs don't all retry together and flatten a service that is recovering.",
-        "Cap the attempts. After the last one, move the job to a dead-letter queue with its error, alert someone, and give them a way to run it again after a fix.",
-        "Keep the attempt count and the last error on the job, so support can answer 'why hasn't this restaurant been paid?'"
-      ]
+      "id": "two-queues",
+      "cap": "In one queue, the password email waits behind 1,200 reports. With its own queue and worker it leaves at once."
     },
     {
       "t": "h2",
-      "x": "Progress, cancelling and very long jobs"
+      "x": "When you don't need this"
     },
     {
-      "t": "list",
-      "items": [
-        "Write progress to the job record (4,000 of 12,000 rows done), so the app can show a bar instead of a spinner.",
-        "Check a cancel flag between chunks, so a cancelled export stops within seconds.",
-        "Split very long jobs into chunks that each take minutes, saving a checkpoint after each. A crash then repeats one chunk, not three hours of work.",
-        "Give every job a time limit too. A worker stuck in a loop keeps renewing its lease, and only the time limit catches it."
-      ]
+      "t": "p",
+      "x": "If the work takes 300 ms, do it in the request. A queue adds a worker to run, a status to show, and failures the user doesn't see. It pays when the work takes longer than a person waits, when it must survive a restart, or when many arrive at once."
     },
     {
-      "t": "h2",
-      "x": "Schedules and priorities"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Recurring jobs, such as nightly payouts, come from a scheduler that adds them to the queue; the workers stay the same. Make sure each run is added once, or that a duplicate is harmless.",
-        "Keep separate queues for separate kinds of work: a customer's export shouldn't wait behind a three-hour nightly report. Give each queue its own workers.",
-        "Add workers based on how long the oldest job has waited, not only on how many are waiting."
-      ]
+      "t": "p",
+      "x": "And if one job has several steps with different services, some of which may have to be undone, a queue alone isn't enough. That is a workflow, the next article."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Move anything slow out of the request: say what the API returns and how the app learns the result.",
-        "Say how a worker claims a job and what happens when it dies.",
-        "Make jobs idempotent, retry with backoff and jitter, and keep a dead-letter queue.",
-        "Mention progress and cancelling for jobs a user is waiting on."
+      "t": "p",
+      "x": "Say the path in one breath: \"The API saves the job and returns its number. A worker takes it from the queue with a lease, extends the lease while it works, and saves the result. After five failures the job goes to a dead-letter queue.\" Then choose the numbers for your problem."
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "The job is saved, but the server dies before it reaches the queue. And now?",
+          "Save the job and a \"to be sent\" row in one transaction. A small process sends those rows to the queue, and tries again until it works."
+        ],
+        [
+          "How does the user get the result?",
+          "The page asks for the status every few seconds. An open connection is worth it only if seconds matter."
+        ],
+        [
+          "How do you cancel a job?",
+          "Set a flag in its row. The worker looks at it between two steps and stops."
+        ],
+        [
+          "The queue has grown for hours. What do you do?",
+          "Check whether the jobs are still wanted and drop the old ones. Then add workers, as far as the database allows."
+        ],
+        [
+          "Can a database table be the queue?",
+          "Yes, for some hundred jobs a second. In PostgreSQL, `FOR UPDATE SKIP LOCKED` lets each worker take a different row."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: exactly once, in practice",
-      "body": [
-        {
-          "t": "p",
-          "x": "No queue can promise that a job runs exactly once: a worker can finish and die before it reports back. What you can have is at-least-once delivery plus effects that happen once. Record each effect under a unique key in the same transaction as the work, or ask the other side to remove duplicates, as payment providers do with an idempotency key."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Saying \"exactly once\". Say \"at least once, and the second time does nothing\".",
+        "One long lease instead of a heartbeat.",
+        "Trying again for ever, without a pause or a limit.",
+        "One queue for emails and for one-hour jobs.",
+        "Never saying what the user sees meanwhile."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Answer at once with a number, and do the work elsewhere.",
+        "A lease with a heartbeat finds dead workers quickly, however long the job.",
+        "Every job can run twice. Make the second run harmless.",
+        "Put jobs that keep failing aside, where a person sees them.",
+        "Watch the age of the oldest job."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "nginx: proxy_read_timeout, 60 seconds by default",
+      "url": "https://nginx.org/en/docs/http/ngx_http_proxy_module.html"
+    },
+    {
+      "label": "Amazon SQS: visibility timeout and heartbeats",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html"
+    },
+    {
+      "label": "Amazon SQS: dead-letter queues",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html"
+    },
+    {
+      "label": "PostgreSQL: SELECT, SKIP LOCKED",
+      "url": "https://www.postgresql.org/docs/current/sql-select.html"
+    },
+    {
+      "label": "Stripe: idempotent requests",
+      "url": "https://docs.stripe.com/api/idempotent_requests"
     }
   ]
 }

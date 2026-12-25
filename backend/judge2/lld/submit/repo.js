@@ -61,6 +61,9 @@ const findLatest = (userId, problem) => LldSubmission.findOne({ userId, problem 
 // Why the reader and the problem are part of the filter: another reader's id answers like an id that does not exist
 const findOne = (userId, problem, id) => LldSubmission.findOne({ _id: id, userId, problem }, SHOWN).lean()
 
+// Why one query with few fields: a contest settles its still pending rows from these after a restart (backend/contest/heal.js)
+const outcomesOf = (ids) => LldSubmission.find({ _id: { $in: ids } }, { status: 1, passed: 1, verdict: 1 }).lean()
+
 // The Submissions list: the reader's own rows on one problem, newest first, served by the {userId, problem, createdAt} index, at most as many as
 // are kept, and only the fields a row shows (never the reader's code; the result is read only for rows older than `brief`, all of them in one query)
 async function list(userId, problem) {
@@ -88,5 +91,5 @@ const deleteForUsers = (userIds) => Promise.all([
 
 module.exports = {
   insert, hasPending, countQueued, claim, requeue, requeueCounted, finish, isCurrent, findExpired, requeueEarlier,
-  findEarlier, trim, findLatest, findOne, list, recordPassed, hasSolved, passedProblems, deleteForUsers,
+  findEarlier, trim, findLatest, findOne, outcomesOf, list, recordPassed, hasSolved, passedProblems, deleteForUsers,
 }

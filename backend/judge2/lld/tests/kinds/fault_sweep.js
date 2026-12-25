@@ -124,8 +124,10 @@ function runPoint(ctx, test, { i, part, k, queue, read }, mode, retried, wait) {
   // Why against the run without the fault too: a model may allow an old answer (a minute-old count), but what a read
   // makes up when its only store is away ("0 calls", "not found") is not that
   if (read && faulted && !unsaidStatus(faulted.response && faulted.response.status_code, lenient)
-    && JSON.stringify([faulted.response.status_code, faulted.response.body]) !== read) {
-    return { found: true, failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: the read answered ${faulted.response.status_code} ${JSON.stringify(faulted.response.body)}, not what it answers otherwise, and not 503`, ...(faulted.error ? { error: faulted.error, trace: faulted } : {}) }, traces: [faulted] }
+    && (!faulted.response || JSON.stringify([faulted.response.status_code, faulted.response.body]) !== read)) {
+    // Why a missing answer has its own words: a handler that returned nothing has no status to show
+    const said = faulted.response ? `answered ${faulted.response.status_code} ${JSON.stringify(faulted.response.body)}` : 'gave no answer'
+    return { found: true, failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: the read ${said}, not what it answers otherwise, and not 503`, ...(faulted.error ? { error: faulted.error, trace: faulted } : {}) }, traces: [faulted] }
   }
   let verdict
   try {

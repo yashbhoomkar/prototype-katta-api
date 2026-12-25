@@ -6,7 +6,8 @@
 
 # Why 2: the responses name the photo `image_id` (was `id`), the same name as in the view's path, so the judge's
 # example check (L-G01) can upload a photo and then view it; a judge records which description it judged against.
-version: 2
+# Why 3: the rules about kept copies are each said once.
+version: 3
 slug: image-serving
 title: Design image upload and serving
 # Why medium: the old statement's level.
@@ -67,8 +68,8 @@ endpoints:
     safe_to_retry: true
     rules:
       - The photo comes back exactly as it was uploaded, even a large one.
-      - A view may be as old as 1 day, because a photo never changes.
-      - If a copy kept for speed cannot answer, the photo must still view.
+      - A photo never changes, so any copy kept for speed may hold it for at most 1 day.
+      - A view may be that old. If such a copy cannot answer, the photo must still view.
     # Why words only: the HLD judge turns these into counts in its own file.
     work_per_request:
       - Get the photo by its name.
@@ -108,7 +109,7 @@ endpoints:
     safe_to_retry: false
     rules:
       - No name is ever given to two photos, not even two of one restaurant uploaded at the same moment.
-      - A photo is kept, not only cached, so it is still there after a cache is emptied, a restart or the loss of a zone, and it never expires.
+      - A photo never expires. It is still there after a restart, an emptied cache or the loss of a zone.
     work_per_request:
       - Check the size of the photo before anything is kept.
       - Give the photo a name that no other photo has.
@@ -166,5 +167,4 @@ caps:
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
   - A photo never changes after upload; a new photo gets a new name.
-  - Any copy kept for speed may keep a photo for at most 1 day.
   - The design must keep working when any one part fails, and when a whole zone is lost.

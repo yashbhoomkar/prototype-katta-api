@@ -385,6 +385,25 @@ The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/m
 - **Body limit** 640 KB, with its own parser (listed in `OWN_PARSER_PATH` in `app.js`).
 - **Account deletion** removes the reader's submissions and cuts off a run of theirs in flight on a runner.
 
+### 3.8 Contests (built only with `CONTESTS=1`; hidden until the owner's go)
+
+Without the flag every route below is `404`. All answers are `Cache-Control: no-store` and carry `now`, the server's time (ISO), from which the page counts down.
+`POST` needs the session cookie, the `Origin` check and the per-user write limit. An unknown contest is `404`.
+
+| Route | Body / returns |
+|---|---|
+| `GET /contests` | Public, no database: `{ now, contests: [{ id, title, start, end, state ("before" \| "running" \| "ended"), count, difficulties }] }` |
+| `GET /contests/:id` | Sign-in optional: the list item's fields, `penaltySeconds`, `signedIn`, `entry` (own live run `{ name, points, seconds }` or `null`), `virtual` (own private run `{ name, startedAt, endsAt, state, points, seconds, place }` or `null`), and from the start on `problems: [{ slug, title, difficulty, hld, lld, own: { live, virtual } }]`. `own.live` and `own.virtual` are `{ hld, lld }` with `{ state ("open" \| "solved" \| "pending"), wrong, solvedAt (seconds from the run's start, or null) }`, `null` without that run. Before the start there is no `problems` key, and `points` and `seconds` are absent. `place` is what a virtual result would have had in the ranking (`null` with no points) |
+| `POST /contests/:id/join` | `{ name }` → `201 { now, entry: { name } }`; joined already: `200` with the first name. `400 bad_name` (3 to 20 letters, digits, space, `-`, `_`), `409 name_taken` (case and spaces ignored), `409 contest_over` |
+| `POST /contests/:id/virtual` | `{ name }` → `201 { now, virtual }`, a private run of the contest's length from now; it replaces the reader's old one and its Submits. `409 contest_not_over` before the end, `400 bad_name` |
+| `GET /contests/:id/ranking?page=` | Sign-in optional: `{ now, provisional, total, page, pages, rows: [{ rank, name, points, seconds, halves }], own }`, 50 per page; `own` is the reader's row with its `page`, or `null`. `halves` follow the order of `problems`. No user or entry id. `400 bad_page` unless a whole number from 1; past the last page `rows` is empty. Before the start it is empty and `provisional`. Kept 10 s, and until restart once final |
+| `POST /contests/:id/problems/:slug/hld`, `/lld` | Submit in the contest: the same body, limits and answer (plus `now`) as the judge's own Submit (HLD `200`, LLD `202`). The time that counts is when the server received the request. `403 not_joined`, `409 contest_not_started`, `409 contest_over` (received at the end or later), `404` for a problem outside the contest, `409 hld_first` (LLD before this problem's HLD is solved in this run). While running it counts for the live entry, after the end for the reader's virtual run |
+| `GET /contests/:id/problems/:slug/lld/:submission` | The reader's own LLD Submit of this problem in this contest, as the judge's own read answers it. `404` otherwise, also for a job sent from the normal problem page and for one of a private run that has since been replaced |
+
+**Held time.** A contest Submit refused as `503 judge_busy` keeps its received time for 2 minutes: a retry with the same content (`design`, or `drawing`, `names` and `files`) counts from
+that time, also after the end; refused as busy again, the 2 minutes start over. Other content gets its own time. Held times are in memory, so a restart drops them. While one is held, or a
+Submit is being handled, the ranking stays `provisional`.
+
 ## 4. Storage (MongoDB, database `techkatta_v2`)
 
 The Dec 13 decision already names `progress`; these are the collections the routes need.
@@ -400,7 +419,12 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | `problemStats` | problem | `slug, submissions, accepted`: judged final verdicts only (Judge Error and Judge Timeout are not counted) | unique `slug` |
 | `userActivity` | user, 15-minute UTC slot | `userId, slot, submissions, accepted, unjudged, assisted` (`unjudged` is the part of `submissions` the judge itself failed, kept out of the acceptance rate; `assisted` counts Accepted submissions solved with the solution, which are in neither `submissions` nor `accepted`, 3.1.2) | unique `(userId, slot)` |
 | `submissions` | submission (also the judge queue) | see `JUDGE.md` 9.2; built in step 4 (`JUDGE.md` 8.7 lists where it differs) | see `JUDGE.md` 9.2 |
+| `contest_draws` | contest | `_id` (the contest id), `problems [{ slug, difficulty, hld, lld }]`, `drawnAt` | `_id` (two servers cannot draw twice) |
+| `contest_entries` | reader and run | `contest, userId, name, nameKey, kind ("live" \| "virtual"), startedAt, endsAt, joinedAt` | unique `(contest, userId, kind)`; unique `(contest, nameKey)` for `live`; `userId` |
+| `contest_submits` | contest Submit | `entry, contest, userId, kind, problem, half ("hld" \| "lld"), receivedAt, state ("pending" \| "right" \| "wrong" \| "void"), submissionId` | `(contest, kind, state)`; `entry`; `userId`; unique `submissionId` |
 
+- The three `contest_*` collections belong to contests (`backend/contest/`). The problems are drawn and stored at the first request after the start, so
+  no file names them. Account deletion removes the reader's rows of the last two; a draw holds no user.
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
 - **Counters (`problemStats`, `userActivity`).** Written by `services/finalStats.js` right after the attempt-guarded write that ends a submission (`services/judgeQueue.js`):

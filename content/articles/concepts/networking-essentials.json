@@ -5,717 +5,401 @@
   "no": "CONCEPT // 01",
   "tag": "FOUNDATIONS",
   "access": "free",
-  "date": "6 Dec 2026",
-  "title": "Networking for system design: one request, there and back",
-  "dek": "Round trips and distance, finding the server, TCP and UDP, HTTP, choosing an API style by who calls, pushing news to the phone, load balancers, getting closer to users, and what to do when calls fail. Told through one Zotato order.",
+  "date": "25 Dec 2026",
+  "title": "Networking: what happens between the phone and the server",
+  "dek": "Why a 40 ms answer takes 280 ms, which protocol to choose, and what to do when a call gets no reply.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Round trips and distance"
+      "x": "The server needs 40 ms, and Sofia waits 280"
     },
     {
       "t": "p",
-      "x": "Priya is in New York. She opens the Zotato app and taps Track on order 9101. Before Zotato's server spends a single millisecond on her order, her phone and that server have to find each other, agree to talk and agree on encryption keys. Each of those steps is a round trip: a message goes out and the reply comes back. Most of what networking means in a system design is counting these round trips and knowing what each one costs."
-    },
-    {
-      "t": "h3",
-      "x": "What one round trip costs"
+      "x": "Sofia is in New York and opens FoodApp on her phone. FoodApp's server builds the list of restaurants in 40 ms, yet the list appears after 280 ms. The other 240 ms went to the network."
     },
     {
       "t": "p",
-      "x": "In fibre, light covers about 200 km per millisecond. Real networks are slower than that, because cables follow roads and coastlines and every router adds a little."
-    },
-    {
-      "t": "fig",
-      "id": "nw-light",
-      "cap": "The floor set by physics, and the round trips a real network gives, from Zotato's servers in Virginia. Code can't buy back distance."
-    },
-    {
-      "t": "p",
-      "x": "Worth remembering: under a millisecond inside a data centre, 1 to 2 ms between zones of one region, 40 to 80 ms from a phone on 4G, about 80 ms across the Atlantic, and about 200 ms between the US east coast and India."
-    },
-    {
-      "t": "h3",
-      "x": "A first request takes four"
-    },
-    {
-      "t": "p",
-      "x": "The first time Priya's app talks to api.zotato.com, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
-    },
-    {
-      "t": "fig",
-      "id": "nw-journey",
-      "cap": "DNS, TCP, TLS, and only then the request. On a phone the server's 40 ms is often the smallest part."
-    },
-    {
-      "t": "h3",
-      "x": "So make fewer of them"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Keep connections open and reuse them for the next request.",
-        "Use HTTP/2, which sends many requests at once over one connection.",
-        "Pool connections between your own services and to the database.",
-        "Make fewer calls: two calls in a row cost two round trips; one that returns both answers costs one."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "nw-keepalive",
-      "cap": "The same three requests cost 9, 5 or 3 round trips, depending only on how the connection is used."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "When latency matters, count round trips before bytes.",
-        "Say that connections are reused and pooled."
-      ]
-    },
-    {
-      "t": "more",
-      "label": "Go deeper: why a fresh connection starts slow",
-      "body": [
-        {
-          "t": "p",
-          "x": "A new TCP connection doesn't know how fast its path is, so it sends about 14 KB first and doubles that each round trip. A 100 KB response takes three or four round trips on a fresh connection and one on a warm one."
-        }
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Finding the server"
-    },
-    {
-      "t": "h3",
-      "x": "Names become addresses"
-    },
-    {
-      "t": "p",
-      "x": "Priya's phone knows a name, api.zotato.com. DNS turns it into an address, such as 203.0.113.20, with a time to live, say 60 seconds. The phone and its resolver keep the answer that long, so most lookups are free, and a changed record reaches everyone only as old copies expire."
-    },
-    {
-      "t": "h3",
-      "x": "Public and private addresses"
-    },
-    {
-      "t": "p",
-      "x": "There are fewer IPv4 addresses than devices, so most devices have only a private one, such as 192.168.1.23 or 10.0.1.5. The router at the edge swaps in its own public address on the way out and remembers the swap for the reply. This is NAT, and mobile networks do it for thousands of phones at once."
-    },
-    {
-      "t": "fig",
-      "id": "nw-ip",
-      "cap": "Private addresses at both ends; only the router and Zotato's load balancer are public."
-    },
-    {
-      "t": "p",
-      "x": "This shapes designs: nobody can open a connection to Priya's phone. Replies get in only on connections the phone opened. So apps that receive messages keep a connection open or use push notifications, and two phones can't simply call each other."
-    },
-    {
-      "t": "p",
-      "x": "The address picks the machine; a port picks the program: 443 for HTTPS, 5432 for PostgreSQL, 6379 for Redis."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Say what is public (load balancer, CDN) and what stays private (servers, databases).",
-        "If the server must reach a phone, say how."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "The connection: TCP, and when not TCP"
-    },
-    {
-      "t": "h3",
-      "x": "Layers, briefly"
-    },
-    {
-      "t": "p",
-      "x": "The app writes HTTP; TCP wraps it with ports; IP wraps that with addresses; Wi-Fi or fibre carries the bits. Two layer numbers are worth knowing because load balancers are named after them: layer 4 is TCP and UDP, layer 7 is HTTP."
-    },
-    {
-      "t": "fig",
-      "id": "nw-stack",
-      "cap": "Each layer adds a header on the way down; the server removes them on the way up."
-    },
-    {
-      "t": "h3",
-      "x": "TCP: every byte, in order"
-    },
-    {
-      "t": "p",
-      "x": "IP packets can be lost or reordered. TCP numbers every byte, has the receiver acknowledge them, and resends what isn't acknowledged. It also slows down when the network or the receiver can't keep up."
-    },
-    {
-      "t": "fig",
-      "id": "nw-tcp",
-      "cap": "Segments 3 and 4 wait for segment 2 to be resent: the app must never see a gap."
-    },
-    {
-      "t": "h3",
-      "x": "TLS: sealed, and from the right server"
-    },
-    {
-      "t": "p",
-      "x": "HTTPS is HTTP inside TLS: nobody on the way can read or change the request, and the certificate proves the phone reached the real api.zotato.com."
-    },
-    {
-      "t": "h3",
-      "x": "UDP: when late is as bad as lost"
-    },
-    {
-      "t": "p",
-      "x": "UDP sends each message alone: no handshake, no resending, no order. For an order that would be wrong. For a live call it is right: audio that arrives late is useless, and waiting for it freezes everything behind it."
-    },
-    {
-      "t": "fig",
-      "id": "nw-udp",
-      "cap": "A lost frame over UDP is a moment of silence; over TCP the whole voice stalls."
-    },
-    {
-      "t": "p",
-      "x": "QUIC, under HTTP/3, rebuilds TCP's job on UDP: one lost packet delays only its own stream, setup takes one round trip, and the connection survives a move from Wi-Fi to 4G."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Use TCP for anything that touches data, without comment.",
-        "Choose UDP only where fresh beats complete, and say what happens to a lost packet."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "The conversation: HTTP"
-    },
-    {
-      "t": "p",
-      "x": "With a connection open, the phone and server speak HTTP. Version 1.1 is plain text; HTTP/2 and HTTP/3 send the same parts in binary."
-    },
-    {
-      "t": "fig",
-      "id": "nw-http",
-      "cap": "A method, a path and headers out; a status, headers and a body back. The client offered two compressions and the server chose one."
-    },
-    {
-      "t": "h3",
-      "x": "Methods and status codes"
-    },
-    {
-      "t": "p",
-      "x": "GET reads, POST creates, PUT replaces, PATCH changes some fields, DELETE removes. GET changes nothing; GET, PUT and DELETE are idempotent, so repeating them is harmless; a repeated POST /orders may place a second order, which matters because clients and proxies retry (the last part shows the fix)."
-    },
-    {
-      "t": "p",
-      "x": "The status code's first digit tells the caller what to do: 2xx worked; 3xx look elsewhere; 4xx change the request, because repeating it won't help (400, 401, 403, 404), except 429, which means wait and then retry; 5xx the server failed and a later retry might work."
-    },
-    {
-      "t": "h3",
-      "x": "Servers that remember nothing"
-    },
-    {
-      "t": "p",
-      "x": "Each request carries everything needed to answer it, including a token saying who is asking. If servers keep nothing between requests, any of Zotato's API servers can answer any request and any can be replaced. A cart or session lives in Redis or the database instead."
-    },
-    {
-      "t": "h3",
-      "x": "Encrypted is not the same as trusted"
-    },
-    {
-      "t": "p",
-      "x": "TLS stops strangers changing a request, not the sender. Priya could edit hers to ask for order 9102. The server takes her identity from the signed token and checks that the order is hers."
-    },
-    {
-      "t": "fig",
-      "id": "nw-trust",
-      "cap": "The server checks every id against the signed token, never against the request."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Say which writes are safe to retry.",
-        "Say the servers are stateless, and where the state lives."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Choosing an API style by who is calling"
-    },
-    {
-      "t": "p",
-      "x": "Ask who calls the API; that settles most of the choice."
-    },
-    {
-      "t": "h3",
-      "x": "Callers you don't control: REST"
-    },
-    {
-      "t": "p",
-      "x": "Restaurants' systems, partners and the website call APIs they didn't write. In REST every thing has a URL and the method says what to do with it. It works from any language, and GET responses cache in browsers and CDNs."
-    },
-    {
-      "t": "code",
-      "label": "REST endpoints",
-      "x": "GET    /restaurants/42/menu\nPOST   /orders               {items, address}  -> 201 Created\nGET    /orders/9101\nPATCH  /orders/9101          {status: \"cancelled\"}\nPOST   /orders/9101/refunds\nGET    /users/77/orders?after=c_88f2&limit=20",
-      "say": "Read the menu of restaurant 42. Create an order, which returns 201 Created. Read order 9101. Change its status to cancelled. Create a refund for it. List user 77's orders twenty at a time, after a cursor."
-    },
-    {
-      "t": "h3",
-      "x": "Your own services: gRPC"
-    },
-    {
-      "t": "p",
-      "x": "Orders calls Payments, Dispatch and Menu thousands of times a second. gRPC describes each service in a schema file, generates code from it, and sends compact binary messages over HTTP/2."
-    },
-    {
-      "t": "code",
-      "label": "orders.proto",
-      "x": "message Order {\n  string id = 1;\n  int64 amount_cents = 2;\n  string city = 3;\n}\nservice Orders {\n  rpc GetOrder(GetOrderRequest) returns (Order);\n  rpc WatchOrder(GetOrderRequest) returns (stream OrderEvent);\n}",
-      "say": "An Order message has an id, an amount in cents and a city, numbered one to three. The Orders service has two calls: GetOrder returns one order, and WatchOrder returns a stream of order events."
-    },
-    {
-      "t": "fig",
-      "id": "nw-grpc",
-      "cap": "REST at the edge; gRPC inside, where the order is 19 bytes instead of 51."
-    },
-    {
-      "t": "h3",
-      "x": "Many screens that change every week: GraphQL"
-    },
-    {
-      "t": "p",
-      "x": "The home screen mixes restaurants, offers and ratings from three teams. Fixed endpoints mean many calls or unused fields. GraphQL lets the app name exactly the fields it wants in one request. The costs: the server must cap expensive queries and batch its reads, and HTTP caching gets harder."
-    },
-    {
-      "t": "fig",
-      "id": "nw-underfetch",
-      "cap": "41 calls for one screen, or one GraphQL query."
+      "x": "On her 4G connection, a message to the server and its reply take about 60 ms. This is one round trip. The first request of the day needs four of them:"
     },
     {
       "t": "table",
-      "label": "REST, gRPC and GraphQL",
+      "label": "Four round trips before the first answer",
       "head": [
-        "Compared",
-        "REST",
-        "gRPC",
-        "GraphQL"
+        "Step",
+        "What it does",
+        "Time"
       ],
       "rows": [
         [
-          "Best caller",
-          "Anyone outside",
-          "Your own services",
-          "Your own apps, many screens"
+          "DNS",
+          "Asks which address belongs to `api.foodapp.example`",
+          "60 ms"
         ],
         [
-          "Format",
-          "JSON",
-          "Binary protobuf",
-          "JSON"
+          "TCP",
+          "Opens a connection, so that both sides know the other one is there",
+          "60 ms"
         ],
         [
-          "HTTP caching",
-          "Easy",
-          "Not used",
-          "Hard"
+          "TLS",
+          "Agrees on keys, and checks that this is the real FoodApp",
+          "60 ms"
         ],
         [
-          "From a browser",
-          "Yes",
-          "Through a proxy",
-          "Yes"
+          "HTTP",
+          "Sends the request and receives the answer",
+          "60 ms + 40 ms of work"
         ]
       ]
     },
     {
-      "t": "h3",
-      "x": "In the interview"
+      "t": "fig",
+      "id": "nw-journey",
+      "cap": "DNS, TCP, TLS, and only then the request."
     },
     {
-      "t": "list",
-      "items": [
-        "Start with REST; spend the time on resources and pagination.",
-        "Fewer calls save more than a faster format."
-      ]
+      "t": "p",
+      "x": "Making the server twice as quick would save 20 ms. Keeping the connection open saves 180 ms on every request after the first, because only the last step remains. Phones, servers and database clients all do this. So the first question about a slow screen is how many round trips it makes, one after another."
     },
     {
       "t": "h2",
-      "x": "When the server speaks first"
+      "x": "Distance can't be programmed away"
     },
     {
       "t": "p",
-      "x": "Three Zotato features need the server to send news first."
+      "x": "Light in a glass fibre covers about 200,000 km in a second. From New York to London and back it needs at least 56 ms, and real cables and routers bring this to about 80 ms."
     },
     {
-      "t": "h3",
-      "x": "Order status: server-sent events"
-    },
-    {
-      "t": "p",
-      "x": "Order 9101 changes about five times in 35 minutes; asking every two seconds would take a thousand requests. With server-sent events the app makes one request and the server never finishes the response, writing a line whenever the status changes."
-    },
-    {
-      "t": "code",
-      "label": "An event stream",
-      "x": "HTTP/1.1 200 OK\nContent-Type: text/event-stream\n\nid: 1\ndata: {\"status\":\"accepted\"}\n\nid: 2\ndata: {\"status\":\"cooking\"}\n\nid: 3\ndata: {\"status\":\"picked_up\",\"rider\":\"Leo\"}\n",
-      "say": "One response that stays open. Event 1: accepted. Event 2: cooking. Event 3: picked up, with Leo as the rider."
-    },
-    {
-      "t": "fig",
-      "id": "nw-sse",
-      "cap": "Cut off, the app reconnects with the last id it saw and the server continues from there."
-    },
-    {
-      "t": "h3",
-      "x": "Rider chat: a WebSocket"
-    },
-    {
-      "t": "p",
-      "x": "Priya and Leo, her rider, message both ways. A WebSocket starts as an HTTP request to switch protocols; after that, either side sends whenever it likes. A message for Leo must reach whichever chat server holds his connection, usually through pub/sub such as Redis."
-    },
-    {
-      "t": "fig",
-      "id": "nw-ws",
-      "cap": "After the switch there are no requests, only messages, for the whole delivery."
-    },
-    {
-      "t": "h3",
-      "x": "Rider call: WebRTC, briefly"
-    },
-    {
-      "t": "p",
-      "x": "Voice wants UDP, phone to phone, but both phones are behind NAT. WebRTC uses Zotato's signalling server to introduce them, a STUN server to tell each its public address, and a TURN server to relay the audio when no direct path opens. Masked numbers through a telephony provider are a simpler alternative when the call needn't stay in the app."
-    },
-    {
-      "t": "fig",
-      "id": "nw-webrtc",
-      "cap": "Introduce, learn addresses, swap, connect; TURN if that fails."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Pick by direction: one way, server-sent events; both ways, a WebSocket.",
-        "Open connections cost servers; if plain requests would do, use them."
+      "t": "table",
+      "label": "One round trip, roughly",
+      "head": [
+        "Between",
+        "Time"
+      ],
+      "rows": [
+        [
+          "Two servers in one data centre",
+          "Under 1 ms"
+        ],
+        [
+          "Two zones of one region",
+          "A few ms at most"
+        ],
+        [
+          "New York and London",
+          "80 ms"
+        ],
+        [
+          "US east coast and India",
+          "200 ms"
+        ]
       ]
+    },
+    {
+      "t": "p",
+      "x": "Think about a screen that makes five calls, each waiting for the one before. From Mumbai to a server in Virginia, that is a full second. Two changes help: put the five calls into one, or answer from a place closer to Mumbai."
+    },
+    {
+      "t": "p",
+      "x": "For photos and menus, a CDN keeps copies near the customer. For orders, FoodApp runs a region on each continent, with its own servers and database. A New York order never needs a London rider, so the regions rarely have to talk to each other."
+    },
+    {
+      "t": "h2",
+      "x": "TCP or UDP: is late better than lost?"
+    },
+    {
+      "t": "p",
+      "x": "The network can lose packets or deliver them in the wrong order. TCP repairs this. It numbers the data, sends lost parts again, and gives the app everything in order. The cost is waiting: when one packet is lost, everything after it is held back until the missing one arrives."
+    },
+    {
+      "t": "p",
+      "x": "For an order that's right. Half an order is useless. For a voice call between Sofia and her rider Leo it's wrong, because a word that arrives 200 ms late disturbs more than a word that is missing. UDP sends each packet on its own, with no repair and no order, and the app decides what to do about gaps."
+    },
+    {
+      "t": "p",
+      "x": "HTTP/3 uses both ideas. It runs on QUIC, which is built on UDP and repairs losses itself, separately for each request. One lost packet then delays one picture and not the whole page. A connection can also survive the change from Wi-Fi to 4G."
+    },
+    {
+      "t": "p",
+      "x": "In a design, say TCP, or simply HTTP, unless you have live voice, video or a fast game."
+    },
+    {
+      "t": "h2",
+      "x": "Choose the style by who is calling"
+    },
+    {
+      "t": "p",
+      "x": "Now the two sides can talk. What do they say to each other? The answer depends mostly on who the caller is."
+    },
+    {
+      "t": "table",
+      "label": "Three ways to offer an API",
+      "head": [
+        "Style",
+        "Good for",
+        "The price"
+      ],
+      "rows": [
+        [
+          "REST: addresses for things, and HTTP methods",
+          "Browsers, partners, anyone outside. Works everywhere, and answers can be cached",
+          "A screen may need several calls"
+        ],
+        [
+          "gRPC: functions described in a schema, sent as compact binary data",
+          "Your own services, calling each other thousands of times a second",
+          "Browsers can't call it directly, and people can't read it easily"
+        ],
+        [
+          "GraphQL: the client lists the fields it wants",
+          "Many different screens over the same data",
+          "Expensive queries must be limited, and caching is harder"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "For most interviews REST outside is enough, and gRPC between services is a fair addition. The names of the endpoints matter much more than the style."
+    },
+    {
+      "t": "h2",
+      "x": "When the server has news"
+    },
+    {
+      "t": "p",
+      "x": "HTTP answers questions. It doesn't call you. But Sofia wants to see when her order is picked up, and Leo wants to receive messages."
+    },
+    {
+      "t": "table",
+      "label": "Who has something to say?",
+      "head": [
+        "Case",
+        "Use",
+        "Why"
+      ],
+      "rows": [
+        [
+          "News every minute or slower",
+          "Ask again from time to time",
+          "Nothing new to run"
+        ],
+        [
+          "Only the server speaks: order status, live scores",
+          "Server-sent events",
+          "One normal HTTP answer that stays open. The browser reconnects by itself"
+        ],
+        [
+          "Both sides speak often: chat, shared editing",
+          "WebSocket",
+          "One connection for both directions, but you must handle reconnecting and missed messages"
+        ],
+        [
+          "Live voice or video",
+          "WebRTC",
+          "Uses UDP, and goes from phone to phone where it can"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The cost of the last three is the open connection. A server in our problems holds 10,000 of them, so 200,000 waiting customers need 20 servers, even if nothing happens. The article on real-time updates goes on from here."
     },
     {
       "t": "h2",
       "x": "Many servers behind one name"
     },
     {
-      "t": "h3",
-      "x": "Bigger, or more"
-    },
-    {
       "t": "p",
-      "x": "One large server goes a long way, but when it fails or is patched everything stops. Several machines remove that, and raise a question: which server gets each request?"
-    },
-    {
-      "t": "fig",
-      "id": "nw-scale",
-      "cap": "A bigger machine raises the ceiling; more machines remove it."
-    },
-    {
-      "t": "h3",
-      "x": "The load balancer"
-    },
-    {
-      "t": "p",
-      "x": "The apps know one name, which leads to a load balancer. It checks every few seconds that each server is healthy and spreads traffic over the healthy ones; servers come and go without any app being told. Cloud load balancers are themselves many machines, so they aren't a single point of failure."
-    },
-    {
-      "t": "fig",
-      "id": "nw-dedicated",
-      "cap": "One address outside; health checks decide who gets traffic inside."
-    },
-    {
-      "t": "h3",
-      "x": "Layer 4 or layer 7"
-    },
-    {
-      "t": "p",
-      "x": "A layer 4 balancer picks a server once per connection and passes its packets on unread. A layer 7 balancer ends TLS, reads every request and picks a server for each."
-    },
-    {
-      "t": "fig",
-      "id": "nw-lb-conn",
-      "cap": "Layer 4: one decision per connection; everything inside it goes to the same server, unread."
-    },
-    {
-      "t": "fig",
-      "id": "nw-lb-request",
-      "cap": "Layer 7 reads each request, so it can route /api and /img to different servers."
+      "x": "One server fails or needs an update, and FoodApp is closed. So there are several, and a load balancer in front. It checks every few seconds which servers are healthy and sends requests only to those. The app knows one name and never notices a change."
     },
     {
       "t": "table",
-      "label": "Layer 4 and layer 7 load balancers",
+      "label": "Two kinds of load balancer",
       "head": [
-        "Compared",
+        "What to compare",
         "Layer 4",
         "Layer 7"
       ],
       "rows": [
         [
-          "Decides per",
-          "Connection, unread",
-          "Request, after ending TLS"
+          "What it sees",
+          "Connections. It doesn't read what is inside",
+          "Each HTTP request, with its path and headers"
         ],
         [
-          "Routes by path or header",
-          "No",
-          "Yes"
+          "What it can do",
+          "Pass on any protocol, very quickly",
+          "Send `/orders` and `/menus` to different servers, end TLS, spread requests evenly"
         ],
         [
-          "Cost",
-          "Very little",
-          "CPU for every request"
+          "Use it for",
+          "Long connections and protocols other than HTTP",
+          "A normal web API"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "One detail catches many designs. gRPC keeps one connection open and sends all its calls through it. A layer 4 balancer chooses a server once per connection, so one server gets all the work and the new ones stay idle. A layer 7 balancer chooses for each call."
+    },
+    {
+      "t": "lab",
+      "x": "Put the servers of a link shortener behind a load balancer and run the load test.",
+      "to": "problems/url-shortener",
+      "go": "Open the problem"
+    },
+    {
+      "t": "h2",
+      "x": "When a call gets no answer"
+    },
+    {
+      "t": "p",
+      "x": "Sofia pays $24.90. FoodApp asks the payment company, and nothing comes back. Was the request lost, or only the reply? FoodApp can't tell. Three things are needed together."
+    },
+    {
+      "t": "h3",
+      "x": "A time limit"
+    },
+    {
+      "t": "p",
+      "x": "Without one, a call can wait for minutes while it holds memory and a connection. If the payment company normally answers 99.9% of calls within 1 second, a limit of 2 seconds gives up on almost nothing that would have worked."
+    },
+    {
+      "t": "h3",
+      "x": "A retry that doesn't make things worse"
+    },
+    {
+      "t": "p",
+      "x": "Suppose the payment service is overloaded and 1,000 phones all try again after exactly 1 second. They arrive together and push it down again. So wait longer after each failure, and add a random part to the wait, called jitter."
+    },
+    {
+      "t": "fig",
+      "id": "nw-backoff",
+      "cap": "Retries at a fixed time arrive together. Longer waits thin them out, and a random part spreads them."
+    },
+    {
+      "t": "p",
+      "x": "Retries also multiply. If five services call each other in a chain and each one tries three times, a single click can become 3 × 3 × 3 × 3 × 3 = 243 calls to the last one. Retry in one place only, and stop after two or three tries."
+    },
+    {
+      "t": "h3",
+      "x": "A key that makes the second try harmless"
+    },
+    {
+      "t": "p",
+      "x": "If only the reply was lost, a second try charges Sofia again. So the app gives the payment a name before the first try, and sends the same name each time. The payment service stores the name with its result, and a repeated name gets the stored result. This is an idempotency key."
+    },
+    {
+      "t": "fig",
+      "id": "nw-idem",
+      "cap": "The same key arrives twice, and Sofia is charged once."
+    },
+    {
+      "t": "h3",
+      "x": "And if it stays down?"
+    },
+    {
+      "t": "p",
+      "x": "When the map service is broken for ten minutes, each call still waits 2 seconds before it fails, and those waiting calls use up the servers. A circuit breaker counts failures. After too many, it fails at once for, say, 30 seconds, and FoodApp shows a rough arrival time instead. Then it lets one call through as a test. If that works, normal calls begin again."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Networking is rarely the question itself. It appears in one sentence per arrow: \"The app calls the API over HTTPS through a layer 7 load balancer. Order status comes back over server-sent events. The payment call has a 2-second limit, two retries with jitter, and an idempotency key.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Users in Asia say the app is slow. What do you check?",
+          "Count the round trips one after another, and multiply by 200 ms. Then join calls, use a CDN, or add a region"
         ],
         [
-          "Zotato uses it for",
-          "Chat connections",
-          "The public API"
+          "Why not a WebSocket for order status?",
+          "Only the server speaks. Server-sent events are plain HTTP, and after a break the browser says which event it saw last"
+        ],
+        [
+          "What happens to open connections when a server is replaced?",
+          "They break. Clients reconnect after a random wait, so that they don't all arrive at once"
+        ],
+        [
+          "Is the load balancer a single point of failure?",
+          "A managed one is several machines in several zones. If you run your own, you need at least two"
+        ],
+        [
+          "Which errors do you retry?",
+          "Timeouts, 503, and 429 after the wait it asks for. Not 400 or 403, because the same request will fail again"
         ]
       ]
     },
     {
       "t": "h3",
-      "x": "How it picks a server"
-    },
-    {
-      "t": "p",
-      "x": "Round robin, each server in turn, suits stateless requests. Least connections suits servers holding long connections. Hashing a key such as the user id keeps a user on one server."
-    },
-    {
-      "t": "fig",
-      "id": "lb-algos",
-      "cap": "In turn, by fewest open requests, or by a hash of the user id."
-    },
-    {
-      "t": "lab",
-      "x": "Put the URL shortener's servers behind a load balancer and run its load test.",
-      "to": "problems/url-shortener",
-      "go": "Open the problem"
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
+      "x": "Mistakes that cost points"
     },
     {
       "t": "list",
       "items": [
-        "Put a load balancer, with health checks, in front of identical servers.",
-        "Say which layer and which way of picking, and why."
+        "A WebSocket for something that changes every few minutes.",
+        "gRPC as the public API for browsers.",
+        "\"We retry\" without saying how often, how long to wait, and why a second charge can't happen.",
+        "One region for the whole world, and a promise of 100 ms for everyone.",
+        "Ten minutes on the layers of the network model when nobody asked."
       ]
     },
     {
-      "t": "h2",
-      "x": "Getting closer to users"
-    },
-    {
       "t": "h3",
-      "x": "Zones and regions"
-    },
-    {
-      "t": "p",
-      "x": "A cloud region, such as Virginia, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Zotato's users are in North America, Europe and India, so one region can't serve them all quickly: from Virginia, every round trip to Mumbai costs about 200 ms."
-    },
-    {
-      "t": "h3",
-      "x": "A CDN for what many people read"
-    },
-    {
-      "t": "p",
-      "x": "A CDN keeps copies in hundreds of cities: Chicago's first request for a photo goes to Zotato, and the rest of Chicago gets it locally in milliseconds. It suits whatever many people read and may be slightly stale; it does nothing for Priya's own order."
-    },
-    {
-      "t": "fig",
-      "id": "cdn-edge",
-      "cap": "Each city's edge keeps a copy; a miss goes to a shared shield, so Zotato's origin is asked once."
-    },
-    {
-      "t": "h3",
-      "x": "Keep a city's data in its region"
-    },
-    {
-      "t": "p",
-      "x": "A New York order never needs a London rider. So Zotato runs a region on each continent it serves, each with its own services and database: US East in Virginia serves New York and Toronto, Europe in Frankfurt serves London and Paris, Asia in Mumbai serves Mumbai and Bengaluru. Each also survives the others failing. Only a little, such as Priya's account, is needed in more than one."
-    },
-    {
-      "t": "fig",
-      "id": "nw-regions",
-      "cap": "Each region holds its own cities' orders and riders."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
+      "x": "Remember"
     },
     {
       "t": "list",
       "items": [
-        "Ask where the users are before drawing regions.",
-        "Put a CDN in front of anything shared, and say how long it caches."
-      ]
-    },
-    {
-      "t": "more",
-      "label": "Go deeper: data more than one region needs",
-      "body": [
-        {
-          "t": "p",
-          "x": "Priya's account is written in her home region and copied to the others. Copying synchronously makes every account change pay the distance; copying in the background means the copy can be seconds behind, and a region failing can lose the newest change. For accounts, which change rarely, the background copy is usually fine."
-        }
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "When a call fails"
-    },
-    {
-      "t": "p",
-      "x": "Priya pays $24.90. Payments calls the provider, and the call can be lost, slow, refused, or succeed with the reply lost. The last looks exactly like the first, which is what makes it dangerous."
-    },
-    {
-      "t": "h3",
-      "x": "Give every call a time limit"
-    },
-    {
-      "t": "p",
-      "x": "Without a timeout a call can wait forever. Set it from what the caller can afford: if the screen must answer in 5 seconds, the provider gets 3. Passing a deadline down the chain stops deeper services working for a user who has left."
-    },
-    {
-      "t": "h3",
-      "x": "Retry, but spread out"
-    },
-    {
-      "t": "p",
-      "x": "Brief failures pass, so retry, but wait longer each time (backoff) and randomise the wait (jitter), so a thousand phones don't retry in step. Stop after a few tries, retry only timeouts, 503 and 429, and retry in one layer only: three layers each trying three times turn one failure into 27 calls."
-    },
-    {
-      "t": "fig",
-      "id": "nw-backoff",
-      "cap": "Fixed retries hit together; backoff thins them; jitter spreads them."
-    },
-    {
-      "t": "h3",
-      "x": "Make the retry harmless"
-    },
-    {
-      "t": "p",
-      "x": "Retrying 'charge $24.90' after a lost reply charges Priya twice. So the app names the payment with an idempotency key, sends the same key with every retry, and Payments stores each key with its result: a repeat gets the stored result. Payment providers accept these keys too."
-    },
-    {
-      "t": "fig",
-      "id": "nw-idem",
-      "cap": "Same key, same result: charged once."
-    },
-    {
-      "t": "h3",
-      "x": "Stop calling what is down"
-    },
-    {
-      "t": "p",
-      "x": "If the maps provider is down, every call still waits for its timeout. A circuit breaker counts failures and, past a threshold, stops calling for a while: Dispatch shows an arrival time from distance alone. After a pause one test call decides whether to resume."
-    },
-    {
-      "t": "fig",
-      "id": "nw-breaker",
-      "cap": "Closed, open with a fallback, then half-open to test."
-    },
-    {
-      "t": "h3",
-      "x": "Say no early"
-    },
-    {
-      "t": "p",
-      "x": "A service under pressure can refuse work it can't finish in time: a fast 503 costs almost nothing. In a dinner rush Zotato drops recommendations before orders."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "For every remote call, say the timeout, the retries and the fallback.",
-        "For every write that may be retried, say how it is idempotent."
+        "Count round trips first, and server time second.",
+        "Reuse connections. The first request costs four round trips, the next one costs one.",
+        "TCP unless late is worse than lost.",
+        "Server-sent events for one direction, WebSockets for two.",
+        "Time limit, few retries with jitter, idempotency key: always all three."
       ]
     }
   ],
   "sources": [
     {
-      "label": "RFC 9293: Transmission Control Protocol (TCP)",
-      "url": "https://www.rfc-editor.org/rfc/rfc9293"
-    },
-    {
-      "label": "RFC 768: User Datagram Protocol",
-      "url": "https://www.rfc-editor.org/rfc/rfc768"
-    },
-    {
-      "label": "RFC 1035: Domain names, implementation and specification",
-      "url": "https://www.rfc-editor.org/rfc/rfc1035"
+      "label": "High Performance Browser Networking: latency and distance",
+      "url": "https://hpbn.co/primer-on-latency-and-bandwidth/"
     },
     {
       "label": "RFC 8446: TLS 1.3",
-      "url": "https://www.rfc-editor.org/rfc/rfc8446"
-    },
-    {
-      "label": "RFC 9110: HTTP semantics",
-      "url": "https://www.rfc-editor.org/rfc/rfc9110"
-    },
-    {
-      "label": "RFC 9113: HTTP/2",
-      "url": "https://www.rfc-editor.org/rfc/rfc9113"
+      "url": "https://www.rfc-editor.org/rfc/rfc8446.html"
     },
     {
       "label": "RFC 9000: QUIC",
-      "url": "https://www.rfc-editor.org/rfc/rfc9000"
+      "url": "https://www.rfc-editor.org/rfc/rfc9000.html"
     },
     {
       "label": "RFC 9114: HTTP/3",
-      "url": "https://www.rfc-editor.org/rfc/rfc9114"
+      "url": "https://www.rfc-editor.org/rfc/rfc9114.html"
     },
     {
-      "label": "RFC 6455: The WebSocket protocol",
-      "url": "https://www.rfc-editor.org/rfc/rfc6455"
+      "label": "AWS: zones and the distance between them",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html"
     },
     {
-      "label": "HTML Living Standard: server-sent events",
+      "label": "AWS: timeouts, retries and backoff with jitter",
+      "url": "https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter"
+    },
+    {
+      "label": "HTML standard: server-sent events",
       "url": "https://html.spec.whatwg.org/multipage/server-sent-events.html"
-    },
-    {
-      "label": "RFC 8825: WebRTC overview",
-      "url": "https://www.rfc-editor.org/rfc/rfc8825"
-    },
-    {
-      "label": "gRPC documentation",
-      "url": "https://grpc.io/docs/"
-    },
-    {
-      "label": "GraphQL specification",
-      "url": "https://spec.graphql.org/"
     }
   ]
 }

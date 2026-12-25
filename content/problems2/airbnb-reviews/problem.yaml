@@ -1,7 +1,7 @@
 # Problem 57, airbnb-reviews, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 57 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: airbnb-reviews
 title: Design Airbnb reviews
 difficulty: medium
@@ -49,12 +49,12 @@ endpoints:
             type: integer
             min: 1
             max: 5
-            description: One to five stars
+            description: The stars given
           text:
             type: string
             min_length: 1
             max_length: 500
-            description: A few words, at most 500 characters
+            description: A few words
     response:
       status: 200
       body:
@@ -82,8 +82,7 @@ endpoints:
             stars: 5
     safe_to_retry: true
     rules:
-      - A guest has one review for each home. A new one replaces the old one, also in the average.
-      - A replaced review counts as written at the time of the change, so it is the newest again.
+      - Every accepted PUT writes the review anew, even with unchanged words, so it becomes the newest.
     work_per_request:
       - Check the stars.
       - Save the review so that it survives the loss of any one machine or zone.
@@ -126,7 +125,6 @@ endpoints:
     safe_to_retry: true
     rules:
       - A home without reviews has average_tenths 0 and count 0.
-      - A change shows within 10 seconds.
     work_per_request:
       - One lookup of the home's numbers.
   - title: Show the reviews
@@ -153,7 +151,7 @@ endpoints:
         fields:
           reviews:
             type: list
-            description: Newest first, at most 20
+            description: The reviews of this page
             items:
               type: object
               fields:
@@ -189,8 +187,8 @@ endpoints:
     safe_to_retry: true
     rules:
       - The newest review comes first, 20 on a page.
-      - next is end on the last page, also when that page is full; a home without reviews answers an empty list and next end.
-      - A change shows within 10 seconds.
+      - next is end on the last page, also when that page is full.
+      - A home without reviews answers an empty list and next end.
     work_per_request:
       - Read one page of the home's newest reviews.
 
@@ -207,7 +205,7 @@ data:
       record_bytes: 500
       initial_records: 500000000
       growth_per_day: 300000
-      note: The stars and words of one guest for one home.
+      note: The stars and words one guest gave one home.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -232,5 +230,3 @@ caps:
 rules:
   - One review for each guest and home; a new one replaces the old one, also in the average.
   - A change shows within 10 seconds.
-  - The average is rounded down to a tenth.
-  - A list shows the newest review first, 20 on a page.

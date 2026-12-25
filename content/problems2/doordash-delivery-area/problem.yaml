@@ -1,7 +1,7 @@
 # Problem 37, doordash-delivery-area, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 37 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: doordash-delivery-area
 title: Design the DoorDash delivery area
 difficulty: medium
@@ -138,7 +138,7 @@ data:
       record_bytes: 4000
       initial_records: 1000000
       growth_per_day: 300
-      note: The area of one restaurant, 300 squares.
+      note: 300 squares of one restaurant. About 100 restaurants deliver to one square.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:

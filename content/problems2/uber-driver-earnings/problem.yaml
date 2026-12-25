@@ -1,7 +1,8 @@
 # Problem 41, uber-driver-earnings, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 41 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+# Why 3: the day and week examples show the one trip that the first example records.
+version: 3
 slug: uber-driver-earnings
 title: Design Uber driver earnings
 difficulty: medium
@@ -129,12 +130,11 @@ endpoints:
         response:
           status: 200
           body:
-            cents: 2000
-            trips: 2
+            cents: 1200
+            trips: 1
     safe_to_retry: true
     rules:
       - A day without trips has cents 0 and trips 0.
-      - A new earning shows within 10 seconds.
     work_per_request:
       - Look up the sum of one day.
   - title: Show a week
@@ -179,14 +179,13 @@ endpoints:
         response:
           status: 200
           body:
-            cents: 2000
-            trips: 2
+            cents: 1200
+            trips: 1
     safe_to_retry: true
     rules:
       - A week starts on Monday and ends on Sunday, and weeks are numbered as ISO 8601 does.
       - A week is always the sum of its days.
       - A week without trips has cents 0 and trips 0.
-      - A new earning shows within 10 seconds.
     work_per_request:
       - Look up the sums of the seven days of one week.
 
@@ -224,9 +223,6 @@ caps:
   shards: 40
   parts: 30
 
-# Why: every behaviour that a test relies on is written where the reader can see it.
+# Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
-  - One trip is paid once.
-  - The week is always the sum of its days.
   - A new earning shows within 10 seconds.
-  - A week is written "2026-W50" and starts on Monday.
