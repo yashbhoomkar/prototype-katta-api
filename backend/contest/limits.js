@@ -1,5 +1,7 @@
 'use strict'
 // Why this file exists: the contest's numbers in one place (36-CONTEST-PLAN.md), so the routes, the pages' texts and the tests name the same figures.
+const lld = require('../judge2/lld/submit/limits')
+
 module.exports = Object.freeze({
   // rule 2: what a wrong Submit costs on a half that was solved later
   PENALTY_MS: 5 * 60 * 1000,
@@ -23,4 +25,7 @@ module.exports = Object.freeze({
   PAGE_SIZE: 50,
   // section 3: the problems of this many newest draws are avoided, so readers don't meet last week's set again
   RECENT_CONTESTS: 3,
+  // how long any judging can take: every restart's lease plus a full line ahead, each run at the runner's timeout. A contest row still
+  // without a submission after this was lost between the two writes (heal.js)
+  LONGEST_JUDGING_MS: lld.LEASE_MS * lld.MAX_RESTARTS + lld.MAX_WAITING * lld.RUNNER_TIMEOUT_MS,
 })

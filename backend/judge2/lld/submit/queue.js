@@ -22,6 +22,8 @@ function createLldQueue({
   const inflight = new Map()
   // the runs not yet written, so a test (and a shutdown) can wait for them
   const running = new Set()
+  // told of every row this queue really finished (the contest settles its own row from it)
+  const listeners = []
   let kicking = null
   let again = false
   let closed = false
@@ -31,6 +33,18 @@ function createLldQueue({
 
   // The job: only what the judge needs. No user id, no setting, no secret.
   const buildJob = (row, problem) => ({ kind: 'lld', data: problem.data, ...JSON.parse(row.input) })
+
+  // Why caught and awaited: a listener is someone else's bookkeeping, so its failure must not undo or delay the judge's own result beyond
+  // its own run, and idle() then covers it too
+  const tell = async (row, result) => {
+    for (const fn of listeners) {
+      try {
+        await fn(row, result)
+      } catch (err) {
+        log(`LLD end listener failed: ${err && err.name}`)
+      }
+    }
+  }
 
   // Writes a final result. A passing one records the Solved mark first, so a page that reads Accepted finds it
   const end = async (row, outcome, expiredBefore) => {
@@ -51,6 +65,8 @@ function createLldQueue({
     // the account may have been deleted while this was written; the same post-write guard as the rest of the app
     if (await signedOutAfterWrite(row.userId, () => Promise.all([repo.deleteForUsers([row.userId]), forgetSubmitDays([row.userId])]))) return true
     if (!finished) return false
+    // after the deleted-account check, so nobody is told about a reader who no longer exists
+    await tell(row, { passed: outcome.passed, unjudged: outcome.verdict === 'Judge Error' })
     try {
       await repo.trim(row.userId, row.problem)
     } catch (err) {
@@ -169,6 +185,8 @@ function createLldQueue({
     kick,
     sweep,
     recover,
+    // register before start(), so runs recovered at startup are told too
+    onEnd: (fn) => listeners.push(fn),
     async start() {
       await recover()
       watchdog = setInterval(() => sweep().catch((err) => log(`LLD watchdog failed: ${err && err.name}`)), limits.SWEEP_MS)

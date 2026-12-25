@@ -5,14 +5,19 @@ const { createDraws } = require('./draw')
 const { createRanking } = require('./ranking')
 const { createContestController } = require('./controller')
 const { createContestRoutes } = require('./routes')
+const { createContestSubmit } = require('./submit')
 
 // contests: loadContests() result { list, byId }; pool: contestPool() result; now: the app's clock, injected; randomInt: for tests of the draw
-// onDeleted: how the ranking hears of deleted accounts (default: the repo's); isOpen and heal are for step 3 (see ranking.js)
-function createContests({ contests, pool, now, randomInt, onDeleted, isOpen, heal }) {
+// onDeleted: how the ranking hears of deleted accounts (default: the repo's)
+// judges: the two judges' Submit (submit.js); without them there are no Submit routes
+function createContests({ contests, pool, now, randomInt, onDeleted, judges }) {
   const draws = createDraws({ pool, now, randomInt })
-  const ranking = createRanking({ now, onDeleted, isOpen, heal })
+  const submit = judges ? createContestSubmit({ contests, draws, judges, now }) : null
+  // the ranking asks the Submit part what is still open and settles pending rows through it
+  const ranking = createRanking({ now, onDeleted, isOpen: submit?.isOpen, heal: submit?.heal })
   const controller = createContestController({ contests, pool, draws, ranking, now })
-  return { controller, ranking, draws }
+  // onLldEnd: server.js registers it on the LLD queue
+  return { controller, ranking, draws, submit, onLldEnd: submit?.onLldEnd }
 }
 
 module.exports = { createContests, createContestRoutes }

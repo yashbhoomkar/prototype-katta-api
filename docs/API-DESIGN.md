@@ -397,6 +397,12 @@ Without the flag every route below is `404`. All answers are `Cache-Control: no-
 | `POST /contests/:id/join` | `{ name }` → `201 { now, entry: { name } }`; joined already: `200` with the first name. `400 bad_name` (3 to 20 letters, digits, space, `-`, `_`), `409 name_taken` (case and spaces ignored), `409 contest_over` |
 | `POST /contests/:id/virtual` | `{ name }` → `201 { now, virtual }`, a private run of the contest's length from now; it replaces the reader's old one and its Submits. `409 contest_not_over` before the end, `400 bad_name` |
 | `GET /contests/:id/ranking?page=` | Sign-in optional: `{ now, provisional, total, page, pages, rows: [{ rank, name, points, seconds, halves }], own }`, 50 per page; `own` is the reader's row with its `page`, or `null`. `halves` follow the order of `problems`. No user or entry id. `400 bad_page` unless a whole number from 1; past the last page `rows` is empty. Before the start it is empty and `provisional`. Kept 10 s, and until restart once final |
+| `POST /contests/:id/problems/:slug/hld`, `/lld` | Submit in the contest: the same body, limits and answer (plus `now`) as the judge's own Submit (HLD `200`, LLD `202`). The time that counts is when the server received the request. `403 not_joined`, `409 contest_not_started`, `409 contest_over` (received at the end or later), `404` for a problem outside the contest, `409 hld_first` (LLD before this problem's HLD is solved in this run). While running it counts for the live entry, after the end for the reader's virtual run |
+| `GET /contests/:id/problems/:slug/lld/:submission` | The reader's own LLD Submit, as the judge's own read answers it; `404` otherwise |
+
+**Held time.** A contest Submit refused as `503 judge_busy` keeps its received time for 2 minutes: a retry with the same content (`design`, or `drawing`, `names` and `files`) counts from
+that time, also after the end; refused as busy again, the 2 minutes start over. Other content gets its own time. Held times are in memory, so a restart drops them. While one is held, or a
+Submit is being handled, the ranking stays `provisional`.
 
 ## 4. Storage (MongoDB, database `techkatta_v2`)
 
