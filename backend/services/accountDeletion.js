@@ -11,6 +11,7 @@ const PendingDeletion = require('../models/PendingDeletion')
 const hldSubmissions = require('../judge2/hld/submit/repo')
 const hldGates = require('../gates/hldPassed')
 const lldSubmissions = require('../judge2/lld/submit/repo')
+const contests = require('../contest/repo')
 
 // one deleter per collection that stores user data, so a new collection (sessions, progress, submissions) is one line here
 // and account deletion can never silently leave a user's data behind
@@ -38,6 +39,8 @@ const deleters = [
   { commit: false, deleteFor: (ids) => hldGates.deleteForUsers(ids) },
   // the LLD judge's submissions (the reader's code while one is pending) and Solved marks
   { commit: false, deleteFor: (ids) => lldSubmissions.deleteForUsers(ids) },
+  // contest runs and Submits: the reader's chosen name in the ranking and what they solved
+  { commit: false, deleteFor: (ids) => contests.deleteForUsers(ids) },
 ]
 // WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (judge2/lld/submit/queue.js) is registered here so the runner is freed
 // at once and not after its 30 s (JUDGE.md 9.2). Kept as a list so this file does not import the queue (the queue imports this file); a hook that throws is only logged,

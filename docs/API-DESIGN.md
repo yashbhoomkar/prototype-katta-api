@@ -400,7 +400,12 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | `problemStats` | problem | `slug, submissions, accepted`: judged final verdicts only (Judge Error and Judge Timeout are not counted) | unique `slug` |
 | `userActivity` | user, 15-minute UTC slot | `userId, slot, submissions, accepted, unjudged, assisted` (`unjudged` is the part of `submissions` the judge itself failed, kept out of the acceptance rate; `assisted` counts Accepted submissions solved with the solution, which are in neither `submissions` nor `accepted`, 3.1.2) | unique `(userId, slot)` |
 | `submissions` | submission (also the judge queue) | see `JUDGE.md` 9.2; built in step 4 (`JUDGE.md` 8.7 lists where it differs) | see `JUDGE.md` 9.2 |
+| `contest_draws` | contest | `_id` (the contest id), `problems [{ slug, difficulty, hld, lld }]`, `drawnAt` | `_id` (two servers cannot draw twice) |
+| `contest_entries` | reader and run | `contest, userId, name, nameKey, kind ("live" \| "virtual"), startedAt, endsAt, joinedAt` | unique `(contest, userId, kind)`; unique `(contest, nameKey)` for `live`; `userId` |
+| `contest_submits` | contest Submit | `entry, contest, userId, kind, problem, half ("hld" \| "lld"), receivedAt, state ("pending" \| "right" \| "wrong" \| "void"), submissionId` | `(contest, kind, state)`; `entry`; `userId`; unique `submissionId` |
 
+- The three `contest_*` collections belong to contests (`backend/contest/`). The problems are drawn and stored at the first request after the start, so
+  no file names them. Account deletion removes the reader's rows of the last two; a draw holds no user.
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
 - **Counters (`problemStats`, `userActivity`).** Written by `services/finalStats.js` right after the attempt-guarded write that ends a submission (`services/judgeQueue.js`):

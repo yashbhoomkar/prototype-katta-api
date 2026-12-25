@@ -3,4 +3,5 @@
 lb: { nodes: 37 }
 session_server: { copies: 1986 }
 session_db: { shards: 400, replicas: 1 }
-session_cache: { nodes: 5, replicas: 1 }
+# Why 8 nodes: the canvas has no setting for a cache's replica, so a reader's copy of this drawing must pass the hidden rush hour without it.
+session_cache: { nodes: 8, replicas: 1 }
