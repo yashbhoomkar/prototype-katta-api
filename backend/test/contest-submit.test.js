@@ -2,7 +2,7 @@
 // Why this file exists: Submit inside a contest: what counts, from when, and that nothing is left behind (36-CONTEST-PLAN.md sections 2 and 5).
 // The clock is moved by the test, the two judges are stand-ins except where their own behaviour matters, and the draw is made by the code
 // from a made-up pool.
-const { test, before, beforeEach } = require('node:test')
+const { test, before, beforeEach, mock } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const path = require('path')
@@ -165,6 +165,21 @@ test('a refused Submit leaves no row; a judge failure is void', async () => {
   assert.deepEqual((await ContestSubmit.find({ half: 'lld' }).sort({ _id: 1 }).lean()).map((r) => r.state), ['pending', 'void'])
 })
 
+// Intent: an HLD judge that fails after storing its verdict has judged, so a wrong Submit keeps its penalty and a right one its points
+test('an HLD error after the verdict was stored settles by that verdict', async () => {
+  const { url, judge } = await makeApp()
+  const cookie = await join(url)
+  judge.hld = async ({ userId, slug, submissionId, body }) => {
+    const { passed } = judged({ body }).outcome
+    await HldSubmission.create({ _id: submissionId, userId, problem: slug, verdict: 'x', passed, testsVersion: 1, drawingHash: 'h', result: '{}', createdAt: new Date(t) })
+    throw new Error('after the insert')
+  }
+  assert.equal((await submit(url, cookie, FAIL)).status, 500)
+  t += 1000
+  assert.equal((await submit(url, cookie, PASS)).status, 500)
+  assert.deepEqual((await rows()).map((r) => r.state), ['wrong', 'right'])
+})
+
 // one of the problem's calibration drawings, as the page would send it
 const hldDesign = (kind, name) => {
   const doc = parseYaml(fs.readFileSync(path.join(__dirname, '..', '..', 'content', 'problems2', SLUG, 'hld', 'designs', kind, `${name}.yaml`), 'utf8'), name)
@@ -291,6 +306,28 @@ test('busy, then the same content again', async () => {
   assert.deepEqual([table.provisional, table.own.points], [false, 100])
   // the hold is used up
   assert.equal((await submit(url, cookie, content)).body.error, 'contest_over')
+})
+
+// Intent: a database error while the refused row is removed must cost the reader neither the judge's answer nor the time of the press
+test('busy, and the row cannot be removed: the time is still kept', async () => {
+  const { url, judge } = await makeApp()
+  const cookie = await join(url)
+  t = END - 1000
+  judge.hld = () => ({ status: 503, body: { error: 'judge_busy' }, retryAfter: 5 })
+  const failing = mock.method(repo, 'removeSubmit', async () => { throw new Error('no database') })
+  try {
+    const res = await submit(url, cookie)
+    assert.deepEqual([res.status, res.body.error, res.headers.get('retry-after')], [503, 'judge_busy', '5'])
+  } finally {
+    failing.mock.restore()
+  }
+  judge.hld = judged
+  t = END + 1000
+  assert.equal((await submit(url, cookie)).status, 200)
+  // the row left behind is voided by heal and never counts
+  t = END + LONGEST_JUDGING_MS + 1000
+  assert.equal((await ranking(url, cookie)).own.points, 100)
+  assert.deepEqual((await rows()).map((r) => [Number(r.receivedAt), r.state]), [[END - 1000, 'void'], [END - 1000, 'right']])
 })
 
 // Intent: a hold lasts 2 minutes and no longer

@@ -38,4 +38,12 @@ const createHeal = ({ now, busy = new Set() }) => async (rows) => {
   return rows.map((r) => (settled.has(String(r.submissionId)) ? { ...r, state: settled.get(String(r.submissionId)).state } : r))
 }
 
-module.exports = { createHeal, stateOfLld }
+// What the judge recorded for one Submit whose request failed half way: null while it is still waiting or running, 'void' when it has no record,
+// because then nobody was judged. For the request itself, which knows that no record can still be on its way
+const recordedState = async (half, submissionId) => {
+  const { repo: judge, stateOf } = READS[half]
+  const [submission] = await judge.outcomesOf([submissionId])
+  return submission ? stateOf(submission) : 'void'
+}
+
+module.exports = { createHeal, stateOfLld, recordedState }

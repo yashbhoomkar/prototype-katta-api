@@ -5,7 +5,7 @@ const mongoose = require('mongoose')
 const repo = require('./repo')
 const { stateAt, windowOf, accepts } = require('./clock')
 const { createHolds, contentHash, holdKey } = require('./holds')
-const { createHeal, stateOfLld } = require('./heal')
+const { createHeal, stateOfLld, recordedState } = require('./heal')
 // the poll answers exactly like the judge's own route
 const { view } = require('../judge2/lld/submit/controller')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
@@ -93,6 +93,26 @@ function createContestSubmit({ contests, draws, judges, now }) {
     }
   }
 
+  // the judge threw. It may have stored its verdict or queued the job before that, so its own record decides: a wrong Submit must not become free
+  const settleFromRecord = async (half, submissionId) => {
+    try {
+      const state = await recordedState(half, submissionId)
+      if (state) await settle(submissionId, state)
+    } catch (err) {
+      // the row stays pending and heal finishes it; the judge's error is the one to report
+      console.error(`Reading the judge's record of a contest Submit failed: ${err && err.name}`)
+    }
+  }
+
+  // a failed delete leaves a pending row, which heal voids later: the reader must still get the judge's refusal
+  const discard = async (submissionId) => {
+    try {
+      await repo.removeSubmit(submissionId)
+    } catch (err) {
+      console.error(`Removing a refused contest Submit failed: ${err && err.name}`)
+    }
+  }
+
   // row first, then the judge: a crash can never lose a Submit that was judged (section 5)
   const judge = async (req, res, half, { entry, receivedAt, hash }) => {
     const { contest, user, params: { slug }, body } = req
@@ -108,9 +128,7 @@ function createContestSubmit({ contests, draws, judges, now }) {
       try {
         out = await judges[half].submit({ userId, slug, body, submissionId, ...(half === 'lld' && { problem: req.lldProblem }) })
       } catch (err) {
-        // an LLD that reached the queue will still be judged, so its row waits; anything else was not judged and costs nothing
-        const queued = half === 'lld' && (await judges.lld.repo.outcomesOf([submissionId])).length
-        if (!queued) await settle(submissionId, 'void')
+        await settleFromRecord(half, submissionId)
         throw err
       }
       const taken = out.status === TAKEN[half]
@@ -123,9 +141,10 @@ function createContestSubmit({ contests, draws, judges, now }) {
         // the account may have been deleted while this ran: no contest row may survive it
         if (await signedOutAfterWrite(userId, () => repo.deleteForUsers([userId]))) return res.status(401).json({ error: 'Signed out' })
       } else {
-        // refused: it was never a Submit (rule 4)
-        await repo.removeSubmit(submissionId)
+        // the hold first: nothing that fails after it may cost the reader the time of this press
         if (out.status === 503 && out.body.error === 'judge_busy') holds.set(req.holdKey, { contestId: contest.id, receivedAt, hash: hash(), entry })
+        // refused: it was never a Submit (rule 4)
+        await discard(submissionId)
       }
       if (out.retryAfter) res.set('Retry-After', String(out.retryAfter))
       res.status(out.status).json(out.body)
