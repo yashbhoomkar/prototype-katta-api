@@ -47,3 +47,11 @@ test('a failed test says what the worker raised', async () => {
   const { failure } = runTest({ runtime, setup }, row)
   assert.match(failure.reason, /Your code raised first: ValueError: boom \(w\.py line 2\)/)
 })
+
+// Item Q: the HLD judge takes a million of a part; 2,412 workers accepted there did not build here
+test('as many workers as the HLD judge takes build here', async () => {
+  const runtime = await getPythonRuntime()
+  const out = runtime.runInWorld({ seed: 1, files: files('pass'), parts: parts(1000000), latency, frontdoor, calls: [{ send: { method: 'POST', path: '/v' } }, { advance_ms: 1000 }] })
+  assert.ok(out.ok, JSON.stringify(out.violations))
+  assert.strictEqual(out.part_stats.w.processed, 1)
+})

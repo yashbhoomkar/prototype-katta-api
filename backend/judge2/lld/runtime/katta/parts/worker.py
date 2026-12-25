@@ -109,6 +109,14 @@ class Attempt:
         self.finish_us = finish_us
 
 
+# Why this figure: the HLD judge takes this many of a part (hld/load/designGraph.js SIZE_MAX), so what passed there
+# must build here; a lower cap of this judge's own refused an accepted drawing of 2,412 workers.
+_COPIES_MAX = 1_000_000
+# Why fewer are simulated: each is an object the loop visits, and more than this change no answer; the load and the
+# speed are worked out from the number on the canvas (engine/), not from these
+_SIMULATED_COPIES_MAX = 1_000
+
+
 def _setting(spec, name, key, default, lo, hi):
     """A whole-number canvas setting in lo..hi. Why refused at load: a wrong canvas value stops the world clearly."""
     v = spec.get(key, default)
@@ -132,7 +140,7 @@ class WorkerPart(Part, Failable):
         self._cause = env.cause
         lat = env.latency
         batch_max = lat["batch_max"]
-        n = _setting(spec, name, "copies", 1, 1, 1000)
+        n = min(_setting(spec, name, "copies", 1, 1, _COPIES_MAX), _SIMULATED_COPIES_MAX)
         self.copies = [WorkerCopy(i) for i in range(1, n + 1)]
         self._running = self.copies   # the copies the loop visits (attach_source)
         # Why 1 to the batch cap: 24 11.5, batch size is MaxNumberOfMessages (1 to 10) and defaults to 1.
