@@ -68,7 +68,7 @@ test('a column that may be NULL still sorts as PostgreSQL sorts it', async () =>
 test('a table may be named like a function of SQLite', async () => {
   const trace = await run(['CREATE TABLE changes (id TEXT PRIMARY KEY)', 'CREATE TABLE date (id TEXT REFERENCES changes (id))'], [
     'db.execute("INSERT INTO changes (id) VALUES (%s)", ("a",))',
-    'db.execute("INSERT INTO public.date (id) VALUES (%s)", ("a",))',
+    'db.execute("INSERT INTO date (id) VALUES (%s)", ("a",))',
     'out = [r[0] for r in db.execute("SELECT id FROM changes").fetchall()]',
   ])
   assert.deepStrictEqual(trace.response.body.out, ['a'], JSON.stringify(trace.error))

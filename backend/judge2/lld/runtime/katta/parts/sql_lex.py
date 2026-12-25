@@ -137,7 +137,7 @@ def refuse_subset(sig, allow_casts=False):
             if up == "ARRAY" and nxt is not None and nxt.text in ("[", "("):
                 raise Refused("arrays are not available")
             # Why the name before it: `INSERT INTO changes (...)` and `REFERENCES date (id)` name a table, not a function
-            named = i > 2 and sig[i - 1].text == "." and sig[i - 3].up in _BEFORE_TABLE_NAME or i and sig[i - 1].up in _BEFORE_TABLE_NAME
+            named = i > 0 and sig[i - 1].up in _BEFORE_TABLE_NAME
             if nxt is not None and nxt.text == "(" and not named:
                 if up in _SQLITE_DATE_FUNCS:
                     raise Refused(_DATE_FUNC_MESSAGE.format(name=t.text.lower()))
