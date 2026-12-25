@@ -92,7 +92,8 @@ def _bind(step, trace, bindings):
     body = (trace.get("response") or {}).get("body")
     for cap in step.get("captures", ()):
         found, value = _take(body, cap["path"])
-        if found and cap["name"] not in bindings:
+        # Why `unless`: the token of a last page ("end") names no page, so a request for that page is left out
+        if found and cap["name"] not in bindings and ("unless" not in cap or value != cap["unless"]):
             bindings[cap["name"]] = copy.deepcopy(value)
 
 

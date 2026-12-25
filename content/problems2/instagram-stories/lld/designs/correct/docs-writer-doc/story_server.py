@@ -68,9 +68,10 @@ def post_story(writer_id: str, body: Story):
             {"_id": writer_id}, {"$inc": {"posted": 1}, "$push": {"recent": {"at": at, "photo_url": body.photo_url}}},
             upsert=True, return_document=ReturnDocument.AFTER)
         # Why pulled now: ended stories would make the document grow without end; `first` keeps their numbers right.
-        old = [s for s in doc["recent"] if s["at"] <= at - LIFE_MS]
-        if old:
-            writers.update_one({"_id": writer_id}, {"$pull": {"recent": {"at": {"$lte": at - LIFE_MS}}}})
+        kept = [s for s in doc["recent"] if s["at"] > at - LIFE_MS]
+        if len(kept) < len(doc["recent"]):
+            # Why only if nobody posted since: a later story must not be written over; its own post then does this.
+            writers.update_one({"_id": writer_id, "posted": doc["posted"]}, {"$set": {"recent": kept}})
     except ConnectionFailure:
         fail(503, "unavailable")
     try:

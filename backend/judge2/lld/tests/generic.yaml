@@ -103,6 +103,14 @@
   # Claude's choice, owner to confirm (the URL shortener's lld.yaml gives its own).
   defaults: { sequences: 20, steps_per_sequence: 12, advances: ["61s", "1d"] }
 
+- id: L-G16
+  title: Limits, repeats, other keys and full pages
+  why: A rule holds past its limit, for every key, on a repeat and on a full page, not only in the examples.
+  shown: hidden
+  kind: probes
+  verdict: Wrong Answer
+  defaults: {}
+
 - id: L-G12
   title: A server copy dies
   why: A machine can stop at any time; the load balancer's health check must take it out and the rest must go on.
