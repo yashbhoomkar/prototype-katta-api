@@ -1,0 +1,2 @@
+Wrong: midnight returned as 1440, as a solver's code did (the correct design kv-place-cached with that one change).
+Midnight is minute 0.

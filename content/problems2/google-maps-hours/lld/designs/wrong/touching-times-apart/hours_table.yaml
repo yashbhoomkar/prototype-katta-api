@@ -1,0 +1,6 @@
+# hours_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  places:
+    # Why this key: the week and every closed day of a place are read together, and each is written without a read.
+    partition_key: {name: place_id, type: S}
+    sort_key: {name: sk, type: S}

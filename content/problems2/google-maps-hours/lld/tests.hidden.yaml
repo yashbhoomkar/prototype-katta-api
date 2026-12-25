@@ -24,3 +24,90 @@
     - {"send": "GET /places/p-1/open", "query": {"date": "2026-12-07", "minute": 90}, "expect": {"status": 200, "body": {"open": "$x"}}}
     - {"send": "GET /places/p-1/open", "query": {"date": "2026-12-07", "minute": 630}, "expect": {"status": 200, "body": {"open": "$y"}}}
   check: {"name": "distinct", "params": {"values": ["$x", "$y"]}}
+
+# Why: Touching or overlapping times of a day form one opening. A solver's code broke this and was accepted.
+- id: L-S-gmh-10
+  title: Two times that touch are one opening
+  why: Touching or overlapping times of a day form one opening.
+  kind: example
+  catches:
+    - wrong/touching-times-apart
+  steps:
+    - send: PUT /places/p-1/hours
+      body:
+        week:
+          - day: 0
+            from: 540
+            to: 720
+          - day: 0
+            from: 720
+            to: 900
+      expect:
+        status: 200
+    - advance: 61s
+    - send: GET /places/p-1/open
+      query:
+        date: 2026-12-07
+        minute: "600"
+      expect:
+        status: 200
+        body:
+          open: true
+          changes_at: 900
+
+# Why: Midnight is minute 0. A solver's code broke this and was accepted.
+- id: L-S-gmh-11
+  title: An opening that ends at midnight changes at 0
+  why: Midnight is minute 0.
+  kind: example
+  catches:
+    - wrong/midnight-as-1440
+  steps:
+    - send: PUT /places/p-1/hours
+      body:
+        week:
+          - day: 4
+            from: 1080
+            to: 0
+      expect:
+        status: 200
+    - advance: 61s
+    - send: GET /places/p-1/open
+      query:
+        date: 2026-12-11
+        minute: "1200"
+      expect:
+        status: 200
+        body:
+          open: true
+          changes_at: 0
+
+# Why: A night ends at its own time, whatever the next date opens with. A solver's code broke this and was accepted.
+- id: L-S-gmh-12
+  title: An opening never joins the next date's times
+  why: A night ends at its own time, whatever the next date opens with.
+  kind: example
+  catches:
+    - wrong/joins-next-date
+  steps:
+    - send: PUT /places/p-1/hours
+      body:
+        week:
+          - day: 0
+            from: 1200
+            to: 60
+          - day: 1
+            from: 60
+            to: 120
+      expect:
+        status: 200
+    - advance: 61s
+    - send: GET /places/p-1/open
+      query:
+        date: 2026-12-07
+        minute: "1300"
+      expect:
+        status: 200
+        body:
+          open: true
+          changes_at: 60

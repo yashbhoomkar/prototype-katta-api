@@ -1,0 +1,5 @@
+# import_jobs.yaml -- the queue of lists that wait to be imported.
+queues:
+  import_jobs:
+    # Why 30 s: a crashed import goes on soon; a second delivery while the first still works does no harm.
+    visibility_timeout_seconds: 30

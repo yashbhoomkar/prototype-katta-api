@@ -121,3 +121,4 @@ expected:
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
+  wrong/first-status-told: { verdict: "Wrong Answer", fails: [L-S-os-16] }

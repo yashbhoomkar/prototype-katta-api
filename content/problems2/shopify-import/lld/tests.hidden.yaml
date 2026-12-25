@@ -10,3 +10,563 @@
     - { send: POST /imports, body: { import_key: k-1, rows: [ { product_id: p-1, name: cup, cents: 500 }, { product_id: p-2, name: mug, cents: 700 } ] }, expect: { status: 202, body: { import_id: $i } } }
     - { send: GET /imports/$i, expect: { status: 200, body: { done: $d, total: $t } } }
   check: { name: equals, params: { values: [ $d, $t, 2 ] } }
+
+# Why: Only cents below 0 is bad. A solver's code broke this and was accepted.
+- id: L-S-shi-09
+  title: A row with 0 cents is a good row
+  why: Only cents below 0 is bad.
+  kind: example
+  catches:
+    - wrong/zero-cents-bad
+  steps:
+    - send: POST /imports
+      body:
+        import_key: k-0
+        rows:
+          - product_id: p-1
+            name: gift
+            cents: 0
+      expect:
+        status: 202
+        body:
+          import_id: $i
+    - advance: 61s
+    - send: GET /imports/$i
+      expect:
+        status: 200
+        body:
+          done: 1
+          failed: 0
+    - send: GET /products/p-1
+      expect:
+        status: 200
+        body:
+          cents: 0
+
+# Why: The list has the bad rows found so far. A solver's code broke this and was accepted.
+- id: L-S-shi-10
+  title: All bad rows are listed, also more than a hundred
+  why: The list has the bad rows found so far.
+  kind: example
+  catches:
+    - wrong/errors-cut-at-100
+  steps:
+    - send: POST /imports
+      body:
+        import_key: k-e
+        rows:
+          - product_id: p-0
+            name: x
+            cents: -1
+          - product_id: p-1
+            name: x
+            cents: -1
+          - product_id: p-2
+            name: x
+            cents: -1
+          - product_id: p-3
+            name: x
+            cents: -1
+          - product_id: p-4
+            name: x
+            cents: -1
+          - product_id: p-5
+            name: x
+            cents: -1
+          - product_id: p-6
+            name: x
+            cents: -1
+          - product_id: p-7
+            name: x
+            cents: -1
+          - product_id: p-8
+            name: x
+            cents: -1
+          - product_id: p-9
+            name: x
+            cents: -1
+          - product_id: p-10
+            name: x
+            cents: -1
+          - product_id: p-11
+            name: x
+            cents: -1
+          - product_id: p-12
+            name: x
+            cents: -1
+          - product_id: p-13
+            name: x
+            cents: -1
+          - product_id: p-14
+            name: x
+            cents: -1
+          - product_id: p-15
+            name: x
+            cents: -1
+          - product_id: p-16
+            name: x
+            cents: -1
+          - product_id: p-17
+            name: x
+            cents: -1
+          - product_id: p-18
+            name: x
+            cents: -1
+          - product_id: p-19
+            name: x
+            cents: -1
+          - product_id: p-20
+            name: x
+            cents: -1
+          - product_id: p-21
+            name: x
+            cents: -1
+          - product_id: p-22
+            name: x
+            cents: -1
+          - product_id: p-23
+            name: x
+            cents: -1
+          - product_id: p-24
+            name: x
+            cents: -1
+          - product_id: p-25
+            name: x
+            cents: -1
+          - product_id: p-26
+            name: x
+            cents: -1
+          - product_id: p-27
+            name: x
+            cents: -1
+          - product_id: p-28
+            name: x
+            cents: -1
+          - product_id: p-29
+            name: x
+            cents: -1
+          - product_id: p-30
+            name: x
+            cents: -1
+          - product_id: p-31
+            name: x
+            cents: -1
+          - product_id: p-32
+            name: x
+            cents: -1
+          - product_id: p-33
+            name: x
+            cents: -1
+          - product_id: p-34
+            name: x
+            cents: -1
+          - product_id: p-35
+            name: x
+            cents: -1
+          - product_id: p-36
+            name: x
+            cents: -1
+          - product_id: p-37
+            name: x
+            cents: -1
+          - product_id: p-38
+            name: x
+            cents: -1
+          - product_id: p-39
+            name: x
+            cents: -1
+          - product_id: p-40
+            name: x
+            cents: -1
+          - product_id: p-41
+            name: x
+            cents: -1
+          - product_id: p-42
+            name: x
+            cents: -1
+          - product_id: p-43
+            name: x
+            cents: -1
+          - product_id: p-44
+            name: x
+            cents: -1
+          - product_id: p-45
+            name: x
+            cents: -1
+          - product_id: p-46
+            name: x
+            cents: -1
+          - product_id: p-47
+            name: x
+            cents: -1
+          - product_id: p-48
+            name: x
+            cents: -1
+          - product_id: p-49
+            name: x
+            cents: -1
+          - product_id: p-50
+            name: x
+            cents: -1
+          - product_id: p-51
+            name: x
+            cents: -1
+          - product_id: p-52
+            name: x
+            cents: -1
+          - product_id: p-53
+            name: x
+            cents: -1
+          - product_id: p-54
+            name: x
+            cents: -1
+          - product_id: p-55
+            name: x
+            cents: -1
+          - product_id: p-56
+            name: x
+            cents: -1
+          - product_id: p-57
+            name: x
+            cents: -1
+          - product_id: p-58
+            name: x
+            cents: -1
+          - product_id: p-59
+            name: x
+            cents: -1
+          - product_id: p-60
+            name: x
+            cents: -1
+          - product_id: p-61
+            name: x
+            cents: -1
+          - product_id: p-62
+            name: x
+            cents: -1
+          - product_id: p-63
+            name: x
+            cents: -1
+          - product_id: p-64
+            name: x
+            cents: -1
+          - product_id: p-65
+            name: x
+            cents: -1
+          - product_id: p-66
+            name: x
+            cents: -1
+          - product_id: p-67
+            name: x
+            cents: -1
+          - product_id: p-68
+            name: x
+            cents: -1
+          - product_id: p-69
+            name: x
+            cents: -1
+          - product_id: p-70
+            name: x
+            cents: -1
+          - product_id: p-71
+            name: x
+            cents: -1
+          - product_id: p-72
+            name: x
+            cents: -1
+          - product_id: p-73
+            name: x
+            cents: -1
+          - product_id: p-74
+            name: x
+            cents: -1
+          - product_id: p-75
+            name: x
+            cents: -1
+          - product_id: p-76
+            name: x
+            cents: -1
+          - product_id: p-77
+            name: x
+            cents: -1
+          - product_id: p-78
+            name: x
+            cents: -1
+          - product_id: p-79
+            name: x
+            cents: -1
+          - product_id: p-80
+            name: x
+            cents: -1
+          - product_id: p-81
+            name: x
+            cents: -1
+          - product_id: p-82
+            name: x
+            cents: -1
+          - product_id: p-83
+            name: x
+            cents: -1
+          - product_id: p-84
+            name: x
+            cents: -1
+          - product_id: p-85
+            name: x
+            cents: -1
+          - product_id: p-86
+            name: x
+            cents: -1
+          - product_id: p-87
+            name: x
+            cents: -1
+          - product_id: p-88
+            name: x
+            cents: -1
+          - product_id: p-89
+            name: x
+            cents: -1
+          - product_id: p-90
+            name: x
+            cents: -1
+          - product_id: p-91
+            name: x
+            cents: -1
+          - product_id: p-92
+            name: x
+            cents: -1
+          - product_id: p-93
+            name: x
+            cents: -1
+          - product_id: p-94
+            name: x
+            cents: -1
+          - product_id: p-95
+            name: x
+            cents: -1
+          - product_id: p-96
+            name: x
+            cents: -1
+          - product_id: p-97
+            name: x
+            cents: -1
+          - product_id: p-98
+            name: x
+            cents: -1
+          - product_id: p-99
+            name: x
+            cents: -1
+          - product_id: p-100
+            name: x
+            cents: -1
+      expect:
+        status: 202
+        body:
+          import_id: $i
+    - advance: 61s
+    - send: GET /imports/$i/errors
+      expect:
+        status: 200
+        body:
+          errors:
+            - row: 1
+              reason: invalid_cents
+            - row: 2
+              reason: invalid_cents
+            - row: 3
+              reason: invalid_cents
+            - row: 4
+              reason: invalid_cents
+            - row: 5
+              reason: invalid_cents
+            - row: 6
+              reason: invalid_cents
+            - row: 7
+              reason: invalid_cents
+            - row: 8
+              reason: invalid_cents
+            - row: 9
+              reason: invalid_cents
+            - row: 10
+              reason: invalid_cents
+            - row: 11
+              reason: invalid_cents
+            - row: 12
+              reason: invalid_cents
+            - row: 13
+              reason: invalid_cents
+            - row: 14
+              reason: invalid_cents
+            - row: 15
+              reason: invalid_cents
+            - row: 16
+              reason: invalid_cents
+            - row: 17
+              reason: invalid_cents
+            - row: 18
+              reason: invalid_cents
+            - row: 19
+              reason: invalid_cents
+            - row: 20
+              reason: invalid_cents
+            - row: 21
+              reason: invalid_cents
+            - row: 22
+              reason: invalid_cents
+            - row: 23
+              reason: invalid_cents
+            - row: 24
+              reason: invalid_cents
+            - row: 25
+              reason: invalid_cents
+            - row: 26
+              reason: invalid_cents
+            - row: 27
+              reason: invalid_cents
+            - row: 28
+              reason: invalid_cents
+            - row: 29
+              reason: invalid_cents
+            - row: 30
+              reason: invalid_cents
+            - row: 31
+              reason: invalid_cents
+            - row: 32
+              reason: invalid_cents
+            - row: 33
+              reason: invalid_cents
+            - row: 34
+              reason: invalid_cents
+            - row: 35
+              reason: invalid_cents
+            - row: 36
+              reason: invalid_cents
+            - row: 37
+              reason: invalid_cents
+            - row: 38
+              reason: invalid_cents
+            - row: 39
+              reason: invalid_cents
+            - row: 40
+              reason: invalid_cents
+            - row: 41
+              reason: invalid_cents
+            - row: 42
+              reason: invalid_cents
+            - row: 43
+              reason: invalid_cents
+            - row: 44
+              reason: invalid_cents
+            - row: 45
+              reason: invalid_cents
+            - row: 46
+              reason: invalid_cents
+            - row: 47
+              reason: invalid_cents
+            - row: 48
+              reason: invalid_cents
+            - row: 49
+              reason: invalid_cents
+            - row: 50
+              reason: invalid_cents
+            - row: 51
+              reason: invalid_cents
+            - row: 52
+              reason: invalid_cents
+            - row: 53
+              reason: invalid_cents
+            - row: 54
+              reason: invalid_cents
+            - row: 55
+              reason: invalid_cents
+            - row: 56
+              reason: invalid_cents
+            - row: 57
+              reason: invalid_cents
+            - row: 58
+              reason: invalid_cents
+            - row: 59
+              reason: invalid_cents
+            - row: 60
+              reason: invalid_cents
+            - row: 61
+              reason: invalid_cents
+            - row: 62
+              reason: invalid_cents
+            - row: 63
+              reason: invalid_cents
+            - row: 64
+              reason: invalid_cents
+            - row: 65
+              reason: invalid_cents
+            - row: 66
+              reason: invalid_cents
+            - row: 67
+              reason: invalid_cents
+            - row: 68
+              reason: invalid_cents
+            - row: 69
+              reason: invalid_cents
+            - row: 70
+              reason: invalid_cents
+            - row: 71
+              reason: invalid_cents
+            - row: 72
+              reason: invalid_cents
+            - row: 73
+              reason: invalid_cents
+            - row: 74
+              reason: invalid_cents
+            - row: 75
+              reason: invalid_cents
+            - row: 76
+              reason: invalid_cents
+            - row: 77
+              reason: invalid_cents
+            - row: 78
+              reason: invalid_cents
+            - row: 79
+              reason: invalid_cents
+            - row: 80
+              reason: invalid_cents
+            - row: 81
+              reason: invalid_cents
+            - row: 82
+              reason: invalid_cents
+            - row: 83
+              reason: invalid_cents
+            - row: 84
+              reason: invalid_cents
+            - row: 85
+              reason: invalid_cents
+            - row: 86
+              reason: invalid_cents
+            - row: 87
+              reason: invalid_cents
+            - row: 88
+              reason: invalid_cents
+            - row: 89
+              reason: invalid_cents
+            - row: 90
+              reason: invalid_cents
+            - row: 91
+              reason: invalid_cents
+            - row: 92
+              reason: invalid_cents
+            - row: 93
+              reason: invalid_cents
+            - row: 94
+              reason: invalid_cents
+            - row: 95
+              reason: invalid_cents
+            - row: 96
+              reason: invalid_cents
+            - row: 97
+              reason: invalid_cents
+            - row: 98
+              reason: invalid_cents
+            - row: 99
+              reason: invalid_cents
+            - row: 100
+              reason: invalid_cents
+            - row: 101
+              reason: invalid_cents

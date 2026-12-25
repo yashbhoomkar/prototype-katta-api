@@ -1,0 +1,2 @@
+Wrong: cents 0 is bad, as a solver's code did (the correct design sql-cursor-batches with that one change).
+Only cents below 0 is bad.

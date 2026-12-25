@@ -94,3 +94,4 @@ expected:
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-awh-07, L-S-awh-08] }
   wrong/release-twice: { verdict: "Wrong Answer", fails: [L-S-awh-04, L-G04, L-G06, L-G12] }
   wrong/takes-part: { verdict: "Wrong Answer", fails: [L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/warehouse-by-length: { verdict: "Wrong Answer", fails: [L-S-awh-10] }

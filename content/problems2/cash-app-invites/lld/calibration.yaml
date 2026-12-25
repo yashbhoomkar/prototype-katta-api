@@ -89,3 +89,5 @@ expected:
   wrong/reward-at-join: { verdict: "Wrong Answer", fails: [L-S-cai-01, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/reward-twice: { verdict: "Wrong Answer", fails: [L-S-cai-02, L-S-cai-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
   wrong/rewards-everyone: { verdict: "Wrong Answer", fails: [L-S-cai-05, L-S-cai-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/joined-before-own-code: { verdict: "Wrong Answer", fails: [L-S-cai-09] }
+  wrong/early-payment-forgotten: { verdict: "Wrong Answer", fails: [L-S-cai-10] }

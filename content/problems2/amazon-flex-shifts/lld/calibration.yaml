@@ -89,3 +89,4 @@ expected:
   wrong/not-counted: { verdict: "Wrong Response", fails: [L-G02, L-S-afs-01, L-S-afs-02, L-S-afs-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
   wrong/over-full: { verdict: "Wrong Response", fails: [L-G02, L-S-afs-02, L-S-afs-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-afs-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/driver-not-locked: { verdict: "Wrong Answer", fails: [L-S-afs-10] }

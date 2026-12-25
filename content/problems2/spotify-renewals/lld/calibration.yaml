@@ -89,3 +89,4 @@ expected:
   wrong/renews-all: { verdict: "Wrong Answer", fails: [L-S-spr-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G14] }
   wrong/renews-twice: { verdict: "Wrong Answer", fails: [L-S-spr-03, L-S-spr-06, L-G04, L-G06, L-G07, L-G12] }
   wrong/thirty-days: { verdict: "Wrong Answer", fails: [L-S-spr-01, L-S-spr-02, L-S-spr-03, L-S-spr-04, L-S-spr-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/renews-overdue: { verdict: "Wrong Answer", fails: [L-S-spr-08] }

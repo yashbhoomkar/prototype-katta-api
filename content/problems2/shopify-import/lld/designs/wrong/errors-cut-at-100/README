@@ -1,0 +1,2 @@
+Wrong: errors cut at 100, as a solver's code did (the correct design sql-cursor-batches with that one change).
+The list has the bad rows found so far.

@@ -1,0 +1,2 @@
+Wrong: renews paid_until <= day, as a solver's code did (the correct design sql-worker-batches with that one change).
+A run renews members whose paid_until is exactly its day.

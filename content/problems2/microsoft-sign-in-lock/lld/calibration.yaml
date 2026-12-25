@@ -90,3 +90,7 @@ expected:
   wrong/one-count: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-msl-04, L-S-msl-05, L-S-msl-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
   wrong/right-one-frees-address: { verdict: "Wrong Answer", fails: [L-S-msl-04, L-G04, L-G08, L-G12] }
   wrong/unlock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/counts-while-locked: { verdict: "Wrong Answer", fails: [L-S-msl-08] }
+  wrong/open-keeps-tries: { verdict: "Wrong Answer", fails: [L-S-msl-09] }
+  wrong/tries-never-age: { verdict: "Wrong Answer", fails: [L-S-msl-10] }
+  wrong/address-unlocked-write: { verdict: "Wrong Answer", fails: [L-S-msl-11] }

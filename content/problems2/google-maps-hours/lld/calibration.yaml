@@ -91,3 +91,6 @@ expected:
   wrong/one-time-per-day: { verdict: "Wrong Answer", fails: [L-S-gmh-08, L-G04, L-G06, L-G08, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-gmh-05, L-G06, L-G09, L-G11, L-G12] }
   wrong/weeks-mix: { verdict: "Wrong Answer", fails: [L-S-gmh-09] }
+  wrong/touching-times-apart: { verdict: "Wrong Answer", fails: [L-S-gmh-10] }
+  wrong/midnight-as-1440: { verdict: "Wrong Answer", fails: [L-S-gmh-11] }
+  wrong/joins-next-date: { verdict: "Wrong Answer", fails: [L-S-gmh-12] }

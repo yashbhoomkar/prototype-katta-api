@@ -1,0 +1,2 @@
+Wrong: payment with no join forgotten, as a solver's code did (the correct design sql-reward-transaction with that one change).
+The first payment_id the service gets is the first payment; joining later gives no reward.

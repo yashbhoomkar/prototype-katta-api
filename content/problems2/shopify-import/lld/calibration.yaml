@@ -92,3 +92,5 @@ expected:
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
   wrong/earlier-row-counts: { verdict: "Wrong Answer", fails: [L-S-shi-08, L-G04, L-G06, L-G07, L-G12] }
   wrong/errors-backwards: { verdict: "Wrong Answer", fails: [L-S-shi-07, L-G04, L-G06, L-G07, L-G12] }
+  wrong/zero-cents-bad: { verdict: "Wrong Answer", fails: [L-S-shi-09] }
+  wrong/errors-cut-at-100: { verdict: "Wrong Answer", fails: [L-S-shi-10] }
