@@ -1,7 +1,7 @@
 # Problem 49, shopify-invoice-numbers, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 49 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: shopify-invoice-numbers
 title: Design Shopify invoice numbers
 difficulty: hard
@@ -77,7 +77,6 @@ endpoints:
     rules:
       - Each shop has its own numbers. Its first invoice is 1 and every new invoice is the number after the last one.
       - "One order has one invoice: a repeat with the same order_id answers 201 with the first number, writes nothing and uses up no number, also when it names another amount."
-      - Numbers have no gaps and no repeats, also when a request fails or a machine stops in the middle.
     work_per_request:
       - Check the amount.
       - Look for an earlier invoice of this order.
@@ -127,7 +126,6 @@ endpoints:
             cents: 500
     safe_to_retry: true
     rules:
-      - An invoice is never changed.
       - Every invoice whose number was already answered is shown.
     work_per_request:
       - One lookup of one invoice.
@@ -168,6 +166,5 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Numbers have no gaps and no repeats, also after a crash.
-  - One order has one invoice.
+  - Numbers have no gaps and no repeats, also when a request fails or a machine stops in the middle.
   - An invoice is never changed.

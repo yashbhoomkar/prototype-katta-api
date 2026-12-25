@@ -8,7 +8,7 @@
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: the LLD tests (phase L14) rely on two things version 1 did not say: which cuts of the minute pass, and what a
 # check answers when the database does not. Claude's choice, owner to confirm.
-version: 2
+version: 3
 slug: rate-limiter
 title: Design a rate limiter
 # Why easy: it is the same level as the problem it replaces.
@@ -165,7 +165,7 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - A user's count starts again each minute. Calls made more than a minute ago do not count, so a user who made 150 calls is counted from zero in the next minute.
+  - A user's count starts again each minute. Calls made more than a minute ago do not count.
   # Why three: a counter that starts at the user's first call and lives 60 seconds is as common as the other two.
   - "How the minute is cut is yours to choose: whole clock minutes, 60 seconds from the user's first call, or the last 60 seconds counted back from each call. Calls made together are in one minute whichever you pick."
   # Why: the old statement's rule that the counts end in a database; a cache that is emptied loses what only it held.
