@@ -1,7 +1,7 @@
 # Problem 81, google-analytics-visitors, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 81 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: google-analytics-visitors
 title: Design Google Analytics visitors
 difficulty: hard
@@ -144,7 +144,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_range
-        when: from or to is not a real date written as YYYY-MM-DD, to is before from, or there are more than 31 days from from to to
+        when: from or to is not a real date written as YYYY-MM-DD, to is before from, or from and to span more than 31 days
     examples:
       - name: a request that succeeds
         request:
@@ -175,13 +175,13 @@ data:
       record_bytes: 16000
       initial_records: 200000
       growth_per_day: 500
-      note: What is kept to count the visitors of one page on one day.
+      note: What is kept to count its visitors.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
   top_fraction: 0.01
   top_share: 0.3
-  note: A few pages get most visits.
+  note: Popular pages get far more visits than others.
 
 # Why: the limits that the failure tests compare against.
 targets:

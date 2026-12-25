@@ -1,7 +1,7 @@
 # Problem 46, microsoft-rewards, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 46 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: microsoft-rewards
 title: Design Microsoft Rewards points
 difficulty: hard
@@ -51,7 +51,7 @@ endpoints:
             type: integer
             min: 1
             max: 100000
-            description: How many points it earned, 1 to 100,000
+            description: How many points it earned
           earned_on:
             type: string
             description: The day they were earned, as YYYY-MM-DD
@@ -110,7 +110,7 @@ endpoints:
             type: integer
             min: 1
             max: 100000
-            description: How many points to spend, at least 1
+            description: How many points to spend
           on:
             type: string
             description: The day of the spending, as YYYY-MM-DD
@@ -170,7 +170,7 @@ endpoints:
             description: The points that can be spent on that day
           ending_next:
             type: integer
-            description: How many of them end first
+            description: How many points of the balance end first
     errors:
       - status: 400
         code: invalid_day
@@ -205,7 +205,7 @@ data:
       record_bytes: 4000
       initial_records: 50000000
       growth_per_day: 20000
-      note: About 40 purchases and spendings of one customer.
+      note: About 40 purchases and spendings.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -230,11 +230,13 @@ caps:
 rules:
   - Points of a purchase can be spent on the day they were earned and on the 365 days after it. They are not counted before that day or after it ends.
   - The balance of a day is what is left, after every spending so far, of the purchases that can be spent on that day.
-  - A spending takes from the purchases that can be spent on its day, the one earned first (and so ending first) before the others. Ended points are never spent.
-  - A purchase_id counts once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one.
-  - A spend_key spends once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one, also if not enough is left now.
+  - A spending takes from the purchases that can be spent on its day, the one earned first (so ending first) before others. Ended points are never spent.
+  - A purchase_id counts once for a customer. Sending it again changes nothing and answers the current balance for the day of the first request.
+  - A spend_key spends once for a customer. Sending it again changes nothing and answers the current balance for the day of the first request, also if too little is left.
   - A spending that was refused is not remembered, so its spend_key may be used again.
-  - ending_next is the number of points in the balance that were earned on the earliest day, so they end first; it is 0 when the balance is 0.
+  - ending_next is the part of the balance that was earned on the earliest day, so it ends first; 0 when the balance is 0.
   - A customer with no purchases has balance 0.
   - earned_on and on are real dates written as YYYY-MM-DD; anything else is refused with status 422.
+  - A purchase_id or spend_key that is empty or over 64 characters is refused with status 422.
+  - A spending of points below 1 is refused with status 422.
   - All balances of one customer are separate from every other customer, and a change is seen as soon as it is answered.

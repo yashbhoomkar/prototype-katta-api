@@ -1,7 +1,7 @@
 # Problem 42, uber-share-trip, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 42 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: uber-share-trip
 title: Design Uber trip sharing
 difficulty: easy
@@ -73,7 +73,6 @@ endpoints:
     rules:
       - Every call makes a new link with its own token, also for a trip that has one.
       - Nobody can work out a token from other tokens.
-      - The link ends the given number of hours after it was made.
     work_per_request:
       - Check the hours.
       - Save the link so that it survives the loss of any one machine or zone.
@@ -157,7 +156,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - A revoked link answers 410 at the latest 5 seconds after the revoke was answered.
-      - A link ends at its time or when it is revoked, whichever is first.
+      - A link ends the given number of hours after it was made, or when it is revoked, if that is earlier.
     work_per_request:
       - Look up the link.
       - Check its time and whether it was revoked.
@@ -175,7 +174,7 @@ data:
       record_bytes: 150
       initial_records: 24000000
       growth_per_day: 800000
-      note: "One link: its trip, its end and whether it was revoked, kept 30 days."
+      note: "One link: its trip, its end and whether it was revoked, kept at least 30 days."
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -196,9 +195,6 @@ caps:
   shards: 24
   parts: 30
 
-# Why: every behaviour that a test relies on is written where the reader can see it.
+# Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
-  - A link ends at its time or when it is revoked, whichever is first.
-  - A revoked link stops within 5 seconds.
-  - Tokens cannot be guessed from other tokens.
   - An ended or revoked link answers 410, not 404, for at least 30 days after it was made.

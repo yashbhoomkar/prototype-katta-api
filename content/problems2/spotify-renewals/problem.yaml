@@ -1,7 +1,7 @@
 # Problem 48, spotify-renewals, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 48 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: spotify-renewals
 title: Design Spotify Premium renewals
 difficulty: hard
@@ -210,7 +210,7 @@ data:
       record_bytes: 200
       initial_records: 5000000
       growth_per_day: 5000
-      note: One membership.
+      note: The customer, the day it is paid until and whether it is cancelled.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -233,12 +233,11 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - One renewal for each member and month, even if the run starts twice.
   - A cancelled member keeps the paid days and is not renewed.
-  - A run finishes within 60 seconds in the test. active is false once a run has passed the last paid day of a cancelled member.
   - A second join of the same customer is refused, also with the same day.
-  - The latest day taken is 2100-12-31; a later one is `invalid_day`.
   - The latest day that starts_on or a run takes is 2100-12-31. A later one is invalid_day.
-  - A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month. The run is answered at once and the work is done within 60 seconds.
+  - A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month, once, even if the run starts twice. The run is answered at once and the work is done within 60 seconds.
   - One month later is the same day of the next month as starts_on, or the last day of that month if it is shorter. From 31 January that is 28 February, and then 31 March.
-  - active is true for every member who has not cancelled. For a cancelled one it is false from 60 seconds after a run for paid_until or a later day.
+  - active is true for every member who has not cancelled.
+  - For a cancelled member, active stays true until a run whose day is paid_until or later.
+  - Then active is false, at the latest 60 seconds after that run.

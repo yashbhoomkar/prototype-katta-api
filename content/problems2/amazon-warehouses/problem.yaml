@@ -1,7 +1,7 @@
 # Problem 53, amazon-warehouses, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 53 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-warehouses
 title: Design Amazon warehouse picking
 difficulty: hard
@@ -52,7 +52,7 @@ endpoints:
             type: integer
             min: 0
             max: 1000000
-            description: The pieces that are free to reserve, 0 to 1,000,000
+            description: The pieces that are free to reserve
     response:
       status: 200
       body:
@@ -102,7 +102,7 @@ endpoints:
             description: Made by the order service for one order; it sends the same one when it asks again
           needs:
             type: list
-            description: The products of the order, 1 to 20
+            description: The products of the order
             items:
               type: object
               fields:
@@ -235,7 +235,7 @@ endpoints:
 # Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
 traffic:
   peak_rps: 1500
-  note: A sale. Half of the requests reserve.
+  note: A sale day. Half of the requests reserve.
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
@@ -245,7 +245,7 @@ data:
       record_bytes: 100
       initial_records: 1200000
       growth_per_day: 500
-      note: One product in one warehouse. 3000 warehouses with 400 products each.
+      note: The count of one product in one warehouse. 3000 warehouses hold 400 products each.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -272,5 +272,6 @@ rules:
   - If several warehouses have everything, the one whose warehouse_id is first in ABC order is taken.
   - An order_key reserves once. Sending it again changes nothing and answers the same reservation_id and warehouse_id, also after a release.
   - A refused reservation is not remembered, so its order_key may be used again.
-  - A body with no product, more than 20, the same product twice or a count below 1 is refused with status 422.
+  - An empty needs, more than 20 products, a product twice or a count below 1 gets 422.
+  - An order_key that is not 1 to 64 characters gets 422.
   - All counts and answers show every change that was already answered.

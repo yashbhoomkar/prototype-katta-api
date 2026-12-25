@@ -1,7 +1,7 @@
 # Problem 47, airbnb-host-payouts, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 47 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: airbnb-host-payouts
 title: Design Airbnb host payouts
 difficulty: hard
@@ -67,7 +67,7 @@ endpoints:
         when: day is not a real date written as YYYY-MM-DD
       - status: 409
         code: day_closed
-        when: the day has been closed; the entry is not counted
+        when: the day has been closed and the entry is new; it is not counted
     examples:
       - name: a request that succeeds
         request:
@@ -153,7 +153,7 @@ endpoints:
     errors:
       - status: 404
         code: not_found
-        when: there is no payout, or not yet; the day is not closed, or the host has no entry on it
+        when: "there is no payout: the day is not closed, the host has no entry on it, or it is not ready yet"
     examples:
       - name: a request that succeeds
         request:
@@ -205,10 +205,10 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Each entry counts once.
-  - After the close, no entry joins that day.
-  - One payout for each host and day, equal to the sum of its entries, ready within 60 seconds in the test.
-  - The status of a finished payout is "ready".
-  - An entry_key is counted once for one host and one day. A sender repeats an entry with the same day, and a repeat of a counted entry answers 201 again, also after the close.
-  - A payout is ready at the latest 60 seconds after the day was closed. Until it is ready the answer is 404 not_found. Once shown it never changes.
+  - An entry_key counts once for one host and day.
+  - A repeat of a counted entry has the same day and answers 201 again, also after the close.
+  - After the close, a new entry answers 409 day_closed and is not counted.
+  - One payout for each host and day, equal to the sum of its entries.
+  - A payout is ready at most 60 seconds after the day was closed. Until then the answer is 404 not_found.
+  - A payout, once shown, never changes.
   - Closing a closed day again answers 202 and changes nothing.

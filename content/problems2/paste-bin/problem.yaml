@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 3
+version: 4
 slug: paste-bin
 title: Design a paste bin
 # Why easy: it is the same level as the problem it replaces (content/problems/paste-bin.json).
@@ -19,7 +19,7 @@ story: |
   and the design here are our own estimates, not Uber's.)
 
   Design the service behind those pastes:
-  - **Engineers** create a paste and get back a short id to share. They make a few hundred a minute on a busy day.
+  - **Engineers** create a paste and get back a short id to share. They make about 45 a second at the peak.
   - **Teammates** open a paste by its id. When an incident link goes round every team, thousands of them open pastes
     each second, about 99 opens for every new paste, and the same pastes are opened again and again in their first day.
 
@@ -71,7 +71,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - The text comes back exactly as it was saved, spaces, tabs, blank lines and non-English letters included.
-      - If a copy kept for speed cannot answer, the paste must still open.
+      - If a cache cannot answer, the paste must still open.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
       - One lookup of the paste by its id.
@@ -95,7 +95,7 @@ endpoints:
       body:
         type: object
         fields:
-          id: { type: string, description: The short id of the new paste; no two pastes ever get the same id }
+          id: { type: string, description: The short id of the new paste }
     errors:
       - { status: 400, code: empty_body, when: the body is the empty string; nothing is stored }
       - { status: 413, code: too_large, when: "the body is longer than 10,000 characters; nothing is stored (exactly 10,000 is saved)" }
@@ -113,8 +113,7 @@ endpoints:
       - No id is ever given to two pastes, even when two servers create a paste at the same moment.
       # Why said: without it an id made from the text looks right, and the judge's tests expect a new paste each time.
       - Every create makes a new paste with a new id, even when the same text was pasted before.
-      - A text that is empty or longer than 10,000 characters is refused and nothing is stored.
-      - A paste that was created is never lost, even if one machine or one whole zone is lost, or a copy kept for speed is emptied.
+      - A paste that was created is never lost, even if one machine or one whole zone is lost, or a cache is emptied.
     work_per_request:
       - Check the size of the text before anything is kept.
       - Give the paste an id that no other paste has.
@@ -136,8 +135,8 @@ data:
       record_bytes: 10000
       # Why 5 crore: the old statement's pastes in total (about 500 GB).
       initial_records: 50000000
-      # Claude's choice, owner to confirm: 2 lakh new pastes a day on average (a few hundred a minute at busy times,
-      # far fewer at night); the old statement gave no growth.
+      # Claude's choice, owner to confirm: 2 lakh new pastes a day on average (about 140 a minute, far fewer at night);
+      # the old statement gave no growth.
       growth_per_day: 200000
       note: An id and its text, which never changes.
 
@@ -174,4 +173,4 @@ caps:
 rules:
   - A paste never changes after it is created, and its id always opens the same text.
   # Why a day: the old statement lets an opened paste be up to a day old; since nothing changes, an old copy is never wrong.
-  - Any copy kept for speed may keep a paste for at most one day.
+  - A cache may keep a paste for at most one day.

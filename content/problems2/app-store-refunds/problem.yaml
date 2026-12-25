@@ -1,7 +1,7 @@
 # Problem 44, app-store-refunds, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 44 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: app-store-refunds
 title: Design App Store refunds
 difficulty: medium
@@ -61,7 +61,7 @@ endpoints:
               - waiting
               - approved
               - refused
-            description: approved up to 500 cents, else waiting
+            description: approved at once, or waiting
     errors:
       - status: 400
         code: invalid_amount
@@ -230,7 +230,5 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - Up to 500 cents is approved at once, above that it waits.
-  - One open request for each purchase.
+  - A purchase has only one request, also after the decision.
   - A decision is final.
-  - The status is waiting, approved or refused.
-  - One purchase has one request, also after the decision.
