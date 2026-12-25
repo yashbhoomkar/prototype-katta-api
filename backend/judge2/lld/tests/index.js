@@ -11,6 +11,7 @@ const KINDS = Object.freeze(Object.fromEntries([
   require('./kinds/race'),
   require('./kinds/model_sequences'),
   require('./kinds/probes'),
+  require('./kinds/fault_sweep'),
   require('./kinds/query_plan'),
   require('./kinds/load'),
   require('./kinds/headroom'),

@@ -11,5 +11,8 @@ module.exports = {
   STORE_KINDS,
   // world: { parts: [{ name, kind }] } of the design under test; returns World.perform actions.
   // Why every store: the test does not know which store a reader's request calls first
-  applyToWorld: (world, params) => world.parts.filter((p) => STORE_KINDS.includes(p.kind)).map((p) => ({ part: p.name, action: 'fail_next', args: { on: params.on !== false } })),
+  applyToWorld: (world, params) => world.parts
+    // Why `part`: the sweep fails one call of one part (kinds/fault_sweep.js), so only that part is armed
+    .filter((p) => (params.part ? p.name === params.part : STORE_KINDS.includes(p.kind)))
+    .map((p) => ({ part: p.name, action: 'fail_next', args: { on: params.on !== false, ...(params.skip ? { skip: params.skip } : {}), ...(params.mode ? { mode: params.mode } : {}) } })),
 }

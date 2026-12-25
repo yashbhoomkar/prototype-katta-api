@@ -63,6 +63,9 @@ from .sandbox.core import Sandbox
 from .sandbox.limits import Limits
 from .trace import Hop, Trace
 
+# Why ten minutes: longer than every client's own timeout, so the call surely times out (fail_next, mode "timeout")
+_TIMED_OUT_MS = 600_000
+
 # Why a table: a fault is data (`{"part": "link_cache", "action": "kill"}`), and each action names the ability that
 # must exist, so a test cannot kill a part that cannot be killed and the world never asks "what kind is this?".
 _ACTIONS = {
@@ -810,15 +813,26 @@ class World:
             # Why kill and restart around one call: the part then raises its own client's error, as when it is down
             # Why not "abandon": it is the world's own rollback, not a call of the reader's that a fault is aimed at
             failing = getattr(part, "failing", False) and op != "abandon"
+            # Why counted down here: every store call of the reader passes this one place
+            if failing and getattr(part, "fail_skip", 0) > 0:
+                part.fail_skip -= 1
+                failing = False
+            timeout = failing and getattr(part, "fail_mode", "down") == "timeout"
             if failing:
                 part.failing = False
-                part.drop_call()
-                ctx.one_call = True
+                if timeout:
+                    # Why as latency: each part then raises its own client's timeout error, and applies nothing
+                    usual_ms, part.extra_latency_ms = part.extra_latency_ms, _TIMED_OUT_MS
+                else:
+                    part.drop_call()
+                    ctx.one_call = True
             try:
                 reply = part.handle(request, ctx)
                 return reply
             finally:
-                if failing:
+                if timeout:
+                    part.extra_latency_ms = usual_ms
+                elif failing:
                     part.drop_done()
                 self._call_depth -= 1
                 # Why in `finally`: a failed call still took time and still has facts (the statement that violated a

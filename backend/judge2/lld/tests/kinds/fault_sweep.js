@@ -1,0 +1,156 @@
+// TestKind `fault_sweep` (L-G08): each call a request makes to a store or a queue fails in turn, not only the first; as a
+// refusal and as a timeout. The behaviour model then judges the answers, the retry of a safe request and the reads.
+// Why every call: a handler that reports the failure of its first call can still swallow that of its second, answering
+// as saved what was lost, or stop between two writes and never finish the work.
+// Why the model: after a fault no author knows the one right answer; 503 means "not said what happened", and everything
+// else must be what the description allows.
+'use strict'
+
+const { getCheck } = require('../../checks')
+const { resolveFaults } = require('../../faults')
+const { STORE_KINDS } = require('../../faults/fail_next')
+const { eventOf } = require('../../checks/matches_model')
+const { pythonSteps } = require('../steps')
+const { isRead, scenariosOf } = require('./sequences')
+const { lagOf } = require('./probes')
+
+// Why queues too: work a queue never got is lost like a row the database never got
+const KINDS = Object.freeze([...STORE_KINDS, 'queue', 'pubsub', 'event-stream'])
+const MODES = Object.freeze(['down', 'timeout'])
+
+// The first place each different call is made. Why by what the call is and what it was answered: the same code fails
+// the same way the second time, and each run costs a new world
+function pointsOf(ctx, scenarios, parts) {
+  const seen = new Map()
+  for (const [n, test] of scenarios.entries()) {
+    const clean = ctx.runtime.runTest({ ...ctx.setup, steps: resolveFaults(test.python, ctx.setup.parts) })
+    if (!clean.ok) continue
+    test.steps.forEach((step, i) => {
+      const trace = step.type === 'send' && clean.steps[i] && clean.steps[i].trace
+      if (!trace) return
+      const count = {}
+      for (const hop of trace.hops || []) {
+        if (!parts.has(hop.part)) continue
+        const k = count[hop.part] || 0
+        count[hop.part] = k + 1
+        const key = JSON.stringify([step.endpoint, hop.part, hop.operation, k, trace.response && trace.response.status_code])
+        // Why writes first in the order below: what is lost is lost by a write
+        if (!seen.has(key)) seen.set(key, { n, i, part: hop.part, k, write: !isRead(step), queue: !STORE_KINDS.includes(parts.get(hop.part)) })
+      }
+    })
+  }
+  return [...seen.values()].sort((a, b) => Number(b.write) - Number(a.write))
+}
+
+// How often the outside service did its work in one run, with its first `drop` answers lost
+function workDone(ctx, test, wait, drop) {
+  const steps = [...(drop ? [{ type: 'fault', fault: 'stand_in', params: { drop } }] : []), ...test.steps, { type: 'advance', ms: wait }, { type: 'advance', ms: wait }]
+  const snapshot = { actions: ctx.setup.parts.filter((p) => p.kind === 'external-service').map((p) => ({ part: p.name, action: 'snapshot' })), keep: true }
+  const out = ctx.runtime.runTest({ ...ctx.setup, steps: [...resolveFaults(pythonSteps(steps), ctx.setup.parts), snapshot] })
+  if (!out.ok) return null
+  const calls = (out.steps[steps.length]?.results || []).flatMap((s) => s.calls)
+  return calls.filter((c) => c.outcome === 'done' || c.outcome === 'dropped_after_work').length
+}
+
+// Why: where the description says a thing is done once, an answer lost on the way from the outside service must not
+// make it done twice
+function twiceFailure(ctx, scenarios) {
+  if (!ctx.setup.parts.some((p) => p.kind === 'external-service')) return null
+  for (const test of scenarios.filter((t) => t.once)) {
+    const clean = workDone(ctx, test, test.once, 0)
+    if (!clean) continue
+    const lost = workDone(ctx, test, test.once, 1)
+    if (lost !== null && lost > clean) return { failure: { step: null, reason: `an answer of the outside service was lost and it then did the work ${lost} times, not ${clean}` }, traces: [] }
+  }
+  return null
+}
+
+// Is this answer one that says nothing about what happened? Why 502 and 504 as 503: the platform in front says as
+// little. Why also 500 after a time out or a failed queue: the description asks for 503 when a database call fails; a
+// client's timeout error or a queue's own error that nobody catches is a crash, not a wrong success or a lost write,
+// and right designs differ in which of them they name
+const unsaidStatus = (status, lenient) => status === 502 || status === 503 || status === 504 || (lenient && status === 500)
+
+// One run with the fault at one call: the failure, or null
+function runPoint(ctx, test, { i, part, k, queue }, mode, safe, wait) {
+  const step = test.steps[i]
+  const retried = safe.includes(step.endpoint)
+  const lenient = queue || mode === 'timeout'
+  const fault = (params) => ({ type: 'fault', fault: 'fail_next', params })
+  // Why the retry always, when the description says a request is safe to send again: it must finish what the failed one
+  // began, and after a success it must change nothing. Why after a wait: a lock or a lease the failed one left has
+  // then ended
+  const steps = [...test.steps.slice(0, i), fault({ part, skip: k, mode }), step, fault({ on: false, part }), ...(retried ? [{ type: 'advance', ms: wait }, step] : []), ...test.steps.slice(i + 1)]
+  const out = ctx.runtime.runTest({ ...ctx.setup, steps: resolveFaults(pythonSteps(steps), ctx.setup.parts) })
+  if (!out.ok) return null
+  const events = []
+  let faulted = null
+  let unsaid = null
+  for (const [at, s] of steps.entries()) {
+    const result = out.steps[at]
+    if (s.type !== 'send' || !result || !result.trace) continue
+    const status = result.trace.response && result.trace.response.status_code
+    if (at === i + 1) {
+      faulted = result.trace
+      if (unsaidStatus(status, lenient)) {
+        // Why the run ends for a request that may not be sent again: nobody knows whether it happened
+        if (!retried) break
+        unsaid = { request: result.request, trace: result.trace, at: events.length }
+        continue
+      }
+    } else if (faulted && status === 503) continue // Why: "right or 503" holds for the requests after the fault too
+    events.push(eventOf(result.request, result.trace))
+  }
+  let verdict
+  try {
+    const judge = (history) => getCheck('matches_model').check({ events: history }, {}, ctx)
+    verdict = judge(events)
+    const again = unsaid && events[unsaid.at]
+    // Why the second history: the failed request may have done its work, and the retry then tells its answer
+    if (!verdict.pass && again) {
+      const happened = { ...eventOf(unsaid.request, unsaid.trace), status: again.status, response: again.response }
+      if (judge([...events.slice(0, unsaid.at), happened, ...events.slice(unsaid.at)]).pass) verdict = { pass: true }
+    }
+  } catch {
+    // Why passed: a model that breaks on an answer it never saw says nothing about the design
+    return null
+  }
+  if (verdict.pass) return null
+  const crashed = out.steps.map((r) => r && r.trace).find((t) => t && t.error)
+  return { failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: ${verdict.reason}`, ...(crashed ? { error: crashed.error, trace: crashed } : {}) }, traces: [faulted].filter(Boolean) }
+}
+
+module.exports = {
+  id: 'fault_sweep',
+  paramsSchema: { type: 'object' },
+  generate({ problem, written, hasModel, settings }) {
+    if (!hasModel) return [{ visibility: 'hidden', runs: [], skip: 'checked on Submit' }]
+    const safe = problem.endpoints.filter((e) => e.safe_to_retry).map((e) => `${e.method} ${e.path}`)
+    const wait = { type: 'advance', ms: lagOf(problem) }
+    const runs = scenariosOf(written).map((s) => {
+      // Why read back at the end: a write answered as saved must still be there, also when the test itself never looks
+      const reads = [...new Map(s.filter((x) => x.type === 'send' && isRead(x)).map((x) => [JSON.stringify([x.path, x.query]), x])).values()]
+      const steps = [...s, wait, ...reads]
+      // Why from the rules' own word: only then is a second time wrong
+      const once = /\bonce\b/i.test((problem.rules || []).join(' ')) ? Math.max(lagOf(problem), 200_000) : 0
+      return { id: 'L-G08', steps, once, wait: wait.ms, python: pythonSteps(steps), safe, max: settings.max_runs, endpoints: [...new Set(steps.map((x) => x.endpoint).filter(Boolean))] }
+    })
+    return [{ visibility: 'hidden', runs, none: 'the description has no writing endpoint' }]
+  },
+  run(ctx, test) {
+    const parts = new Map(ctx.setup.parts.filter((p) => KINDS.includes(p.kind)).map((p) => [p.name, p.kind]))
+    if (!parts.size) return { skip: 'your design has no store' }
+    const twice = twiceFailure(ctx, test.runs)
+    if (twice) return twice
+    const points = pointsOf(ctx, test.runs, parts)
+    let left = test.runs[0].max
+    for (const point of points) {
+      for (const mode of MODES) {
+        if (left-- <= 0) return { failure: null, traces: [] }
+        const found = runPoint(ctx, test.runs[point.n], point, mode, test.runs[0].safe, test.runs[0].wait)
+        if (found) return found
+      }
+    }
+    return { failure: null, traces: [] }
+  },
+}

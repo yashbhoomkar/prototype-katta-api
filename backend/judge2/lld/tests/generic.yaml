@@ -70,11 +70,11 @@
   title: "A database call fails: the answer is right or 503"
   why: A store can fail at any call; the service must never report a wrong success or lose a write it confirmed.
   shown: hidden
-  transformer: database_fault
+  kind: fault_sweep
   verdict: Wrong Answer
-  # Why 503 only: the plan's words, "one the description allows, or 503"; a 500 from an uncaught driver error fails.
-  # Claude's choice, owner to confirm.
-  defaults: { fault_statuses: [503] }
+  # Why 90: each different call of a request fails in turn, refused and timed out; a run costs about 30 ms, so this
+  # keeps Submit inside its time budget. Claude's choice, owner to confirm.
+  defaults: { max_runs: 90 }
 
 - id: L-G09
   title: The cache cannot be reached

@@ -211,10 +211,14 @@ class Failable:
     def kill(self):
         self.down = True
 
-    # Why only a flag, read by World.live_call: the next call is refused once, with the part's own "down" error
-    # (the `fail_next` fault, L-G08); `on=False` disarms one that no call used.
-    def fail_next(self, on=True):
+    # Why only a flag, read by World.live_call: one call is refused once, with the part's own "down" error
+    # (the `fail_next` fault, L-G08); `on=False` disarms one that no call used. Why `skip`: a handler may swallow the
+    # error of its second or third call only, so the test fails each call of a request in turn. Why `mode`: a client
+    # raises a timeout apart from a refusal, and code that catches only one of them reports a lost write as done.
+    def fail_next(self, on=True, skip=0, mode="down"):
         self.failing = bool(on)
+        self.fail_skip = skip
+        self.fail_mode = mode
 
     # Why apart from kill and restart: a dropped call (fail_next) refuses that one call and leaves the server, and every
     # other caller's connection, as it was; a part that keeps connections overrides these two.
