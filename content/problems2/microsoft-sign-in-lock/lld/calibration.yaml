@@ -82,15 +82,15 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/count-goes-on: { verdict: "Wrong Answer", fails: [L-S-msl-03, L-G04, L-G08, L-G12] }
-  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-msl-06, L-G10] }
-  wrong/locked-for-ever: { verdict: "Wrong Answer", fails: [L-S-msl-02, L-G04, L-G12] }
-  wrong/never-locks: { verdict: "Wrong Answer", fails: [L-S-msl-01, L-S-msl-02, L-S-msl-06, L-G04, L-G08, L-G10, L-G12] }
-  wrong/no-address-check: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/one-count: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-msl-04, L-S-msl-05, L-S-msl-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
-  wrong/right-one-frees-address: { verdict: "Wrong Answer", fails: [L-S-msl-04, L-G04, L-G08, L-G12] }
-  wrong/unlock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G12] }
-  wrong/counts-while-locked: { verdict: "Wrong Answer", fails: [L-S-msl-08] }
-  wrong/open-keeps-tries: { verdict: "Wrong Answer", fails: [L-S-msl-09] }
-  wrong/tries-never-age: { verdict: "Wrong Answer", fails: [L-S-msl-10] }
+  wrong/count-goes-on: { verdict: "Wrong Answer", fails: [L-S-msl-03, L-G04, L-G12, L-G16] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-msl-06, L-G10, L-S-msl-11] }
+  wrong/locked-for-ever: { verdict: "Wrong Answer", fails: [L-S-msl-02, L-G04, L-G12, L-G16] }
+  wrong/never-locks: { verdict: "Wrong Answer", fails: [L-S-msl-01, L-S-msl-02, L-S-msl-06, L-G04, L-G08, L-G10, L-G12, L-S-msl-90, L-S-msl-08, L-G16] }
+  wrong/no-address-check: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/one-count: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-msl-04, L-S-msl-05, L-S-msl-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14, L-S-msl-90, L-S-msl-08, L-S-msl-09, L-G16] }
+  wrong/right-one-frees-address: { verdict: "Wrong Answer", fails: [L-S-msl-04, L-G04, L-G12, L-G16] }
+  wrong/unlock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G12, L-S-msl-09, L-G16] }
+  wrong/counts-while-locked: { verdict: "Wrong Answer", fails: [L-S-msl-08, L-G16] }
+  wrong/open-keeps-tries: { verdict: "Wrong Answer", fails: [L-S-msl-09, L-G08, L-G16] }
+  wrong/tries-never-age: { verdict: "Wrong Answer", fails: [L-S-msl-10, L-G16] }
   wrong/address-unlocked-write: { verdict: "Wrong Answer", fails: [L-S-msl-11] }

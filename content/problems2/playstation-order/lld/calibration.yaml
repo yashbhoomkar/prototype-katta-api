@@ -77,13 +77,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/empty-allowed: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/key-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-02, L-S-pso-03, L-S-pso-09, L-S-pso-07, L-S-pso-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/key-not-compared: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-03, L-S-pso-09, L-S-pso-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/loses-products: { verdict: "Wrong Answer", fails: [L-S-pso-01, L-S-pso-02, L-S-pso-03, L-S-pso-09, L-S-pso-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/one-basket-one-order: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-03, L-S-pso-06, L-S-pso-09, L-S-pso-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/empty-allowed: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-04, L-G04, L-G06, L-G10, L-G11, L-G12, L-G16] }
+  wrong/key-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-02, L-S-pso-03, L-S-pso-09, L-S-pso-07, L-S-pso-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-pso-90, L-G16] }
+  wrong/key-not-compared: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-03, L-S-pso-09, L-S-pso-07, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-pso-90, L-G16] }
+  wrong/loses-products: { verdict: "Wrong Answer", fails: [L-S-pso-01, L-S-pso-02, L-S-pso-03, L-S-pso-09, L-S-pso-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-pso-90, L-G16] }
+  wrong/one-basket-one-order: { verdict: "Wrong Response", fails: [L-G02, L-S-pso-03, L-S-pso-06, L-S-pso-09, L-S-pso-07, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-pso-90, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-pso-07, L-S-pso-08, L-G10, L-G14] }
-  wrong/refused-key-kept: { verdict: "Wrong Answer", fails: [L-S-pso-04, L-G04, L-G06, L-G10, L-G11, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-pso-05, L-G06, L-G11, L-G12] }
-  wrong/order-not-compared: { verdict: "Wrong Answer", fails: [L-S-pso-09, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/products-sorted: { verdict: "Wrong Answer", fails: [L-S-pso-09, L-G04, L-G06, L-G08, L-G12] }
+  wrong/refused-key-kept: { verdict: "Wrong Answer", fails: [L-S-pso-04, L-G04, L-G06, L-G10, L-G11, L-G12, L-G08, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-pso-05, L-G06, L-G11, L-G12, L-G08, L-G16] }
+  wrong/order-not-compared: { verdict: "Wrong Answer", fails: [L-S-pso-09, L-G04, L-G06, L-G10, L-G12, L-G16] }
+  wrong/products-sorted: { verdict: "Wrong Answer", fails: [L-S-pso-09, L-G04, L-G06, L-G12, L-G16] }

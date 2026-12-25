@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/day-never-resets: { verdict: "Wrong Answer", fails: [L-S-ufb-02, L-S-ufb-03, L-G04, L-G06, L-G10, L-G12] }
-  wrong/limit-refused: { verdict: "Wrong Answer", fails: [L-S-ufb-09, L-S-ufb-08, L-G04, L-G06, L-G08, L-G12] }
-  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/one-company: { verdict: "Wrong Answer", fails: [L-S-ufb-01, L-S-ufb-04, L-S-ufb-09, L-S-ufb-07, L-G04, L-G06, L-G12] }
-  wrong/one-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-01, L-S-ufb-02, L-S-ufb-03, L-S-ufb-04, L-S-ufb-09, L-S-ufb-06, L-S-ufb-07, L-S-ufb-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ufb-06, L-S-ufb-07, L-G06, L-G10] }
-  wrong/ride-twice: { verdict: "Wrong Answer", fails: [L-S-ufb-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/day-never-resets: { verdict: "Wrong Answer", fails: [L-S-ufb-02, L-S-ufb-03, L-G04, L-G06, L-G10, L-G12, L-G08, L-G16] }
+  wrong/limit-refused: { verdict: "Wrong Answer", fails: [L-S-ufb-09, L-S-ufb-08, L-G04, L-G06, L-G08, L-G12, L-G16] }
+  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-05, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/one-company: { verdict: "Wrong Answer", fails: [L-S-ufb-01, L-S-ufb-04, L-S-ufb-09, L-S-ufb-07, L-G04, L-G06, L-G12, L-G08, L-G10, L-G16] }
+  wrong/one-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-ufb-01, L-S-ufb-02, L-S-ufb-03, L-S-ufb-04, L-S-ufb-09, L-S-ufb-06, L-S-ufb-07, L-S-ufb-08, L-G04, L-G06, L-G08, L-G10, L-G12, L-S-ufb-90, L-G16] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ufb-06, L-S-ufb-07, L-G06, L-G10, L-G08, L-G16] }
+  wrong/ride-twice: { verdict: "Wrong Answer", fails: [L-S-ufb-04, L-G04, L-G06, L-G12, L-S-ufb-90, L-G16] }

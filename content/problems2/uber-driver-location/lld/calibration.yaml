@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/first-place-stays: { verdict: "Wrong Answer", fails: [L-S-udl-01, L-S-udl-05, L-G04, L-G06, L-G11, L-G12] }
-  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-udl-02, L-S-udl-05, L-G04, L-G06, L-G11, L-G12] }
-  wrong/never-old: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/no-place-check: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/one-place-for-all: { verdict: "Wrong Answer", fails: [L-S-udl-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/first-place-stays: { verdict: "Wrong Answer", fails: [L-S-udl-01, L-S-udl-05, L-G04, L-G06, L-G11, L-G12, L-G08, L-G16] }
+  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-udl-02, L-S-udl-05, L-G04, L-G06, L-G11, L-G12, L-S-udl-90, L-G16] }
+  wrong/never-old: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-udl-90, L-G10, L-G16] }
+  wrong/no-place-check: { verdict: "Wrong Response", fails: [L-G02, L-S-udl-04, L-G04, L-G06, L-G10, L-G11, L-G12, L-G16] }
+  wrong/one-place-for-all: { verdict: "Wrong Answer", fails: [L-S-udl-06, L-G04, L-G06, L-G12, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-udl-05] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-udl-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-udl-90, L-G10, L-G16] }

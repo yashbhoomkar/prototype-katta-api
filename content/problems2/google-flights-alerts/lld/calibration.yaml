@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/all-alerts: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/at-limit-too: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/fires-again: { verdict: "Wrong Answer", fails: [L-S-gfa-02, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }
-  wrong/first-alert-only: { verdict: "Wrong Answer", fails: [L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G12] }
-  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-gfa-03, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/all-alerts: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-07, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/at-limit-too: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/fires-again: { verdict: "Wrong Answer", fails: [L-S-gfa-02, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12, L-G16] }
+  wrong/first-alert-only: { verdict: "Wrong Answer", fails: [L-S-gfa-07, L-G04, L-G06, L-G07, L-G12, L-G16] }
+  wrong/last-arrival-wins: { verdict: "Wrong Answer", fails: [L-S-gfa-03, L-G04, L-G06, L-G07, L-G11, L-G12, L-S-gfa-90, L-G16] }
   wrong/misses-between: { verdict: "Wrong Answer", fails: [L-S-gfa-06, L-G10] }
-  wrong/never-fires: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-02, L-S-gfa-04, L-S-gfa-07, L-S-gfa-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/no-price-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gfa-05, L-G04, L-G06, L-G07, L-G08, L-G12] }
-  wrong/waits-for-change: { verdict: "Wrong Answer", fails: [L-S-gfa-04, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12] }
+  wrong/never-fires: { verdict: "Wrong Answer", fails: [L-S-gfa-01, L-S-gfa-02, L-S-gfa-04, L-S-gfa-07, L-S-gfa-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-S-gfa-90, L-G16] }
+  wrong/no-price-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gfa-05, L-G04, L-G06, L-G07, L-G12, L-G16] }
+  wrong/waits-for-change: { verdict: "Wrong Answer", fails: [L-S-gfa-04, L-S-gfa-06, L-G04, L-G06, L-G07, L-G12, L-G16] }

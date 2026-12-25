@@ -87,10 +87,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/close-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-03, L-S-ahp-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/drops-negative: { verdict: "Wrong Answer", fails: [L-S-ahp-01, L-G04, L-G06, L-G07, L-G12] }
-  wrong/entry-twice: { verdict: "Wrong Answer", fails: [L-S-ahp-02, L-G04, L-G06, L-G10, L-G12, L-G14] }
-  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/one-payout: { verdict: "Wrong Answer", fails: [L-S-ahp-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
-  wrong/pays-per-close: { verdict: "Wrong Answer", fails: [L-S-ahp-04, L-S-ahp-07, L-G04, L-G06, L-G07, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/close-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-03, L-S-ahp-06, L-G04, L-G06, L-G07, L-G11, L-G12, L-G16] }
+  wrong/drops-negative: { verdict: "Wrong Answer", fails: [L-S-ahp-01, L-G04, L-G06, L-G07, L-G12, L-S-ahp-90, L-G08, L-G10, L-G16] }
+  wrong/entry-twice: { verdict: "Wrong Answer", fails: [L-S-ahp-02, L-G04, L-G06, L-G10, L-G12, L-G14, L-S-ahp-90, L-G16] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/one-payout: { verdict: "Wrong Answer", fails: [L-S-ahp-08, L-G04, L-G06, L-G12, L-G14, L-G16] }
+  wrong/pays-per-close: { verdict: "Wrong Answer", fails: [L-S-ahp-04, L-S-ahp-07, L-G04, L-G06, L-G07, L-G12, L-G08, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G10, L-G16] }

@@ -82,9 +82,9 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-dda-02, L-S-dda-06, L-S-dda-05, L-G04, L-G06, L-G08, L-G12] }
-  wrong/counts-doubles: { verdict: "Wrong Answer", fails: [L-S-dda-03, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-dda-04, L-G06, L-G12] }
-  wrong/one-per-square: { verdict: "Wrong Answer", fails: [L-S-dda-06, L-G04, L-G06, L-G12] }
-  wrong/only-first-square: { verdict: "Wrong Answer", fails: [L-S-dda-01, L-S-dda-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-dda-02, L-S-dda-06, L-S-dda-05, L-G04, L-G06, L-G08, L-G12, L-S-dda-90, L-G10, L-G16] }
+  wrong/counts-doubles: { verdict: "Wrong Answer", fails: [L-S-dda-03, L-G04, L-G06, L-G10, L-G12, L-S-dda-90, L-G16] }
+  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-dda-04, L-G06, L-G12, L-G16] }
+  wrong/one-per-square: { verdict: "Wrong Answer", fails: [L-S-dda-06, L-G04, L-G06, L-G12, L-G10, L-G16] }
+  wrong/only-first-square: { verdict: "Wrong Answer", fails: [L-S-dda-01, L-S-dda-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-dda-90, L-G16] }
   wrong/read-then-replace: { verdict: "Wrong Answer", fails: [L-S-dda-05, L-G10] }

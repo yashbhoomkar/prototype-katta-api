@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-cai-07, L-S-cai-08] }
-  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-cai-03, L-S-cai-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/new-code-each-time: { verdict: "Wrong Answer", fails: [L-S-cai-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
-  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-cai-06, L-G04, L-G06, L-G08, L-G12] }
-  wrong/reward-at-join: { verdict: "Wrong Answer", fails: [L-S-cai-01, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/reward-twice: { verdict: "Wrong Answer", fails: [L-S-cai-02, L-S-cai-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/rewards-everyone: { verdict: "Wrong Answer", fails: [L-S-cai-05, L-S-cai-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/joined-before-own-code: { verdict: "Wrong Answer", fails: [L-S-cai-09] }
-  wrong/early-payment-forgotten: { verdict: "Wrong Answer", fails: [L-S-cai-10] }
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-cai-07, L-S-cai-08, L-G10] }
+  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-cai-03, L-S-cai-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/new-code-each-time: { verdict: "Wrong Answer", fails: [L-S-cai-04, L-G04, L-G06, L-G11, L-G12, L-G14, L-G16] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-cai-06, L-G04, L-G06, L-G12, L-G16] }
+  wrong/reward-at-join: { verdict: "Wrong Answer", fails: [L-S-cai-01, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-cai-10, L-G10, L-G16] }
+  wrong/reward-twice: { verdict: "Wrong Answer", fails: [L-S-cai-02, L-S-cai-08, L-G04, L-G06, L-G08, L-G10, L-G12, L-G16] }
+  wrong/rewards-everyone: { verdict: "Wrong Answer", fails: [L-S-cai-05, L-S-cai-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-cai-10, L-G16] }
+  wrong/joined-before-own-code: { verdict: "Wrong Answer", fails: [L-S-cai-09, L-G16] }
+  wrong/early-payment-forgotten: { verdict: "Wrong Answer", fails: [L-S-cai-10, L-G08, L-G16] }

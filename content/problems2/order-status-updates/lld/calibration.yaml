@@ -45,22 +45,22 @@ expected:
     fails: [L-G09]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-08, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-08, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-S-os-90, L-S-os-16, L-G16]
   wrong/history-written-by-worker:
     verdict: Wrong Answer
-    fails: [L-S-os-02, L-S-os-04, L-S-os-05, L-S-os-09, L-S-os-12, L-S-os-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+    fails: [L-S-os-02, L-S-os-04, L-S-os-05, L-S-os-09, L-S-os-12, L-S-os-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12, L-G10, L-G16]
   wrong/key-check-then-insert:
     verdict: Wrong Answer
     fails: [L-S-os-10, L-S-os-11, L-G10]
   wrong/key-owner-not-checked:
     verdict: Wrong Response
-    fails: [L-G02, L-S-os-06, L-S-os-11, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-os-06, L-S-os-11, L-G04, L-G05, L-G06, L-G07, L-G09, L-G11, L-G12, L-G16]
   wrong/key-used-by-refused-order:
     verdict: Wrong Answer
-    fails: [L-S-os-07, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+    fails: [L-S-os-07, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12, L-G16]
   wrong/missing-order-crashes:
     verdict: Runtime Error
-    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12, L-G16]
   wrong/no-index-on-order:
     verdict: "Doesn't Scale"
     fails: [L-G14]
@@ -69,10 +69,10 @@ expected:
     fails: [L-G15g, L-G15h, L-G15i]
   wrong/orders-in-memory:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G09, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G09, L-G10, L-G11, L-G12, L-G14, L-S-os-90, L-S-os-16, L-G08, L-G16]
   wrong/orders-only-in-cache:
     verdict: Runtime Error
-    fails: [L-S-os-10, L-S-os-11, L-S-os-15, L-G05, L-G09, L-G10, L-G11, L-G14]
+    fails: [L-S-os-10, L-S-os-11, L-S-os-15, L-G05, L-G09, L-G10, L-G11, L-G14, L-G08, L-G16]
   wrong/push-inside-request:
     verdict: "Doesn't Scale"
     fails: [L-G15b, L-G15c]
@@ -81,10 +81,10 @@ expected:
     fails: [L-G15c, L-G15j]
   wrong/repeat-key-makes-new-order:
     verdict: Wrong Response
-    fails: [L-G02, L-S-os-03, L-S-os-06, L-S-os-10, L-S-os-11, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-os-03, L-S-os-06, L-S-os-10, L-S-os-11, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/same-status-refused:
     verdict: Wrong Answer
-    fails: [L-S-os-02, L-S-os-09, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-S-os-02, L-S-os-09, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14, L-S-os-16, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
@@ -93,22 +93,22 @@ expected:
     fails: [L-G12, L-G15i]
   wrong/slow-read-restores-old-status:
     verdict: Wrong Answer
-    fails: [L-S-os-14]
+    fails: [L-S-os-14, L-G10]
   wrong/spins-while-the-push-goes:
     verdict: Time Limit Exceeded
-    fails: [L-S-os-04, L-S-os-05, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+    fails: [L-S-os-04, L-S-os-05, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12, L-G16]
   wrong/stale-status-copy:
     verdict: Wrong Answer
-    fails: [L-S-os-04, L-S-os-05, L-S-os-13, L-S-os-14, L-G04, L-G06, L-G07, L-G08, L-G12]
+    fails: [L-S-os-04, L-S-os-05, L-S-os-13, L-S-os-14, L-G04, L-G06, L-G07, L-G08, L-G12, L-G10, L-G16]
   wrong/status-goes-back:
     verdict: Wrong Answer
-    fails: [L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+    fails: [L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12, L-G10, L-G16]
   wrong/step-read-then-written:
     verdict: Wrong Answer
-    fails: [L-S-os-09]
+    fails: [L-S-os-09, L-G08, L-G10]
   wrong/steps-can-be-skipped:
     verdict: Wrong Response
-    fails: [L-G02, L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-S-os-90, L-G16]
   wrong/too-few-copies:
     verdict: "Doesn't Scale"
     fails: [L-G15c]
@@ -117,7 +117,7 @@ expected:
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
   wrong/unknown-status-as-bad-step:
     verdict: Wrong Response
-    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12, L-G16]
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]

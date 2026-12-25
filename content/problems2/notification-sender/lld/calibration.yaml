@@ -33,16 +33,16 @@ drawing:
 expected:
   wrong/answers-200:
     verdict: Wrong Response
-    fails: [L-G01, L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-06, L-S-ns-07, L-S-ns-08, L-S-ns-09, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14]
+    fails: [L-G01, L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-06, L-S-ns-07, L-S-ns-08, L-S-ns-09, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14, L-S-ns-90, L-G16]
   wrong/check-then-insert:
     verdict: Wrong Answer
     fails: [L-S-ns-09, L-G10]
   wrong/checks-user-only:
     verdict: Wrong Answer
-    fails: [L-S-ns-04, L-G04, L-G06, L-G07, L-G08, L-G12]
+    fails: [L-S-ns-04, L-G04, L-G06, L-G07, L-G12, L-G16]
   wrong/duplicate-marked-failed:
     verdict: Wrong Answer
-    fails: [L-S-ns-02, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12]
+    fails: [L-S-ns-02, L-G04, L-G06, L-G07, L-G11, L-G12, L-S-ns-90, L-G10, L-G16]
   wrong/failed-push-reads-sent:
     verdict: Wrong Answer
     fails: [L-S-ns-14]
@@ -54,16 +54,16 @@ expected:
     fails: [L-S-ns-12, L-S-ns-13, L-S-ns-14]
   wrong/id-from-user-and-text:
     verdict: Wrong Answer
-    fails: [L-S-ns-06, L-G11]
+    fails: [L-S-ns-06, L-G11, L-G16]
   wrong/ids-in-server-memory:
     verdict: Wrong Answer
-    fails: [L-S-ns-02, L-S-ns-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-S-ns-02, L-S-ns-09, L-G04, L-G06, L-G07, L-G10, L-G11, L-G12, L-S-ns-90, L-G16]
   wrong/key-claimed-before-check:
     verdict: Wrong Answer
-    fails: [L-S-ns-03, L-G04, L-G06, L-G07, L-G08, L-G12]
+    fails: [L-S-ns-03, L-G04, L-G06, L-G07, L-G08, L-G12, L-G16]
   wrong/never-records-result:
     verdict: Wrong Answer
-    fails: [L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-07, L-S-ns-08, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14]
+    fails: [L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-07, L-S-ns-08, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14, L-S-ns-90, L-G10, L-G16]
   wrong/no-index-on-id:
     verdict: "Doesn't Scale"
     fails: [L-G14]
@@ -72,10 +72,10 @@ expected:
     fails: [L-G15g, L-G15h]
   wrong/one-push-per-user:
     verdict: Wrong Answer
-    fails: [L-S-ns-10]
+    fails: [L-S-ns-10, L-G16]
   wrong/other-error-code:
     verdict: Wrong Response
-    fails: [L-G02, L-S-ns-03, L-S-ns-04, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-ns-03, L-S-ns-04, L-G04, L-G06, L-G07, L-G10, L-G11, L-G12, L-S-ns-90, L-G16]
   wrong/push-inside-request:
     verdict: "Doesn't Scale"
     fails: [L-G15b, L-G15c]
@@ -84,16 +84,16 @@ expected:
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
   wrong/random-id-per-send:
     verdict: Wrong Answer
-    fails: [L-S-ns-02, L-S-ns-07, L-S-ns-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-S-ns-02, L-S-ns-07, L-S-ns-09, L-G04, L-G06, L-G07, L-G10, L-G11, L-G12, L-S-ns-90, L-G16]
   wrong/results-in-cache:
     verdict: Wrong Answer
-    fails: [L-S-ns-07, L-G05, L-G09, L-G15f]
+    fails: [L-S-ns-07, L-G05, L-G09, L-G15f, L-G16]
   wrong/scans-body-slowly:
     verdict: Time Limit Exceeded
-    fails: [L-S-ns-11]
+    fails: [L-S-ns-11, L-G16]
   wrong/status-cached-long:
     verdict: Wrong Answer
-    fails: [L-S-ns-08, L-G11]
+    fails: [L-S-ns-08, L-G11, L-G16]
   wrong/store-error-500:
     verdict: Runtime Error
     fails: [L-G08]
@@ -102,4 +102,4 @@ expected:
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
   wrong/unknown-is-404:
     verdict: Wrong Response
-    fails: [L-G01, L-S-ns-05, L-S-ns-08, L-G06, L-G11, L-G12]
+    fails: [L-G01, L-S-ns-05, L-S-ns-08, L-G06, L-G11, L-G12, L-G08, L-G16]

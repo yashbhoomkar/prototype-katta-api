@@ -51,7 +51,7 @@ drawing:
 expected:
   wrong/builder-adds-the-change:
     verdict: Wrong Answer
-    fails: [L-S-lb-06, L-S-lb-08, L-S-lb-09, L-S-lb-14, L-G04, L-G06, L-G07, L-G08, L-G11]
+    fails: [L-S-lb-06, L-S-lb-08, L-S-lb-09, L-S-lb-14, L-G04, L-G06, L-G07, L-G08, L-G11, L-G10, L-G16]
   wrong/builder-too-slow:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
@@ -60,31 +60,31 @@ expected:
     fails: [L-G09]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-04, L-S-lb-05, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-G02, L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-04, L-S-lb-05, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-S-lb-90, L-G16]
   wrong/empty-game-not-found:
     verdict: Wrong Response
-    fails: [L-G01, L-S-lb-05, L-S-lb-11, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G01, L-S-lb-05, L-S-lb-11, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16]
   wrong/in-memory-scores:
     verdict: Wrong Answer
-    fails: [L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-06, L-S-lb-07, L-S-lb-08, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G11, L-G12]
+    fails: [L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-06, L-S-lb-07, L-S-lb-08, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G11, L-G12, L-S-lb-90, L-G10, L-G16]
   wrong/keeps-best-score:
     verdict: Wrong Answer
-    fails: [L-S-lb-02, L-S-lb-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+    fails: [L-S-lb-02, L-S-lb-09, L-G04, L-G05, L-G06, L-G09, L-G11, L-S-lb-90, L-G16]
   wrong/lazy-health-check:
     verdict: Not Fault Tolerant
     fails: [L-G15i]
   wrong/leaves-old-game-first:
     verdict: Wrong Answer
-    fails: [L-S-lb-11, L-G11]
+    fails: [L-S-lb-11, L-G11, L-G08, L-G16]
   wrong/list-cached-too-long:
     verdict: Wrong Answer
-    fails: [L-S-lb-02, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-15, L-G04, L-G06, L-G08]
+    fails: [L-S-lb-02, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-15, L-G04, L-G06, L-G08, L-G16]
   wrong/list-never-refilled:
     verdict: Wrong Answer
-    fails: [L-S-lb-09]
+    fails: [L-S-lb-09, L-G16]
   wrong/list-rewritten-by-two:
     verdict: Wrong Answer
-    fails: [L-S-lb-09, L-S-lb-15]
+    fails: [L-S-lb-09, L-S-lb-15, L-G16]
   wrong/miss-runs-many-queries:
     verdict: "Doesn't Scale"
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
@@ -93,7 +93,7 @@ expected:
     fails: [L-S-lb-14]
   wrong/new-score-starts-a-short-list:
     verdict: Wrong Answer
-    fails: [L-S-lb-13, L-G11]
+    fails: [L-S-lb-13, L-G11, L-G16]
   wrong/no-cache-one-replica:
     verdict: Not Fault Tolerant
     fails: [L-G15j]
@@ -102,28 +102,28 @@ expected:
     fails: [L-G14]
   wrong/no-score-check:
     verdict: Wrong Response
-    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
   wrong/one-list-for-all-games:
     verdict: Wrong Answer
-    fails: [L-S-lb-05, L-S-lb-07, L-S-lb-11, L-S-lb-14, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-S-lb-05, L-S-lb-07, L-S-lb-11, L-S-lb-14, L-G04, L-G06, L-G11, L-G12, L-G16]
   wrong/other-error-code:
     verdict: Wrong Response
-    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G16]
   wrong/read-then-insert:
     verdict: Runtime Error
     fails: [L-S-lb-14, L-G10]
   wrong/row-per-player-and-game:
     verdict: Wrong Answer
-    fails: [L-S-lb-07, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+    fails: [L-S-lb-07, L-S-lb-14, L-G04, L-G05, L-G06, L-G09, L-G11, L-G16]
   wrong/scores-added-up:
     verdict: Wrong Answer
-    fails: [L-S-lb-02, L-S-lb-07, L-S-lb-09, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-S-lb-02, L-S-lb-07, L-S-lb-09, L-S-lb-14, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-S-lb-90, L-G10, L-G16]
   wrong/scores-ranked-as-text:
     verdict: Wrong Answer
-    fails: [L-S-lb-03, L-S-lb-08, L-S-lb-09, L-S-lb-12, L-G04, L-G05, L-G06, L-G09]
+    fails: [L-S-lb-03, L-S-lb-08, L-S-lb-09, L-S-lb-12, L-G04, L-G05, L-G06, L-G09, L-G10, L-G16]
   wrong/scores-read-one-by-one:
     verdict: "Doesn't Scale"
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j]
@@ -141,10 +141,10 @@ expected:
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
   wrong/ties-by-arrival:
     verdict: Wrong Answer
-    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11]
+    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G16]
   wrong/ties-in-reverse:
     verdict: Wrong Answer
-    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11]
+    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G16]
   wrong/too-few-copies:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15h]
@@ -153,13 +153,13 @@ expected:
     fails: [L-G15c, L-G15d, L-G15e, L-G15j]
   wrong/walks-every-score:
     verdict: Time Limit Exceeded
-    fails: [L-S-lb-12]
+    fails: [L-S-lb-12, L-G08, L-G16]
   wrong/whole-game-listed:
     verdict: Wrong Answer
-    fails: [L-S-lb-08, L-S-lb-09]
+    fails: [L-S-lb-08, L-S-lb-09, L-G16]
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
   wrong/zero-refused:
     verdict: Wrong Answer
-    fails: [L-S-lb-09, L-S-lb-10, L-G14]
+    fails: [L-S-lb-09, L-S-lb-10, L-G14, L-G16]

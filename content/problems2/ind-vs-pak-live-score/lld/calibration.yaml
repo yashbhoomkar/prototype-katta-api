@@ -52,7 +52,7 @@ drawing:
 expected:
   wrong/cache-kept-too-long:
     verdict: Wrong Answer
-    fails: [L-S-ls-03, L-S-ls-07, L-G04, L-G06, L-G08]
+    fails: [L-S-ls-03, L-S-ls-07, L-G04, L-G06, L-S-ls-90, L-G10, L-G16]
   wrong/cache-outage-crashes:
     verdict: Runtime Error
     fails: [L-G09]
@@ -67,7 +67,7 @@ expected:
     fails: [L-G14]
   wrong/in-memory-scores:
     verdict: Wrong Response
-    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14, L-S-ls-90, L-G16]
   wrong/last-push-wins:
     verdict: Wrong Answer
     fails: [L-S-ls-08]
@@ -76,34 +76,34 @@ expected:
     fails: [L-G12]
   wrong/lifetimes-add-up:
     verdict: Wrong Answer
-    fails: [L-S-ls-07]
+    fails: [L-S-ls-07, L-G16]
   wrong/missing-is-empty:
     verdict: Wrong Response
-    fails: [L-G02, L-S-ls-02, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-ls-02, L-G04, L-G05, L-G06, L-G09, L-G10, L-G11, L-G12, L-S-ls-90, L-G16]
   wrong/not-found-kept:
     verdict: Wrong Answer
-    fails: [L-S-ls-02, L-G04, L-G05, L-G06, L-G08, L-G09]
+    fails: [L-S-ls-02, L-G04, L-G05, L-G06, L-G08, L-G09, L-S-ls-90, L-G10, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
   wrong/one-key-for-all:
     verdict: Wrong Answer
-    fails: [L-S-ls-05, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-S-ls-05, L-G04, L-G06, L-G11, L-G12, L-G10, L-G16]
   wrong/read-waits-for-news:
     verdict: Time Limit Exceeded
-    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14, L-S-ls-90, L-G16]
   wrong/same-score-refused:
     verdict: Wrong Answer
-    fails: [L-S-ls-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11]
+    fails: [L-S-ls-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G16]
   wrong/scores-only-in-cache:
     verdict: Wrong Answer
-    fails: [L-S-ls-09, L-G05, L-G09, L-G14]
+    fails: [L-S-ls-09, L-G05, L-G09, L-G14, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
   wrong/time-of-the-read:
     verdict: Wrong Answer
-    fails: [L-S-ls-06, L-S-ls-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12]
+    fails: [L-S-ls-06, L-S-ls-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G08, L-G10, L-G16]
   wrong/update-waits-for-push:
     verdict: "Doesn't Scale"
     fails: [L-G15b, L-G15c]
@@ -112,7 +112,7 @@ expected:
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
   wrong/worker-empties-on-redelivery:
     verdict: Wrong Answer
-    fails: [L-S-ls-03, L-S-ls-04, L-S-ls-07, L-S-ls-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-S-ls-03, L-S-ls-04, L-S-ls-07, L-S-ls-08, L-G04, L-G05, L-G06, L-G07, L-G09, L-G11, L-G12, L-G10, L-G16]
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
