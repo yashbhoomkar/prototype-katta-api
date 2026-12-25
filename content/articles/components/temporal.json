@@ -55,8 +55,8 @@
     {
       "t": "code",
       "label": "The order as a workflow, in TypeScript",
-      "x": "const { charge, askRestaurant, findRider, refund } =\n  proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds' });\nexport const answered = defineSignal<[boolean]>('answered');\n\nexport async function placeOrder(order: Order) {\n  let yes: boolean | undefined;\n  setHandler(answered, (value) => { yes = value; });\n\n  await charge(order);                                  // retried until it works\n  await askRestaurant(order);\n  await condition(() => yes !== undefined, '5 minutes'); // no answer counts as no\n  if (yes) await findRider(order);\n  else await refund(order);\n}",
-      "say": "A workflow function that charges the customer, asks the restaurant, waits at most five minutes for its answer, and then either finds a rider or refunds."
+      "x": "const { charge, askRestaurant, findRider, refund } =\n  proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds' });\nexport const answered = defineSignal<[boolean]>('answered');\n\nexport async function placeOrder(order: Order) {\n  let yes: boolean | undefined;\n  setHandler(answered, (value) => { yes = value; });\n\n  await charge(order);                                  // retried until it works\n  await askRestaurant(order);\n  await condition(() => yes !== undefined, '5 minutes'); // no answer counts as no\n  const rider = yes && (await findRider(order));         // false if no one is free\n  if (!rider) await refund(order);\n}",
+      "say": "A workflow function that charges the customer, asks the restaurant, waits at most five minutes for its answer, looks for a rider if the answer is yes, and refunds the money if there is no yes or no rider."
     },
     {
       "t": "p",
