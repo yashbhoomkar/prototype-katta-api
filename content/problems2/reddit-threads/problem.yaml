@@ -1,7 +1,7 @@
 # Problem 63, reddit-threads, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 63 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: reddit-threads
 title: Design Reddit comment threads
 difficulty: hard
@@ -174,7 +174,8 @@ endpoints:
                 text: nice
     safe_to_retry: true
     rules:
-      - The comments of one level under one parent come in the order they were saved, the oldest first, and the answers of a comment come right after it, before the next one.
+      - Comments with the same parent come oldest first, in the order they were saved.
+      - A comment's answers come right after it, before the next comment with the same parent.
       - A post nobody has commented on has an empty list.
       - The list shows every change that was already answered.
     work_per_request:
@@ -217,6 +218,4 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - At most 8 levels.
-  - Answers stand under their parent, oldest first.
-  - A deleted comment shows no text, but its answers stay.
-  - A deleted comment has an empty text.
+  - A deleted comment has empty text, but its answers stay.

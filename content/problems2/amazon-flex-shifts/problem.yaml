@@ -1,7 +1,7 @@
 # Problem 38, amazon-flex-shifts, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 38 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-flex-shifts
 title: Design Amazon Flex shifts
 difficulty: medium
@@ -75,6 +75,8 @@ endpoints:
           body:
             shift_id: s-9f2
     safe_to_retry: false
+    rules:
+      - invalid_time is checked before invalid_places.
     work_per_request:
       - Check the times and the places.
       - Save the shift so that it survives the loss of any one machine or zone.
@@ -117,7 +119,7 @@ endpoints:
         when: all places of the shift are taken
       - status: 409
         code: overlaps
-        when: the driver has another shift of which some time is also in this one
+        when: the driver has another shift that overlaps this one
     examples:
       - name: a request that succeeds
         request:
@@ -133,7 +135,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - A driver who already has a place in this shift gets 201 again and takes no second place.
-      - It is checked in this order, not_found, then a place the driver already has here, then overlaps, then full.
+      - "Checks in order: not_found, place already held here, overlaps, full."
     work_per_request:
       - Check the shift and the driver's other shifts.
       - Save the place so that it survives the loss of any one machine or zone.
@@ -177,7 +179,7 @@ endpoints:
             left: true
     safe_to_retry: false
     rules:
-      - The place can be taken again at once and the driver may take an overlapping shift.
+      - A place given back is free at once, and its driver may take an overlapping shift.
     work_per_request:
       - Free the place.
   - title: Look at a shift
@@ -235,7 +237,7 @@ data:
       record_bytes: 500
       initial_records: 2000000
       growth_per_day: 3000
-      note: A shift and its drivers.
+      note: Its times, places and drivers.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -260,5 +262,4 @@ caps:
 rules:
   - A shift never has more drivers than places.
   - A driver never has two shifts that overlap.
-  - A place that is given back can be taken again.
   - Two shifts overlap if each starts before the other ends. A shift that starts when another ends does not overlap it.

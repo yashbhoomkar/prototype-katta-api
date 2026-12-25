@@ -1,7 +1,7 @@
 # Problem 64, tinder-matching, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 64 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: tinder-matching
 title: Design Tinder matching
 difficulty: medium
@@ -68,10 +68,9 @@ endpoints:
             match: false
     safe_to_retry: true
     rules:
-      - A match needs a yes from both. The swipe that gives the second yes answers match = true. The other swipe of the two answers match = false.
-      - Until there is a match, the last swipe of a person on the other counts.
-      - A match stays. A later swipe between the two changes nothing. It answers match = true only if it comes from the person whose yes made the match, so a repeat gets the first answer.
-      - A yes is never shown to the other person before the match.
+      - Of the two yeses, only the second answers match = true, also when both come in the same moment.
+      - After a match, every swipe by the person whose yes made it answers match = true, so a repeat gets the first answer.
+      - After a match, every swipe by the other person answers match = false.
     work_per_request:
       - Save the swipe so that it survives the loss of any one machine or zone.
       - Notice the match also when both swipe in the same moment.
@@ -154,6 +153,6 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - A match needs a yes from both.
-  - Exactly one of the two swipes answers match = true.
-  - The last swipe counts until there is a match.
+  - Until there is a match, the last swipe of a person on the other counts.
+  - A match stays. A later swipe between the two changes nothing.
   - A yes is never shown to the other person before the match.

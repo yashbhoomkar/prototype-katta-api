@@ -1,7 +1,7 @@
 # Problem 30, amazon-stock, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 30 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-stock
 title: Design the Amazon stock counter
 difficulty: medium
@@ -49,7 +49,7 @@ endpoints:
             type: integer
             min: 0
             max: 10000
-            description: How many pieces there are now, 0 to 10,000
+            description: How many pieces there are now
     response:
       status: 200
       body:
@@ -108,7 +108,7 @@ endpoints:
             type: integer
             min: 1
             max: 10000
-            description: How many pieces, at least 1
+            description: How many pieces
     response:
       status: 201
       body:
@@ -140,6 +140,7 @@ endpoints:
     rules:
       - An order_id that already took pieces of this product takes nothing more and gets the same 201 answer as the first time, also when nothing is left now or the stock was set again.
       - A refused order is not remembered, so the same order_id may try again later.
+      - A count below 1, or an order_id that is not 1 to 64 characters, gets 422.
     work_per_request:
       - Check and take the pieces in one step.
       - Save the sale so that it survives the loss of any one machine or zone.
@@ -199,7 +200,7 @@ data:
       record_bytes: 100
       initial_records: 100000000
       growth_per_day: 1000000
-      note: One order and the pieces it left.
+      note: The pieces it took, and how many were left after it.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -223,5 +224,4 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - All sales of a product together never take more than its stock, also when many orders arrive at the same moment.
-  - One order_id takes stock of a product once.
   - The number that GET reads may be 5 seconds old; a sale always decides on the newest number.

@@ -1,7 +1,7 @@
 # Problem 69, instagram-names, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 69 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: instagram-names
 title: Design Instagram user names
 difficulty: easy
@@ -52,7 +52,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_name
-        when: after turning capitals into small letters, name is not 1 to 30 of the letters a to z, numbers, dots and low lines
+        when: after turning capitals into small letters, name is not 1 to 30 of the letters a to z, numbers, dots and underscores
       - status: 409
         code: taken
         when: another person has the name, or it was given up less than 30 days ago, by anyone
@@ -100,14 +100,14 @@ endpoints:
         fields:
           free_from:
             type: integer
-            description: When the name is free again, in Unix seconds, 30 days after it was given up
+            description: "When the name is free again: 30 days after it was given up, in whole Unix seconds, rounded up or down"
     errors:
       - status: 403
         code: not_yours
         when: another person has the name
       - status: 404
         code: not_found
-        when: nobody has the name now, also when it is closed or no name at all
+        when: nobody has the name now; this includes a closed name and one that breaks the name rules
     examples:
       - name: a request that succeeds
         request:
@@ -204,5 +204,5 @@ rules:
   - '"Maria.Lopez" and "maria.lopez" are the same name.'
   - One person has one name.
   - A name that is given up stays closed for 30 days.
-  - A name has the letters a to z, numbers, dots and low lines, and is answered in small letters.
+  - A name has the letters a to z, numbers, dots and underscores, and is answered in small letters.
   - A name that a person leaves for a new one counts as given up.

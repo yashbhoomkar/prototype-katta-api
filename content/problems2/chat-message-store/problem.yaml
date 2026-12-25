@@ -5,10 +5,10 @@
 # The old statement had no HTTP paths, so the three paths are new. Claude's choice, owner to confirm.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: chat-message-store
 title: Design a chat message store
-# Why medium: the old statement's level.
+# Why hard: the level the owner's statement for this problem gives it.
 difficulty: hard
 
 # Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
@@ -67,8 +67,8 @@ endpoints:
     # Why true: the same sender and client id give the same message again.
     safe_to_retry: true
     rules:
-      - The same sender sending again with the same client id gets the same message, not a second one. Two senders may pick the same client id.
-      - An acknowledged message is never lost, even when a storage node or a whole zone is lost, or a copy kept for speed is emptied.
+      - A retry, with the same sender and client_msg_id, gets the first message again, not a second one.
+      - The app uses a new client_msg_id for every new message. Two senders may pick the same one.
     work_per_request:
       - Keep the message once, even when the app sends it again.
 
@@ -155,7 +155,7 @@ traffic:
   # Why 7,333: about 4,000 sends, 3,333 chat opens and a few lookups a second (old statement). At 3 x, the dinner rush,
   # that is the 12,000 sends and 10,000 opens.
   peak_rps: 7333
-  note: A busy evening. At the dinner rush it is about 3 times this.
+  note: An ordinary busy evening. The dinner rush, not counted here, is about 3 times as much.
 
 # Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
 data:
@@ -169,7 +169,7 @@ data:
       # 3 years. Claude's choice, owner to confirm.
       initial_records: 4000000000
       growth_per_day: 900000
-      note: One message of one chat.
+      note: Its text, ids and time.
 
 # Why: the hot-key tests need to know how uneven the reads are.
 key_skew:
@@ -201,6 +201,5 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - You see your own message at once when the chat reloads, so a copy of a chat kept for speed must not be out of date after a send.
-  - An acknowledged message is never lost, so messages are kept in a database, not only in a cache or in a server's memory.
+  - An acknowledged message is never lost, even if a machine or zone is.
   - Sending and opening a chat keep working when one storage node or a whole zone is lost.

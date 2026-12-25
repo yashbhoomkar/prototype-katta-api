@@ -1,7 +1,7 @@
 # Problem 52, yelp-waitlist, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 52 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: yelp-waitlist
 title: Design the Yelp Waitlist
 difficulty: easy
@@ -161,7 +161,7 @@ endpoints:
     errors:
       - status: 404
         code: not_found
-        when: no group ever had this id
+        when: no group has this id
     examples:
       - name: a request that succeeds
         request:
@@ -203,7 +203,7 @@ endpoints:
     errors:
       - status: 404
         code: not_found
-        when: no group ever had this id
+        when: no group has this id
     examples:
       - name: a request that succeeds
         request:
@@ -235,7 +235,7 @@ data:
       record_bytes: 150
       initial_records: 2000000
       growth_per_day: 10000
-      note: One group in one restaurant's line.
+      note: A name and a party size in one restaurant's line.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -256,12 +256,7 @@ caps:
   shards: 24
   parts: 30
 
-# Why: every behaviour that a test relies on is written where the reader can see it.
+# Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
-  - The first group that fits the table is called.
-  - A guest is called once.
-  - Places move up when someone leaves.
-  - The line closes at 100 groups.
-  - A group that was called has left the line and has place 0.
   - Each restaurant has its own line.
   - A guest_id stays known for at least one day.

@@ -1,7 +1,7 @@
 # Problem 67, whatsapp-sign-in-codes, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 67 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: whatsapp-sign-in-codes
 title: Design WhatsApp sign-in codes
 difficulty: easy
@@ -222,6 +222,5 @@ caps:
 rules:
   - A code lives 5 minutes and works once.
   - At most 3 codes for one phone in 10 minutes.
-  - 5 wrong tries end the code.
-  - GET /sms stands for the phone in the tests and lists the texts of the last 10 minutes, oldest first, with the code of the newest one as code.
-  - It is not part of the real product.
+  - GET /sms/{phone} stands for the phone in the tests. It is not part of the real product.
+  - "No SMS provider is needed: saving the code is enough, and GET /sms/{phone} shows it."

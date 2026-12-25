@@ -6,7 +6,7 @@
 
 # Why 2: the LLD judge needs three things the reader must also see: what "newest" means, that every post has its own id
 # and that a text comes back as sent. Raised on every change, so a judge records which description it judged against.
-version: 2
+version: 3
 slug: news-feed
 title: Design a news feed
 # Why medium: the old statement's level.
@@ -112,14 +112,14 @@ endpoints:
     # Why false: a retried post is a second post by design; the old statement makes no retry promise.
     safe_to_retry: false
     rules:
-      - A feed keeps only the newest 20 posts, so the oldest fall off the end.
+      - A feed keeps only the newest 20 posts.
       # Why: "newest first" needs an order that a caller can see; two posts sent at the same moment may come either way.
       - "Newest means last accepted: a post sent after another one was answered comes before it in the feed."
       # Why: the id names one post, so two posts never share one, even two with the same words.
       - Every accepted post gets its own id, also when the same text is sent again.
       # Why: the reader must not guess whether spaces or other scripts may be changed.
       - A post's text comes back in the feed exactly as it was sent.
-      - A post that was accepted is never lost, not when a machine or a zone is lost and not when a copy kept for speed is emptied.
+      - An accepted post is never lost, also when a machine or zone is lost or a cache is emptied.
     work_per_request:
       - Put the post into the user's feed, which is about 4 KB.
       - Keep it so that it survives the loss of any one machine or zone.
@@ -174,6 +174,4 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - A feed may be at most 30 seconds old.
-  - A post that was accepted must not be lost. A feed that lives only in a cache is not kept.
   - The design must keep working when any one part fails.

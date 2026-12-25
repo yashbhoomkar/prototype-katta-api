@@ -1,7 +1,7 @@
 # Problem 77, dropbox-folders, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 77 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: dropbox-folders
 title: Design Dropbox folders
 difficulty: hard
@@ -137,6 +137,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - A move to the same folder with the same name succeeds and changes nothing.
+      - If both into_itself and name_taken apply, the answer is into_itself.
     work_per_request:
       - Check the entry and the folder it goes to.
       - Save the new folder and name.
@@ -281,8 +282,7 @@ rules:
   - No name twice in a folder.
   - A folder never moves into itself or below itself.
   - Moving a folder of a million files takes no longer than moving an empty one.
-  - Entries are listed by name.
-  - The folder "root" always exists, and a path starts with /.
-  - Names are compared as they are written, and entries are listed by the order of their characters' Unicode numbers.
-  - The folder "root" is not an entry. It cannot be moved or deleted, which answers not_found.
-  - "The path of work/plan is /work/plan: it starts with / and does not name root."
+  - Names are compared as they are written.
+  - Entries are listed by name, in the order of their characters' Unicode numbers.
+  - The folder "root" always exists but is not an entry. Moving or deleting it answers not_found.
+  - "A path starts with / and does not name root: the path of work/plan is /work/plan."
