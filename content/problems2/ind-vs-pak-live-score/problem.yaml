@@ -4,8 +4,8 @@
 # Source: the old statement content/problems/ind-vs-pak-live-score.json (story, rules and figures are kept from it,
 # with the real last-over peak). Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
-# Why 2: updated_at now says its unit; a judge records which description it judged against.
-version: 2
+# Why 3: updated_at says its unit (2), and the two freshness rules are clearer; a judge records which description it judged.
+version: 3
 slug: ind-vs-pak-live-score
 title: Design the IND vs PAK live score
 # Why hard: the old statement's level.
@@ -64,8 +64,8 @@ endpoints:
         response: { status: 404, body: { error: not_found } }
     safe_to_retry: true
     rules:
-      - A score may be at most 5 seconds old, counting every copy on the way to the screen.
-      - A score that was not found yet shows as soon as it exists.
+      - The score on a fan's screen is at most 5 seconds old.
+      - Once a match's first score is set, no read answers 404 for it, not even from a kept copy.
       - updated_at is when the score was set, not when it was read.
     # Why words only: the HLD judge turns these into counts in its own file.
     work_per_request:
@@ -104,7 +104,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - The new score replaces the old one.
-      - No score update is ever lost; scores are kept in a database, not only in a cache.
+      - No score update is ever lost.
     work_per_request:
       - Replace the score of the match and keep it so that it survives the loss of any one machine or zone.
 
@@ -153,6 +153,4 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - A score may be at most 5 seconds old.
-  - No score update is ever lost.
   - The design must keep working when any one part fails, and when a whole zone is lost.
