@@ -133,8 +133,8 @@
     {
       "t": "code",
       "label": "GIVE UP AFTER TWO SECONDS",
-      "x": "SET lock_timeout = '2s';\nALTER TABLE orders ADD COLUMN gift_note text;\n\n-- an index on a busy table: build it without blocking writes\nCREATE INDEX CONCURRENTLY orders_by_restaurant\n  ON orders (restaurant_id, placed_at);",
-      "say": "A lock timeout of two seconds before the table change, and an index built with the word concurrently so that writes continue."
+      "x": "SET lock_timeout = '2s';\nALTER TABLE orders ADD COLUMN gift_note text;\n\n-- an index on a busy table: build it without blocking writes.\n-- It waits for older work, so switch the short limit off first.\nRESET lock_timeout;\nCREATE INDEX CONCURRENTLY orders_by_restaurant\n  ON orders (restaurant_id, placed_at);",
+      "say": "A lock timeout of two seconds before the table change, then the limit is switched off and an index is built with the word concurrently, so that writes continue."
     },
     {
       "t": "h2",

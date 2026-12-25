@@ -109,7 +109,7 @@
     },
     {
       "t": "p",
-      "x": "The same event can arrive twice, so the change of state must be safe to repeat: \"set to checking where it's still uploading\". And it can happen that the row never gets an event, because Mina gave up. A job looks once an hour for rows that have been in `uploading` for more than a day and closes them."
+      "x": "The same event can arrive twice, so the change of state must be safe to repeat: \"set to checking where it's still uploading\". Two kinds of rows can still get stuck, so a job looks for them once an hour. A row in `uploading` for more than a day means that Mina gave up, and the job closes it. A row in `checking` for more than an hour means that the worker died, and the job sends the file to be checked again."
     },
     {
       "t": "p",
