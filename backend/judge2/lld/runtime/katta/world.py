@@ -65,6 +65,7 @@ from .trace import Hop, Trace
 
 # Why ten minutes: longer than every client's own timeout, so the call surely times out (fail_next, mode "timeout")
 _TIMED_OUT_MS = 600_000
+_TIMED_OUT_US = 1_000
 
 # Why a table: a fault is data (`{"part": "link_cache", "action": "kill"}`), and each action names the ability that
 # must exist, so a test cannot kill a part that cannot be killed and the world never asks "what kind is this?".
@@ -832,6 +833,9 @@ class World:
             finally:
                 if timeout:
                     part.extra_latency_ms = usual_ms
+                    # Why the clock does not wait it out: a minute of waiting would end locks and codes of the test, and
+                    # hide that a write answered as done never happened
+                    ctx.latency_us = _TIMED_OUT_US
                 elif failing:
                     part.drop_done()
                 self._call_depth -= 1

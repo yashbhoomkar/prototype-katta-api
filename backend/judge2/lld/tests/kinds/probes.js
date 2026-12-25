@@ -82,7 +82,11 @@ function edgesOf(ep, slot) {
   const errors = (ep.errors || []).filter((e) => e.status >= 400 && e.status < 500)
   const named = errors.filter((e) => names(String(e.when), slot.name))
   // Why clause by clause: "metres is below 0 or above 2000, or part_no is below 1" says two things of two fields
-  const text = named.flatMap((e) => String(e.when).replace(/(\d),(\d)/g, '$1$2').split(/, (?:or |and )|; /).filter((c) => names(c, slot.name))).join(' ; ')
+  const text = named.flatMap((e) => {
+    let mine = false
+    // Why a clause without a subject belongs to the one before: "starts_on is not a date, or is after 2100-12-31"
+    return String(e.when).replace(/(\d),(\d)/g, '$1$2').split(/, (?:or |and )|; /).filter((c) => { mine = names(c, slot.name) || (mine && /^(is|are|has)\b/.test(c)); return mine })
+  }).join(' ; ')
   if (!text) return []
   const out = []
   // Why apart: a value outside is refused and may keep its key; a value inside is applied, so it needs a key of its own

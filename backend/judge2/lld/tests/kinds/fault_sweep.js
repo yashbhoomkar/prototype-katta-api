@@ -29,6 +29,9 @@ function pointsOf(ctx, scenarios, parts) {
     test.steps.forEach((step, i) => {
       const trace = step.type === 'send' && clean.steps[i] && clean.steps[i].trace
       if (!trace) return
+      // Why only without a kept copy or a queue in the design: with one, another answer may be the right older one
+      const exact = isRead(step) && !ctx.setup.parts.some((p) => ['cache', 'cdn', 'queue', 'pubsub', 'event-stream', 'worker'].includes(p.kind))
+      const read = exact && trace.response ? JSON.stringify([trace.response.status_code, trace.response.body]) : null
       const count = {}
       for (const hop of trace.hops || []) {
         if (!parts.has(hop.part)) continue
@@ -36,7 +39,7 @@ function pointsOf(ctx, scenarios, parts) {
         count[hop.part] = k + 1
         const key = JSON.stringify([step.endpoint, hop.part, hop.operation, k, trace.response && trace.response.status_code])
         // Why writes first in the order below: what is lost is lost by a write
-        const point = { n, i, part: hop.part, k, write: !isRead(step), queue: !STORE_KINDS.includes(parts.get(hop.part)) }
+        const point = { n, i, part: hop.part, k, read, write: !isRead(step), queue: !STORE_KINDS.includes(parts.get(hop.part)) }
         if (!seen.has(key)) seen.set(key, { first: point })
         else seen.get(key).last = point
       }
@@ -83,7 +86,7 @@ const unsaidStatus = (status, lenient) => status === 502 || status === 503 || st
 
 // One run with the fault at one call: { failure, unsaid }. Why `retried` apart: a retry finishes what a lost write left
 // undone, so it would hide an answer that wrongly reported success; that run sends the request once
-function runPoint(ctx, test, { i, part, k, queue }, mode, retried, wait) {
+function runPoint(ctx, test, { i, part, k, queue, read }, mode, retried, wait) {
   const step = test.steps[i]
   const lenient = queue || mode === 'timeout'
   const fault = (params) => ({ type: 'fault', fault: 'fail_next', params })
@@ -108,6 +111,12 @@ function runPoint(ctx, test, { i, part, k, queue }, mode, retried, wait) {
       }
     } else if (faulted && status === 503) continue // Why: "right or 503" holds for the requests after the fault too
     events.push(eventOf(result.request, result.trace))
+  }
+  // Why against the run without the fault too: a model may allow an old answer (a minute-old count), but what a read
+  // makes up when its only store is away ("0 calls", "not found") is not that
+  if (read && faulted && !unsaidStatus(faulted.response && faulted.response.status_code, lenient)
+    && JSON.stringify([faulted.response.status_code, faulted.response.body]) !== read) {
+    return { found: true, failure: { step: null, reason: `after a ${mode === 'down' ? 'failed' : 'timed out'} call to ${part}: the read answered ${faulted.response.status_code} ${JSON.stringify(faulted.response.body)}, not what it answers otherwise, and not 503`, ...(faulted.error ? { error: faulted.error, trace: faulted } : {}) }, traces: [faulted] }
   }
   let verdict
   try {
