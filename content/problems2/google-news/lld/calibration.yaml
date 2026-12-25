@@ -89,3 +89,4 @@ expected:
   wrong/topics-mixed: { verdict: "Wrong Answer", fails: [L-S-gnw-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
   wrong/unknown-topic-empty: { verdict: "Wrong Response", fails: [L-G02, L-S-gnw-04, L-G06, L-G09, L-G11, L-G12] }
   wrong/url-twice: { verdict: "Wrong Answer", fails: [L-S-gnw-02, L-S-gnw-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
+  wrong/topic-backwards: { verdict: "Wrong Answer", fails: [L-S-gnw-08, L-G04, L-G05, L-G06, L-G09, L-G12] }

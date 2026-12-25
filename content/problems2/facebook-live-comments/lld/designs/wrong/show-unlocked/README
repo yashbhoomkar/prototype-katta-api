@@ -1,0 +1,2 @@
+Wrong: the show is not locked, so two comments at once take the same number and one request fails.
+Otherwise as correct/sql-show-counter.

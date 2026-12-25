@@ -10,3 +10,113 @@
     - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { seen: $x } ] } } }
     - { send: GET /people/zoe/stories/for/ben, expect: { status: 200, body: { stories: [ { seen: $y } ] } } }
   check: { name: equals, params: { values: [ $x, $y, true ] } }
+
+- id: L-S-igs-08
+  title: "Only the 100 newest stories are listed"
+  why: "The list holds the 100 newest stories of the last 24 hours at most, oldest first."
+  kind: example
+  catches: [ wrong/keeps-the-oldest ]
+  steps:
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/0.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s0"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/1.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s1"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/2.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s2"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/3.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s3"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/4.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s4"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/5.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s5"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/6.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s6"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/7.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s7"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/8.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s8"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/9.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s9"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/10.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s10"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/11.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s11"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/12.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s12"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/13.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s13"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/14.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s14"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/15.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s15"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/16.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s16"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/17.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s17"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/18.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s18"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/19.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s19"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/20.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s20"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/21.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s21"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/22.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s22"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/23.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s23"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/24.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s24"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/25.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s25"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/26.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s26"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/27.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s27"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/28.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s28"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/29.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s29"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/30.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s30"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/31.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s31"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/32.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s32"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/33.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s33"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/34.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s34"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/35.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s35"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/36.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s36"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/37.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s37"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/38.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s38"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/39.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s39"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/40.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s40"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/41.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s41"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/42.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s42"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/43.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s43"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/44.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s44"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/45.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s45"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/46.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s46"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/47.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s47"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/48.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s48"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/49.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s49"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/50.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s50"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/51.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s51"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/52.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s52"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/53.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s53"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/54.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s54"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/55.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s55"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/56.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s56"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/57.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s57"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/58.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s58"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/59.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s59"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/60.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s60"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/61.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s61"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/62.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s62"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/63.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s63"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/64.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s64"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/65.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s65"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/66.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s66"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/67.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s67"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/68.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s68"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/69.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s69"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/70.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s70"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/71.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s71"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/72.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s72"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/73.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s73"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/74.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s74"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/75.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s75"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/76.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s76"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/77.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s77"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/78.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s78"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/79.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s79"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/80.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s80"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/81.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s81"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/82.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s82"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/83.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s83"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/84.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s84"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/85.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s85"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/86.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s86"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/87.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s87"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/88.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s88"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/89.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s89"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/90.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s90"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/91.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s91"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/92.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s92"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/93.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s93"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/94.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s94"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/95.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s95"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/96.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s96"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/97.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s97"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/98.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s98"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/99.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s99"}}}
+    - {"send": "POST /people/zoe/stories", "body": {"photo_url": "https://pics.example/100.jpg"}, "expect": {"status": 201, "body": {"story_id": "$s100"}}}
+    - {"advance": "6s"}
+    - {"send": "GET /people/zoe/stories/for/ana", "expect": {"status": 200, "body": {"stories": [{"story_id": "$s1", "seen": false}, {"story_id": "$s2", "seen": false}, {"story_id": "$s3", "seen": false}, {"story_id": "$s4", "seen": false}, {"story_id": "$s5", "seen": false}, {"story_id": "$s6", "seen": false}, {"story_id": "$s7", "seen": false}, {"story_id": "$s8", "seen": false}, {"story_id": "$s9", "seen": false}, {"story_id": "$s10", "seen": false}, {"story_id": "$s11", "seen": false}, {"story_id": "$s12", "seen": false}, {"story_id": "$s13", "seen": false}, {"story_id": "$s14", "seen": false}, {"story_id": "$s15", "seen": false}, {"story_id": "$s16", "seen": false}, {"story_id": "$s17", "seen": false}, {"story_id": "$s18", "seen": false}, {"story_id": "$s19", "seen": false}, {"story_id": "$s20", "seen": false}, {"story_id": "$s21", "seen": false}, {"story_id": "$s22", "seen": false}, {"story_id": "$s23", "seen": false}, {"story_id": "$s24", "seen": false}, {"story_id": "$s25", "seen": false}, {"story_id": "$s26", "seen": false}, {"story_id": "$s27", "seen": false}, {"story_id": "$s28", "seen": false}, {"story_id": "$s29", "seen": false}, {"story_id": "$s30", "seen": false}, {"story_id": "$s31", "seen": false}, {"story_id": "$s32", "seen": false}, {"story_id": "$s33", "seen": false}, {"story_id": "$s34", "seen": false}, {"story_id": "$s35", "seen": false}, {"story_id": "$s36", "seen": false}, {"story_id": "$s37", "seen": false}, {"story_id": "$s38", "seen": false}, {"story_id": "$s39", "seen": false}, {"story_id": "$s40", "seen": false}, {"story_id": "$s41", "seen": false}, {"story_id": "$s42", "seen": false}, {"story_id": "$s43", "seen": false}, {"story_id": "$s44", "seen": false}, {"story_id": "$s45", "seen": false}, {"story_id": "$s46", "seen": false}, {"story_id": "$s47", "seen": false}, {"story_id": "$s48", "seen": false}, {"story_id": "$s49", "seen": false}, {"story_id": "$s50", "seen": false}, {"story_id": "$s51", "seen": false}, {"story_id": "$s52", "seen": false}, {"story_id": "$s53", "seen": false}, {"story_id": "$s54", "seen": false}, {"story_id": "$s55", "seen": false}, {"story_id": "$s56", "seen": false}, {"story_id": "$s57", "seen": false}, {"story_id": "$s58", "seen": false}, {"story_id": "$s59", "seen": false}, {"story_id": "$s60", "seen": false}, {"story_id": "$s61", "seen": false}, {"story_id": "$s62", "seen": false}, {"story_id": "$s63", "seen": false}, {"story_id": "$s64", "seen": false}, {"story_id": "$s65", "seen": false}, {"story_id": "$s66", "seen": false}, {"story_id": "$s67", "seen": false}, {"story_id": "$s68", "seen": false}, {"story_id": "$s69", "seen": false}, {"story_id": "$s70", "seen": false}, {"story_id": "$s71", "seen": false}, {"story_id": "$s72", "seen": false}, {"story_id": "$s73", "seen": false}, {"story_id": "$s74", "seen": false}, {"story_id": "$s75", "seen": false}, {"story_id": "$s76", "seen": false}, {"story_id": "$s77", "seen": false}, {"story_id": "$s78", "seen": false}, {"story_id": "$s79", "seen": false}, {"story_id": "$s80", "seen": false}, {"story_id": "$s81", "seen": false}, {"story_id": "$s82", "seen": false}, {"story_id": "$s83", "seen": false}, {"story_id": "$s84", "seen": false}, {"story_id": "$s85", "seen": false}, {"story_id": "$s86", "seen": false}, {"story_id": "$s87", "seen": false}, {"story_id": "$s88", "seen": false}, {"story_id": "$s89", "seen": false}, {"story_id": "$s90", "seen": false}, {"story_id": "$s91", "seen": false}, {"story_id": "$s92", "seen": false}, {"story_id": "$s93", "seen": false}, {"story_id": "$s94", "seen": false}, {"story_id": "$s95", "seen": false}, {"story_id": "$s96", "seen": false}, {"story_id": "$s97", "seen": false}, {"story_id": "$s98", "seen": false}, {"story_id": "$s99", "seen": false}, {"story_id": "$s100", "seen": false}]}}}

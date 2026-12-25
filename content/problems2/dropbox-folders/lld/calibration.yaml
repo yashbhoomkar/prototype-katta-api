@@ -82,5 +82,10 @@ expected:
   wrong/direct-only: { verdict: "Wrong Answer", fails: [L-S-dbf-04, L-S-dbf-07, L-G04, L-G06, L-G08, L-G12] }
   wrong/name-once-everywhere: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-03, L-G04, L-G06, L-G08, L-G10, L-G12, L-G14] }
   wrong/name-only: { verdict: "Wrong Response", fails: [L-G01, L-S-dbf-01, L-S-dbf-02, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/orphans-stay: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/orphans-stay: { verdict: "Wrong Response", fails: [L-G02, L-S-dbf-05, L-S-dbf-12, L-G04, L-G06, L-G08, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-dbf-05, L-S-dbf-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/capitals-ignored: { verdict: "Wrong Answer", fails: [L-S-dbf-09, L-G04, L-G06, L-G12] }
+  wrong/delete-unlocked: { verdict: "Wrong Answer", fails: [L-S-dbf-12] }
+  wrong/full-page-has-more: { verdict: "Wrong Answer", fails: [L-S-dbf-10] }
+  wrong/listed-backwards: { verdict: "Wrong Answer", fails: [L-S-dbf-09, L-S-dbf-10, L-S-dbf-11, L-G04, L-G06, L-G12] }
+  wrong/name-as-cursor: { verdict: "Wrong Answer", fails: [L-S-dbf-11] }

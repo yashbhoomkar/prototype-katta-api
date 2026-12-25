@@ -128,3 +128,14 @@
     - { send: PUT /carts/c-1/items/p-30, body: { count: 1 }, expect: { status: 200 } }
     - { send: DELETE /carts/c-1/items/p-7, expect: { status: 200 } }
     - { send: PUT /carts/c-1/items/p-31, body: { count: 1 }, expect: { status: 200 } }
+
+- id: L-S-wc-10
+  title: "The cart is sorted by product_id"
+  why: "The items are sorted by product_id, not in the order they were put in."
+  kind: example
+  catches: [ wrong/listed-backwards ]
+  steps:
+    - {"send": "PUT /carts/c-1/items/milk", "body": {"count": 1}, "expect": {"status": 200}}
+    - {"send": "PUT /carts/c-1/items/bread", "body": {"count": 2}, "expect": {"status": 200}}
+    - {"send": "PUT /carts/c-1/items/eggs", "body": {"count": 3}, "expect": {"status": 200}}
+    - {"send": "GET /carts/c-1", "expect": {"status": 200, "body": {"items": [{"product_id": "bread", "count": 2}, {"product_id": "eggs", "count": 3}, {"product_id": "milk", "count": 1}]}}}

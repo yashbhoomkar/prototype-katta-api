@@ -18,3 +18,231 @@
   steps:
     - { at_once: [ { send: POST /folders/root/entries, body: { name: a, kind: file } }, { send: POST /folders/root/entries, body: { name: a, kind: folder } } ] }
   check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-dbf-10
+  title: "A full last page says end"
+  why: "The listing rule: next is end on the last page, also when that page is full. Hidden: 101 requests as a visible test would be repeated by every generic test."
+  kind: example
+  catches: [ wrong/full-page-has-more ]
+  steps:
+    - {"send": "POST /folders/root/entries", "body": {"name": "a000", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e0"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a001", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e1"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a002", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e2"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a003", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e3"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a004", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e4"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a005", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e5"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a006", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e6"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a007", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e7"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a008", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e8"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a009", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e9"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a010", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e10"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a011", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e11"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a012", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e12"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a013", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e13"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a014", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e14"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a015", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e15"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a016", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e16"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a017", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e17"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a018", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e18"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a019", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e19"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a020", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e20"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a021", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e21"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a022", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e22"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a023", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e23"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a024", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e24"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a025", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e25"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a026", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e26"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a027", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e27"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a028", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e28"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a029", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e29"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a030", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e30"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a031", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e31"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a032", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e32"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a033", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e33"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a034", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e34"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a035", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e35"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a036", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e36"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a037", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e37"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a038", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e38"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a039", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e39"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a040", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e40"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a041", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e41"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a042", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e42"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a043", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e43"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a044", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e44"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a045", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e45"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a046", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e46"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a047", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e47"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a048", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e48"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a049", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e49"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a050", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e50"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a051", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e51"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a052", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e52"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a053", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e53"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a054", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e54"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a055", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e55"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a056", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e56"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a057", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e57"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a058", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e58"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a059", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e59"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a060", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e60"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a061", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e61"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a062", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e62"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a063", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e63"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a064", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e64"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a065", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e65"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a066", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e66"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a067", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e67"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a068", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e68"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a069", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e69"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a070", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e70"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a071", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e71"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a072", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e72"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a073", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e73"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a074", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e74"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a075", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e75"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a076", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e76"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a077", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e77"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a078", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e78"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a079", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e79"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a080", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e80"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a081", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e81"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a082", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e82"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a083", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e83"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a084", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e84"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a085", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e85"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a086", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e86"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a087", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e87"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a088", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e88"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a089", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e89"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a090", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e90"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a091", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e91"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a092", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e92"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a093", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e93"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a094", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e94"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a095", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e95"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a096", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e96"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a097", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e97"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a098", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e98"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a099", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e99"}}}
+    - {"send": "GET /folders/root/entries", "query": {"after": "start"}, "expect": {"status": 200, "body": {"entries": [{"entry_id": "$e0", "name": "a000"}, {"entry_id": "$e1", "name": "a001"}, {"entry_id": "$e2", "name": "a002"}, {"entry_id": "$e3", "name": "a003"}, {"entry_id": "$e4", "name": "a004"}, {"entry_id": "$e5", "name": "a005"}, {"entry_id": "$e6", "name": "a006"}, {"entry_id": "$e7", "name": "a007"}, {"entry_id": "$e8", "name": "a008"}, {"entry_id": "$e9", "name": "a009"}, {"entry_id": "$e10", "name": "a010"}, {"entry_id": "$e11", "name": "a011"}, {"entry_id": "$e12", "name": "a012"}, {"entry_id": "$e13", "name": "a013"}, {"entry_id": "$e14", "name": "a014"}, {"entry_id": "$e15", "name": "a015"}, {"entry_id": "$e16", "name": "a016"}, {"entry_id": "$e17", "name": "a017"}, {"entry_id": "$e18", "name": "a018"}, {"entry_id": "$e19", "name": "a019"}, {"entry_id": "$e20", "name": "a020"}, {"entry_id": "$e21", "name": "a021"}, {"entry_id": "$e22", "name": "a022"}, {"entry_id": "$e23", "name": "a023"}, {"entry_id": "$e24", "name": "a024"}, {"entry_id": "$e25", "name": "a025"}, {"entry_id": "$e26", "name": "a026"}, {"entry_id": "$e27", "name": "a027"}, {"entry_id": "$e28", "name": "a028"}, {"entry_id": "$e29", "name": "a029"}, {"entry_id": "$e30", "name": "a030"}, {"entry_id": "$e31", "name": "a031"}, {"entry_id": "$e32", "name": "a032"}, {"entry_id": "$e33", "name": "a033"}, {"entry_id": "$e34", "name": "a034"}, {"entry_id": "$e35", "name": "a035"}, {"entry_id": "$e36", "name": "a036"}, {"entry_id": "$e37", "name": "a037"}, {"entry_id": "$e38", "name": "a038"}, {"entry_id": "$e39", "name": "a039"}, {"entry_id": "$e40", "name": "a040"}, {"entry_id": "$e41", "name": "a041"}, {"entry_id": "$e42", "name": "a042"}, {"entry_id": "$e43", "name": "a043"}, {"entry_id": "$e44", "name": "a044"}, {"entry_id": "$e45", "name": "a045"}, {"entry_id": "$e46", "name": "a046"}, {"entry_id": "$e47", "name": "a047"}, {"entry_id": "$e48", "name": "a048"}, {"entry_id": "$e49", "name": "a049"}, {"entry_id": "$e50", "name": "a050"}, {"entry_id": "$e51", "name": "a051"}, {"entry_id": "$e52", "name": "a052"}, {"entry_id": "$e53", "name": "a053"}, {"entry_id": "$e54", "name": "a054"}, {"entry_id": "$e55", "name": "a055"}, {"entry_id": "$e56", "name": "a056"}, {"entry_id": "$e57", "name": "a057"}, {"entry_id": "$e58", "name": "a058"}, {"entry_id": "$e59", "name": "a059"}, {"entry_id": "$e60", "name": "a060"}, {"entry_id": "$e61", "name": "a061"}, {"entry_id": "$e62", "name": "a062"}, {"entry_id": "$e63", "name": "a063"}, {"entry_id": "$e64", "name": "a064"}, {"entry_id": "$e65", "name": "a065"}, {"entry_id": "$e66", "name": "a066"}, {"entry_id": "$e67", "name": "a067"}, {"entry_id": "$e68", "name": "a068"}, {"entry_id": "$e69", "name": "a069"}, {"entry_id": "$e70", "name": "a070"}, {"entry_id": "$e71", "name": "a071"}, {"entry_id": "$e72", "name": "a072"}, {"entry_id": "$e73", "name": "a073"}, {"entry_id": "$e74", "name": "a074"}, {"entry_id": "$e75", "name": "a075"}, {"entry_id": "$e76", "name": "a076"}, {"entry_id": "$e77", "name": "a077"}, {"entry_id": "$e78", "name": "a078"}, {"entry_id": "$e79", "name": "a079"}, {"entry_id": "$e80", "name": "a080"}, {"entry_id": "$e81", "name": "a081"}, {"entry_id": "$e82", "name": "a082"}, {"entry_id": "$e83", "name": "a083"}, {"entry_id": "$e84", "name": "a084"}, {"entry_id": "$e85", "name": "a085"}, {"entry_id": "$e86", "name": "a086"}, {"entry_id": "$e87", "name": "a087"}, {"entry_id": "$e88", "name": "a088"}, {"entry_id": "$e89", "name": "a089"}, {"entry_id": "$e90", "name": "a090"}, {"entry_id": "$e91", "name": "a091"}, {"entry_id": "$e92", "name": "a092"}, {"entry_id": "$e93", "name": "a093"}, {"entry_id": "$e94", "name": "a094"}, {"entry_id": "$e95", "name": "a095"}, {"entry_id": "$e96", "name": "a096"}, {"entry_id": "$e97", "name": "a097"}, {"entry_id": "$e98", "name": "a098"}, {"entry_id": "$e99", "name": "a099"}], "next": "end"}}}
+
+- id: L-S-dbf-11
+  title: "The next page after an entry named start"
+  why: "Any name may end a page, and the next page goes on after it."
+  kind: example
+  catches: [ wrong/name-as-cursor ]
+  steps:
+    - {"send": "POST /folders/root/entries", "body": {"name": "a000", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e0"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a001", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e1"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a002", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e2"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a003", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e3"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a004", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e4"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a005", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e5"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a006", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e6"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a007", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e7"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a008", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e8"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a009", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e9"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a010", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e10"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a011", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e11"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a012", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e12"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a013", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e13"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a014", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e14"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a015", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e15"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a016", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e16"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a017", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e17"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a018", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e18"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a019", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e19"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a020", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e20"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a021", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e21"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a022", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e22"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a023", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e23"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a024", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e24"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a025", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e25"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a026", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e26"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a027", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e27"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a028", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e28"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a029", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e29"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a030", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e30"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a031", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e31"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a032", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e32"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a033", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e33"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a034", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e34"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a035", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e35"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a036", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e36"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a037", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e37"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a038", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e38"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a039", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e39"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a040", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e40"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a041", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e41"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a042", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e42"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a043", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e43"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a044", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e44"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a045", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e45"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a046", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e46"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a047", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e47"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a048", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e48"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a049", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e49"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a050", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e50"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a051", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e51"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a052", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e52"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a053", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e53"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a054", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e54"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a055", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e55"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a056", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e56"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a057", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e57"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a058", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e58"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a059", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e59"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a060", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e60"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a061", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e61"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a062", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e62"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a063", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e63"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a064", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e64"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a065", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e65"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a066", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e66"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a067", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e67"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a068", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e68"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a069", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e69"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a070", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e70"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a071", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e71"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a072", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e72"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a073", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e73"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a074", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e74"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a075", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e75"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a076", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e76"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a077", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e77"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a078", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e78"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a079", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e79"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a080", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e80"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a081", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e81"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a082", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e82"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a083", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e83"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a084", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e84"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a085", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e85"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a086", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e86"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a087", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e87"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a088", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e88"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a089", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e89"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a090", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e90"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a091", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e91"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a092", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e92"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a093", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e93"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a094", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e94"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a095", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e95"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a096", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e96"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a097", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e97"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a098", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e98"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "start", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e99"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "t", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$e100"}}}
+    - {"send": "GET /folders/root/entries", "query": {"after": "start"}, "expect": {"status": 200, "body": {"entries": [{"entry_id": "$e0", "name": "a000"}, {"entry_id": "$e1", "name": "a001"}, {"entry_id": "$e2", "name": "a002"}, {"entry_id": "$e3", "name": "a003"}, {"entry_id": "$e4", "name": "a004"}, {"entry_id": "$e5", "name": "a005"}, {"entry_id": "$e6", "name": "a006"}, {"entry_id": "$e7", "name": "a007"}, {"entry_id": "$e8", "name": "a008"}, {"entry_id": "$e9", "name": "a009"}, {"entry_id": "$e10", "name": "a010"}, {"entry_id": "$e11", "name": "a011"}, {"entry_id": "$e12", "name": "a012"}, {"entry_id": "$e13", "name": "a013"}, {"entry_id": "$e14", "name": "a014"}, {"entry_id": "$e15", "name": "a015"}, {"entry_id": "$e16", "name": "a016"}, {"entry_id": "$e17", "name": "a017"}, {"entry_id": "$e18", "name": "a018"}, {"entry_id": "$e19", "name": "a019"}, {"entry_id": "$e20", "name": "a020"}, {"entry_id": "$e21", "name": "a021"}, {"entry_id": "$e22", "name": "a022"}, {"entry_id": "$e23", "name": "a023"}, {"entry_id": "$e24", "name": "a024"}, {"entry_id": "$e25", "name": "a025"}, {"entry_id": "$e26", "name": "a026"}, {"entry_id": "$e27", "name": "a027"}, {"entry_id": "$e28", "name": "a028"}, {"entry_id": "$e29", "name": "a029"}, {"entry_id": "$e30", "name": "a030"}, {"entry_id": "$e31", "name": "a031"}, {"entry_id": "$e32", "name": "a032"}, {"entry_id": "$e33", "name": "a033"}, {"entry_id": "$e34", "name": "a034"}, {"entry_id": "$e35", "name": "a035"}, {"entry_id": "$e36", "name": "a036"}, {"entry_id": "$e37", "name": "a037"}, {"entry_id": "$e38", "name": "a038"}, {"entry_id": "$e39", "name": "a039"}, {"entry_id": "$e40", "name": "a040"}, {"entry_id": "$e41", "name": "a041"}, {"entry_id": "$e42", "name": "a042"}, {"entry_id": "$e43", "name": "a043"}, {"entry_id": "$e44", "name": "a044"}, {"entry_id": "$e45", "name": "a045"}, {"entry_id": "$e46", "name": "a046"}, {"entry_id": "$e47", "name": "a047"}, {"entry_id": "$e48", "name": "a048"}, {"entry_id": "$e49", "name": "a049"}, {"entry_id": "$e50", "name": "a050"}, {"entry_id": "$e51", "name": "a051"}, {"entry_id": "$e52", "name": "a052"}, {"entry_id": "$e53", "name": "a053"}, {"entry_id": "$e54", "name": "a054"}, {"entry_id": "$e55", "name": "a055"}, {"entry_id": "$e56", "name": "a056"}, {"entry_id": "$e57", "name": "a057"}, {"entry_id": "$e58", "name": "a058"}, {"entry_id": "$e59", "name": "a059"}, {"entry_id": "$e60", "name": "a060"}, {"entry_id": "$e61", "name": "a061"}, {"entry_id": "$e62", "name": "a062"}, {"entry_id": "$e63", "name": "a063"}, {"entry_id": "$e64", "name": "a064"}, {"entry_id": "$e65", "name": "a065"}, {"entry_id": "$e66", "name": "a066"}, {"entry_id": "$e67", "name": "a067"}, {"entry_id": "$e68", "name": "a068"}, {"entry_id": "$e69", "name": "a069"}, {"entry_id": "$e70", "name": "a070"}, {"entry_id": "$e71", "name": "a071"}, {"entry_id": "$e72", "name": "a072"}, {"entry_id": "$e73", "name": "a073"}, {"entry_id": "$e74", "name": "a074"}, {"entry_id": "$e75", "name": "a075"}, {"entry_id": "$e76", "name": "a076"}, {"entry_id": "$e77", "name": "a077"}, {"entry_id": "$e78", "name": "a078"}, {"entry_id": "$e79", "name": "a079"}, {"entry_id": "$e80", "name": "a080"}, {"entry_id": "$e81", "name": "a081"}, {"entry_id": "$e82", "name": "a082"}, {"entry_id": "$e83", "name": "a083"}, {"entry_id": "$e84", "name": "a084"}, {"entry_id": "$e85", "name": "a085"}, {"entry_id": "$e86", "name": "a086"}, {"entry_id": "$e87", "name": "a087"}, {"entry_id": "$e88", "name": "a088"}, {"entry_id": "$e89", "name": "a089"}, {"entry_id": "$e90", "name": "a090"}, {"entry_id": "$e91", "name": "a091"}, {"entry_id": "$e92", "name": "a092"}, {"entry_id": "$e93", "name": "a093"}, {"entry_id": "$e94", "name": "a094"}, {"entry_id": "$e95", "name": "a095"}, {"entry_id": "$e96", "name": "a096"}, {"entry_id": "$e97", "name": "a097"}, {"entry_id": "$e98", "name": "a098"}, {"entry_id": "$e99", "name": "start"}], "next": "$n"}}}
+    - {"send": "GET /folders/root/entries", "query": {"after": "$n"}, "expect": {"status": 200, "body": {"entries": [{"entry_id": "$e100", "name": "t"}], "next": "end"}}}
+
+- id: L-S-dbf-12
+  title: "Making in a folder while it is deleted"
+  why: "Deleting a folder deletes all below it, and a deleted folder gives not_found."
+  kind: race
+  catches: [ wrong/delete-unlocked ]
+  steps:
+    - {"send": "POST /folders/root/entries", "body": {"name": "d", "kind": "folder"}, "expect": {"status": 201, "body": {"entry_id": "$d"}}}
+    - {"at_once": [{"send": "DELETE /entries/$d"}, {"send": "POST /folders/$d/entries", "body": {"name": "x", "kind": "file"}}]}
+  check: {"name": "matches_model"}

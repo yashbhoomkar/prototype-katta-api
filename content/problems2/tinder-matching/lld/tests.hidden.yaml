@@ -9,3 +9,14 @@
     - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: $a } } }
     - { send: GET /people/ben/matches, expect: { status: 200, body: { person_ids: $b } } }
   check: { name: equals, params: { values: [ [ $a, $b ], [ [ ben ], [ ana ] ] ] } }
+
+- id: L-S-tdm-09
+  title: "The yes that makes a match arrives twice at once"
+  why: "A repeat gets the first answer, also when both are on the way together."
+  kind: race
+  catches: [ wrong/retry-crashes ]
+  steps:
+    - {"send": "POST /swipes", "body": {"from": "ana", "to": "ben", "yes": true}, "expect": {"status": 200, "body": {"match": false}}}
+    - {"at_once": [{"send": "POST /swipes", "body": {"from": "ben", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}, {"send": "POST /swipes", "body": {"from": "ben", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}]}
+    - {"send": "GET /people/ana/matches", "expect": {"status": 200, "body": {"person_ids": ["ben"]}}}
+  check: {"name": "matches_model"}

@@ -1,0 +1,2 @@
+Wrong: reads a batch backwards, so the earlier row of a product counts.
+Otherwise as correct/sql-cursor-batches.

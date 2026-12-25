@@ -1,0 +1,2 @@
+Wrong: a viewer who is far behind gets the newest comments, so some are never seen in order.
+Otherwise as correct/sql-latest-window.
