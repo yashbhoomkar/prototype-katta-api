@@ -64,3 +64,38 @@
   steps:
     - { send: GET /sessions/no-token, expect: { status: 401, body: { error: signed_out } } }
     - { send: DELETE /sessions/no-token, expect: { status: 200 } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gos-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /people/ana/sessions
+      body:
+        device: phone
+      expect:
+        status: 201
+        body:
+          token: $x1
+    - advance: 1s
+    - send: GET /sessions/$x1
+      expect:
+        status: 200
+        body:
+          person_id: ana
+          device: phone
+    - advance: 1s
+    - send: DELETE /people/ana/sessions
+      expect:
+        status: 200
+        body:
+          signed_out_count: 1
+    - advance: 1s
+    - send: GET /sessions/$x1
+      expect:
+        status: 401
+        body:
+          error: signed_out

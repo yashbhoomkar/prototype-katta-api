@@ -85,3 +85,60 @@
     - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: 40, count: 21 } } }
     - { send: GET /homes/h-1/reviews, query: { after: start }, expect: { status: 200, body: { next: $n } } }
     - { send: GET /homes/h-1/reviews, query: { after: $n }, expect: { status: 200, body: { reviews: [ { stars: 4 } ], next: end } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-abr-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /homes/h-1/reviews/g-1
+      body:
+        stars: 5
+        text: lovely
+      expect:
+        status: 200
+        body:
+          stars: 5
+    - advance: 1s
+    - send: PUT /homes/h-1/reviews/g-2
+      body:
+        stars: 4
+        text: quiet
+      expect:
+        status: 200
+        body:
+          stars: 4
+    - advance: 10s
+    - send: GET /homes/h-1/rating
+      expect:
+        status: 200
+        body:
+          average_tenths: 45
+          count: 2
+    - advance: 1s
+    - send: PUT /homes/h-1/reviews/g-1
+      body:
+        stars: 2
+        text: noisy
+      expect:
+        status: 200
+        body:
+          stars: 2
+    - advance: 10s
+    - send: GET /homes/h-1/reviews
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          reviews:
+            - guest_id: g-1
+              stars: 2
+              text: noisy
+            - guest_id: g-2
+              stars: 4
+              text: quiet
+          next: end

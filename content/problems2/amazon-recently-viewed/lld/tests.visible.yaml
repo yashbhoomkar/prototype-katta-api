@@ -82,3 +82,68 @@
     - { send: DELETE /people/ana/views, expect: { status: 200 } }
     - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: [] } } }
     - { send: GET /people/ben/views, expect: { status: 200, body: { product_ids: [ b ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-arv-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /people/ana/views
+      body:
+        product_id: p-1
+        at: 100
+      expect:
+        status: 201
+        body:
+          product_id: p-1
+    - advance: 1s
+    - send: POST /people/ana/views
+      body:
+        product_id: p-2
+        at: 200
+      expect:
+        status: 201
+        body:
+          product_id: p-2
+    - advance: 1s
+    - send: GET /people/ana/views
+      expect:
+        status: 200
+        body:
+          product_ids:
+            - p-2
+            - p-1
+    - advance: 1s
+    - send: DELETE /people/ana/views
+      expect:
+        status: 200
+        body:
+          cleared: true
+    - advance: 1s
+    - send: POST /people/ana/views
+      body:
+        product_id: p-3
+        at: 150
+      expect:
+        status: 201
+        body:
+          product_id: p-3
+    - advance: 1s
+    - send: POST /people/ana/views
+      body:
+        product_id: p-1
+        at: 300
+      expect:
+        status: 201
+        body:
+          product_id: p-1
+    - advance: 1s
+    - send: GET /people/ana/views
+      expect:
+        status: 200
+        body:
+          product_ids:
+            - p-1

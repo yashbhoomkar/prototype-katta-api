@@ -46,3 +46,47 @@
     - { send: PUT /people/ben/follows/zoe, expect: { status: 200 } }
     - { advance: 11s }
     - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { person_ids: [ ben, ana ], count: 2 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ttf-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /people/ana/follows/zoe
+      expect:
+        status: 200
+        body:
+          following: true
+    - advance: 1s
+    - send: PUT /people/ben/follows/zoe
+      expect:
+        status: 200
+        body:
+          following: true
+    - advance: 10s
+    - send: GET /creators/zoe/followers
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          person_ids:
+            - ben
+            - ana
+          count: 2
+          next: end
+    - advance: 1s
+    - send: PUT /people/ana/follows/ana
+      expect:
+        status: 400
+        body:
+          error: self_follow
+    - advance: 1s
+    - send: DELETE /people/ana/follows/zoe
+      expect:
+        status: 200
+        body:
+          following: false

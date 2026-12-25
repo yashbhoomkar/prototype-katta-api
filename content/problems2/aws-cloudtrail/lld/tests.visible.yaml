@@ -114,3 +114,62 @@
     - { advance: 31s }
     - { send: GET /items/i-1/changes, query: { after: start }, expect: { status: 200, body: { next: $n } } }
     - { send: GET /items/i-1/changes, query: { after: $n }, expect: { status: 200, body: { changes: [ { who: ana } ], next: end } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-act-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /changes
+      body:
+        change_key: k-1
+        who: ana
+        what: deleted
+        item_id: i-1
+        at: 100
+      expect:
+        status: 201
+        body:
+          change_id: $x1
+    - advance: 1s
+    - send: POST /changes
+      body:
+        change_key: k-2
+        who: ben
+        what: made
+        item_id: i-1
+        at: 50
+      expect:
+        status: 201
+        body:
+          change_id: $x2
+    - advance: 30s
+    - send: GET /items/i-1/changes
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          changes:
+            - change_id: $x2
+              who: ben
+              what: made
+            - change_id: $x1
+              who: ana
+              what: deleted
+          next: end
+    - advance: 1s
+    - send: POST /changes
+      body:
+        change_key: k-1
+        who: ana
+        what: stopped
+        item_id: i-1
+        at: 100
+      expect:
+        status: 201
+        body:
+          change_id: $x1

@@ -97,3 +97,44 @@
     - send: POST /links
       body: { url: "ubereats.example/offers" }
       expect: { status: 400, body: { error: invalid_url } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-us-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /links
+      body:
+        url: https://shop.example/diwali
+        alias: diwali
+        expires_in_days: 30
+      expect:
+        status: 201
+        body:
+          code: diwali
+          url: https://shop.example/diwali
+    - advance: 1s
+    - send: GET /links/diwali
+      expect:
+        status: 200
+        body:
+          code: diwali
+          url: https://shop.example/diwali
+    - advance: 1s
+    - send: POST /links
+      body:
+        url: https://shop.example/holi
+        alias: diwali
+      expect:
+        status: 409
+        body:
+          error: alias_taken
+    - advance: 31d
+    - send: GET /links/diwali
+      expect:
+        status: 410
+        body:
+          error: gone

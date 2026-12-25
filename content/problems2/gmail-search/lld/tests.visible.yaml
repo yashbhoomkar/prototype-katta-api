@@ -66,3 +66,59 @@
     - { advance: 31s }
     - { send: POST /search, body: { owner: ana, words: [ salary ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [ m-1 ] } } }
     - { send: POST /search, body: { owner: zoe, words: [ salary ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: [] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gms-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /mails/m-1
+      body:
+        owner: ana
+        text: A boat on Friday
+        sent_on: 2026-12-01
+      expect:
+        status: 200
+        body:
+          mail_id: m-1
+    - advance: 1s
+    - send: POST /search
+      body:
+        owner: ana
+        words:
+          - BOAT
+          - friday
+        from: 2026-12-01
+        to: 2026-12-31
+      expect:
+        status: 200
+        body:
+          mail_ids:
+            - m-1
+          next: end
+    - advance: 1s
+    - send: PUT /mails/m-1
+      body:
+        owner: ana
+        text: A car
+        sent_on: 2026-12-01
+      expect:
+        status: 200
+        body:
+          mail_id: m-1
+    - advance: 1s
+    - send: POST /search
+      body:
+        owner: ana
+        words:
+          - boat
+        from: 2026-12-01
+        to: 2026-12-31
+      expect:
+        status: 200
+        body:
+          mail_ids: []
+          next: end

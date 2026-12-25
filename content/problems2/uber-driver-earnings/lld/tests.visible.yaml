@@ -63,3 +63,49 @@
     - { advance: 11s }
     - { send: GET /drivers/d-1/days, query: { day: 2026-12-08 }, expect: { status: 200, body: { cents: 500, trips: 1 } } }
     - { send: GET /drivers/d-2/weeks, query: { week: 2026-W50 }, expect: { status: 200, body: { cents: 700, trips: 1 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ude-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /drivers/d-1/earnings
+      body:
+        trip_id: t-1
+        cents: 1200
+        day: 2026-12-07
+      expect:
+        status: 201
+        body:
+          trip_id: t-1
+    - advance: 1s
+    - send: POST /drivers/d-1/earnings
+      body:
+        trip_id: t-1
+        cents: 9900
+        day: 2026-12-07
+      expect:
+        status: 201
+        body:
+          trip_id: t-1
+    - advance: 10s
+    - send: GET /drivers/d-1/days
+      query:
+        day: 2026-12-07
+      expect:
+        status: 200
+        body:
+          cents: 1200
+          trips: 1
+    - advance: 1s
+    - send: GET /drivers/d-1/weeks
+      query:
+        week: 2026-W50
+      expect:
+        status: 200
+        body:
+          cents: 1200
+          trips: 1

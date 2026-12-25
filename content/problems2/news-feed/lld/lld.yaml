@@ -6,7 +6,7 @@
 # Why: the short slug of this problem's test ids (L-S-nf-NN); the checker refuses an id with any other prefix.
 short: nf
 # Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
-tests_version: 1
+tests_version: 2
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 2
 # Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.

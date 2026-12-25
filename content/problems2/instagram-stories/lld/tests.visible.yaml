@@ -65,3 +65,53 @@
     - { send: POST /people/tom/stories, body: { photo_url: https://pics.example/2.jpg }, expect: { status: 201, body: { story_id: $t } } }
     - { send: GET /people/tom/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $t } ] } } }
     - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $s } ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-igs-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /people/zoe/stories
+      body:
+        photo_url: https://pics.example/1.jpg
+      expect:
+        status: 201
+        body:
+          story_id: $x1
+    - advance: 1s
+    - send: POST /stories/$x1/views
+      body:
+        person_id: ana
+      expect:
+        status: 200
+        body:
+          seen: true
+    - advance: 1s
+    - send: POST /people/zoe/stories
+      body:
+        photo_url: https://pics.example/2.jpg
+      expect:
+        status: 201
+        body:
+          story_id: $x2
+    - advance: 1s
+    - send: GET /people/zoe/stories/for/ana
+      expect:
+        status: 200
+        body:
+          stories:
+            - story_id: $x2
+              seen: false
+            - story_id: $x1
+              seen: true
+    - advance: 2d
+    - send: POST /stories/$x1/views
+      body:
+        person_id: ben
+      expect:
+        status: 410
+        body:
+          error: ended

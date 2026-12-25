@@ -52,3 +52,45 @@
     - { send: PUT /drivers/d-2/location, body: { lat: 11, lng: 21, sent_at: 90 }, expect: { status: 200 } }
     - { send: GET /drivers/d-1/location, expect: { status: 200, body: { lat: 10, lng: 20, sent_at: 100 } } }
     - { send: GET /drivers/d-2/location, expect: { status: 200, body: { lat: 11, lng: 21, sent_at: 90 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-udl-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /drivers/d-1/location
+      body:
+        lat: 52.3
+        lng: 4.9
+        sent_at: 100
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: PUT /drivers/d-1/location
+      body:
+        lat: 52.1
+        lng: 4.8
+        sent_at: 90
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: GET /drivers/d-1/location
+      expect:
+        status: 200
+        body:
+          lat: 52.3
+          lng: 4.9
+          sent_at: 100
+    - advance: 180s
+    - send: GET /drivers/d-1/location
+      expect:
+        status: 404
+        body:
+          error: not_found

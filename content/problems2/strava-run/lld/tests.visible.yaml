@@ -70,3 +70,53 @@
     - { send: POST /runs/$s/parts, body: { part_no: 1, metres: 700 }, expect: { status: 201 } }
     - { send: POST /runs/$r/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 100 } } }
     - { send: POST /runs/$s/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 700 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-str-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /runs
+      body:
+        runner_id: r-1
+      expect:
+        status: 201
+        body:
+          run_id: $x1
+    - advance: 1s
+    - send: POST /runs/$x1/parts
+      body:
+        part_no: 2
+        metres: 300
+      expect:
+        status: 201
+        body:
+          part_no: 2
+    - advance: 1s
+    - send: POST /runs/$x1/finish
+      body:
+        part_count: 2
+      expect:
+        status: 409
+        body:
+          error: parts_missing
+    - advance: 1s
+    - send: POST /runs/$x1/parts
+      body:
+        part_no: 1
+        metres: 500
+      expect:
+        status: 201
+        body:
+          part_no: 1
+    - advance: 1s
+    - send: POST /runs/$x1/finish
+      body:
+        part_count: 2
+      expect:
+        status: 200
+        body:
+          metres: 800

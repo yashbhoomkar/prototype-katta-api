@@ -139,3 +139,54 @@
     - {"send": "PUT /carts/c-1/items/bread", "body": {"count": 2}, "expect": {"status": 200}}
     - {"send": "PUT /carts/c-1/items/eggs", "body": {"count": 3}, "expect": {"status": 200}}
     - {"send": "GET /carts/c-1", "expect": {"status": 200, "body": {"items": [{"product_id": "bread", "count": 2}, {"product_id": "eggs", "count": 3}, {"product_id": "milk", "count": 1}]}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-wc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /carts/c-1/items/milk
+      body:
+        count: 2
+      expect:
+        status: 200
+        body:
+          product_id: milk
+          count: 2
+    - advance: 1s
+    - send: PUT /carts/c-1/items/milk
+      body:
+        count: 3
+      expect:
+        status: 200
+        body:
+          product_id: milk
+          count: 3
+    - advance: 1s
+    - send: PUT /carts/c-1/items/bread
+      body:
+        count: 1
+      expect:
+        status: 200
+        body:
+          product_id: bread
+          count: 1
+    - advance: 1s
+    - send: GET /carts/c-1
+      expect:
+        status: 200
+        body:
+          items:
+            - product_id: bread
+              count: 1
+            - product_id: milk
+              count: 3
+    - advance: 1s
+    - send: DELETE /carts/c-1/items/milk
+      expect:
+        status: 200
+        body:
+          removed: true

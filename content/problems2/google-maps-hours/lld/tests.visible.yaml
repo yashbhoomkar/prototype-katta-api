@@ -77,3 +77,40 @@
     - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "700" }, expect: { status: 200, body: { open: true, changes_at: 840 } } }
     - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "900" }, expect: { status: 200, body: { open: false, changes_at: 1020 } } }
     - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "1100" }, expect: { status: 200, body: { open: true, changes_at: 1320 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gmh-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /places/p-1/hours
+      body:
+        week:
+          - day: 4
+            from: 1080
+            to: 120
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: PUT /places/p-1/closed-days
+      query:
+        day: 2026-12-26
+      expect:
+        status: 200
+        body:
+          closed: true
+    - advance: 61s
+    - send: GET /places/p-1/open
+      query:
+        date: 2026-12-26
+        minute: "60"
+      expect:
+        status: 200
+        body:
+          open: true
+          changes_at: 120

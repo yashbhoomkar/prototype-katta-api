@@ -223,3 +223,63 @@
     - { send: POST /customers/c-1/orders, body: { order_id: o-49, seller: s-1, placed_at: 149 }, expect: { status: 201 } }
     - { send: POST /customers/c-1/orders, body: { order_id: o-50, seller: s-1, placed_at: 150 }, expect: { status: 201 } }
     - { send: GET /customers/c-1/orders, query: { after: start }, expect: { status: 200, body: { next: end } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-eph-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /customers/c-1/orders
+      body:
+        order_id: o-1
+        seller: s-1
+        placed_at: 100
+      expect:
+        status: 201
+        body:
+          order_id: o-1
+    - advance: 1s
+    - send: POST /customers/c-1/orders
+      body:
+        order_id: o-2
+        seller: s-1
+        placed_at: 200
+      expect:
+        status: 201
+        body:
+          order_id: o-2
+    - advance: 1s
+    - send: GET /customers/c-1/orders
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          orders:
+            - order_id: o-2
+            - order_id: o-1
+          next: end
+    - advance: 1s
+    - send: POST /customers/c-1/orders
+      body:
+        order_id: o-1
+        seller: s-2
+        placed_at: 900
+      expect:
+        status: 201
+        body:
+          order_id: o-1
+    - advance: 1s
+    - send: GET /customers/c-1/orders
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          orders:
+            - order_id: o-2
+            - order_id: o-1
+          next: end

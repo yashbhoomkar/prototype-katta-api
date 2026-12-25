@@ -53,3 +53,44 @@
     - { send: PUT /restaurants/r-1/area, body: { square_ids: [ 6_6 ] }, expect: { status: 200 } }
     - { advance: 61s }
     - { send: GET /squares/5_5/restaurants, expect: { status: 200, body: { restaurant_ids: [ r-2 ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-dda-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /restaurants/r-1/area
+      body:
+        square_ids:
+          - 5_5
+          - 5_6
+          - 5_5
+      expect:
+        status: 200
+        body:
+          square_count: 2
+    - advance: 1s
+    - send: GET /squares/5_6/restaurants
+      expect:
+        status: 200
+        body:
+          restaurant_ids:
+            - r-1
+    - advance: 1s
+    - send: PUT /restaurants/r-1/area
+      body:
+        square_ids:
+          - 7_7
+      expect:
+        status: 200
+        body:
+          square_count: 1
+    - advance: 1s
+    - send: GET /squares/5_6/restaurants
+      expect:
+        status: 200
+        body:
+          restaurant_ids: []

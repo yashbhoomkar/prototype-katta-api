@@ -99,3 +99,49 @@
     - advance: 7s
     - send: GET /matches/ind-vs-pak/score
       expect: { status: 200, body: { score: "IND 187/4 (19.2)", updated_at: "$at" } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ls-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: GET /matches/ind-vs-pak/score
+      expect:
+        status: 404
+        body:
+          error: not_found
+    - advance: 1s
+    - send: PUT /matches/ind-vs-pak/score
+      body:
+        score: IND 187/4 (19.2)
+      expect:
+        status: 200
+        body:
+          match_id: ind-vs-pak
+          score: IND 187/4 (19.2)
+    - advance: 1s
+    - send: GET /matches/ind-vs-pak/score
+      expect:
+        status: 200
+        body:
+          match_id: ind-vs-pak
+          score: IND 187/4 (19.2)
+    - advance: 1s
+    - send: PUT /matches/ind-vs-pak/score
+      body:
+        score: IND 193/4 (19.3)
+      expect:
+        status: 200
+        body:
+          match_id: ind-vs-pak
+          score: IND 193/4 (19.3)
+    - advance: 6s
+    - send: GET /matches/ind-vs-pak/score
+      expect:
+        status: 200
+        body:
+          match_id: ind-vs-pak
+          score: IND 193/4 (19.3)

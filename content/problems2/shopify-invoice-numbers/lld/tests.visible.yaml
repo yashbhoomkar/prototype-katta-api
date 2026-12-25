@@ -38,3 +38,54 @@
     - { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 900 }, expect: { status: 201, body: { number: $n } } }
     - { send: GET /shops/s-1/invoices/$n, expect: { status: 200, body: { order_id: o-1, cents: 500 } } }
     - { send: GET /shops/s-1/invoices/99, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-sin-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /shops/s-1/invoices
+      body:
+        order_id: o-1
+        cents: 500
+      expect:
+        status: 201
+        body:
+          number: 1
+    - advance: 1s
+    - send: POST /shops/s-1/invoices
+      body:
+        order_id: o-1
+        cents: 900
+      expect:
+        status: 201
+        body:
+          number: 1
+    - advance: 1s
+    - send: POST /shops/s-1/invoices
+      body:
+        order_id: o-2
+        cents: 0
+      expect:
+        status: 400
+        body:
+          error: invalid_amount
+    - advance: 1s
+    - send: POST /shops/s-1/invoices
+      body:
+        order_id: o-3
+        cents: 700
+      expect:
+        status: 201
+        body:
+          number: 2
+    - advance: 1s
+    - send: GET /shops/s-1/invoices/1
+      expect:
+        status: 200
+        body:
+          order_id: o-1
+          cents: 500

@@ -71,3 +71,65 @@
     - { advance: 61s }
     - { send: GET /sites/s-1/page, expect: { status: 200, body: { blocks: [ one ] } } }
     - { send: GET /sites/s-2/page, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-wpv-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /sites/s-1/draft
+      body:
+        blocks:
+          - hello
+        based_on: 0
+      expect:
+        status: 200
+        body:
+          draft_version: 1
+    - advance: 1s
+    - send: POST /sites/s-1/publish
+      body:
+        draft_version: 1
+      expect:
+        status: 201
+        body:
+          page_version: 1
+    - advance: 1s
+    - send: PUT /sites/s-1/draft
+      body:
+        blocks:
+          - bye
+        based_on: 0
+      expect:
+        status: 409
+        body:
+          error: draft_changed
+    - advance: 1s
+    - send: PUT /sites/s-1/draft
+      body:
+        blocks:
+          - sale
+        based_on: 1
+      expect:
+        status: 200
+        body:
+          draft_version: 2
+    - advance: 1s
+    - send: POST /sites/s-1/publish
+      body:
+        draft_version: 2
+      expect:
+        status: 201
+        body:
+          page_version: 2
+    - advance: 1s
+    - send: POST /sites/s-1/restore
+      body:
+        page_version: 1
+      expect:
+        status: 201
+        body:
+          page_version: 3
