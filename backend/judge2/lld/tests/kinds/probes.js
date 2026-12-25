@@ -69,7 +69,9 @@ function lagOf(problem) {
 function sizesOf(problem) {
   const text = (problem.rules || []).join(' ')
   const found = [...text.matchAll(/\b(\d+)\b(?!\s*(?:second|minute|hour|day|ms|cents|year))/g)].map((m) => Number(m[1])).filter((n) => n >= 4 && n <= 60)
-  return [...new Set(found)].slice(0, 2)
+  // Why "at most N" up to a hundred too: a list that is never cut shows only past its limit
+  const most = [...text.matchAll(/at most (\d+)(?!\s*(?:second|minute|hour|day|cents))/gi)].map((m) => Number(m[1])).filter((n) => n > 60 && n <= 100)
+  return [...new Set([...most.slice(0, 1), ...found])].slice(0, 2)
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -94,6 +96,7 @@ function edgesOf(ep, slot) {
   }
   if (typeof v === 'string') {
     if (DATE.test(v) || /YYYY-MM-DD|year-month-day/.test(text)) bad('2026-02-30', '2026-13-01', '20261201', '2026-2-3')
+    for (const m of text.matchAll(/after (\d{4}-\d{2}-\d{2})/g)) { good(m[1]); bad(new Date(Date.parse(`${m[1]}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) }
     if (/x_y/.test(text)) { bad('01_2', '10000_1', '1_2_3', '1'); good('9999_0') }
     if (/empty|spaces|no letter|nothing/.test(text)) bad('', '   ')
     for (const m of text.matchAll(/(?:longer|more) than (\d+)/g)) { const n = Number(m[1]); if (n <= 20000) { good('a'.repeat(n)); bad('a'.repeat(n + 1)) } }

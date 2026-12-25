@@ -18,7 +18,8 @@ const { lagOf } = require('./probes')
 const KINDS = Object.freeze([...STORE_KINDS, 'queue', 'pubsub', 'event-stream'])
 const MODES = Object.freeze(['down', 'timeout'])
 
-// The first place each different call is made. Why by what the call is and what it was answered: the same code fails
+// The first and the last place each different call is made. Why the last too: by then more is stored, so a wrong
+// answer ("0 calls", "free") differs from the right one. Why by what the call is and what it was answered: the same code fails
 // the same way the second time, and each run costs a new world
 function pointsOf(ctx, scenarios, parts) {
   const seen = new Map()
@@ -35,16 +36,21 @@ function pointsOf(ctx, scenarios, parts) {
         count[hop.part] = k + 1
         const key = JSON.stringify([step.endpoint, hop.part, hop.operation, k, trace.response && trace.response.status_code])
         // Why writes first in the order below: what is lost is lost by a write
-        if (!seen.has(key)) seen.set(key, { n, i, part: hop.part, k, write: !isRead(step), queue: !STORE_KINDS.includes(parts.get(hop.part)) })
+        const point = { n, i, part: hop.part, k, write: !isRead(step), queue: !STORE_KINDS.includes(parts.get(hop.part)) }
+        if (!seen.has(key)) seen.set(key, { first: point })
+        else seen.get(key).last = point
       }
     })
   }
-  return [...seen.values()].sort((a, b) => Number(b.write) - Number(a.write))
+  // Why all first places before any last one: the cap then cuts repeats, never a kind of call
+  const byWrite = (a, b) => Number(b.write) - Number(a.write)
+  const all = [...seen.values()]
+  return [...all.map((p) => p.first).sort(byWrite), ...all.flatMap((p) => (p.last ? [p.last] : [])).sort(byWrite)]
 }
 
-// How often the outside service did its work in one run, with its first `drop` answers lost
-function workDone(ctx, test, wait, drop) {
-  const steps = [...(drop ? [{ type: 'fault', fault: 'stand_in', params: { drop } }] : []), ...test.steps, { type: 'advance', ms: wait }, { type: 'advance', ms: wait }]
+// How often the outside service did its work in one run, `before` being the faults put first
+function workDone(ctx, test, wait, before) {
+  const steps = [...before, ...test.steps, { type: 'advance', ms: wait }, { type: 'advance', ms: wait }]
   const snapshot = { actions: ctx.setup.parts.filter((p) => p.kind === 'external-service').map((p) => ({ part: p.name, action: 'snapshot' })), keep: true }
   const out = ctx.runtime.runTest({ ...ctx.setup, steps: [...resolveFaults(pythonSteps(steps), ctx.setup.parts), snapshot] })
   if (!out.ok) return null
@@ -52,15 +58,19 @@ function workDone(ctx, test, wait, drop) {
   return calls.filter((c) => c.outcome === 'done' || c.outcome === 'dropped_after_work').length
 }
 
-// Why: where the description says a thing is done once, an answer lost on the way from the outside service must not
-// make it done twice
+const standIn = (params) => ({ type: 'fault', fault: 'stand_in', params })
+
+// Why: an answer lost on the way from the outside service must not make a thing done twice where the description says
+// once, and a refusal of one try must not leave it undone
 function twiceFailure(ctx, scenarios) {
   if (!ctx.setup.parts.some((p) => p.kind === 'external-service')) return null
   for (const test of scenarios.filter((t) => t.once)) {
-    const clean = workDone(ctx, test, test.once, 0)
+    const clean = workDone(ctx, test, test.once, [])
     if (!clean) continue
-    const lost = workDone(ctx, test, test.once, 1)
+    const lost = workDone(ctx, test, test.once, [standIn({ drop: 1 })])
     if (lost !== null && lost > clean) return { failure: { step: null, reason: `an answer of the outside service was lost and it then did the work ${lost} times, not ${clean}` }, traces: [] }
+    const refused = workDone(ctx, test, test.once, [standIn({ refuse: 1 })])
+    if (refused !== null && refused < clean) return { failure: { step: null, reason: `the outside service refused one call and it then did the work ${refused} times, not ${clean}` }, traces: [] }
   }
   return null
 }
@@ -148,6 +158,13 @@ module.exports = {
         const test0 = test.runs[point.n]
         let out = runPoint(ctx, test0, point, mode, false, test.runs[0].wait)
         // Why only after an answer that said nothing: then the description's safe request is sent again and must work
+        if (!out.found && !out.unsaid && point.queue && test0.once && ctx.setup.parts.some((p) => p.kind === 'external-service')) {
+          left--
+          const clean = workDone(ctx, test0, test0.once, [])
+          const lossy = [...test0.steps.slice(0, point.i), { type: 'fault', fault: 'fail_next', params: { part: point.part, skip: point.k, mode } }, test0.steps[point.i], { type: 'fault', fault: 'fail_next', params: { on: false, part: point.part } }, ...test0.steps.slice(point.i + 1)]
+          const done = clean && workDone(ctx, { steps: lossy }, test0.once, [])
+          if (clean && done !== null && done < clean) return { failure: { step: null, reason: `a call to ${point.part} failed, the request was still answered, and the outside service then did the work ${done} times, not ${clean}` }, traces: [] }
+        }
         if (!out.found && out.unsaid && test.runs[0].safe.includes(test0.steps[point.i].endpoint)) {
           left--
           out = runPoint(ctx, test0, point, mode, true, test.runs[0].wait)
