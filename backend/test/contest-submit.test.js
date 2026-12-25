@@ -279,6 +279,31 @@ test('LLD settling and the poll', async () => {
   assert.equal((await ContestSubmit.findById(d._id)).state, 'void')
 })
 
+// Intent: the contest's poll shows only a job the contest itself sent: not one from the normal page, not one of a replaced private run
+test('the poll knows only the contest jobs', async () => {
+  const { url } = await makeApp()
+  t = END + 1000
+  const cookie = await join(url, 'good', 'virtual')
+  const userId = await userOf('good')
+  const job = (_id) => LldSubmission.create({ _id, userId, problem: SLUG, status: 'done', verdict: 'Accepted', passed: true, result: '{}', testsVersion: 1, drawingHash: 'h', createdAt: new Date(t) })
+  const poll = async (id) => (await api(url, 'GET', `/problems/${SLUG}/lld/${id}`, { cookie })).status
+
+  const normal = new mongoose.Types.ObjectId()
+  await job(normal)
+  assert.equal(await poll(normal), 404)
+
+  await submit(url, cookie)
+  assert.equal((await submit(url, cookie, {}, 'lld')).status, 202)
+  const sent = (await rows()).find((r) => r.half === 'lld').submissionId
+  await job(sent)
+  assert.equal(await poll(sent), 200)
+
+  // a new run takes the old one's rows with it; the judge keeps its own record
+  t += 1000
+  await join(url, 'good', 'virtual')
+  assert.equal(await poll(sent), 404)
+})
+
 // Intent: a Submit refused as busy keeps its time for a retry of the same content, even after the end, and the ranking waits for it
 test('busy, then the same content again', async () => {
   const { url, judge } = await makeApp()
