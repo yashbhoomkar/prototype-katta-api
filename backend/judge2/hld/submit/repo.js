@@ -28,7 +28,10 @@ async function list(userId, problem) {
   return rows.map((r) => ({ id: String(r._id), createdAt: r.createdAt, verdict: r.verdict, passed: r.passed, ...(r.brief ? JSON.parse(r.brief) : made.get(String(r._id))) }))
 }
 
+// Why one query with few fields: a contest settles its still pending rows from these after a restart (backend/contest/heal.js)
+const outcomesOf = (ids) => HldSubmission.find({ _id: { $in: ids } }, { passed: 1 }).lean()
+
 // Why one query for many ids: account deletion and its retry pass several readers at once (services/accountDeletion.js)
 const deleteForUsers = (userIds) => HldSubmission.deleteMany({ userId: { $in: userIds } })
 
-module.exports = { insert, trim, findLatest, list, deleteForUsers }
+module.exports = { insert, trim, findLatest, list, outcomesOf, deleteForUsers }
