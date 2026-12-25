@@ -3,4 +3,5 @@
 lb: { nodes: 51 }
 visit_server: { copies: 2625 }
 visit_table: { shards: 625 }
-visit_cache: { nodes: 3, replicas: 1 }
+# Why 5 nodes: the canvas has no setting for a cache's replica, so a reader's copy of this drawing must pass the hidden rush hour without it.
+visit_cache: { nodes: 5, replicas: 1 }
