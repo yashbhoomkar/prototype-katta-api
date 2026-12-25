@@ -5,151 +5,283 @@
   "no": "COMPONENT // 04",
   "tag": "WORKFLOW ENGINE",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Temporal: workflows that outlive any server",
-  "dek": "Temporal runs ordinary code, such as 'charge, wait for the restaurant, find a rider, refund on failure', as a workflow that survives crashes, deploys and waits of days. Here is who does what in a Temporal setup, the rules workflow code must follow, and when it is worth bringing in.",
+  "date": "25 Dec 2026",
+  "title": "Temporal: a plan that survives the server",
+  "dek": "Charge, ask the restaurant, wait, find a rider, refund if it fails. If the server dies in the middle, the order must go on exactly there. Here is how Temporal does that, and which mistakes it can't prevent.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
+      "x": "The server dies between two steps"
+    },
+    {
+      "t": "p",
+      "x": "Sofia places order 9101. The code charges her $24.90, asks the restaurant, waits for an answer, and then looks for a rider. It's four lines, one after the other."
+    },
+    {
+      "t": "p",
+      "x": "The server restarts after the first line. Sofia has paid, and no one knows about her order. If you run the code again from the start, she pays twice. If you don't, she gets no food."
+    },
+    {
+      "t": "p",
+      "x": "You could write down each finished step in a table, and let a job look for orders that got stuck. That works, and many teams do it. But you also need a retry for each step, a timer for restaurants that don't answer, and a refund if no rider is found. Soon most of the code is about failure, and little of it is about orders."
+    },
+    {
+      "t": "p",
+      "x": "Temporal is a program that does this part. You write the four lines as if servers never died."
+    },
+    {
+      "t": "h2",
       "x": "Who does what"
+    },
+    {
+      "t": "p",
+      "x": "There are three parties. The Temporal service keeps a history for each order: what was started, what came back. Your workers are normal servers with your code, and they ask the service for work. The code itself comes in two kinds:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A workflow is the plan: first charge, then ask, then wait. It never touches the outside world itself.",
+        "An activity is one real action, such as charging the card. It may call anything, and it may fail."
+      ]
     },
     {
       "t": "fig",
       "id": "temporal-arch",
-      "cap": "The service is the memory; workers are the hands. Because every step is recorded in the service, losing a worker loses nothing."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Workflow: the orchestration code, such as order-9051's steps. It runs on workers but its progress lives in the service's history.",
-        "Activity: one piece of real work with side effects, such as charging the card. Each has timeouts and a retry policy; by default activities retry with exponential backoff until they succeed or time out.",
-        "Task queue: where the service puts work for workers. Separate queues let you run payment activities on their own pool of workers.",
-        "The service itself is a cluster backed by a database (Cassandra, PostgreSQL or MySQL), or Temporal Cloud."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Rules for workflow code"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Deterministic: the same history must produce the same decisions. No reading the clock, random numbers or network directly in workflow code; use the SDK's versions, or do it in an activity.",
-        "Changing workflow code while old workflows are still running needs versioning (`patched` in the SDKs), so replays of old histories take the old path.",
-        "Histories have limits (Temporal warns at about 10,000 events and stops a workflow at about 50,000), so long-lived workflows periodically 'continue as new' with a fresh history.",
-        "Activities must be idempotent, because a worker can finish one and die before the result is recorded."
-      ]
+      "cap": "The service remembers, the workers act. A lost worker loses nothing that was recorded."
     },
     {
       "t": "code",
-      "label": "FOODAPP · AN ORDER AS A WORKFLOW (TYPESCRIPT SDK)",
-      "x": "const { holdPayment, capturePayment, refundPayment, releaseHold, findRider, notify } =\n  proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds' });\nexport const accepted = defineSignal('accepted');\n\nexport async function placeOrder(o: Order): Promise<void> {\n  let isAccepted = false;\n  setHandler(accepted, () => { isAccepted = true; });\n\n  const hold = await holdPayment(o.id, o.total);           // retried by Temporal\n  if (!(await condition(() => isAccepted, '5 minutes'))) {\n    await releaseHold(hold);                                 // the undo\n    await notify(o.customerId, 'Restaurant did not accept; hold released');\n    return;\n  }\n  await capturePayment(hold);\n  try {\n    const rider = await findRider(o.id);                     // may take minutes\n    await notify(o.customerId, `On the way with ${rider.name}`);\n  } catch (err) {\n    await refundPayment(o.id);                               // the undo for a captured payment\n    await notify(o.customerId, 'No rider found; refunded');\n  }\n}",
-      "say": "A FoodApp order as a Temporal workflow. Activities for the payment hold, capture, refund, release, finding a rider and notifying the customer, each with a 30-second timeout and Temporal's retries. A signal named accepted. The workflow holds the payment, then waits up to 5 minutes for the restaurant to accept. If it doesn't, it releases the hold and tells the customer. If it does, it captures the payment, finds a rider and tells the customer who is on the way; if no rider can be found, it refunds the captured payment and says so."
+      "label": "The order as a workflow, in TypeScript",
+      "x": "const { charge, askRestaurant, findRider, refund } =\n  proxyActivities<typeof activities>({ startToCloseTimeout: '30 seconds' });\nexport const answered = defineSignal<[boolean]>('answered');\n\nexport async function placeOrder(order: Order) {\n  let yes: boolean | undefined;\n  setHandler(answered, (value) => { yes = value; });\n\n  await charge(order);                                  // retried until it works\n  await askRestaurant(order);\n  await condition(() => yes !== undefined, '5 minutes'); // no answer counts as no\n  if (yes) await findRider(order);\n  else await refund(order);\n}",
+      "say": "A workflow function that charges the customer, asks the restaurant, waits at most five minutes for its answer, and then either finds a rider or refunds."
+    },
+    {
+      "t": "p",
+      "x": "The five minutes aren't a sleeping server. The service stores the timer and the worker is free for other orders. Waiting for 30 days works the same way. When Mina taps \"Accept\", your API sends a signal to the workflow of this order, and it goes on."
     },
     {
       "t": "h2",
-      "x": "Waiting for time and for people"
+      "x": "How it continues after a crash"
     },
     {
-      "t": "fig",
-      "id": "temporal-signal",
-      "cap": "Timers and signals are stored in the service, not in a sleeping thread. A workflow waiting a day costs a row in a database."
+      "t": "p",
+      "x": "Now worker A dies while Mina decides. She accepts, and the service gives order 9101 to worker B. B has never seen this order. How does it know where to go on?"
     },
     {
-      "t": "list",
-      "items": [
-        "Timers: `sleep('30 days')` before a renewal reminder, held by the service.",
-        "Signals: messages into a running workflow, such as 'manager approved'. Queries read its state without changing it; updates do both and return a result.",
-        "Child workflows split big processes (one per item in a bulk refund) and get their own histories.",
-        "Cancellation is a request the workflow can handle, for example by running compensations."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "When to use it"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Worth it: processes with many steps, retries, long waits, human approvals and compensations, such as orders, payouts, onboarding, refunds.",
-        "Not worth it: a single API call, or a background job a queue and a worker already handle well.",
-        "Alternatives: a state machine in your own database with a scheduler (simple, but you write retries and history yourself), or a cloud workflow service with a JSON or YAML definition instead of code."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "What it costs you"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Another system to run, or a per-action bill for the managed one.",
-        "Every activity is a round trip through the service, so a workflow adds tens of milliseconds per step: fine for minutes-long processes, wrong for a request path that must answer in 50 ms.",
-        "The determinism rules surprise new developers; code review must watch for them."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Numbers worth remembering"
+      "t": "p",
+      "x": "It runs the function again from the first line, together with the history:"
     },
     {
       "t": "table",
-      "label": "Rough figures; check the current documentation",
+      "label": "Worker B runs order 9101 again",
       "head": [
-        "What",
-        "Roughly"
+        "Line",
+        "In the history?",
+        "What happens"
       ],
       "rows": [
         [
-          "Events in one workflow history",
-          "warnings from about 10,000; stopped at about 50,000"
+          "`charge`",
+          "Yes, it succeeded",
+          "The saved result comes back. No call to the payment provider."
         ],
         [
-          "Activity retries by default",
-          "unlimited, starting at 1 s and doubling"
+          "`askRestaurant`",
+          "Yes, it succeeded",
+          "The saved result comes back."
         ],
         [
-          "Cost of a step",
-          "tens of milliseconds through the service"
+          "`condition`",
+          "Yes, the signal arrived",
+          "It goes on at once."
         ],
         [
-          "Cost of waiting a day",
-          "a stored timer, no worker held"
+          "`findRider`",
+          "No",
+          "This is new, so it's really started."
         ]
       ]
+    },
+    {
+      "t": "fig",
+      "id": "temporal-replay",
+      "cap": "Recorded steps are answered from the history. The first step without a record is the next real work."
+    },
+    {
+      "t": "p",
+      "x": "This is called replay. It explains the strictest rule in Temporal: a workflow must take the same path each time it gets the same history. If the code asked the clock or rolled a dice, B might come to another line than A did. So the clock, random numbers and network calls belong in activities, or you use the SDK's own versions, which are recorded."
+    },
+    {
+      "t": "h3",
+      "x": "Replay doesn't protect the card"
+    },
+    {
+      "t": "p",
+      "x": "One gap is left. Worker A charges the card and dies before it can report that. The history shows a start without an end, so after 30 seconds the service tries again. Now Sofia is charged twice."
+    },
+    {
+      "t": "p",
+      "x": "Temporal can't see this, because the money moved outside. So the activity sends a key with the charge, for example `9101-charge`, and the payment provider ignores the second one. Every activity that changes something needs such a key, or a check whether it was already done."
+    },
+    {
+      "t": "h2",
+      "x": "What surprises teams later"
+    },
+    {
+      "t": "h3",
+      "x": "Old orders meet new code"
+    },
+    {
+      "t": "p",
+      "x": "You want a fraud check before the charge, and you deploy it. 4,000 orders are waiting for their restaurants at that moment. Each of them will be replayed with the new code, which starts with a fraud check. But their history starts with a charge. The replay stops with an error, and these orders hang."
+    },
+    {
+      "t": "p",
+      "x": "So the old path must stay until the last old order is finished. In TypeScript you write `if (patched('fraud-check'))` around the new step: new orders go in, old ones pass by. Or you keep some workers with the old code running until their orders are done. For orders that takes an hour. For a yearly subscription it takes a year, so keep long workflows simple."
+    },
+    {
+      "t": "h3",
+      "x": "Retries that never end"
+    },
+    {
+      "t": "p",
+      "x": "By default an activity is tried again after 1 second, then 2, then 4, up to 100 seconds apart, without a limit. That's right for a provider that is down. But if the card has expired, trying again for a week won't help. Mark such errors as final, so that the workflow gets them and can react."
+    },
+    {
+      "t": "h3",
+      "x": "The history has an end"
+    },
+    {
+      "t": "p",
+      "x": "At the end of the month, one workflow pays 30,000 restaurants. Each activity writes three events into the history: planned, started, finished. That's 90,000 events, but Temporal stops a workflow at 51,200. The payout breaks off after more than half of the restaurants."
+    },
+    {
+      "t": "p",
+      "x": "Split it up. One workflow starts 30 smaller ones, and each of those pays 1,000 restaurants. Then no history gets longer than some thousand events, and if one part fails, 29 don't care. For a workflow that runs forever, there is a call that ends it and starts it again with an empty history."
+    },
+    {
+      "t": "p",
+      "x": "Keep large data out as well. The history stores what goes into each step and what comes out. Pass the address of a file, not the file."
+    },
+    {
+      "t": "h2",
+      "x": "When it's worth it"
+    },
+    {
+      "t": "table",
+      "label": "Three ways to survive a crash",
+      "head": [
+        "Way",
+        "Good when",
+        "What you pay"
+      ],
+      "rows": [
+        [
+          "A queue and a worker",
+          "One step, such as an email",
+          "Nothing extra"
+        ],
+        [
+          "A status column and a job that looks for stuck orders",
+          "Three or four steps, few rules",
+          "Your own retries, timers and history"
+        ],
+        [
+          "Temporal",
+          "Many steps, long waits, steps that must be undone",
+          "One more system to run or rent, and the replay rule to learn"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Don't put it in the path of a page that must answer in 50 ms. Each step is written to the service before the next one starts. Start the workflow, answer \"we have your order\", and show the progress as it comes."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "For a multi-step process, say 'a durable workflow, for example on Temporal', and list its steps as activities with retries.",
-        "Say what happens on a crash: the workflow replays its history on another worker and continues.",
-        "Show the waits: timeouts for the restaurant, a signal for approval, a timer for reminders.",
-        "Keep the compensations next to the steps they undo.",
-        "The 'Processes with many steps' concept covers the same ideas without a specific engine."
+      "t": "p",
+      "x": "Name the need first, then the tool: \"An order has several steps and waits for people, so I want its progress stored outside the server. I'd use a durable workflow, for example Temporal. Each activity gets a key, so a retry can't charge twice.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "What if the Temporal service itself is down?",
+          "Running orders stand still and go on later. New ones can't start, so store them in your database first and start the workflow from there."
+        ],
+        [
+          "Why not Kafka?",
+          "Kafka moves events between services. It doesn't know which step order 9101 is at, or that 5 minutes have passed."
+        ],
+        [
+          "How do you undo steps?",
+          "The workflow remembers what succeeded, and calls the opposite of each step in reverse order."
+        ],
+        [
+          "How do you stop two workflows for one order?",
+          "Use the order number as the workflow's ID. While one runs, a second start with this ID is refused."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: replay, in one paragraph",
-      "body": [
-        {
-          "t": "p",
-          "x": "A workflow task doesn't run your code from where it stopped; it runs it from the beginning, feeding each SDK call the result recorded in history. 'Charge the card' returns the saved charge without calling Payments again, the timer returns at once because it already fired, and the code reaches the first step with no recorded result. That step is new work. This is why the code must take the same path every time: a replay that branches differently from history is reported as non-deterministic and stops."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Saying that activities run exactly once. They run at least once.",
+        "Calling an API or reading the clock directly in a workflow.",
+        "Changing the steps of a workflow while old ones are running.",
+        "One workflow with 100,000 steps.",
+        "Temporal for a single email."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The service stores every step. Any worker can continue with that history.",
+        "Replay runs the code from the start and answers known steps from the history.",
+        "A workflow must be repeatable, an activity must be safe to run twice.",
+        "Waiting costs nothing, because a stored timer waits, not a server."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Temporal documentation: workflows",
-      "url": "https://docs.temporal.io/workflows"
+      "label": "Temporal: Workflow execution limits",
+      "url": "https://docs.temporal.io/workflow-execution/limits"
+    },
+    {
+      "label": "Temporal: Retry policies",
+      "url": "https://docs.temporal.io/encyclopedia/retry-policies"
+    },
+    {
+      "label": "Temporal: Activities",
+      "url": "https://docs.temporal.io/activities"
+    },
+    {
+      "label": "Temporal: Detecting activity failures",
+      "url": "https://docs.temporal.io/encyclopedia/detecting-activity-failures"
+    },
+    {
+      "label": "Temporal: Versioning in TypeScript",
+      "url": "https://docs.temporal.io/develop/typescript/workflows/versioning"
     }
   ]
 }
