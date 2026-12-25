@@ -1,0 +1,2 @@
+Wrong: tries counted while locked, as a solver's code did (the correct design kv-versioned-items with that one change).
+While locked or blocked, tries change no count or lock.

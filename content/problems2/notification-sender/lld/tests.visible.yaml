@@ -72,3 +72,48 @@
   steps:
     - send: GET /notifications/n7Qp2x
       expect: { status: 200, body: { id: n7Qp2x, status: queued } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ns-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /notifications
+      body:
+        user_id: u1
+        body: Match starts at 8
+        idempotency_key: match-42-u1
+      expect:
+        status: 202
+        body:
+          id: $x1
+    - advance: 1s
+    - send: POST /notifications
+      body:
+        user_id: u1
+        body: Match starts at 8
+        idempotency_key: match-42-u1
+      expect:
+        status: 202
+        body:
+          id: $x1
+    - advance: 180s
+    - send: GET /notifications/$x1
+      expect:
+        status: 200
+        body:
+          id: $x1
+          status: sent
+    - advance: 1s
+    - send: POST /notifications
+      body:
+        user_id: ""
+        body: Hi
+        idempotency_key: k9
+      expect:
+        status: 400
+        body:
+          error: invalid_notification

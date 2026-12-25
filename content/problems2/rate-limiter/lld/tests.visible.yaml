@@ -57,3 +57,32 @@
     - advance: 121s
     - send: GET /users/partner-42/usage
       expect: { status: 200, body: { user_id: partner-42, calls: 0 } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-rl-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /users/partner-42/check
+      expect:
+        status: 200
+        body:
+          allowed: true
+          calls: 1
+    - advance: 1s
+    - send: GET /users/partner-42/usage
+      expect:
+        status: 200
+        body:
+          user_id: partner-42
+          calls: 1
+    - advance: 60s
+    - send: POST /users/partner-42/check
+      expect:
+        status: 200
+        body:
+          allowed: true
+          calls: 1

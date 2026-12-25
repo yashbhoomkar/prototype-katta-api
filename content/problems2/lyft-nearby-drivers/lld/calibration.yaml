@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/busy-shown: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-G04, L-G06, L-G11] }
-  wrong/free-ignored: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-S-lnd-06, L-G04, L-G06] }
-  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lnd-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/old-square-stays: { verdict: "Wrong Answer", fails: [L-S-lnd-02, L-S-lnd-05, L-G04, L-G06, L-G08] }
-  wrong/only-own-square: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06] }
-  wrong/read-then-move: { verdict: "Wrong Answer", fails: [L-S-lnd-05] }
-  wrong/too-far: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06] }
+  wrong/busy-shown: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-G04, L-G06, L-G11, L-S-lnd-90, L-G16] }
+  wrong/free-ignored: { verdict: "Wrong Answer", fails: [L-S-lnd-03, L-S-lnd-06, L-G04, L-G06, L-S-lnd-90, L-G16] }
+  wrong/no-square-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lnd-04, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/old-square-stays: { verdict: "Wrong Answer", fails: [L-S-lnd-02, L-S-lnd-05, L-G04, L-G06, L-G08, L-G10, L-G16] }
+  wrong/only-own-square: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06, L-S-lnd-90, L-G08, L-G10, L-G16] }
+  wrong/read-then-move: { verdict: "Wrong Answer", fails: [L-S-lnd-05, L-G10] }
+  wrong/too-far: { verdict: "Wrong Answer", fails: [L-S-lnd-01, L-G04, L-G06, L-G08, L-G10, L-G16] }

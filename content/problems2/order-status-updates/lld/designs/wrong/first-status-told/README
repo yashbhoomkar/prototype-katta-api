@@ -1,0 +1,2 @@
+Wrong: same status pushes and first allowed, as a solver's code did (the correct design sql-version-check with that one change).
+Asking for the status the order has changes nothing and sends no push.

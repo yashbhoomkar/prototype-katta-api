@@ -87,10 +87,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/first-product-only: { verdict: "Wrong Answer", fails: [L-S-awh-01, L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/first-warehouse: { verdict: "Wrong Answer", fails: [L-S-awh-03, L-S-awh-09, L-G04, L-G06, L-G08, L-G12] }
-  wrong/no-count-check: { verdict: "Wrong Answer", fails: [L-S-awh-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-awh-05, L-G04, L-G06, L-G08, L-G12] }
-  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-awh-07, L-S-awh-08] }
-  wrong/release-twice: { verdict: "Wrong Answer", fails: [L-S-awh-04, L-G04, L-G06, L-G12] }
-  wrong/takes-part: { verdict: "Wrong Answer", fails: [L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/first-product-only: { verdict: "Wrong Answer", fails: [L-S-awh-01, L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-awh-90, L-G16] }
+  wrong/first-warehouse: { verdict: "Wrong Answer", fails: [L-S-awh-03, L-S-awh-09, L-G04, L-G06, L-G12, L-S-awh-90, L-G16] }
+  wrong/no-count-check: { verdict: "Wrong Answer", fails: [L-S-awh-06, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-awh-05, L-G04, L-G06, L-G08, L-G12, L-S-awh-90, L-G16] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-awh-07, L-S-awh-08, L-G08] }
+  wrong/release-twice: { verdict: "Wrong Answer", fails: [L-S-awh-04, L-G04, L-G06, L-G12, L-G08, L-G16] }
+  wrong/takes-part: { verdict: "Wrong Answer", fails: [L-S-awh-02, L-S-awh-03, L-S-awh-08, L-G04, L-G06, L-G08, L-G12, L-S-awh-90, L-G10, L-G16] }
+  wrong/warehouse-by-length: { verdict: "Wrong Answer", fails: [L-S-awh-10, L-G08, L-G16] }

@@ -59,3 +59,52 @@
     - { send: POST /polls/$q/votes, body: { person_id: ana, option: no }, expect: { status: 201 } }
     - { advance: 6s }
     - { send: GET /polls/$q/result, expect: { status: 200, body: { votes: [ { option: yes, count: 0 }, { option: no, count: 1 } ], total: 1 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-xpl-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /polls
+      body:
+        question: Who wins?
+        options:
+          - red
+          - blue
+        open_minutes: 10
+      expect:
+        status: 201
+        body:
+          poll_id: $x1
+    - advance: 1s
+    - send: POST /polls/$x1/votes
+      body:
+        person_id: ana
+        option: red
+      expect:
+        status: 201
+        body:
+          option: red
+    - advance: 1s
+    - send: POST /polls/$x1/votes
+      body:
+        person_id: ana
+        option: blue
+      expect:
+        status: 409
+        body:
+          error: already_voted
+    - advance: 5s
+    - send: GET /polls/$x1/result
+      expect:
+        status: 200
+        body:
+          votes:
+            - option: red
+              count: 1
+            - option: blue
+              count: 0
+          total: 1

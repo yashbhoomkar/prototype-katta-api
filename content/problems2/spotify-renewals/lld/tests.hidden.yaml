@@ -19,3 +19,31 @@
   steps:
     - { at_once: [ { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 } }, { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 } } ] }
   check: { name: exactly_one_success, params: { status: 201 } }
+
+# Why: A run renews members whose paid_until is exactly its day. A solver's code broke this and was accepted.
+- id: L-S-spr-08
+  title: A run renews only who is paid until exactly its day
+  why: A run renews members whose paid_until is exactly its day.
+  kind: example
+  catches:
+    - wrong/renews-overdue
+  steps:
+    - send: POST /members
+      body:
+        customer_id: c-1
+        starts_on: 2026-12-10
+      expect:
+        status: 201
+        body:
+          member_id: $m
+    - send: POST /renewals/run
+      body:
+        day: 2027-03-10
+      expect:
+        status: 202
+    - advance: 61s
+    - send: GET /members/$m
+      expect:
+        status: 200
+        body:
+          paid_until: 2027-01-10

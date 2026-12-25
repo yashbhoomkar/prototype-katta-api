@@ -71,3 +71,45 @@
     - { send: POST /pools/p-1/jobs, body: { job_key: k-1 }, expect: { status: 201, body: { job_id: $a } } }
     - { send: POST /pools/p-2/take, body: { runner: r-2, hold_seconds: 60 }, expect: { status: 404, body: { error: nothing_waiting } } }
     - { send: POST /pools/p-1/take, body: { runner: r-1, hold_seconds: 60 }, expect: { status: 200, body: { job_id: $a } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gaq-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /pools/linux/jobs
+      body:
+        job_key: push-81
+      expect:
+        status: 201
+        body:
+          job_id: $x1
+    - advance: 1s
+    - send: POST /pools/linux/take
+      body:
+        runner: r-1
+        hold_seconds: 60
+      expect:
+        status: 200
+        body:
+          job_id: $x1
+          take_id: $x2
+    - advance: 61s
+    - send: POST /pools/linux/take
+      body:
+        runner: r-2
+        hold_seconds: 60
+      expect:
+        status: 200
+        body:
+          job_id: $x1
+          take_id: $x3
+    - advance: 1s
+    - send: POST /takes/$x2/done
+      expect:
+        status: 409
+        body:
+          error: taken_over

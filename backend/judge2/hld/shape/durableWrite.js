@@ -19,6 +19,8 @@ module.exports = {
   title: 'A write survives the loss of a zone',
   why: 'A write that must never be lost has to be kept somewhere that has a copy in another zone, or one lost zone loses data.',
   requirement: true,
+  // Why: with no zone drawn, finding nothing wrong does not show that a lost zone was survived (tests/kinds/ruleKind.js)
+  aboutZones: true,
   // Why this default: the verdict a failing row gets when the row does not say (`on_fail`)
   defaultOnFail: 'not_fault_tolerant',
   severity: 'error',

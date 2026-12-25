@@ -65,3 +65,36 @@
     - { advance: 11s }
     - { send: GET /photos/p-1/likes/ana, expect: { status: 200, body: { count: 1, liked_by_viewer: true } } }
     - { send: GET /photos/p-2/likes/ana, expect: { status: 200, body: { count: 1, liked_by_viewer: false } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-igl-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /photos/p-1/likes/ana
+      expect:
+        status: 200
+        body:
+          liked: true
+    - advance: 1s
+    - send: PUT /photos/p-1/likes/ana
+      expect:
+        status: 200
+        body:
+          liked: true
+    - advance: 1s
+    - send: GET /photos/p-1/likes/ana
+      expect:
+        status: 200
+        body:
+          count: 1
+          liked_by_viewer: true
+    - advance: 1s
+    - send: DELETE /photos/p-1/likes/ana
+      expect:
+        status: 200
+        body:
+          liked: false

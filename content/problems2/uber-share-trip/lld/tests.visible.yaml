@@ -78,3 +78,37 @@
     - { advance: 6s }
     - { send: GET /links/$a, expect: { status: 410, body: { error: ended } } }
     - { send: GET /links/$b, expect: { status: 200, body: { trip_id: t-1 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ust-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /trips/t-1/links
+      body:
+        hours: 2
+      expect:
+        status: 201
+        body:
+          token: $x1
+    - advance: 1s
+    - send: GET /links/$x1
+      expect:
+        status: 200
+        body:
+          trip_id: t-1
+    - advance: 1s
+    - send: DELETE /links/$x1
+      expect:
+        status: 200
+        body:
+          revoked: true
+    - advance: 5s
+    - send: GET /links/$x1
+      expect:
+        status: 410
+        body:
+          error: ended

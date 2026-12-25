@@ -79,3 +79,39 @@
     - { advance: 11s }
     - { send: GET /switches/a/people/p-1, expect: { status: 200, body: { on: true } } }
     - { send: GET /switches/b/people/p-1, expect: { status: 200, body: { on: false } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-lds-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /switches/new-checkout
+      body:
+        percent: 100
+      expect:
+        status: 200
+        body:
+          percent: 100
+    - advance: 1s
+    - send: GET /switches/new-checkout/people/p-1
+      expect:
+        status: 200
+        body:
+          on: true
+    - advance: 1s
+    - send: PUT /switches/new-checkout
+      body:
+        percent: 0
+      expect:
+        status: 200
+        body:
+          percent: 0
+    - advance: 10s
+    - send: GET /switches/new-checkout/people/p-1
+      expect:
+        status: 200
+        body:
+          on: false

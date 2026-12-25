@@ -25,7 +25,10 @@ module.exports = {
         endpoint: e.key,
         recoveredAfterS: t,
         peakErrorRate: peak.value,
-        reason: t === null
+        // Why apart: "the limit is 0 s" reads as a time to get back to normal; a limit of 0 means none may be refused at all
+        reason: within === 0
+          ? `${e.key}: errors peaked at ${Math.round(peak.value * 1000) / 10} %; this test allows at most ${Math.round(limit * 1000) / 10} % at any moment`
+          : t === null
           ? `${e.key}: errors peaked at ${Math.round(peak.value * 1000) / 10} % and never got back under ${Math.round(limit * 1000) / 10} %`
           : `${e.key}: errors peaked at ${Math.round(peak.value * 1000) / 10} % and took ${t} s to get back under ${Math.round(limit * 1000) / 10} %; the limit is ${within} s`,
         safe: `${e.key}: errors did not recover in time`,

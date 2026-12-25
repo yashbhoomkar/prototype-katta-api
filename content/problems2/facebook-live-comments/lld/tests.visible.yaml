@@ -74,3 +74,51 @@
     - { send: POST /shows/s-2/comments, body: { comment_key: k-2, person: ben, text: ho }, expect: { status: 201 } }
     - { advance: 4s }
     - { send: GET /shows/s-2/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { text: ho } ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-flc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /shows/s-1/comments
+      body:
+        comment_key: k-41
+        person: ana
+        text: hi
+      expect:
+        status: 201
+        body:
+          comment_id: $x1
+    - advance: 1s
+    - send: GET /shows/s-1/comments
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          comments:
+            - comment_id: $x1
+              text: hi
+          next: c1
+    - advance: 1s
+    - send: POST /shows/s-1/comments
+      body:
+        comment_key: k-41
+        person: ana
+        text: hi
+      expect:
+        status: 201
+        body:
+          comment_id: $x1
+    - advance: 1s
+    - send: GET /shows/s-1/comments
+      query:
+        after: c1
+      expect:
+        status: 200
+        body:
+          comments: []
+          next: c1

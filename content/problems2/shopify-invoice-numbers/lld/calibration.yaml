@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/gap-after-refusal: { verdict: "Wrong Answer", fails: [L-S-sin-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/key-after-number: { verdict: "Wrong Answer", fails: [L-S-sin-02, L-S-sin-06, L-G04, L-G06, L-G10, L-G11, L-G12] }
-  wrong/no-amount-check: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/number-per-request: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-sin-02, L-S-sin-04, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-G04, L-G06, L-G10, L-G11, L-G12] }
-  wrong/random-number: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-S-sin-02, L-S-sin-03, L-S-sin-05, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/gap-after-refusal: { verdict: "Wrong Answer", fails: [L-S-sin-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-sin-90, L-G16] }
+  wrong/key-after-number: { verdict: "Wrong Answer", fails: [L-S-sin-02, L-S-sin-06, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-sin-90, L-G08, L-G16] }
+  wrong/no-amount-check: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-03, L-G04, L-G06, L-G11, L-G12, L-S-sin-90, L-G16] }
+  wrong/number-per-request: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-sin-02, L-S-sin-04, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-sin-90, L-G16] }
+  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-G04, L-G06, L-G10, L-G11, L-G12, L-G08, L-G16] }
+  wrong/random-number: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-S-sin-02, L-S-sin-03, L-S-sin-05, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-sin-90, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-sin-05, L-S-sin-06, L-G10] }
-  wrong/repeat-overwrites: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/repeat-overwrites: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G12, L-S-sin-90, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G10, L-G16] }

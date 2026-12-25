@@ -52,3 +52,42 @@
     - { send: PUT /drivers/d-1/square, body: { square_id: 5_5, free: true }, expect: { status: 200 } }
     - { advance: 6s }
     - { send: GET /squares/5_5/drivers, expect: { status: 200, body: { driver_ids: [ d-1 ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-lnd-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /drivers/d-1/square
+      body:
+        square_id: 5_5
+        free: true
+      expect:
+        status: 200
+        body:
+          square_id: 5_5
+    - advance: 1s
+    - send: GET /squares/6_6/drivers
+      expect:
+        status: 200
+        body:
+          driver_ids:
+            - d-1
+    - advance: 1s
+    - send: PUT /drivers/d-1/square
+      body:
+        square_id: 5_5
+        free: false
+      expect:
+        status: 200
+        body:
+          square_id: 5_5
+    - advance: 5s
+    - send: GET /squares/6_6/drivers
+      expect:
+        status: 200
+        body:
+          driver_ids: []

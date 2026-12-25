@@ -41,10 +41,10 @@ drawing:
 expected:
   wrong/booking-expires:
     verdict: Wrong Answer
-    fails: [L-S-tb-10, L-G11]
+    fails: [L-S-tb-10, L-G11, L-G08, L-G16]
   wrong/booking-id-per-copy:
     verdict: Wrong Answer
-    fails: [L-S-tb-06, L-S-tb-09, L-S-tb-12, L-G04, L-G05, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-S-tb-06, L-S-tb-09, L-S-tb-12, L-G04, L-G05, L-G08, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/booking-id-read-then-write:
     verdict: Wrong Answer
     fails: [L-S-tb-09, L-G10]
@@ -53,7 +53,7 @@ expected:
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
   wrong/bookings-in-memory:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-07, L-S-tb-08, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-07, L-S-tb-08, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14, L-G16]
   wrong/bookings-only-in-cache:
     verdict: Wrong Answer
     fails: [L-G05, L-G09, L-G14]
@@ -71,7 +71,7 @@ expected:
     fails: [L-S-tb-07, L-S-tb-08, L-G10]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-06, L-S-tb-07, L-S-tb-08, L-S-tb-09, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-06, L-S-tb-07, L-S-tb-08, L-S-tb-09, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/every-map-kept:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15f, L-G15j]
@@ -80,25 +80,25 @@ expected:
     fails: [L-G12, L-G15i]
   wrong/map-cached-too-long:
     verdict: Wrong Answer
-    fails: [L-S-tb-11]
+    fails: [L-S-tb-11, L-G16]
   wrong/map-in-booking-order:
     verdict: Wrong Answer
-    fails: [L-S-tb-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+    fails: [L-S-tb-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G10, L-G16]
   wrong/map-reads-seat-by-seat:
     verdict: "Doesn't Scale"
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
   wrong/map-shows-every-show:
     verdict: Wrong Answer
-    fails: [L-S-tb-04, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G14]
+    fails: [L-S-tb-04, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G14, L-G10, L-G16]
   wrong/map-walks-every-seat:
     verdict: Time Limit Exceeded
-    fails: [L-G01, L-S-tb-04, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-tb-04, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14, L-G16]
   wrong/missing-booking-crash:
     verdict: Runtime Error
-    fails: [L-G02, L-S-tb-05, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-tb-05, L-G06, L-G09, L-G11, L-G12, L-G16]
   wrong/new-id-on-retry:
     verdict: Wrong Answer
-    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12, L-G08, L-G16]
   wrong/no-cache-one-replica:
     verdict: Not Fault Tolerant
     fails: [L-G15j]
@@ -110,16 +110,16 @@ expected:
     fails: [L-G15g, L-G15h, L-G15i]
   wrong/one-seat-per-fan:
     verdict: Wrong Answer
-    fails: [L-S-tb-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-S-tb-06, L-G04, L-G05, L-G06, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/other-error-code:
     verdict: Wrong Response
-    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/retry-refused:
     verdict: Wrong Answer
-    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12, L-G08, L-G16]
   wrong/second-fan-takes-the-seat:
     verdict: Wrong Response
-    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
@@ -134,7 +134,7 @@ expected:
     fails: [L-S-tb-07, L-S-tb-08, L-G10]
   wrong/trusts-the-hold:
     verdict: Wrong Answer
-    fails: [L-S-tb-08, L-S-tb-10, L-G09, L-G10, L-G11]
+    fails: [L-S-tb-08, L-S-tb-10, L-G09, L-G10, L-G11, L-G16]
   wrong/view-count-on-the-show:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15e, L-G15j]

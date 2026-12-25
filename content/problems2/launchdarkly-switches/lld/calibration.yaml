@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/coin-flip: { verdict: "Wrong Answer", fails: [L-S-lds-02, L-S-lds-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/ends-wrong: { verdict: "Wrong Answer", fails: [L-S-lds-01, L-S-lds-03, L-S-lds-06, L-S-lds-05, L-G04, L-G05, L-G06, L-G08, L-G09] }
-  wrong/new-dice: { verdict: "Wrong Answer", fails: [L-S-lds-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/no-percent-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/one-switch: { verdict: "Wrong Answer", fails: [L-S-lds-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/parts-mixed: { verdict: "Wrong Answer", fails: [L-S-lds-05] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
+  wrong/coin-flip: { verdict: "Wrong Answer", fails: [L-S-lds-02, L-S-lds-03, L-G04, L-G05, L-G06, L-G09, L-G12, L-G16] }
+  wrong/ends-wrong: { verdict: "Wrong Answer", fails: [L-S-lds-01, L-S-lds-03, L-S-lds-06, L-S-lds-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-S-lds-90, L-G10, L-G16] }
+  wrong/new-dice: { verdict: "Wrong Answer", fails: [L-S-lds-03, L-G04, L-G05, L-G06, L-G09, L-G12, L-G16] }
+  wrong/no-percent-check: { verdict: "Wrong Response", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }
+  wrong/one-switch: { verdict: "Wrong Answer", fails: [L-S-lds-06, L-G04, L-G05, L-G06, L-G09, L-G12, L-G10, L-G16] }
+  wrong/parts-mixed: { verdict: "Wrong Answer", fails: [L-S-lds-05, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-lds-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12, L-G16] }

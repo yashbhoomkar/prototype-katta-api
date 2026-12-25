@@ -103,3 +103,89 @@
     - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false }, expect: { status: 200 } }
     - { send: POST /attempts, body: { account: ben, address: 10.0.0.2, ok: false }, expect: { status: 200 } }
     - { send: POST /attempts, body: { account: ben, address: 10.0.0.2, ok: true }, expect: { status: 200, body: { allowed: true, wait_seconds: 0 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-msl-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 0
+    - advance: 1s
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 0
+    - advance: 1s
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 0
+    - advance: 1s
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 0
+    - advance: 1s
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 900
+    - advance: 1s
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: true
+      expect:
+        status: 200
+        body:
+          account: ana
+          allowed: false
+          wait_seconds: 899
+    - advance: 1s
+    - send: DELETE /accounts/ana/lock
+      expect:
+        status: 200
+        body:
+          unlocked: true

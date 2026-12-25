@@ -28,6 +28,11 @@
         "items": { "$ref": "#/$defs/costRow" }
       }
     },
+    "balancer_bytes": {
+      "description": "Bytes of request plus response of one call that passes a load balancer, by endpoint. Why: a balancer node also has a limit in bytes a second, and the LLD judge checks it, so a drawing must fail here for the same reason.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
     "hidden": {
       "description": "Numbers the reader never sees (for example the cache hit ratio), by name. Why each has a 'why': a hidden number is a judgement call, and a reviewer must be able to see the reason without reading engine code.",
       "type": "object",

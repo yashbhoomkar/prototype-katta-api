@@ -164,3 +164,54 @@
       expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
     - send: GET /feeds/user-1002
       expect: { status: 200, body: { user_id: user-1002, posts: [{ id: "$b", text: "Chai Point opens a new counter near the metro" }] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-nf-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body:
+        text: Masala dosa is back
+      expect:
+        status: 200
+        body:
+          id: $x1
+    - advance: 30s
+    - send: GET /feeds/user-1001
+      expect:
+        status: 200
+        body:
+          user_id: user-1001
+          posts:
+            - id: $x1
+              text: Masala dosa is back
+    - advance: 1s
+    - send: POST /feeds/user-1001/posts
+      body:
+        text: New chai counter
+      expect:
+        status: 200
+        body:
+          id: $x2
+    - advance: 30s
+    - send: GET /feeds/user-1001
+      expect:
+        status: 200
+        body:
+          user_id: user-1001
+          posts:
+            - id: $x2
+              text: New chai counter
+            - id: $x1
+              text: Masala dosa is back
+    - advance: 1s
+    - send: GET /feeds/user-1003
+      expect:
+        status: 200
+        body:
+          user_id: user-1003
+          posts: []

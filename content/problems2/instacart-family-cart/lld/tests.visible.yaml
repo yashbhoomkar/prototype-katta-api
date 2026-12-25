@@ -86,3 +86,48 @@
     - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
     - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { locked: true, item_count: 0 } } }
     - { send: GET /group-carts/$c, expect: { status: 200, body: { locked: true, items: [] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ifc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /group-carts
+      body:
+        owner: ana
+      expect:
+        status: 201
+        body:
+          cart_id: $x1
+    - advance: 1s
+    - send: POST /group-carts/$x1/items
+      body:
+        person: ben
+        product_id: milk
+        item_key: k-1
+      expect:
+        status: 201
+        body:
+          item_id: $x2
+    - advance: 1s
+    - send: POST /group-carts/$x1/lock
+      body:
+        person: ana
+      expect:
+        status: 200
+        body:
+          locked: true
+          item_count: 1
+    - advance: 1s
+    - send: POST /group-carts/$x1/items
+      body:
+        person: ben
+        product_id: milk
+        item_key: k-1
+      expect:
+        status: 201
+        body:
+          item_id: $x2

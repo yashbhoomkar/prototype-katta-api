@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: gfa
-tests_version: 1
+tests_version: 3
 problem_version: 1
 seed: 1
 
@@ -53,4 +53,7 @@ generic:
       advances:
         - 61s
         - 1d
+    L-G10:
+      reason: A price change answers the price that counts now, so of two at once both may answer the newer one.
+      read_back: false
   skips: []

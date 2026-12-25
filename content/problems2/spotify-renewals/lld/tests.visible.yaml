@@ -58,3 +58,42 @@
     - { send: POST /renewals/run, body: { day: 2027-13-45 }, expect: { status: 400, body: { error: invalid_day } } }
     - { send: DELETE /members/no-member, expect: { status: 404, body: { error: not_found } } }
     - { send: GET /members/no-member, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-spr-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /members
+      body:
+        customer_id: c-1
+        starts_on: 2027-01-31
+      expect:
+        status: 201
+        body:
+          member_id: $x1
+          paid_until: 2027-02-28
+    - advance: 1s
+    - send: POST /renewals/run
+      body:
+        day: 2027-02-28
+      expect:
+        status: 202
+        body:
+          day: 2027-02-28
+    - advance: 60s
+    - send: GET /members/$x1
+      expect:
+        status: 200
+        body:
+          active: true
+          paid_until: 2027-03-31
+    - advance: 1s
+    - send: DELETE /members/$x1
+      expect:
+        status: 200
+        body:
+          ends_on: 2027-03-31

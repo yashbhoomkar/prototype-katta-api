@@ -66,3 +66,38 @@
     - { send: POST /orders/$p/start, expect: { status: 200, body: { status: started } } }
     - { send: GET /orders/$p, expect: { status: 200, body: { status: started } } }
   check: { name: distinct, params: { values: [ $o, $p ] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-aco-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /orders
+      body:
+        customer_id: c-1
+      expect:
+        status: 201
+        body:
+          order_id: $x1
+          status: placed
+    - advance: 1s
+    - send: POST /orders/$x1/start
+      expect:
+        status: 200
+        body:
+          status: started
+    - advance: 1s
+    - send: POST /orders/$x1/cancel
+      expect:
+        status: 409
+        body:
+          error: started
+    - advance: 1s
+    - send: POST /orders/$x1/start
+      expect:
+        status: 200
+        body:
+          status: started

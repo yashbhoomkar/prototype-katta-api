@@ -21,7 +21,8 @@
 const KIND_OPS = Object.freeze({
   dns: { keyed: false, ops: { '*': { limit: 'queries_per_second', ms: 1 } } },
   waf: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 2 } } },
-  load_balancer: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 1 } } },
+  // Why a `bytes` op: a balancer node also moves only so many bytes a second, the same second limit the LLD judge checks
+  load_balancer: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 1 }, bytes: { limit: 'throughput_mb_s', ms: 0, megabytes: true } } },
   api_gateway: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 5 } } },
   cdn: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 } } },
   function: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 20 } } },
@@ -63,7 +64,8 @@ const KIND_OPS = Object.freeze({
     keyed: false,
     ops: { read: { limit: 'reads_per_second', ms: 30 }, write: { limit: 'writes_per_second', ms: 50 } },
   },
-  search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 } } },
+  // Why `read` too: a row may let a search engine or a database answer (hld.yaml `or: [db]`), and a table has no `query`
+  search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 }, read: { limit: 'queries_per_second', ms: 30 } } },
   // one push to the gateway, to one connection or to a group
   realtime_gateway: { keyed: false, ops: { '*': { limit: 'outbound_messages_per_second', ms: 5 } } },
   // Why no `*`: each channel has its own rate, so an op that names none is reported as not modelled rather than guessed
@@ -121,7 +123,10 @@ function opFor(capKind, op) {
 // Why here, beside the table that holds the sizes: what one op on an item of `bytes` spends of its limit. A provider bills a part
 // of a unit as a whole one, so it rounds up; a row with no size, or a kind charged per request, spends 1 (as before row 73).
 function unitsFor(capKind, op, bytes) {
-  const unitBytes = opFor(capKind, op)?.unitBytes
+  const entry = opFor(capKind, op)
+  // Why no rounding: a limit in MB a second is spent by the bytes themselves
+  if (entry?.megabytes) return (bytes ?? 0) / 1e6
+  const unitBytes = entry?.unitBytes
   return bytes && unitBytes ? Math.ceil(bytes / unitBytes) : 1
 }
 

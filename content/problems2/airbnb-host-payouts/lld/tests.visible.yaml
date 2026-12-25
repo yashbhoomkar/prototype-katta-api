@@ -70,3 +70,54 @@
     - { advance: 60s }
     - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { status: ready, cents: 500 } } }
     - { send: GET /hosts/h-2/payouts/2026-12-01, expect: { status: 200, body: { status: ready, cents: 900 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ahp-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /hosts/h-1/entries
+      body:
+        entry_key: e-1
+        day: 2026-12-01
+        cents: 9000
+      expect:
+        status: 201
+        body:
+          entry_key: e-1
+    - advance: 1s
+    - send: POST /hosts/h-1/entries
+      body:
+        entry_key: e-2
+        day: 2026-12-01
+        cents: -1500
+      expect:
+        status: 201
+        body:
+          entry_key: e-2
+    - advance: 1s
+    - send: POST /days/2026-12-01/close
+      expect:
+        status: 202
+        body:
+          day: 2026-12-01
+    - advance: 60s
+    - send: GET /hosts/h-1/payouts/2026-12-01
+      expect:
+        status: 200
+        body:
+          status: ready
+          cents: 7500
+    - advance: 1s
+    - send: POST /hosts/h-1/entries
+      body:
+        entry_key: e-1
+        day: 2026-12-01
+        cents: 9000
+      expect:
+        status: 201
+        body:
+          entry_key: e-1

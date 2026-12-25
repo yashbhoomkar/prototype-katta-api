@@ -69,3 +69,37 @@
     - send: GET /images/$b
       expect: { status: 200, body: { image_id: "$b", restaurant_id: r2, photo: "JPEG:shop-front:aaaa" } }
   check: { name: distinct, params: { values: ["$a", "$b"] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-is-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /restaurants/r1/images
+      body:
+        photo: JPEG:biryani
+      expect:
+        status: 200
+        body:
+          image_id: $x1
+          restaurant_id: r1
+    - advance: 1s
+    - send: GET /images/$x1
+      expect:
+        status: 200
+        body:
+          image_id: $x1
+          restaurant_id: r1
+          photo: JPEG:biryani
+    - advance: 1s
+    - send: POST /restaurants/r1/images
+      body:
+        photo: JPEG:biryani
+      expect:
+        status: 200
+        body:
+          image_id: $x2
+          restaurant_id: r1

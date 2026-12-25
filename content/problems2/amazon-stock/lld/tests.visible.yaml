@@ -71,3 +71,47 @@
     - { send: PUT /products/p-2/stock, body: { count: 1 }, expect: { status: 200 } }
     - { send: POST /products/p-2/sales, body: { order_id: o-1, count: 1 }, expect: { status: 201, body: { left: 0 } } }
     - { send: POST /products/p-1/sales, body: { order_id: o-2, count: 5 }, expect: { status: 201, body: { left: 0 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ams-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /products/p-1/stock
+      body:
+        count: 10
+      expect:
+        status: 200
+        body:
+          product_id: p-1
+          left: 10
+    - advance: 1s
+    - send: POST /products/p-1/sales
+      body:
+        order_id: o-1
+        count: 8
+      expect:
+        status: 201
+        body:
+          left: 2
+    - advance: 1s
+    - send: POST /products/p-1/sales
+      body:
+        order_id: o-2
+        count: 3
+      expect:
+        status: 409
+        body:
+          error: sold_out
+    - advance: 1s
+    - send: POST /products/p-1/sales
+      body:
+        order_id: o-1
+        count: 8
+      expect:
+        status: 201
+        body:
+          left: 2

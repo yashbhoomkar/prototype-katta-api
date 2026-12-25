@@ -26,27 +26,28 @@ parts:
     name: "CDN for reads"
     zone: null
     sizes: { copies: 3 }
-  # The one entry; 3 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  # The one entry; 12 nodes, because the photos of 900 view misses and 200 uploads a second are about 225 MB, 3 x that
+  # at rush hour, and a node moves 62.5 MB a second.
   - id: lb
     kind: load-balancer
     name: "Load balancer"
     zone: null
-    sizes: { nodes: 3 }
-  # 18 servers for view misses: 600 a second is 17 % busy, 50 % at rush hour.
+    sizes: { nodes: 12 }
+  # 18 servers for view misses: 900 a second is 25 % busy, 75 % at rush hour.
   - id: view_a
     kind: server
     name: "View servers (zone a)"
     zone: zone-a
     sizes: { copies: 6 }
     serves: ["GET /images/{image_id}"]
-  # 18 servers for view misses: 600 a second is 17 % busy, 50 % at rush hour.
+  # 18 servers for view misses: 900 a second is 25 % busy, 75 % at rush hour.
   - id: view_b
     kind: server
     name: "View servers (zone b)"
     zone: zone-b
     sizes: { copies: 6 }
     serves: ["GET /images/{image_id}"]
-  # 18 servers for view misses: 600 a second is 17 % busy, 50 % at rush hour.
+  # 18 servers for view misses: 900 a second is 25 % busy, 75 % at rush hour.
   - id: view_c
     kind: server
     name: "View servers (zone c)"
@@ -80,7 +81,7 @@ parts:
     name: "Photo cache"
     zone: null
     sizes: { nodes: 48 }
-  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  # The one store: 900 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
   - id: photos
     kind: object-storage
     name: "Photos bucket"

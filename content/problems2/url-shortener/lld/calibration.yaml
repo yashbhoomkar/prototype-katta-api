@@ -49,13 +49,13 @@ drawing:
 expected:
   wrong/alias-never-freed:
     verdict: Wrong Answer
-    fails: [L-S-us-05, L-G04, L-G06, L-G08, L-G10, L-G12]
+    fails: [L-S-us-05, L-G04, L-G06, L-G08, L-G10, L-G12, L-G16]
   wrong/alias-overwrite:
     verdict: Wrong Response
-    fails: [L-G02, L-S-us-03, L-S-us-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-G02, L-S-us-03, L-S-us-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-us-90, L-G16]
   wrong/cache-ignores-expiry:
     verdict: Wrong Response
-    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12, L-S-us-90, L-G16]
   wrong/cache-life-too-short:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15j]
@@ -76,16 +76,16 @@ expected:
     fails: [L-G15b, L-G15c, L-G15d, L-G15i, L-G15j, L-G15l]
   wrong/counter-per-copy:
     verdict: Wrong Answer
-    fails: [L-S-us-08, L-G08, L-G10, L-G11]
+    fails: [L-S-us-08, L-G08, L-G10, L-G11, L-G16]
   wrong/create-waits-for-url-check:
     verdict: "Doesn't Scale"
     fails: [L-G15b, L-G15c]
   wrong/expiry-in-memory:
     verdict: Wrong Answer
-    fails: [L-G04, L-G06, L-G12]
+    fails: [L-G04, L-G06, L-G12, L-S-us-90, L-G08, L-G16]
   wrong/in-memory-links:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-us-01, L-S-us-03, L-S-us-04, L-S-us-05, L-S-us-07, L-S-us-08, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-G02, L-S-us-01, L-S-us-03, L-S-us-04, L-S-us-05, L-S-us-07, L-S-us-08, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14, L-S-us-90, L-G16]
   wrong/lazy-health-check:
     verdict: Wrong Answer
     fails: [L-G12, L-G15i]
@@ -97,19 +97,19 @@ expected:
     fails: [L-G15k]
   wrong/missing-row-crash:
     verdict: Runtime Error
-    fails: [L-G02, L-S-us-02, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G02, L-S-us-02, L-G06, L-G08, L-G11, L-G12, L-G16]
   wrong/no-cache-one-replica:
     verdict: Not Fault Tolerant
     fails: [L-G15j]
   wrong/no-expiry-check:
     verdict: Wrong Response
-    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-us-90, L-G16]
   wrong/no-expiry-limit:
     verdict: Wrong Answer
     fails: [L-G11]
   wrong/no-url-validation:
     verdict: Wrong Response
-    fails: [L-G02, L-S-us-06, L-G04, L-G08, L-G11, L-G12]
+    fails: [L-G02, L-S-us-06, L-G04, L-G08, L-G11, L-G12, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
@@ -118,13 +118,13 @@ expected:
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
   wrong/open-refuses-retry:
     verdict: Wrong Answer
-    fails: [L-G06, L-G09, L-G11, L-G14]
+    fails: [L-G06, L-G09, L-G11, L-G14, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
   wrong/slow-expiry:
     verdict: Time Limit Exceeded
-    fails: [L-G01, L-G11, L-G14]
+    fails: [L-G01, L-G11, L-G14, L-S-us-90]
   wrong/slow-health-check:
     verdict: Wrong Answer
     fails: [L-G12]

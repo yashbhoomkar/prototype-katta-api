@@ -36,6 +36,8 @@ function opsPerSecond(costs, spec) {
   const byPart = new Map()
   for (const c of costs) {
     for (const row of c.rows) {
+      // Why left out: bytes through a balancer are no operation of their own, and counting them would bill the call twice
+      if (row.volume) continue
       let ops = byPart.get(row.part)
       if (!ops) byPart.set(row.part, (ops = new Map()))
       let sum = ops.get(row.op)

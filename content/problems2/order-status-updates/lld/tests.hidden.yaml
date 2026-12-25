@@ -151,3 +151,33 @@
     - send: POST /orders
       body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
       expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+
+# Why: Asking for the status the order has changes nothing and sends no push. A solver's code broke this and was accepted.
+- id: L-S-os-16
+  title: The status an order already has tells nobody
+  why: Asking for the status the order has changes nothing and sends no push.
+  kind: invariant
+  catches:
+    - wrong/first-status-told
+  steps:
+    - send: POST /orders
+      body:
+        customer_id: c1
+        restaurant_id: r7
+        idempotency_key: k-9
+      expect:
+        status: 200
+        body:
+          order_id: $o
+    - send: PUT /orders/$o/status
+      body:
+        status: placed
+      expect:
+        status: 200
+        body:
+          seq: 1
+    - advance: 61s
+  check:
+    name: outside_calls
+    params:
+      done: 0

@@ -147,3 +147,55 @@
       expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-2, score: 40 } ] } }
     - send: GET /games/game-8/top
       expect: { status: 200, body: { game_id: game-8, entries: [ { player_id: player-1, score: 10 } ] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-lb-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /games/game-7/scores
+      body:
+        player_id: player-2
+        score: 90
+      expect:
+        status: 200
+        body:
+          player_id: player-2
+          game_id: game-7
+          score: 90
+    - advance: 1s
+    - send: POST /games/game-7/scores
+      body:
+        player_id: player-1
+        score: 120
+      expect:
+        status: 200
+        body:
+          player_id: player-1
+          game_id: game-7
+          score: 120
+    - advance: 1s
+    - send: POST /games/game-7/scores
+      body:
+        player_id: player-1
+        score: 70
+      expect:
+        status: 200
+        body:
+          player_id: player-1
+          game_id: game-7
+          score: 70
+    - advance: 5s
+    - send: GET /games/game-7/top
+      expect:
+        status: 200
+        body:
+          game_id: game-7
+          entries:
+            - player_id: player-2
+              score: 90
+            - player_id: player-1
+              score: 70

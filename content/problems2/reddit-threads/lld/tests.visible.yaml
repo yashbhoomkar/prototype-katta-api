@@ -70,3 +70,47 @@
     - { send: DELETE /comments/$a, expect: { status: 200 } }
     - { send: POST /posts/p-1/comments, body: { comment_key: k-2, parent_id: $a, text: two }, expect: { status: 201, body: { comment_id: $b } } }
     - { send: GET /posts/p-1/comments, expect: { status: 200, body: { comments: [ { comment_id: $a, text: "" }, { comment_id: $b, parent_id: $a, text: two } ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-rdt-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /posts/p-1/comments
+      body:
+        comment_key: k-1
+        text: Which phone should I buy?
+      expect:
+        status: 201
+        body:
+          comment_id: $x1
+    - advance: 1s
+    - send: POST /posts/p-1/comments
+      body:
+        comment_key: k-2
+        parent_id: $x1
+        text: Wait for the sale.
+      expect:
+        status: 201
+        body:
+          comment_id: $x2
+    - advance: 1s
+    - send: DELETE /comments/$x1
+      expect:
+        status: 200
+        body:
+          deleted: true
+    - advance: 1s
+    - send: GET /posts/p-1/comments
+      expect:
+        status: 200
+        body:
+          comments:
+            - comment_id: $x1
+              text: ""
+            - comment_id: $x2
+              parent_id: $x1
+              text: Wait for the sale.

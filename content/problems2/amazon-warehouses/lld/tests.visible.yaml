@@ -79,3 +79,79 @@
     - { send: POST /reservations, body: { order_key: k-2, needs: [ { product: milk, count: 1 } ] }, expect: { status: 201, body: { warehouse_id: $b } } }
     - { send: POST /reservations, body: { order_key: k-3, needs: [ { product: milk, count: 1 } ] }, expect: { status: 409, body: { error: no_warehouse_has_all } } }
   check: { name: distinct, params: { values: [ $a, $b ] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-awh-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /warehouses/w-1/stock/milk
+      body:
+        count: 10
+      expect:
+        status: 200
+        body:
+          count: 10
+    - advance: 1s
+    - send: POST /reservations
+      body:
+        order_key: k-1
+        needs:
+          - product: milk
+            count: 2
+      expect:
+        status: 201
+        body:
+          reservation_id: $x1
+          warehouse_id: w-1
+    - advance: 1s
+    - send: PUT /warehouses/w-2/stock/milk
+      body:
+        count: 10
+      expect:
+        status: 200
+        body:
+          count: 10
+    - advance: 1s
+    - send: PUT /warehouses/w-2/stock/bread
+      body:
+        count: 10
+      expect:
+        status: 200
+        body:
+          count: 10
+    - advance: 1s
+    - send: POST /reservations
+      body:
+        order_key: k-2
+        needs:
+          - product: milk
+            count: 2
+          - product: bread
+            count: 1
+      expect:
+        status: 201
+        body:
+          reservation_id: $x2
+          warehouse_id: w-2
+    - advance: 1s
+    - send: DELETE /reservations/$x1
+      expect:
+        status: 200
+        body:
+          released: true
+    - advance: 1s
+    - send: POST /reservations
+      body:
+        order_key: k-1
+        needs:
+          - product: milk
+            count: 2
+      expect:
+        status: 201
+        body:
+          reservation_id: $x1
+          warehouse_id: w-1

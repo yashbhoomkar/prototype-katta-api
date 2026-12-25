@@ -48,3 +48,52 @@
     - { send: POST /refunds, body: { purchase_id: p-1, cents: 0, reason: broken }, expect: { status: 400, body: { error: invalid_amount } } }
     - { send: POST /refunds/no-refund/decision, body: { agent: a-1, approve: true }, expect: { status: 404, body: { error: not_found } } }
     - { send: GET /refunds/no-refund, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-asr-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /refunds
+      body:
+        purchase_id: p-1
+        cents: 300
+        reason: by accident
+      expect:
+        status: 201
+        body:
+          refund_id: $x1
+          status: approved
+    - advance: 1s
+    - send: POST /refunds
+      body:
+        purchase_id: p-2
+        cents: 2000
+        reason: by accident
+      expect:
+        status: 201
+        body:
+          refund_id: $x2
+          status: waiting
+    - advance: 1s
+    - send: POST /refunds/$x2/decision
+      body:
+        agent: a-1
+        approve: false
+      expect:
+        status: 200
+        body:
+          status: refused
+    - advance: 1s
+    - send: POST /refunds
+      body:
+        purchase_id: p-2
+        cents: 2000
+        reason: please
+      expect:
+        status: 409
+        body:
+          error: already_asked

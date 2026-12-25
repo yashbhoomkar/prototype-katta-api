@@ -2,7 +2,7 @@
 // Test kinds for the requirement rules (`durable_write`, `atomic_write`, `fanout_within`, `durable_async`). Why an adapter: a
 // problem-specific test row names a kind (`kind: durable_write`), and the rule itself is a shape rule (a fact about the drawing,
 // no engine). This turns a rule into a test kind, so the registry has one lookup and the runner treats a rule row like any other.
-const { pass, fail, skip } = require('../outcome')
+const { pass, fail, skip, NO_ZONES } = require('../outcome')
 const { servingWithCalls, endpointsFor } = require('../../shape/graph')
 
 // Why an adapter: the four requirement rules are shape-layer rules but are written as problem rows, so one wrapper turns a rule into a test kind instead of four copies of the same glue
@@ -28,6 +28,8 @@ function ruleKind(rule) {
       if (!served) return skip('Nothing serves this endpoint yet, so the rule cannot be checked.')
       // Why the engine is handed on: one rule works out a delivery time from the p99s at the peak; the context computes them once
       const findings = rule.check(ctx.design, ctx.spec, { ...ctx.derived, steady: () => ctx.steady({ multiplier: 1 }) }, p)
+      // Why only a pass turns into a skip: a write kept nowhere is still a failure without zones
+      if (findings.length === 0 && rule.aboutZones && !ctx.design.parts.some((part) => part.zone)) return skip(NO_ZONES)
       if (findings.length === 0) return pass({ findings: [] })
       return fail(findings.map((f) => f.endpoint ?? f.part ?? rule.id).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ' does not meet the rule', findings.map((f) => f.message).join(' '), { findings })
     },

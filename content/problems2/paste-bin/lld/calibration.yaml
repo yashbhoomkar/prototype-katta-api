@@ -47,7 +47,7 @@ drawing:
 expected:
   wrong/blank-refused:
     verdict: Wrong Response
-    fails: [L-G01, L-S-pb-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-S-pb-03, L-G04, L-G05, L-G06, L-G09, L-G10, L-G11, L-G12, L-G16]
   wrong/cache-life-too-short:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15j]
@@ -56,7 +56,7 @@ expected:
     fails: [L-G09]
   wrong/counter-per-copy:
     verdict: Wrong Answer
-    fails: [L-S-pb-07, L-S-pb-08, L-G10, L-G11]
+    fails: [L-S-pb-07, L-S-pb-08, L-G10, L-G11, L-G16]
   wrong/counter-read-then-write:
     verdict: Wrong Answer
     fails: [L-S-pb-07, L-G10]
@@ -65,16 +65,16 @@ expected:
     fails: [L-G15b, L-G15c]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-07, L-S-pb-08, L-S-pb-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-07, L-S-pb-08, L-S-pb-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-S-pb-90, L-G16]
   wrong/hit-drops-the-id:
     verdict: Wrong Answer
-    fails: [L-G06, L-G11]
+    fails: [L-G06, L-G11, L-G08, L-G16]
   wrong/id-from-the-text:
     verdict: Wrong Answer
-    fails: [L-S-pb-08, L-G10, L-G11]
+    fails: [L-S-pb-08, L-G10, L-G11, L-G16]
   wrong/in-memory-pastes:
     verdict: Wrong Response
-    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-08, L-S-pb-09, L-G04, L-G06, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-08, L-S-pb-09, L-G04, L-G06, L-G11, L-G12, L-G14, L-S-pb-90, L-G16]
   wrong/lazy-health-check:
     verdict: Wrong Answer
     fails: [L-G12, L-G15i]
@@ -83,19 +83,19 @@ expected:
     fails: [L-G15f, L-G15j, L-G15k]
   wrong/missing-paste-crash:
     verdict: Runtime Error
-    fails: [L-G02, L-S-pb-02, L-G06, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-pb-02, L-G06, L-G09, L-G11, L-G12, L-G08, L-G16]
   wrong/no-cache-one-replica:
     verdict: Not Fault Tolerant
     fails: [L-G15j]
   wrong/no-id-length-check:
     verdict: Wrong Response
-    fails: [L-G02, L-G11]
+    fails: [L-G02, L-G11, L-G16]
   wrong/no-index-on-id:
     verdict: "Doesn't Scale"
     fails: [L-G14]
   wrong/no-size-check:
     verdict: Wrong Response
-    fails: [L-G02, L-S-pb-04, L-S-pb-05, L-G09, L-G11, L-G12]
+    fails: [L-G02, L-S-pb-04, L-S-pb-05, L-G09, L-G11, L-G12, L-S-pb-90, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
@@ -104,25 +104,25 @@ expected:
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
   wrong/pastes-expire:
     verdict: Wrong Answer
-    fails: [L-S-pb-09, L-G11]
+    fails: [L-S-pb-09, L-G11, L-G08, L-G16]
   wrong/pastes-only-in-cache:
     verdict: Wrong Answer
     fails: [L-G05, L-G09, L-G14]
   wrong/scans-text-slowly:
     verdict: Time Limit Exceeded
-    fails: [L-S-pb-06]
+    fails: [L-S-pb-06, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
   wrong/size-counted-in-bytes:
     verdict: Wrong Answer
-    fails: [L-S-pb-06]
+    fails: [L-S-pb-06, L-G16]
   wrong/slow-health-check:
     verdict: Wrong Answer
     fails: [L-G12]
   wrong/text-trimmed:
     verdict: Wrong Answer
-    fails: [L-S-pb-01, L-S-pb-03, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12]
+    fails: [L-S-pb-01, L-S-pb-03, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G08, L-G16]
   wrong/too-few-copies:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15h]

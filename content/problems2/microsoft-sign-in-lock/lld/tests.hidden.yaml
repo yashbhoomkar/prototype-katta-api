@@ -11,3 +11,537 @@
     - { at_once: [ { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false } }, { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: false } } ] }
     - { send: POST /attempts, body: { account: ana, address: 10.0.0.1, ok: true }, expect: { status: 200, body: { allowed: $a } } }
   check: { name: equals, params: { values: [ $a, false ] } }
+
+# Why: While locked or blocked, tries change no count or lock. A solver's code broke this and was accepted.
+- id: L-S-msl-08
+  title: Tries on a locked account count for nobody
+  why: While locked or blocked, tries change no count or lock.
+  kind: example
+  catches:
+    - wrong/counts-while-locked
+  steps:
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: eve
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ben
+        address: 10.0.0.1
+        ok: true
+      expect:
+        status: 200
+        body:
+          allowed: true
+
+# Why: Opening forgets wrong tries. A solver's code broke this and was accepted.
+- id: L-S-msl-09
+  title: Opening an account forgets its wrong tries, also without a lock
+  why: Opening forgets wrong tries.
+  kind: example
+  catches:
+    - wrong/open-keeps-tries
+  steps:
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+    - send: DELETE /accounts/ana/lock
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: ana
+        address: 10.0.0.1
+        ok: false
+      expect:
+        status: 200
+        body:
+          wait_seconds: 0
+
+# Why: The 20 wrong tries of an address count within 3600 seconds. A solver's code broke this and was accepted.
+- id: L-S-msl-10
+  title: A wrong try from an address is forgotten after an hour
+  why: The 20 wrong tries of an address count within 3600 seconds.
+  kind: example
+  catches:
+    - wrong/tries-never-age
+  steps:
+    - send: POST /attempts
+      body:
+        account: a-0
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-1
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-2
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-3
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-4
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-5
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-6
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-7
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-8
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-9
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-10
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-11
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-12
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-13
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-14
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-15
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-16
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-17
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-18
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - advance: 3601s
+    - send: POST /attempts
+      body:
+        account: z-1
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+        body:
+          wait_seconds: 0
+
+# Why: Writes at the same moment answer as if one came after the other. A solver's code broke this and was accepted.
+- id: L-S-msl-11
+  title: Two wrong tries from one address at the same moment both count
+  why: Writes at the same moment answer as if one came after the other.
+  kind: race
+  catches:
+    - wrong/address-unlocked-write
+  steps:
+    - send: POST /attempts
+      body:
+        account: a-0
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-1
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-2
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-3
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-4
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-5
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-6
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-7
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-8
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-9
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-10
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-11
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-12
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-13
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-14
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-15
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-16
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - send: POST /attempts
+      body:
+        account: a-17
+        address: 10.0.0.7
+        ok: false
+      expect:
+        status: 200
+    - at_once:
+        - send: POST /attempts
+          body:
+            account: b-1
+            address: 10.0.0.7
+            ok: false
+        - send: POST /attempts
+          body:
+            account: b-2
+            address: 10.0.0.7
+            ok: false
+    - send: POST /attempts
+      body:
+        account: z-1
+        address: 10.0.0.7
+        ok: true
+      expect:
+        status: 200
+        body:
+          allowed: $w
+  check:
+    name: equals
+    params:
+      values:
+        - $w
+        - false

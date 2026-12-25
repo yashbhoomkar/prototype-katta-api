@@ -82,12 +82,15 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-gmh-04, L-S-gmh-09, L-G04, L-G06, L-G08, L-G12] }
-  wrong/closed-cuts-night: { verdict: "Wrong Answer", fails: [L-S-gmh-07] }
-  wrong/closed-day-ignored: { verdict: "Wrong Answer", fails: [L-S-gmh-03, L-S-gmh-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/end-included: { verdict: "Wrong Answer", fails: [L-S-gmh-01, L-S-gmh-02, L-G04, L-G06, L-G08, L-G12] }
-  wrong/night-lost: { verdict: "Wrong Answer", fails: [L-S-gmh-02, L-S-gmh-07, L-G04, L-G06, L-G08, L-G12] }
-  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-gmh-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/one-time-per-day: { verdict: "Wrong Answer", fails: [L-S-gmh-08, L-G04, L-G06, L-G08, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-gmh-05, L-G06, L-G09, L-G11, L-G12] }
+  wrong/adds-to-old: { verdict: "Wrong Answer", fails: [L-S-gmh-04, L-S-gmh-09, L-G04, L-G06, L-G12, L-G10, L-G16] }
+  wrong/closed-cuts-night: { verdict: "Wrong Answer", fails: [L-S-gmh-07, L-S-gmh-90, L-G08, L-G16] }
+  wrong/closed-day-ignored: { verdict: "Wrong Answer", fails: [L-S-gmh-03, L-S-gmh-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12, L-G10, L-G16] }
+  wrong/end-included: { verdict: "Wrong Answer", fails: [L-S-gmh-01, L-S-gmh-02, L-G04, L-G06, L-G08, L-G12, L-G10, L-G16] }
+  wrong/night-lost: { verdict: "Wrong Answer", fails: [L-S-gmh-02, L-S-gmh-07, L-G04, L-G06, L-G08, L-G12, L-S-gmh-90, L-S-gmh-12, L-G10, L-G16] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-gmh-06, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/one-time-per-day: { verdict: "Wrong Answer", fails: [L-S-gmh-08, L-G04, L-G06, L-G12, L-S-gmh-10, L-G10, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-gmh-05, L-G06, L-G09, L-G11, L-G12, L-G08, L-G16] }
   wrong/weeks-mix: { verdict: "Wrong Answer", fails: [L-S-gmh-09] }
+  wrong/touching-times-apart: { verdict: "Wrong Answer", fails: [L-S-gmh-10, L-G16] }
+  wrong/midnight-as-1440: { verdict: "Wrong Answer", fails: [L-S-gmh-11, L-G16] }
+  wrong/joins-next-date: { verdict: "Wrong Answer", fails: [L-S-gmh-12, L-G08, L-G16] }

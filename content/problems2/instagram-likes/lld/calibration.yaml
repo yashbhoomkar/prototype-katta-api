@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-igl-05] }
-  wrong/like-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-06, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/one-number: { verdict: "Wrong Answer", fails: [L-S-igl-07, L-G04, L-G05, L-G06, L-G08, L-G09] }
-  wrong/slow-own-heart: { verdict: "Wrong Answer", fails: [L-S-igl-01, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/unlike-not-counted: { verdict: "Wrong Answer", fails: [L-S-igl-02, L-S-igl-03, L-S-igl-07, L-S-igl-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/unlike-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-04, L-S-igl-08, L-G04, L-G06, L-G08, L-G11] }
-  wrong/number-drifts: { verdict: "Wrong Answer", fails: [L-S-igl-08] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-igl-05, L-G10] }
+  wrong/like-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-S-igl-90, L-G16] }
+  wrong/one-number: { verdict: "Wrong Answer", fails: [L-S-igl-07, L-G04, L-G05, L-G06, L-G09, L-G16] }
+  wrong/slow-own-heart: { verdict: "Wrong Answer", fails: [L-S-igl-01, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }
+  wrong/unlike-not-counted: { verdict: "Wrong Answer", fails: [L-S-igl-02, L-S-igl-03, L-S-igl-07, L-S-igl-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G10, L-G16] }
+  wrong/unlike-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-04, L-S-igl-08, L-G04, L-G06, L-G08, L-G11, L-G10, L-G16] }
+  wrong/number-drifts: { verdict: "Wrong Answer", fails: [L-S-igl-08, L-G08, L-G10] }

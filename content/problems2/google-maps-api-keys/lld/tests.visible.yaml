@@ -59,3 +59,44 @@
     - { send: POST /keys/$a/use, body: { day: 2026-12-01 }, expect: { status: 200 } }
     - { send: POST /keys/$a/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 0 } } }
     - { send: POST /keys/$b/use, body: { day: 2026-12-01 }, expect: { status: 200, body: { left: 1 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gmk-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /keys
+      body:
+        partner: p-1
+        daily_limit: 1
+      expect:
+        status: 201
+        body:
+          key: oBL8D-S6n6x6u-2Mf_YQJduV
+    - advance: 1s
+    - send: POST /keys/oBL8D-S6n6x6u-2Mf_YQJduV/use
+      body:
+        day: 2026-12-01
+      expect:
+        status: 200
+        body:
+          left: 0
+    - advance: 1s
+    - send: POST /keys/oBL8D-S6n6x6u-2Mf_YQJduV/use
+      body:
+        day: 2026-12-01
+      expect:
+        status: 429
+        body:
+          error: limit_reached
+    - advance: 1s
+    - send: GET /keys/oBL8D-S6n6x6u-2Mf_YQJduV/days
+      query:
+        day: 2026-12-01
+      expect:
+        status: 200
+        body:
+          used: 1

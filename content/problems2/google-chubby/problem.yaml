@@ -1,7 +1,8 @@
 # Problem 80, google-chubby, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 80 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: how a part of a second in `until` is rounded.
+version: 3
 slug: google-chubby
 title: Design Google's Chubby lock service
 difficulty: hard
@@ -57,7 +58,7 @@ endpoints:
             description: The number of this holding
           until:
             type: integer
-            description: When the lock ends by itself, in seconds since 1970
+            description: When the lock ends by itself, in whole seconds since 1970; a part of a second may be rounded either way
     errors:
       - status: 400
         code: invalid_seconds
@@ -116,7 +117,7 @@ endpoints:
         fields:
           until:
             type: integer
-            description: The new end, in seconds since 1970
+            description: The new end, in whole seconds since 1970; a part of a second may be rounded either way
     errors:
       - status: 400
         code: invalid_seconds

@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/blocks-new: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
-  wrong/ends-anyway: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/everywhere-misses-some: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
-  wrong/long-cache: { verdict: "Wrong Response", fails: [L-G02, L-S-gos-02, L-G04, L-G06, L-G08] }
-  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/one-session: { verdict: "Wrong Answer", fails: [L-S-gos-01, L-S-gos-02, L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-S-gos-05, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/blocks-new: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G16] }
+  wrong/ends-anyway: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12, L-G16] }
+  wrong/everywhere-misses-some: { verdict: "Wrong Answer", fails: [L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G10, L-G16] }
+  wrong/long-cache: { verdict: "Wrong Response", fails: [L-G02, L-S-gos-02, L-G04, L-G06, L-G08, L-G16] }
+  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-gos-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }
+  wrong/one-session: { verdict: "Wrong Answer", fails: [L-S-gos-01, L-S-gos-02, L-S-gos-03, L-S-gos-06, L-G04, L-G05, L-G06, L-G09, L-G12, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-S-gos-05, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }

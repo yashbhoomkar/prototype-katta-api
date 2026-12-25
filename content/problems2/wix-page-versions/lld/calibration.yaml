@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/draft-is-live: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-01, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/last-one-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-02, L-S-wpv-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12] }
-  wrong/one-draft-for-all: { verdict: "Wrong Answer", fails: [L-S-wpv-01, L-S-wpv-02, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14] }
-  wrong/publish-anything: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-03, L-G04, L-G06, L-G09, L-G11, L-G12] }
+  wrong/draft-is-live: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-01, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G10, L-G16] }
+  wrong/last-one-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-02, L-S-wpv-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-S-wpv-90, L-G16] }
+  wrong/one-draft-for-all: { verdict: "Wrong Answer", fails: [L-S-wpv-01, L-S-wpv-02, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14, L-S-wpv-90, L-G16] }
+  wrong/publish-anything: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-03, L-G04, L-G06, L-G09, L-G11, L-G12, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-wpv-06, L-G10] }
-  wrong/restore-loses-blocks: { verdict: "Wrong Answer", fails: [L-S-wpv-04, L-G04, L-G05, L-G06, L-G09, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wpv-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/restore-loses-blocks: { verdict: "Wrong Answer", fails: [L-S-wpv-04, L-G04, L-G05, L-G06, L-G09, L-G12, L-G10, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wpv-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }

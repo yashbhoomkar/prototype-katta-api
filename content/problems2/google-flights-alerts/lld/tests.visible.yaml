@@ -74,3 +74,47 @@
     - { send: GET /people/ana/messages, expect: { status: 200, body: { messages: [ { alert_id: $a, cents: 39000 } ] } } }
     - { send: GET /people/ben/messages, expect: { status: 200, body: { messages: [ { alert_id: $b, cents: 39000 } ] } } }
     - { send: GET /people/eva/messages, expect: { status: 200, body: { messages: [] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gfa-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /alerts
+      body:
+        person_id: ana
+        flight_id: f-1
+        below_cents: 40000
+      expect:
+        status: 201
+        body:
+          alert_id: $x1
+    - advance: 1s
+    - send: PUT /flights/f-1/price
+      body:
+        cents: 39000
+        changed_at: 100
+      expect:
+        status: 200
+        body:
+          cents: 39000
+    - advance: 1s
+    - send: PUT /flights/f-1/price
+      body:
+        cents: 45000
+        changed_at: 90
+      expect:
+        status: 200
+        body:
+          cents: 39000
+    - advance: 1s
+    - send: GET /people/ana/messages
+      expect:
+        status: 200
+        body:
+          messages:
+            - alert_id: $x1
+              cents: 39000

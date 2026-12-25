@@ -1,7 +1,8 @@
 # Problem 76, teams-online-dot, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 76 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: how many ids a list usually has.
+version: 3
 slug: teams-online-dot
 title: Design the Microsoft Teams online dot
 difficulty: medium
@@ -70,7 +71,7 @@ endpoints:
         fields:
           ids:
             type: list
-            description: The people asked about, at most 100
+            description: The people asked about, usually 10 and at most 100
             items:
               type: string
               description: A person

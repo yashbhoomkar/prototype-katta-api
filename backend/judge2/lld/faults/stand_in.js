@@ -11,6 +11,8 @@ const NO_ANSWER_MS = 60_000
 // the worst case is that the provider did act, which only an idempotency key makes safe to try again.
 function actionsFor(part, params) {
   if (params.down !== undefined) return { part, action: params.down ? 'kill' : 'restart' }
+  // Why apart: the provider does the work and the answer is lost, which only a key that stays the same makes safe
+  if (params.drop !== undefined) return { part, action: 'script', args: { times: params.drop, drop: 'after' } }
   if (params.timeout !== undefined) return { part, action: 'script', args: { times: params.timeout, latency_ms: NO_ANSWER_MS } }
   return { part, action: 'script', args: { times: params.refuse, status: params.status ?? 503 } }
 }

@@ -82,11 +82,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-abr-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-abr-08, L-G04, L-G06, L-G08] }
-  wrong/no-stars-check: { verdict: "Wrong Response", fails: [L-G02, L-S-abr-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-abr-05, L-G04, L-G06, L-G11] }
-  wrong/review-twice: { verdict: "Wrong Answer", fails: [L-S-abr-02, L-S-abr-07, L-S-abr-09, L-G04, L-G06, L-G08] }
-  wrong/rounds-to-stars: { verdict: "Wrong Answer", fails: [L-S-abr-01, L-G04, L-G06] }
-  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-abr-06, L-S-abr-07, L-S-abr-09] }
+  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-abr-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-abr-08, L-G04, L-G06, L-G08, L-G16] }
+  wrong/no-stars-check: { verdict: "Wrong Response", fails: [L-G02, L-S-abr-04, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-abr-05, L-G04, L-G06, L-G11, L-S-abr-90, L-G08, L-G16] }
+  wrong/review-twice: { verdict: "Wrong Answer", fails: [L-S-abr-02, L-S-abr-07, L-S-abr-09, L-G04, L-G06, L-G08, L-G10, L-G16] }
+  wrong/rounds-to-stars: { verdict: "Wrong Answer", fails: [L-S-abr-01, L-G04, L-G06, L-S-abr-90, L-G08, L-G10, L-G16] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-abr-06, L-S-abr-07, L-S-abr-09, L-G10] }
   wrong/no-home-lock: { verdict: "Wrong Answer", fails: [L-S-abr-09] }

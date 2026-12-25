@@ -83,6 +83,31 @@ function functionUnits(design, capacity, removed) {
   return new Map([...eff].map(([id, e]) => [id, e * scale]))
 }
 
+// Why: a partition of a stream is read by one worker of a group at a time, so workers beyond the partitions wait and add
+// nothing. Only for workers fed by streams alone: a queue hands work to any number of them. Workers fed by the same streams
+// are one group, and each worker part keeps its share of the partitions. Returns part id -> most workers that can work,
+// only for the parts that have more than that.
+function streamReaders(design) {
+  const byId = new Map(design.parts.map((p) => [p.id, p]))
+  const feeds = new Map()
+  for (const a of design.arrows) {
+    if (byId.get(a.to)?.capKind === 'worker') (feeds.get(a.to) ?? feeds.set(a.to, []).get(a.to)).push(byId.get(a.from))
+  }
+  const groups = new Map()
+  for (const [id, from] of feeds) {
+    if (!from.every((p) => p.capKind === 'event_stream')) continue
+    const key = from.map((p) => p.id).sort().join(SEP)
+    const g = groups.get(key) ?? groups.set(key, { partitions: from.reduce((n, p) => n + (p.sizes.shards ?? 1), 0), workers: [] }).get(key)
+    g.workers.push(byId.get(id))
+  }
+  const caps = new Map()
+  for (const { partitions, workers } of groups.values()) {
+    const all = workers.reduce((n, w) => n + w.units, 0)
+    if (all > partitions) for (const w of workers) caps.set(w.id, (partitions * w.units) / all)
+  }
+  return caps
+}
+
 // Why this is the heart of the steady engine: it is where demand meets capacity, once per (part, limit). `input` is
 // { spec, design, paths, costs, capacity } (the outputs of load, route and costs). Returns plain numbers, unrounded, for
 // `runSteady` and `breakingPoint` to use; nothing here knows about time.
@@ -125,6 +150,7 @@ function analyseLoad(input, scenario) {
   }
 
   const fnUnits = functionUnits(design, capacity, sc.removed)
+  const readers = streamReaders(design)
   const unmodelled = []
   const partsOut = []
   const groupOf = new Map() // (part, op) -> { group, ms }, for the endpoint step
@@ -154,10 +180,12 @@ function analyseLoad(input, scenario) {
         let units = null
         if (cap.scope === 'unit') {
           units = part.capKind === 'function' ? fnUnits.get(part.id) : Math.max(0, cap.units - removed)
-          total = cap.perUnit * units
+          total = cap.perUnit * Math.min(units, readers.get(part.id) ?? Infinity)
         } else total = cap.total
         g = {
           limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
+          // Why kept: the timeline loses workers one by one, and the rest may take over the partitions up to this
+          ...(readers.has(part.id) && { ceiling: cap.perUnit * readers.get(part.id), readers: readers.get(part.id) }),
           shareKey: cap.shareKey, grows: cap.grows === true, everyShard: cap.everyShard === true, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
         }
         groups.set(entry.limit, g)
@@ -344,7 +372,8 @@ function runSteady(input, scenario) {
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
       lossOf.set(hit.stage, (lossOf.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
-      if (row.count >= TAIL) {
+      // Why not `volume`: the balancer's time is already counted by its call
+      if (row.count >= TAIL && !row.volume) {
         const ms = (HOP_MS + hit.ms + waitMs(hit.group, ep.key, sc)) * Math.max(1, Math.ceil(row.count - 1e-9))
         own.set(row.part, (own.get(row.part) ?? 0) + ms)
         lines.push({ part: row.part, op: row.op, count: row.count, ms: r12(ms) })
@@ -384,6 +413,9 @@ function runSteady(input, scenario) {
         limit: g.limit,
         unit: g.unit,
         scope: g.scope,
+        // Why only when split: the check then says that more shards add no searches (checks/underBusy.js)
+        ...(g.everyShard && (part.sizes.shards ?? 1) > 1 && { everyShard: true }),
+        ...(g.readers !== undefined && { readers: r12(g.readers) }),
         estimate: g.estimate,
         ops: g.ops.map((o) => ({ op: o.op, demand: r12(o.demand) })),
         demand: r12(g.demand),

@@ -1,0 +1,2 @@
+Wrong: address item without version, as a solver's code did (the correct design kv-versioned-items with that one change).
+Writes at the same moment answer as if one came after the other.

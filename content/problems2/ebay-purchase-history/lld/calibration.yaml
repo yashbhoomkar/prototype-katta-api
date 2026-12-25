@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/bad-page-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-eph-05, L-G06, L-G08, L-G11, L-G12] }
-  wrong/empty-is-404: { verdict: "Wrong Response", fails: [L-G01, L-S-eph-08, L-G06, L-G11, L-G12] }
-  wrong/full-page-has-next: { verdict: "Wrong Answer", fails: [L-S-eph-09, L-G04, L-G06, L-G12] }
-  wrong/mixed-customers: { verdict: "Wrong Answer", fails: [L-S-eph-06, L-G04, L-G06, L-G11, L-G12, L-G14] }
-  wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-eph-02, L-S-eph-03, L-G04, L-G06, L-G12] }
-  wrong/no-time-check: { verdict: "Wrong Response", fails: [L-G02, L-S-eph-04, L-G06, L-G12] }
-  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-eph-01, L-S-eph-02, L-S-eph-03, L-G04, L-G06, L-G11, L-G12] }
-  wrong/page-by-count: { verdict: "Wrong Answer", fails: [L-S-eph-03, L-G04, L-G06, L-G12] }
-  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-eph-07, L-G11] }
+  wrong/bad-page-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-eph-05, L-G06, L-G11, L-G12, L-G16] }
+  wrong/empty-is-404: { verdict: "Wrong Response", fails: [L-G01, L-S-eph-08, L-G06, L-G11, L-G12, L-G08, L-G16] }
+  wrong/full-page-has-next: { verdict: "Wrong Answer", fails: [L-S-eph-09, L-G04, L-G06, L-G12, L-G16] }
+  wrong/mixed-customers: { verdict: "Wrong Answer", fails: [L-S-eph-06, L-G04, L-G06, L-G11, L-G12, L-G14, L-G16] }
+  wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-eph-02, L-S-eph-03, L-G04, L-G06, L-G12, L-G16] }
+  wrong/no-time-check: { verdict: "Wrong Response", fails: [L-G02, L-S-eph-04, L-G06, L-G12, L-G16] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-eph-01, L-S-eph-02, L-S-eph-03, L-G04, L-G06, L-G11, L-G12, L-S-eph-90, L-G08, L-G10, L-G16] }
+  wrong/page-by-count: { verdict: "Wrong Answer", fails: [L-S-eph-03, L-G04, L-G06, L-G12, L-G16] }
+  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-eph-07, L-G11, L-S-eph-90, L-G08, L-G16] }

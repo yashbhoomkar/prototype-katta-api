@@ -77,11 +77,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/anyone-locks: { verdict: "Wrong Response", fails: [L-G02, L-S-ifc-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/empty-lock-fails: { verdict: "Wrong Response", fails: [L-G01, L-S-ifc-09, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14] }
-  wrong/key-for-all-carts: { verdict: "Wrong Answer", fails: [L-S-ifc-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
-  wrong/key-ignored: { verdict: "Wrong Answer", fails: [L-S-ifc-04, L-S-ifc-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/lock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-ifc-02, L-S-ifc-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/loses-person: { verdict: "Wrong Answer", fails: [L-S-ifc-01, L-S-ifc-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/repeat-locked: { verdict: "Wrong Answer", fails: [L-S-ifc-05, L-G04, L-G06, L-G10, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ifc-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/anyone-locks: { verdict: "Wrong Response", fails: [L-G02, L-S-ifc-03, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/empty-lock-fails: { verdict: "Wrong Response", fails: [L-G01, L-S-ifc-09, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14, L-G16] }
+  wrong/key-for-all-carts: { verdict: "Wrong Answer", fails: [L-S-ifc-08, L-G04, L-G06, L-G12, L-G14, L-G16] }
+  wrong/key-ignored: { verdict: "Wrong Answer", fails: [L-S-ifc-04, L-S-ifc-05, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-ifc-90, L-G16] }
+  wrong/lock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-ifc-02, L-S-ifc-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16] }
+  wrong/loses-person: { verdict: "Wrong Answer", fails: [L-S-ifc-01, L-S-ifc-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G10, L-G16] }
+  wrong/repeat-locked: { verdict: "Wrong Answer", fails: [L-S-ifc-05, L-G04, L-G06, L-G10, L-G12, L-S-ifc-90, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ifc-06, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }

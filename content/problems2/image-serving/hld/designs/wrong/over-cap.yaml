@@ -41,14 +41,14 @@ parts:
     zone: zone-a
     sizes: { copies: 100 }
     serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
-  # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
+  # 24 servers in three zones: 900 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
     sizes: { copies: 8 }
     serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
-  # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
+  # 24 servers in three zones: 900 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
   - id: api_c
     kind: server
     name: "API servers (zone c)"

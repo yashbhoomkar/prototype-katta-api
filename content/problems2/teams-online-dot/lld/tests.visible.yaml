@@ -61,3 +61,42 @@
   steps:
     - { send: PUT /people/ana/here, expect: { status: 200 } }
     - { send: POST /people/online, body: { ids: [ ben, ana ] }, expect: { status: 200, body: { people: [ { person_id: ben, online: false }, { person_id: ana, online: true } ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-tod-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /people/ana/here
+      expect:
+        status: 200
+        body:
+          online: true
+    - advance: 1s
+    - send: POST /people/online
+      body:
+        ids:
+          - ana
+          - ben
+      expect:
+        status: 200
+        body:
+          people:
+            - person_id: ana
+              online: true
+            - person_id: ben
+              online: false
+    - advance: 60s
+    - send: POST /people/online
+      body:
+        ids:
+          - ana
+      expect:
+        status: 200
+        body:
+          people:
+            - person_id: ana
+              online: false

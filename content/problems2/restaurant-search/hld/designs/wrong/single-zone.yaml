@@ -73,7 +73,7 @@ parts:
     kind: event-stream
     name: "Changes stream"
     zone: null
-    sizes: { shards: 2 }
+    sizes: { shards: 6 }
   # 2 workers; the flaw: all three worker parts sit in zone a.
   - id: w_a
     kind: worker

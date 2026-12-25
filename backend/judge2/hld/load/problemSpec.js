@@ -141,7 +141,7 @@ function readAlternatives(row, where, problems) {
 // Why this reader takes the endpoint keys: hld.yaml names endpoints as "METHOD path", and a key that matches nothing in
 // problem.yaml would be silently ignored by the engine, so it is an error here.
 function readHld(doc, endpoints, problems) {
-  const out = { testsVersion: null, problemVersion: null, costs: [], hidden: [], generic: [] }
+  const out = { testsVersion: null, problemVersion: null, costs: [], balancerBytes: [], hidden: [], generic: [] }
   if (!isObject(doc)) {
     problems.add('(hld.yaml)', 'expected an object')
     return out
@@ -212,6 +212,17 @@ function readHld(doc, endpoints, problems) {
       out.costs.push({ endpoint: key, rows: parsed })
     }
     for (const k of known) if (!Object.hasOwn(doc.costs, k)) problems.add(`costs["${k}"]`, 'is missing: every endpoint needs its work per request')
+  }
+
+  // Why: a load balancer also fills up by bytes (the LLD judge counts them), so a problem with big bodies says how big
+  // (request plus response). Checked here: an endpoint that does not exist would be ignored without a word
+  if (doc.balancer_bytes !== undefined && !isObject(doc.balancer_bytes)) problems.add('balancer_bytes', 'expected a map of bytes by endpoint')
+  else {
+    for (const [key, bytes] of Object.entries(doc.balancer_bytes ?? {})) {
+      if (!known.has(key)) problems.add(`balancer_bytes["${key}"]`, 'is not an endpoint of problem.yaml')
+      else if (!Number.isInteger(bytes) || bytes < 1) problems.add(`balancer_bytes["${key}"]`, 'expected a whole number from 1')
+      else out.balancerBytes.push({ endpoint: key, bytes })
+    }
   }
 
   // Why: a CDN row means the endpoint can be answered at the edge, so the miss share needs its ratio (21 section 13, row 24);

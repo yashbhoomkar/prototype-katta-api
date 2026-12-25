@@ -2,7 +2,8 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: gos
-tests_version: 1
+# Why 3: sign_out_all may leave out a session that was about to end unused.
+tests_version: 3
 problem_version: 1
 seed: 1
 

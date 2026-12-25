@@ -42,14 +42,14 @@ const failing = (result) => result.results.filter((r) => r.status === 'fail')
 // and hidden L-S test), so the judge forces no single answer; and no generated case of this problem is skipped.
 test('URL shortener: every correct design passes L-G01, L-G02 and every visible and hidden L-S test', async () => {
   const ids = SUITE.tests.filter((t) => t.layer === 'L-S').map((t) => t.id)
-  assert.deepStrictEqual(ids, ['L-S-us-01', 'L-S-us-02', 'L-S-us-03', 'L-S-us-04', 'L-S-us-05', 'L-S-us-06', 'L-S-us-07', 'L-S-us-08'])
+  assert.deepStrictEqual(ids, ['L-S-us-01', 'L-S-us-02', 'L-S-us-03', 'L-S-us-04', 'L-S-us-05', 'L-S-us-06', 'L-S-us-90', 'L-S-us-07', 'L-S-us-08'])
   assert.ok(listed('correct').length >= 3)
   for (const name of listed('correct')) {
     const r = await judge(`correct/${name}`)
     assert.deepStrictEqual(failing(r).map((x) => x.summary), [], name)
     assert.deepStrictEqual(r.results.filter((x) => x.status === 'skip').map((x) => x.case), [], name)
     assert.strictEqual(r.results.length, SUITE.tests.length, name)
-    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 5], name)
+    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 6], name)
     assert.deepStrictEqual(r.endpoints, { 'GET /links/{code}': 'passed', 'POST /links': 'passed' }, name)
   }
 })
@@ -262,7 +262,7 @@ test('payload shapes: missing and mistyped fields fail, extra and optional ones 
 // Why: 23 section 9's contracts: the kinds of 7.2 and the generic ones, and every check the problems' test files name exist, and each
 // has a parameter schema (checked at load) and a run or check function
 test('registries: the test kinds and every check named in any problem\'s test files', () => {
-  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race', 'model_sequences', 'query_plan',
+  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race', 'model_sequences', 'probes', 'fault_sweep', 'query_plan',
     'load', 'headroom', 'hot_key', 'growth', 'unit_down', 'zone_down', 'chaos', 'backlog'])
   for (const k of Object.values(KINDS)) assert.ok(k.paramsSchema && typeof k.run === 'function', k.id)
   for (const c of Object.values(CHECKS)) assert.ok(c.paramsSchema && typeof c.check === 'function', c.id)
@@ -318,7 +318,7 @@ test('rows are checked at load: unknown checks, bad parameters and what the exec
   ]
   const { errors } = prepareSuite({ problem, lld: { tests_version: 1, seed: 1 }, visible: rows })
   assert.deepStrictEqual(errors, [
-    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema, matches_model, outside_calls)',
+    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema, matches_model, outside_calls, model_probe, unguessable)',
     'L-S-us-92: distinct params/values: must NOT have fewer than 2 items',
     'L-S-us-93: exactly_one_success counts the requests of an at_once step; this test has none',
     'L-S-us-94: an at_once step sends exactly two requests for now',

@@ -45,3 +45,53 @@
     - { send: POST /visits, body: { person_id: ana, page: home, day: someday }, expect: { status: 400, body: { error: invalid_day } } }
     - { send: GET /pages/home/visitors/2026-13-45, expect: { status: 400, body: { error: invalid_day } } }
     - { send: GET /pages/home/visitors/2026-12-02/2026-12-01, expect: { status: 400, body: { error: invalid_range } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gav-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /visits
+      body:
+        person_id: ana
+        page: home
+        day: 2026-12-01
+      expect:
+        status: 202
+        body:
+          saved: true
+    - advance: 1s
+    - send: GET /pages/home/visitors/2026-12-01
+      expect:
+        status: 200
+        body:
+          visitors: 1
+    - advance: 1s
+    - send: POST /visits
+      body:
+        person_id: ben
+        page: home
+        day: 2026-12-01
+      expect:
+        status: 202
+        body:
+          saved: true
+    - advance: 1s
+    - send: POST /visits
+      body:
+        person_id: ana
+        page: home
+        day: 2026-12-02
+      expect:
+        status: 202
+        body:
+          saved: true
+    - advance: 1s
+    - send: GET /pages/home/visitors/2026-12-01/2026-12-02
+      expect:
+        status: 200
+        body:
+          visitors: 2
