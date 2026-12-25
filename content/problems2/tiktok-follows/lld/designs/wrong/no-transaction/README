@@ -1,0 +1,2 @@
+Wrong: no transaction, so a stop between the steps of a follow leaves the count and the list apart.
+Otherwise as correct/sql-conditional-count.

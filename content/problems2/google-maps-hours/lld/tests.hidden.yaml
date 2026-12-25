@@ -11,3 +11,16 @@
     - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "60" }, expect: { status: 200, body: { open: true } } }
     - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "1200" }, expect: { status: 200, body: { open: false } } }
     - { send: GET /places/p-1/open, query: { date: 2026-12-13, minute: "60" }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-gmh-09
+  title: "Two new weeks for a place at once"
+  why: "The week replaces all the old hours: one of the two stays, not a mix."
+  kind: race
+  catches: [ wrong/weeks-mix ]
+  steps:
+    - {"send": "PUT /places/p-1/hours", "body": {"week": [{"day": 0, "from": 900, "to": 960}]}, "expect": {"status": 200}}
+    - {"at_once": [{"send": "PUT /places/p-1/hours", "body": {"week": [{"day": 0, "from": 60, "to": 120}]}}, {"send": "PUT /places/p-1/hours", "body": {"week": [{"day": 0, "from": 600, "to": 660}]}}]}
+    - {"advance": "61s"}
+    - {"send": "GET /places/p-1/open", "query": {"date": "2026-12-07", "minute": 90}, "expect": {"status": 200, "body": {"open": "$x"}}}
+    - {"send": "GET /places/p-1/open", "query": {"date": "2026-12-07", "minute": 630}, "expect": {"status": 200, "body": {"open": "$y"}}}
+  check: {"name": "distinct", "params": {"values": ["$x", "$y"]}}

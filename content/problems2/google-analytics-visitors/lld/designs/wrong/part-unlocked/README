@@ -1,0 +1,2 @@
+Wrong: the registers are read and written without a lock, so one of two new people at once is lost.
+Otherwise as correct/sql-locked-parts.

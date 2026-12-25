@@ -23,3 +23,26 @@
     - { advance: 11s }
     - { send: GET /creators/zoe/followers, query: { after: start }, expect: { status: 200, body: { count: $n } } }
   check: { name: equals, params: { values: [ $n, 3 ] } }
+
+- id: L-S-ttf-07
+  title: "One follow arrives twice at once"
+  why: "Following twice is the same as once."
+  kind: race
+  catches: [ wrong/retry-crashes ]
+  steps:
+    - {"send": "PUT /people/ana/follows/yan", "expect": {"status": 200}}
+    - {"at_once": [{"send": "PUT /people/ana/follows/zoe", "expect": {"status": 200}}, {"send": "PUT /people/ana/follows/zoe", "expect": {"status": 200}}]}
+    - {"advance": "11s"}
+    - {"send": "GET /creators/zoe/followers", "query": {"after": "start"}, "expect": {"status": 200, "body": {"person_ids": ["ana"], "count": 1}}}
+  check: {"name": "matches_model"}
+
+- id: L-S-ttf-08
+  title: "Following and stopping at once"
+  why: "The list and the count agree within 10 seconds."
+  kind: race
+  catches: [ wrong/no-transaction ]
+  steps:
+    - {"at_once": [{"send": "PUT /people/ana/follows/zoe"}, {"send": "DELETE /people/ana/follows/zoe"}]}
+    - {"advance": "11s"}
+    - {"send": "GET /creators/zoe/followers", "query": {"after": "start"}, "expect": {"status": 200}}
+  check: {"name": "matches_model"}

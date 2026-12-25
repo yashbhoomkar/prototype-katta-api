@@ -174,3 +174,16 @@
       query: { query: paneer, area: a1 }
       expect: { status: 200, body: { query: paneer, area: a1, results: [{ restaurant_id: r7, name: Paneer House, eta_minutes: 25 }] } }
 
+- id: L-S-rs-21
+  title: "One restaurant is listed twice at once"
+  why: "Listing again replaces everything the restaurant had listed."
+  kind: race
+  catches: [ wrong/menus-mix ]
+  steps:
+    - {"send": "PUT /restaurants/r1", "body": {"name": "Bo", "area": "north", "eta_minutes": 20, "dishes": ["soup"]}, "expect": {"status": 200}}
+    - {"at_once": [{"send": "PUT /restaurants/r1", "body": {"name": "Bo", "area": "north", "eta_minutes": 20, "dishes": ["pizza"]}}, {"send": "PUT /restaurants/r1", "body": {"name": "Bo", "area": "north", "eta_minutes": 20, "dishes": ["sushi"]}}]}
+    - {"advance": "61s"}
+    - {"send": "GET /restaurants/search", "query": {"query": "soup", "area": "north"}, "expect": {"status": 200}}
+    - {"send": "GET /restaurants/search", "query": {"query": "pizza", "area": "north"}, "expect": {"status": 200}}
+    - {"send": "GET /restaurants/search", "query": {"query": "sushi", "area": "north"}, "expect": {"status": 200}}
+  check: {"name": "matches_model"}

@@ -7,7 +7,7 @@
 short: rs
 # Why 2: the sample's menu became a real-size one (below), which changes what the load tests measure. Raise it on every
 # change to a test, a setting or a skip.
-tests_version: 2
+tests_version: 3
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 2
 # Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.

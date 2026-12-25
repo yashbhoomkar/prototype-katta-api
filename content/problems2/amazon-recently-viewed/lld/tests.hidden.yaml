@@ -8,3 +8,14 @@
     - { at_once: [ { send: POST /people/ana/views, body: { product_id: p-1, at: 100 } }, { send: POST /people/ana/views, body: { product_id: p-2, at: 200 } } ] }
     - { send: GET /people/ana/views, expect: { status: 200, body: { product_ids: $l } } }
   check: { name: equals, params: { values: [ $l, [ p-2, p-1 ] ] } }
+
+- id: L-S-arv-08
+  title: "An older view arrives while the list is cleared"
+  why: "After a clear, nothing old returns."
+  kind: race
+  catches: [ wrong/clear-unlocked ]
+  steps:
+    - {"send": "POST /people/ana/views", "body": {"product_id": "p-1", "at": 100}, "expect": {"status": 201}}
+    - {"at_once": [{"send": "POST /people/ana/views", "body": {"product_id": "p-2", "at": 50}}, {"send": "DELETE /people/ana/views"}]}
+    - {"send": "GET /people/ana/views", "expect": {"status": 200, "body": {"product_ids": []}}}
+  check: {"name": "matches_model"}

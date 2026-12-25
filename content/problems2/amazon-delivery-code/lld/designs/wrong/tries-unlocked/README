@@ -1,0 +1,2 @@
+Wrong: the delivery is not locked, so two tries at once both see four and both answer wrong_code.
+Otherwise as correct/sql-row-lock.

@@ -77,10 +77,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/late-view-returns: { verdict: "Wrong Answer", fails: [L-S-arv-04, L-G04, L-G06, L-G08, L-G12] }
-  wrong/list-read-then-write: { verdict: "Wrong Answer", fails: [L-S-arv-06] }
+  wrong/late-view-returns: { verdict: "Wrong Answer", fails: [L-S-arv-04, L-S-arv-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/list-read-then-write: { verdict: "Wrong Answer", fails: [L-S-arv-06, L-S-arv-08] }
   wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-arv-03, L-G04, L-G06, L-G12] }
   wrong/no-time-check: { verdict: "Wrong Response", fails: [L-G02, L-S-arv-05, L-G06, L-G12] }
   wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-arv-01, L-S-arv-02, L-S-arv-03, L-S-arv-06, L-G04, L-G06, L-G12] }
   wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-arv-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/stays-back: { verdict: "Wrong Answer", fails: [L-S-arv-02, L-G04, L-G06, L-G12] }
+  wrong/clear-unlocked: { verdict: "Wrong Answer", fails: [L-S-arv-08] }

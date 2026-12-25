@@ -83,7 +83,9 @@ drawing:
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
   wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-ttf-06] }
-  wrong/follow-twice: { verdict: "Wrong Answer", fails: [L-S-ttf-02, L-S-ttf-05, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/follow-twice: { verdict: "Wrong Answer", fails: [L-S-ttf-02, L-S-ttf-05, L-S-ttf-07, L-G04, L-G06, L-G08, L-G10, L-G11] }
   wrong/follows-self: { verdict: "Wrong Response", fails: [L-G02, L-S-ttf-03, L-G04, L-G06, L-G08, L-G12] }
-  wrong/not-in-list: { verdict: "Wrong Answer", fails: [L-S-ttf-01, L-S-ttf-02, L-S-ttf-04, L-S-ttf-05, L-S-ttf-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/not-in-list: { verdict: "Wrong Answer", fails: [L-S-ttf-01, L-S-ttf-02, L-S-ttf-04, L-S-ttf-05, L-S-ttf-06, L-S-ttf-07, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
   wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-ttf-04, L-G04, L-G06] }
+  wrong/no-transaction: { verdict: "Wrong Answer", fails: [L-S-ttf-08] }
+  wrong/retry-crashes: { verdict: "Runtime Error", fails: [L-S-ttf-07] }

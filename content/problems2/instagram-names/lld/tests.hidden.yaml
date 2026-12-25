@@ -7,3 +7,15 @@
   steps:
     - { at_once: [ { send: PUT /names/maria, body: { person_id: p-1 } }, { send: PUT /names/Maria, body: { person_id: p-2 } } ] }
   check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-ign-08
+  title: "One person takes two new names at once"
+  why: "One person has one name: one of the two stays, the other is closed."
+  kind: race
+  catches: [ wrong/person-unlocked ]
+  steps:
+    - {"send": "PUT /names/old", "body": {"person_id": "p-1"}, "expect": {"status": 201}}
+    - {"at_once": [{"send": "PUT /names/maria", "body": {"person_id": "p-1"}}, {"send": "PUT /names/lopez", "body": {"person_id": "p-1"}}]}
+    - {"send": "DELETE /names/maria", "body": {"person_id": "p-1"}}
+    - {"send": "DELETE /names/lopez", "body": {"person_id": "p-1"}}
+  check: {"name": "matches_model"}

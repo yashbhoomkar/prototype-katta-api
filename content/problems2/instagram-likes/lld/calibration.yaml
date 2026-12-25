@@ -86,5 +86,6 @@ expected:
   wrong/like-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-06, L-G04, L-G06, L-G08, L-G10, L-G11] }
   wrong/one-number: { verdict: "Wrong Answer", fails: [L-S-igl-07, L-G04, L-G05, L-G06, L-G08, L-G09] }
   wrong/slow-own-heart: { verdict: "Wrong Answer", fails: [L-S-igl-01, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/unlike-not-counted: { verdict: "Wrong Answer", fails: [L-S-igl-02, L-S-igl-03, L-S-igl-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/unlike-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-04, L-G04, L-G06, L-G08, L-G11] }
+  wrong/unlike-not-counted: { verdict: "Wrong Answer", fails: [L-S-igl-02, L-S-igl-03, L-S-igl-07, L-S-igl-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/unlike-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-04, L-S-igl-08, L-G04, L-G06, L-G08, L-G11] }
+  wrong/number-drifts: { verdict: "Wrong Answer", fails: [L-S-igl-08] }

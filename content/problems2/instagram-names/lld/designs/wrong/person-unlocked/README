@@ -1,0 +1,2 @@
+Wrong: the person is not locked, so two new names at once are both kept.
+Otherwise as correct/sql-person-lock.

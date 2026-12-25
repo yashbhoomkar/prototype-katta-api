@@ -1,0 +1,2 @@
+Wrong: no transaction, so a like taken back before it was counted stays in the number.
+Otherwise as correct/sql-count-row.

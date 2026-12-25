@@ -64,7 +64,7 @@ expected:
     fails: [L-G14]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-G02, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-G02, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-S-rs-21, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
   wrong/empty-query-searches:
     verdict: Wrong Response
     fails: [L-G02, L-S-rs-13, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
@@ -73,7 +73,7 @@ expected:
     fails: [L-S-rs-15]
   wrong/in-memory-listings:
     verdict: Wrong Response
-    fails: [L-G01, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-G04, L-G06, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-S-rs-21, L-G04, L-G06, L-G11, L-G12, L-G14]
   wrong/indexer-rewrites-the-area:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
@@ -88,7 +88,7 @@ expected:
     fails: [L-S-rs-09, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
   wrong/new-document-per-message:
     verdict: Wrong Answer
-    fails: [L-S-rs-08, L-S-rs-09, L-S-rs-18, L-S-rs-19, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-S-rs-08, L-S-rs-09, L-S-rs-18, L-S-rs-19, L-S-rs-21, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
   wrong/nothing-kept-for-an-hour:
     verdict: Wrong Answer
     fails: [L-S-rs-08, L-S-rs-16, L-G04, L-G06, L-G07, L-G08, L-G12]
@@ -136,7 +136,7 @@ expected:
     fails: [L-G15h]
   wrong/shown-twice:
     verdict: Wrong Answer
-    fails: [L-S-rs-01, L-S-rs-02, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-09, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-18, L-S-rs-20, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-S-rs-01, L-S-rs-02, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-09, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-18, L-S-rs-20, L-S-rs-21, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
   wrong/slow-health-check:
     verdict: Wrong Answer
     fails: [L-G12]
@@ -158,3 +158,6 @@ expected:
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
+  wrong/menus-mix:
+    verdict: Wrong Answer
+    fails: [L-S-rs-21]
