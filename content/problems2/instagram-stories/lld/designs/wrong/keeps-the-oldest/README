@@ -1,0 +1,2 @@
+Wrong: keeps the 100 oldest stories, so the newest is left out.
+Otherwise as correct/sql-cached-list.

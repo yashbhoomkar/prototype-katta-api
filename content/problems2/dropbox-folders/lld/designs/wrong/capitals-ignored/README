@@ -1,0 +1,2 @@
+Wrong: sorts a page without looking at capitals, so a comes before B.
+Otherwise as correct/sql-chain-locks.

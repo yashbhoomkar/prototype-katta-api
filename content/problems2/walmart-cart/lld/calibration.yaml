@@ -82,6 +82,7 @@ expected:
   wrong/keeps-removed: { verdict: "Wrong Answer", fails: [L-S-wc-03, L-S-wc-09, L-S-wc-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/no-count-check: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
   wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-05, L-S-wc-07, L-G04, L-G06, L-G08, L-G12] }
-  wrong/not-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-01, L-S-wc-02, L-S-wc-05, L-S-wc-08, L-S-wc-06, L-S-wc-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/not-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-01, L-S-wc-02, L-S-wc-05, L-S-wc-08, L-S-wc-10, L-S-wc-06, L-S-wc-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/one-cart: { verdict: "Wrong Answer", fails: [L-S-wc-08, L-G04, L-G06, L-G12] }
   wrong/whole-cart-write: { verdict: "Wrong Answer", fails: [L-S-wc-06, L-S-wc-07] }
+  wrong/listed-backwards: { verdict: "Wrong Answer", fails: [L-S-wc-10, L-G04, L-G06, L-G12] }

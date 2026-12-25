@@ -11,3 +11,16 @@
     - { advance: 31s }
     - { send: POST /search, body: { owner: ana, words: [ car ], from: 2026-12-01, to: 2026-12-31 }, expect: { status: 200, body: { mail_ids: $l } } }
   check: { name: equals, params: { values: [ $l, [] ] } }
+
+- id: L-S-gms-08
+  title: "One mail is saved twice at once"
+  why: "Saving again replaces the whole mail, so a replaced text does not find it."
+  kind: race
+  catches: [ wrong/words-mix ]
+  steps:
+    - {"send": "PUT /mails/m-1", "body": {"owner": "ana", "text": "old", "sent_on": "2026-12-01"}, "expect": {"status": 200}}
+    - {"at_once": [{"send": "PUT /mails/m-1", "body": {"owner": "ana", "text": "red", "sent_on": "2026-12-01"}}, {"send": "PUT /mails/m-1", "body": {"owner": "ana", "text": "blue", "sent_on": "2026-12-01"}}]}
+    - {"advance": "31s"}
+    - {"send": "POST /search", "body": {"owner": "ana", "words": ["red"], "from": "2026-12-01", "to": "2026-12-01"}, "expect": {"status": 200}}
+    - {"send": "POST /search", "body": {"owner": "ana", "words": ["blue"], "from": "2026-12-01", "to": "2026-12-01"}, "expect": {"status": 200}}
+  check: {"name": "matches_model"}

@@ -21,3 +21,14 @@
     - { advance: 11s }
     - { send: GET /photos/p-1/likes/zoe, expect: { status: 200, body: { count: $n } } }
   check: { name: equals, params: { values: [ $n, 1 ] } }
+
+- id: L-S-igl-08
+  title: "A first like and its taking back at once"
+  why: "The number may be 10 seconds old, but ends up exact."
+  kind: race
+  catches: [ wrong/number-drifts ]
+  steps:
+    - {"at_once": [{"send": "PUT /photos/p-1/likes/ana"}, {"send": "DELETE /photos/p-1/likes/ana"}]}
+    - {"advance": "11s"}
+    - {"send": "GET /photos/p-1/likes/ana", "expect": {"status": 200}}
+  check: {"name": "matches_model"}

@@ -20,3 +20,15 @@
     - { advance: 11s }
     - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: $a, count: $c } } }
   check: { name: equals, params: { values: [ [ $a, $c ], [ 40, 1 ] ] } }
+
+- id: L-S-abr-09
+  title: "One guest reviews a reviewed home twice at once"
+  why: "A guest has one review for each home, also in the average."
+  kind: race
+  catches: [ wrong/no-home-lock ]
+  steps:
+    - {"send": "PUT /homes/h-1/reviews/ben", "body": {"stars": 3, "text": "ok"}, "expect": {"status": 200}}
+    - {"at_once": [{"send": "PUT /homes/h-1/reviews/ana", "body": {"stars": 5, "text": "ana"}}, {"send": "PUT /homes/h-1/reviews/ana", "body": {"stars": 1, "text": "ana"}}]}
+    - {"advance": "11s"}
+    - {"send": "GET /homes/h-1/rating", "expect": {"status": 200}}
+  check: {"name": "matches_model"}

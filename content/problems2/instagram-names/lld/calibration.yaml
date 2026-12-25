@@ -80,8 +80,9 @@ expected:
   wrong/anyone-gives-up: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/capitals-differ: { verdict: "Wrong Answer", fails: [L-S-ign-02, L-S-ign-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
   wrong/check-says-free: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-01, L-G06, L-G08, L-G12] }
-  wrong/free-at-once: { verdict: "Wrong Answer", fails: [L-S-ign-03, L-S-ign-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/many-names: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-03, L-G04, L-G06, L-G08, L-G12] }
+  wrong/free-at-once: { verdict: "Wrong Answer", fails: [L-S-ign-03, L-S-ign-04, L-S-ign-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/many-names: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-03, L-S-ign-08, L-G04, L-G06, L-G08, L-G12] }
   wrong/no-name-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/own-name-taken: { verdict: "Wrong Answer", fails: [L-S-ign-06, L-G04, L-G06, L-G11, L-G12] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ign-07, L-G10] }
+  wrong/person-unlocked: { verdict: "Wrong Answer", fails: [L-S-ign-08] }

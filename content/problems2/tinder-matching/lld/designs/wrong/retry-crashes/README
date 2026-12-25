@@ -1,0 +1,2 @@
+Wrong: no transaction, so the same yes sent twice at once records the match twice and one request fails.
+Otherwise as correct/sql-pair-row.

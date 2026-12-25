@@ -1,0 +1,2 @@
+Wrong: the person is not locked, so the same follow twice at once fails once.
+Otherwise as correct/sql-two-counters.

@@ -63,3 +63,17 @@
     - { send: POST /swipes, body: { from: eva, to: ana, yes: true }, expect: { status: 200, body: { match: false } } }
     - { send: GET /people/ana/matches, expect: { status: 200, body: { person_ids: [ ben ] } } }
     - { send: GET /people/eva/matches, expect: { status: 200, body: { person_ids: [] } } }
+
+- id: L-S-tdm-08
+  title: "Matches are sorted by id"
+  why: "The list is sorted by id, whichever match came first."
+  kind: example
+  catches: [ wrong/listed-backwards ]
+  steps:
+    - {"send": "POST /swipes", "body": {"from": "dan", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": false}}}
+    - {"send": "POST /swipes", "body": {"from": "ana", "to": "dan", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}
+    - {"send": "POST /swipes", "body": {"from": "ben", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": false}}}
+    - {"send": "POST /swipes", "body": {"from": "ana", "to": "ben", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}
+    - {"send": "POST /swipes", "body": {"from": "cat", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": false}}}
+    - {"send": "POST /swipes", "body": {"from": "ana", "to": "cat", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}
+    - {"send": "GET /people/ana/matches", "expect": {"status": 200, "body": {"person_ids": ["ben", "cat", "dan"]}}}

@@ -83,9 +83,10 @@ drawing:
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
   wrong/ends-late: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-02, L-G04, L-G06, L-G08, L-G12] }
-  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-igs-03, L-G04, L-G06, L-G08] }
+  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-igs-03, L-S-igs-08, L-G04, L-G06, L-G08] }
   wrong/no-url-check: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-04, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/one-list: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-01, L-S-igs-02, L-S-igs-03, L-S-igs-07, L-S-igs-06, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/one-list: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-01, L-S-igs-02, L-S-igs-03, L-S-igs-07, L-S-igs-06, L-S-igs-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
   wrong/second-look-refused: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-02, L-S-igs-04, L-S-igs-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/seen-from-start: { verdict: "Wrong Answer", fails: [L-S-igs-01, L-S-igs-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/seen-from-start: { verdict: "Wrong Answer", fails: [L-S-igs-01, L-S-igs-03, L-S-igs-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/seen-list-write: { verdict: "Wrong Answer", fails: [L-S-igs-06] }
+  wrong/keeps-the-oldest: { verdict: "Wrong Answer", fails: [L-S-igs-08] }

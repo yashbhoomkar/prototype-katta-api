@@ -53,3 +53,13 @@
     - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-1 }, expect: { status: 201, body: { order_id: $a } } }
     - { send: POST /orders, body: { customer_id: c-1, store_id: s-1, product_ids: [ p-1 ], request_key: k-2 }, expect: { status: 201, body: { order_id: $b } } }
   check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-pso-09
+  title: "Products stay as they were ordered"
+  why: "The order shows its products as they were ordered, and the same ids in another order are another list."
+  kind: example
+  catches: [ wrong/products-sorted, wrong/order-not-compared ]
+  steps:
+    - {"send": "POST /orders", "body": {"customer_id": "c-1", "store_id": "s-1", "product_ids": ["p-2", "p-1"], "request_key": "k-1"}, "expect": {"status": 201, "body": {"order_id": "$o"}}}
+    - {"send": "GET /orders/$o", "expect": {"status": 200, "body": {"product_ids": ["p-2", "p-1"]}}}
+    - {"send": "POST /orders", "body": {"customer_id": "c-1", "store_id": "s-1", "product_ids": ["p-1", "p-2"], "request_key": "k-1"}, "expect": {"status": 409, "body": {"error": "key_reused"}}}

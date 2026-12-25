@@ -85,9 +85,10 @@ expected:
   wrong/any-word: { verdict: "Wrong Answer", fails: [L-S-gms-01, L-G04, L-G06, L-G12] }
   wrong/capitals-differ: { verdict: "Wrong Answer", fails: [L-S-gms-01, L-G04, L-G06, L-G12] }
   wrong/deleted-found: { verdict: "Wrong Answer", fails: [L-S-gms-03, L-S-gms-07, L-G04, L-G06, L-G12] }
-  wrong/finds-all-mails: { verdict: "Wrong Answer", fails: [L-S-gms-01, L-S-gms-02, L-S-gms-04, L-S-gms-06, L-G04, L-G06, L-G08, L-G12] }
-  wrong/late-index: { verdict: "Wrong Answer", fails: [L-S-gms-07] }
+  wrong/finds-all-mails: { verdict: "Wrong Answer", fails: [L-S-gms-01, L-S-gms-02, L-S-gms-04, L-S-gms-06, L-S-gms-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/late-index: { verdict: "Wrong Answer", fails: [L-S-gms-07, L-S-gms-08] }
   wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-gms-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/old-words-stay: { verdict: "Wrong Answer", fails: [L-S-gms-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/old-words-stay: { verdict: "Wrong Answer", fails: [L-S-gms-04, L-S-gms-08, L-G04, L-G06, L-G08, L-G12] }
   wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-gms-02, L-G04, L-G06, L-G12] }
   wrong/range-ignored: { verdict: "Wrong Answer", fails: [L-S-gms-02, L-G04, L-G06, L-G12] }
+  wrong/words-mix: { verdict: "Wrong Answer", fails: [L-S-gms-08] }

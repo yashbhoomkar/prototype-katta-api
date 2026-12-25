@@ -1,0 +1,2 @@
+Wrong: the person is not locked, so a view checked before a clear is saved after it.
+Otherwise as correct/sql-row-per-view.

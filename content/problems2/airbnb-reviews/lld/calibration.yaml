@@ -86,6 +86,7 @@ expected:
   wrong/no-pages: { verdict: "Wrong Answer", fails: [L-S-abr-08, L-G04, L-G06, L-G08] }
   wrong/no-stars-check: { verdict: "Wrong Response", fails: [L-G02, L-S-abr-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-abr-05, L-G04, L-G06, L-G11] }
-  wrong/review-twice: { verdict: "Wrong Answer", fails: [L-S-abr-02, L-S-abr-07, L-G04, L-G06, L-G08] }
+  wrong/review-twice: { verdict: "Wrong Answer", fails: [L-S-abr-02, L-S-abr-07, L-S-abr-09, L-G04, L-G06, L-G08] }
   wrong/rounds-to-stars: { verdict: "Wrong Answer", fails: [L-S-abr-01, L-G04, L-G06] }
-  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-abr-06, L-S-abr-07] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-abr-06, L-S-abr-07, L-S-abr-09] }
+  wrong/no-home-lock: { verdict: "Wrong Answer", fails: [L-S-abr-09] }

@@ -70,3 +70,14 @@
     - { send: PATCH /entries/no-entry, body: { name: a, folder_id: root }, expect: { status: 404, body: { error: not_found } } }
     - { send: DELETE /entries/no-entry, expect: { status: 404, body: { error: not_found } } }
     - { send: GET /folders/no-folder/entries, query: { after: start }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-dbf-09
+  title: "Entries are listed by name"
+  why: "The rules: by the Unicode numbers of the characters, so B comes before a."
+  kind: example
+  catches: [ wrong/listed-backwards, wrong/capitals-ignored ]
+  steps:
+    - {"send": "POST /folders/root/entries", "body": {"name": "b", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$b"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "a", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$a"}}}
+    - {"send": "POST /folders/root/entries", "body": {"name": "B", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$c"}}}
+    - {"send": "GET /folders/root/entries", "query": {"after": "start"}, "expect": {"status": 200, "body": {"entries": [{"entry_id": "$c", "name": "B"}, {"entry_id": "$a", "name": "a"}, {"entry_id": "$b", "name": "b"}], "next": "end"}}}

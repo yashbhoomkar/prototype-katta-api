@@ -1,0 +1,2 @@
+Wrong: the kept window holds the first 100 comments, so a viewer at the 100th never gets the next.
+Otherwise as correct/sql-latest-window.

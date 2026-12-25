@@ -13,3 +13,17 @@
     - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 423, body: { error: blocked } } }
     - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 423, body: { error: blocked } } }
   check: { name: same_response, params: { steps: [ 5, 6 ] } }
+
+- id: L-S-adc-07
+  title: "Two wrong codes at once after four"
+  why: "Only the first 5 wrong codes answer wrong_code; every request after them is blocked."
+  kind: race
+  catches: [ wrong/tries-unlocked ]
+  steps:
+    - {"send": "POST /deliveries", "body": {"order_id": "o-1"}, "expect": {"status": 201, "body": {"delivery_id": "$d", "code": "$k"}}}
+    - {"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}, "expect": {"status": 403, "body": {"error": "wrong_code"}}}
+    - {"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}, "expect": {"status": 403, "body": {"error": "wrong_code"}}}
+    - {"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}, "expect": {"status": 403, "body": {"error": "wrong_code"}}}
+    - {"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}, "expect": {"status": 403, "body": {"error": "wrong_code"}}}
+    - {"at_once": [{"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}}, {"send": "POST /deliveries/$d/confirm", "body": {"code": "wrong"}}]}
+  check: {"name": "matches_model"}

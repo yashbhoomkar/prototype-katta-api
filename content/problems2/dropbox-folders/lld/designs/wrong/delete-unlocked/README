@@ -1,0 +1,2 @@
+Wrong: making and deleting lock nothing, so an entry can be made in a folder that is being deleted.
+Otherwise as correct/sql-chain-locks.

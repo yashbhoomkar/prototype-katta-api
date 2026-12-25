@@ -82,9 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/any-code: { verdict: "Wrong Response", fails: [L-G02, L-S-adc-02, L-S-adc-03, L-S-adc-04, L-S-adc-06, L-G04, L-G08, L-G10, L-G11, L-G12] }
+  wrong/any-code: { verdict: "Wrong Response", fails: [L-G02, L-S-adc-02, L-S-adc-03, L-S-adc-04, L-S-adc-06, L-S-adc-07, L-G04, L-G08, L-G10, L-G11, L-G12] }
   wrong/blocks-wrong-only: { verdict: "Wrong Answer", fails: [L-S-adc-03, L-S-adc-06, L-G04, L-G12] }
-  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-adc-06] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-adc-06, L-S-adc-07] }
   wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-adc-04, L-G04, L-G10, L-G12, L-G14] }
   wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-adc-01, L-G04, L-G10, L-G12, L-G14] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-adc-05, L-G11, L-G12] }
+  wrong/tries-unlocked: { verdict: "Wrong Answer", fails: [L-S-adc-07] }

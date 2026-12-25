@@ -1,0 +1,2 @@
+Wrong: no transaction, so two saves of one mail at once leave the words of both.
+Otherwise as correct/sql-word-rows.

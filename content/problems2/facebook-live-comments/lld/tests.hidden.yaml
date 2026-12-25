@@ -10,3 +10,130 @@
     - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $b } ] } } }
     - { send: GET /shows/s-1/comments, query: { after: start }, expect: { status: 200, body: { comments: [ { comment_id: $a }, { comment_id: $b } ] } } }
   check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-flc-07
+  title: "A viewer walks through more than a hundred comments"
+  why: "Every comment once, oldest first, 20 at most, however far behind the viewer is."
+  kind: example
+  catches: [ wrong/behind-gets-newest, wrong/window-keeps-first ]
+  steps:
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-1", "person": "ana", "text": "t1"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-2", "person": "ana", "text": "t2"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-3", "person": "ana", "text": "t3"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-4", "person": "ana", "text": "t4"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-5", "person": "ana", "text": "t5"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-6", "person": "ana", "text": "t6"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-7", "person": "ana", "text": "t7"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-8", "person": "ana", "text": "t8"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-9", "person": "ana", "text": "t9"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-10", "person": "ana", "text": "t10"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-11", "person": "ana", "text": "t11"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-12", "person": "ana", "text": "t12"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-13", "person": "ana", "text": "t13"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-14", "person": "ana", "text": "t14"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-15", "person": "ana", "text": "t15"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-16", "person": "ana", "text": "t16"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-17", "person": "ana", "text": "t17"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-18", "person": "ana", "text": "t18"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-19", "person": "ana", "text": "t19"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-20", "person": "ana", "text": "t20"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-21", "person": "ana", "text": "t21"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-22", "person": "ana", "text": "t22"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-23", "person": "ana", "text": "t23"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-24", "person": "ana", "text": "t24"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-25", "person": "ana", "text": "t25"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-26", "person": "ana", "text": "t26"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-27", "person": "ana", "text": "t27"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-28", "person": "ana", "text": "t28"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-29", "person": "ana", "text": "t29"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-30", "person": "ana", "text": "t30"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-31", "person": "ana", "text": "t31"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-32", "person": "ana", "text": "t32"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-33", "person": "ana", "text": "t33"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-34", "person": "ana", "text": "t34"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-35", "person": "ana", "text": "t35"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-36", "person": "ana", "text": "t36"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-37", "person": "ana", "text": "t37"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-38", "person": "ana", "text": "t38"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-39", "person": "ana", "text": "t39"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-40", "person": "ana", "text": "t40"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-41", "person": "ana", "text": "t41"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-42", "person": "ana", "text": "t42"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-43", "person": "ana", "text": "t43"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-44", "person": "ana", "text": "t44"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-45", "person": "ana", "text": "t45"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-46", "person": "ana", "text": "t46"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-47", "person": "ana", "text": "t47"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-48", "person": "ana", "text": "t48"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-49", "person": "ana", "text": "t49"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-50", "person": "ana", "text": "t50"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-51", "person": "ana", "text": "t51"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-52", "person": "ana", "text": "t52"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-53", "person": "ana", "text": "t53"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-54", "person": "ana", "text": "t54"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-55", "person": "ana", "text": "t55"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-56", "person": "ana", "text": "t56"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-57", "person": "ana", "text": "t57"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-58", "person": "ana", "text": "t58"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-59", "person": "ana", "text": "t59"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-60", "person": "ana", "text": "t60"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-61", "person": "ana", "text": "t61"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-62", "person": "ana", "text": "t62"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-63", "person": "ana", "text": "t63"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-64", "person": "ana", "text": "t64"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-65", "person": "ana", "text": "t65"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-66", "person": "ana", "text": "t66"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-67", "person": "ana", "text": "t67"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-68", "person": "ana", "text": "t68"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-69", "person": "ana", "text": "t69"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-70", "person": "ana", "text": "t70"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-71", "person": "ana", "text": "t71"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-72", "person": "ana", "text": "t72"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-73", "person": "ana", "text": "t73"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-74", "person": "ana", "text": "t74"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-75", "person": "ana", "text": "t75"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-76", "person": "ana", "text": "t76"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-77", "person": "ana", "text": "t77"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-78", "person": "ana", "text": "t78"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-79", "person": "ana", "text": "t79"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-80", "person": "ana", "text": "t80"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-81", "person": "ana", "text": "t81"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-82", "person": "ana", "text": "t82"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-83", "person": "ana", "text": "t83"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-84", "person": "ana", "text": "t84"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-85", "person": "ana", "text": "t85"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-86", "person": "ana", "text": "t86"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-87", "person": "ana", "text": "t87"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-88", "person": "ana", "text": "t88"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-89", "person": "ana", "text": "t89"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-90", "person": "ana", "text": "t90"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-91", "person": "ana", "text": "t91"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-92", "person": "ana", "text": "t92"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-93", "person": "ana", "text": "t93"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-94", "person": "ana", "text": "t94"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-95", "person": "ana", "text": "t95"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-96", "person": "ana", "text": "t96"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-97", "person": "ana", "text": "t97"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-98", "person": "ana", "text": "t98"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-99", "person": "ana", "text": "t99"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-100", "person": "ana", "text": "t100"}, "expect": {"status": 201}}
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-101", "person": "ana", "text": "t101"}, "expect": {"status": 201}}
+    - {"advance": "4s"}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "start"}, "expect": {"status": 200, "body": {"comments": [{"text": "t1"}, {"text": "t2"}, {"text": "t3"}, {"text": "t4"}, {"text": "t5"}, {"text": "t6"}, {"text": "t7"}, {"text": "t8"}, {"text": "t9"}, {"text": "t10"}, {"text": "t11"}, {"text": "t12"}, {"text": "t13"}, {"text": "t14"}, {"text": "t15"}, {"text": "t16"}, {"text": "t17"}, {"text": "t18"}, {"text": "t19"}, {"text": "t20"}], "next": "$n1"}}}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "$n1"}, "expect": {"status": 200, "body": {"comments": [{"text": "t21"}, {"text": "t22"}, {"text": "t23"}, {"text": "t24"}, {"text": "t25"}, {"text": "t26"}, {"text": "t27"}, {"text": "t28"}, {"text": "t29"}, {"text": "t30"}, {"text": "t31"}, {"text": "t32"}, {"text": "t33"}, {"text": "t34"}, {"text": "t35"}, {"text": "t36"}, {"text": "t37"}, {"text": "t38"}, {"text": "t39"}, {"text": "t40"}], "next": "$n2"}}}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "$n2"}, "expect": {"status": 200, "body": {"comments": [{"text": "t41"}, {"text": "t42"}, {"text": "t43"}, {"text": "t44"}, {"text": "t45"}, {"text": "t46"}, {"text": "t47"}, {"text": "t48"}, {"text": "t49"}, {"text": "t50"}, {"text": "t51"}, {"text": "t52"}, {"text": "t53"}, {"text": "t54"}, {"text": "t55"}, {"text": "t56"}, {"text": "t57"}, {"text": "t58"}, {"text": "t59"}, {"text": "t60"}], "next": "$n3"}}}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "$n3"}, "expect": {"status": 200, "body": {"comments": [{"text": "t61"}, {"text": "t62"}, {"text": "t63"}, {"text": "t64"}, {"text": "t65"}, {"text": "t66"}, {"text": "t67"}, {"text": "t68"}, {"text": "t69"}, {"text": "t70"}, {"text": "t71"}, {"text": "t72"}, {"text": "t73"}, {"text": "t74"}, {"text": "t75"}, {"text": "t76"}, {"text": "t77"}, {"text": "t78"}, {"text": "t79"}, {"text": "t80"}], "next": "$n4"}}}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "$n4"}, "expect": {"status": 200, "body": {"comments": [{"text": "t81"}, {"text": "t82"}, {"text": "t83"}, {"text": "t84"}, {"text": "t85"}, {"text": "t86"}, {"text": "t87"}, {"text": "t88"}, {"text": "t89"}, {"text": "t90"}, {"text": "t91"}, {"text": "t92"}, {"text": "t93"}, {"text": "t94"}, {"text": "t95"}, {"text": "t96"}, {"text": "t97"}, {"text": "t98"}, {"text": "t99"}, {"text": "t100"}], "next": "$n5"}}}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "$n5"}, "expect": {"status": 200, "body": {"comments": [{"text": "t101"}]}}}
+
+- id: L-S-flc-08
+  title: "Two comments at once in a running show"
+  why: "A viewer sees every comment once, also when two are written together."
+  kind: race
+  catches: [ wrong/show-unlocked ]
+  steps:
+    - {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-1", "person": "ana", "text": "t1"}, "expect": {"status": 201}}
+    - {"at_once": [{"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-2", "person": "ana", "text": "t2"}, "expect": {"status": 201}}, {"send": "POST /shows/s-1/comments", "body": {"comment_key": "k-3", "person": "ben", "text": "t3"}, "expect": {"status": 201}}]}
+    - {"advance": "4s"}
+    - {"send": "GET /shows/s-1/comments", "query": {"after": "start"}, "expect": {"status": 200}}
+  check: {"name": "matches_model"}

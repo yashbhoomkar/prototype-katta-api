@@ -57,3 +57,23 @@
     - { send: GET /imports/no-import, expect: { status: 404, body: { error: not_found } } }
     - { send: GET /imports/no-import/errors, expect: { status: 404, body: { error: not_found } } }
     - { send: GET /products/no-product, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-shi-07
+  title: "The bad rows are sorted by row"
+  why: "The errors list is sorted by row."
+  kind: example
+  catches: [ wrong/errors-backwards ]
+  steps:
+    - {"send": "POST /imports", "body": {"import_key": "k-1", "rows": [{"product_id": "p-1", "name": "cup", "cents": -1}, {"product_id": "p-2", "name": "mug", "cents": 700}, {"product_id": "p-3", "name": "pot", "cents": -1}]}, "expect": {"status": 202, "body": {"import_id": "$i"}}}
+    - {"advance": "61s"}
+    - {"send": "GET /imports/$i/errors", "expect": {"status": 200, "body": {"errors": [{"row": 1, "reason": "invalid_cents"}, {"row": 3, "reason": "invalid_cents"}]}}}
+
+- id: L-S-shi-08
+  title: "In one list the later row of a product counts"
+  why: "The rules: in one list the later row of a product counts."
+  kind: example
+  catches: [ wrong/earlier-row-counts ]
+  steps:
+    - {"send": "POST /imports", "body": {"import_key": "k-1", "rows": [{"product_id": "p-1", "name": "cup", "cents": 500}, {"product_id": "p-1", "name": "mug", "cents": 700}]}, "expect": {"status": 202, "body": {"import_id": "$i"}}}
+    - {"advance": "61s"}
+    - {"send": "GET /products/p-1", "expect": {"status": 200, "body": {"name": "mug", "cents": 700}}}

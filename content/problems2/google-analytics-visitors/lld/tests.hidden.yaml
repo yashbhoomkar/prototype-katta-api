@@ -9,3 +9,15 @@
     - { advance: 61s }
     - { send: GET /pages/home/visitors/2026-12-01, expect: { status: 200, body: { visitors: $n } } }
   check: { name: equals, params: { values: [ $n, 2 ] } }
+
+- id: L-S-gav-06
+  title: "Two new people on a visited page at once"
+  why: "Each person counts once, also when two arrive together."
+  kind: race
+  catches: [ wrong/part-unlocked ]
+  steps:
+    - {"send": "POST /visits", "body": {"person_id": "p-15", "page": "home", "day": "2026-12-01"}, "expect": {"status": 202}}
+    - {"at_once": [{"send": "POST /visits", "body": {"person_id": "p-16", "page": "home", "day": "2026-12-01"}}, {"send": "POST /visits", "body": {"person_id": "p-23", "page": "home", "day": "2026-12-01"}}]}
+    - {"advance": "61s"}
+    - {"send": "GET /pages/home/visitors/2026-12-01", "expect": {"status": 200, "body": {"visitors": 3}}}
+  check: {"name": "matches_model"}

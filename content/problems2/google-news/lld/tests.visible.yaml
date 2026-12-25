@@ -83,3 +83,15 @@
     - { send: GET /news/tech, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $a } ] } } }
     - { send: GET /news/sport, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $b } ] } } }
     - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $b }, { article_id: $a } ] } } }
+
+- id: L-S-gnw-08
+  title: "A topic is ordered by time, then by url"
+  why: "The rules: newest first, and articles of one time in the order of their url."
+  kind: example
+  catches: [ wrong/topic-backwards ]
+  steps:
+    - {"send": "POST /articles", "body": {"source": "s-1", "url": "https://news.example/tech/b", "title": "b", "topic": "tech", "published_at": 100}, "expect": {"status": 201, "body": {"article_id": "$b"}}}
+    - {"send": "POST /articles", "body": {"source": "s-1", "url": "https://news.example/tech/c", "title": "c", "topic": "tech", "published_at": 200}, "expect": {"status": 201, "body": {"article_id": "$c"}}}
+    - {"send": "POST /articles", "body": {"source": "s-1", "url": "https://news.example/tech/a", "title": "a", "topic": "tech", "published_at": 100}, "expect": {"status": 201, "body": {"article_id": "$a"}}}
+    - {"advance": "61s"}
+    - {"send": "GET /news/tech", "query": {"after": "start"}, "expect": {"status": 200, "body": {"articles": [{"article_id": "$c"}, {"article_id": "$a"}, {"article_id": "$b"}], "next": "end"}}}
