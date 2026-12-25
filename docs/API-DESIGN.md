@@ -385,6 +385,19 @@ The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/m
 - **Body limit** 640 KB, with its own parser (listed in `OWN_PARSER_PATH` in `app.js`).
 - **Account deletion** removes the reader's submissions and cuts off a run of theirs in flight on a runner.
 
+### 3.8 Contests (built only with `CONTESTS=1`; hidden until the owner's go)
+
+Without the flag every route below is `404`. All answers are `Cache-Control: no-store` and carry `now`, the server's time (ISO), from which the page counts down.
+`POST` needs the session cookie, the `Origin` check and the per-user write limit. An unknown contest is `404`.
+
+| Route | Body / returns |
+|---|---|
+| `GET /contests` | Public, no database: `{ now, contests: [{ id, title, start, end, state ("before" \| "running" \| "ended"), count, difficulties }] }` |
+| `GET /contests/:id` | Sign-in optional: the list item's fields, `penaltySeconds`, `signedIn`, `entry` (own live run `{ name, points, seconds }` or `null`), `virtual` (own private run `{ name, startedAt, endsAt, state, points, seconds, place }` or `null`), and from the start on `problems: [{ slug, title, difficulty, hld, lld, own: { live, virtual } }]`. `own.live` and `own.virtual` are `{ hld, lld }` with `{ state ("open" \| "solved" \| "pending"), wrong, solvedAt (seconds from the run's start, or null) }`, `null` without that run. Before the start there is no `problems` key, and `points` and `seconds` are absent. `place` is what a virtual result would have had in the ranking (`null` with no points) |
+| `POST /contests/:id/join` | `{ name }` → `201 { now, entry: { name } }`; joined already: `200` with the first name. `400 bad_name` (3 to 20 letters, digits, space, `-`, `_`), `409 name_taken` (case and spaces ignored), `409 contest_over` |
+| `POST /contests/:id/virtual` | `{ name }` → `201 { now, virtual }`, a private run of the contest's length from now; it replaces the reader's old one and its Submits. `409 contest_not_over` before the end, `400 bad_name` |
+| `GET /contests/:id/ranking?page=` | Sign-in optional: `{ now, provisional, total, page, pages, rows: [{ rank, name, points, seconds, halves }], own }`, 50 per page; `own` is the reader's row with its `page`, or `null`. `halves` follow the order of `problems`. No user or entry id. `400 bad_page` unless a whole number from 1; past the last page `rows` is empty. Before the start it is empty and `provisional`. Kept 10 s, and until restart once final |
+
 ## 4. Storage (MongoDB, database `techkatta_v2`)
 
 The Dec 13 decision already names `progress`; these are the collections the routes need.

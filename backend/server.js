@@ -30,7 +30,10 @@ const { createLldSubmit } = require('./judge2/lld/submit')
 const { LldSubmission, LldPassed } = require('./judge2/lld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
-const { normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
+const { createContests } = require('./contest')
+const { loadContests, contestPool, judgedIn } = require('./contest/files')
+const { ContestDraw, ContestEntry, ContestSubmit } = require('./contest/model')
+const { resolveContests, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
 const { ensureTestUser } = require('./services/testUser')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -139,6 +142,18 @@ const start = async () => {
   const hldPrices = await loadHldPrices()
   console.log(`Loaded the HLD price tables (${Object.values(hldPrices.clouds).map((c) => `${c.table.cloud} read ${c.table.readOn}`).join(', ')})`)
 
+  // contests (36-CONTEST-PLAN.md) exist only with CONTESTS=1. Only the files are read here: nothing is drawn before a contest's first request after its start
+  let contests = null
+  if (resolveContests(process.env)) {
+    // the same folder the judges read, so "can be drawn" means "can be judged"; CONTESTS_DIR points elsewhere for previews and tests
+    const pool = contestPool(problemStore, judgedIn(process.env.PROBLEMS2_DIR || path.join(__dirname, '..', 'content', 'problems2')))
+    const loaded = loadContests(process.env.CONTESTS_DIR || path.join(__dirname, '..', 'content', 'contests'), pool)
+    // one entry per reader, one holder per name and one draw per contest rest on these indexes, so they are built before traffic
+    await Promise.all([ContestDraw.init(), ContestEntry.init(), ContestSubmit.init()])
+    contests = createContests({ contests: loaded, pool, now: Date.now })
+    console.log(`Loaded ${loaded.list.length} contests`)
+  }
+
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
@@ -156,6 +171,7 @@ const start = async () => {
     judgeSockets: sockets,
     hldSubmit,
     lldSubmit,
+    contests,
     hldPrices,
     // the submission counters behind the acceptance column (one batched read for the list, one lookup for a detail)
     problemStats: { readAll: readProblemStats, readOne: readProblemStat },

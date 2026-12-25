@@ -1,0 +1,69 @@
+'use strict'
+// Why this file exists: many readers refresh the ranking at once, so it is worked out once from two reads and kept in memory (section 6).
+// One process runs the API (ops/DEPLOY.md), so memory is enough.
+const repo = require('./repo')
+const { rankEntries } = require('./scoring')
+const { HOLD_MS, RANKING_CACHE_MS } = require('./limits')
+
+// isOpen(contestId): true while something outside the database may still add a Submit (step 3's held busy retries), so the ranking is not final
+// heal(rows): step 3 settles pending Submits here at a read; until then the rows are used as they are
+const createRanking = ({ now, isOpen = () => false, heal = (rows) => rows, onDeleted = repo.onDeleted }) => {
+  // contest id -> the computed ranking and when it expires
+  const cache = new Map()
+  // contest id -> the computation running now, so requests arriving together share it
+  const pending = new Map()
+  // counts clears: a computation that began before one may hold removed rows and must not be stored after it
+  let generation = 0
+
+  // later requests must not join a computation that started before the change, so the running one is dropped too
+  const clear = () => {
+    generation += 1
+    cache.clear()
+    pending.clear()
+  }
+  // for a change in one contest, so a join does not throw away the final rankings of all the past ones
+  const clearOne = (id) => {
+    generation += 1
+    cache.delete(id)
+    pending.delete(id)
+  }
+  // a deleted account must leave a final ranking too, which otherwise stays until restart; the deletion doesn't say which contests it was in
+  onDeleted(() => clear())
+
+  const compute = async (contest, problems) => {
+    // read before the queries: a ranking is only as fresh as the moment its reads began
+    const t = now()
+    const [entries, read] = await Promise.all([repo.liveEntries(contest.id), repo.liveSubmits(contest.id)])
+    const submits = await heal(read)
+    const rows = rankEntries({ problems, entries, submits, start: contest.start })
+    // final only when no Submit can still arrive or change (rule 3); HOLD_MS covers the retry of a busy refusal
+    const final = t >= contest.end + HOLD_MS && !submits.some((s) => s.state === 'pending') && !isOpen(contest.id)
+    // built once per computation, so finding a reader's own row is not a search per request
+    const byUser = new Map(rows.map((row, i) => [String(row.entry.userId), i]))
+    return { rows, byUser, final, expiresAt: final ? Infinity : t + RANKING_CACHE_MS }
+  }
+
+  const get = (contest, problems) => {
+    const kept = cache.get(contest.id)
+    if (kept && now() < kept.expiresAt) return Promise.resolve(kept)
+    const running = pending.get(contest.id)
+    if (running) return running
+    const began = generation
+    const job = compute(contest, problems)
+      .then((value) => {
+        if (began === generation) cache.set(contest.id, value)
+        return value
+      })
+      // cleared either way so a failure is retried; only its own slot, as a clear() may have let a newer one in
+      .finally(() => {
+        if (pending.get(contest.id) === job) pending.delete(contest.id)
+      })
+    pending.set(contest.id, job)
+    return job
+  }
+
+  // heal is shared so a reader's own state and the ranking judge a pending Submit the same way
+  return { get, clearOne, heal }
+}
+
+module.exports = { createRanking }
