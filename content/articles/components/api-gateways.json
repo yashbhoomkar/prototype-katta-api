@@ -5,323 +5,305 @@
   "no": "COMPONENT // 05",
   "tag": "GATEWAY",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "API gateways: the front door, and which one to run",
-  "dek": "What a gateway does before a request reaches your code, how it differs from a load balancer, how rate limiters decide who gets a 429, and how to choose and run one: a managed gateway or self-hosted Kong or Envoy.",
+  "date": "25 Dec 2026",
+  "title": "API gateways: one door for every request",
+  "dek": "What a gateway does for you, what must stay in the services, how it limits one caller, and how to keep it from taking everything down.",
   "body": [
     {
       "t": "example"
     },
     {
+      "t": "h2",
+      "x": "One app, five addresses"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp began as one program. Now orders, menus, payments, riders and reviews are five services, run by five teams. The phone app knows the address of each. Every service checks the login in its own code."
+    },
+    {
+      "t": "p",
+      "x": "Then the reviews team ships a mistake: its check accepts expired logins. The other four are fine, but one weak door is enough. And when menus are split into two services, the old address must stay alive for months, because phones with an old version of the app still call it."
+    },
+    {
+      "t": "p",
+      "x": "Both problems have one cause. Work that must be the same everywhere is done in five places, and the inside of the system is visible from outside."
+    },
+    {
+      "t": "h2",
+      "x": "One door in front"
+    },
+    {
+      "t": "p",
+      "x": "Put one program between the internet and the services. The phones know one address, `api.foodapp.example`. This program looks at the path of each request and passes it on:"
+    },
+    {
+      "t": "table",
+      "label": "The routing table",
+      "head": [
+        "Path starts with",
+        "Goes to"
+      ],
+      "rows": [
+        [
+          "`/orders`",
+          "Order service"
+        ],
+        [
+          "`/menus`",
+          "Menu service"
+        ],
+        [
+          "`/payments`",
+          "Payment service"
+        ],
+        [
+          "`/reviews`",
+          "Review service"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "That is an API gateway, and routing is its core job. If menus are split, one line in this table changes and no phone notices."
+    },
+    {
+      "t": "p",
+      "x": "Since every request passes here, it is also a good place for checks that are the same for all of them. The order matters: cheap checks that refuse most come first."
+    },
+    {
       "t": "fig",
       "id": "gw-front",
-      "cap": "Every FoodApp request goes through the gateway's four checks in order. A customer's order passes them all and is routed to Orders. A restaurant's billing system that has sent too many requests is stopped at check 3 with `429` and never touches a service."
+      "cap": "One request on its way through the gateway. Three checks can stop it before any service does work."
     },
     {
       "t": "h2",
-      "x": "What a gateway does"
+      "x": "What belongs in it, and what doesn't"
     },
     {
       "t": "p",
-      "x": "FoodApp has separate services for orders, menus and payments. Without a gateway, each would need its own public address, its own HTTPS setup, its own login check and its own limits, and the apps would need to know about all of them. With a gateway, the apps call `api.foodapp.example` and the gateway handles the shared work once."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Routing: `/orders/*` to the Order service, `/menus/*` to the Menu service. Services can move or split without the apps changing.",
-        "Authentication: reject requests without a valid token or API key before they reach any service. Services still check what the caller may do.",
-        "Rate limits and quotas: per user, per API key, per endpoint.",
-        "Everything else that is the same for every service: HTTPS, CORS, request size limits, logging, metrics, request IDs for tracing."
-      ]
-    },
-    {
-      "t": "analogy",
-      "x": "The security desk of an office building. It checks your ID, tells you which floor to go to, and stops letting people in when the lobby is full. The people upstairs do the actual work and never deal with strangers at the door."
-    },
-    {
-      "t": "h2",
-      "x": "Gateway or load balancer?"
-    },
-    {
-      "t": "p",
-      "x": "They overlap, because a layer 7 load balancer can also route by path. The difference is what they know. A load balancer knows servers: which copies are healthy and how busy each is. A gateway knows the API: who the caller is, which plan they are on, how many requests they have left. A common setup is gateway first, then a load balancer in front of each service's servers. Managed gateways (Amazon API Gateway, Google Apigee, Azure API Management) do the balancing for you; self-hosted ones (Kong, Tyk, Envoy-based gateways, Nginx) run behind your own load balancer."
-    },
-    {
-      "t": "more",
-      "label": "Backend for frontend, and gateways inside the system",
-      "body": [
-        {
-          "t": "p",
-          "x": "Some teams run one small gateway per app, a \"backend for frontend\". The customer app's gateway combines the home screen's three calls into one; the restaurant app's gateway shapes data for the kitchen screen. It keeps app-specific code out of the shared services."
-        },
-        {
-          "t": "p",
-          "x": "Traffic between your own services usually does not go back out through the edge gateway. A service mesh (Istio, Linkerd) or the services' own client libraries handle retries, timeouts and encryption between them."
-        }
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Rate limiting"
-    },
-    {
-      "t": "p",
-      "x": "A rate limit caps how many requests a caller can make in a period. It protects the system from a single caller using all of it: a buggy app retrying in a loop, a scraper, an attacker guessing passwords, or a partner whose batch job runs at the wrong time. It also protects money. FoodApp's OTP login allows a few requests per phone number per hour, because every SMS costs money."
-    },
-    {
-      "t": "p",
-      "x": "Over the limit, the gateway answers `429 Too Many Requests`, ideally with a `Retry-After` header saying when to try again. Good clients wait and retry with backoff instead of hammering harder."
-    },
-    {
-      "t": "fig",
-      "id": "rate-limit",
-      "cap": "The same 17 requests through three limiters, each allowing 5 a second. The fixed window lets 10 through in about two thirds of a second, because its count resets at the 1 second mark (14 of 17 overall). The sliding window never allows more than 5 in any second (10 of 17). The token bucket starts full and keeps refilling, so it lets most of the bursts through, then about one request every fifth of a second (14 of 17)."
-    },
-    {
-      "t": "type",
-      "name": "Token bucket",
-      "kind": "THE USUAL CHOICE",
-      "what": "Each caller has a bucket of tokens that refills at a steady rate up to a maximum. Each request takes one token; no token, no entry.",
-      "use": "Most APIs: it allows short bursts (a screen loading several things at once) but holds the average to the refill rate.",
-      "avoid": "Cases that need a perfectly smooth output rate; use a leaky bucket or a queue.",
-      "ex": "Each restaurant's billing system gets a bucket of 20 that refills at 10 a second: a burst of 20 order checks is fine, a steady 50 a second is not.",
-      "like": "Darshan passes at a temple counter: a few are kept ready, more are printed every few minutes, and when they run out you wait.",
-      "more": [
-        "Two numbers to choose: the refill rate (the long-term average you allow) and the bucket size (the largest burst).",
-        "It is cheap to store: two values per caller, the token count and the time it was last updated. The refill is calculated when the next request arrives; nothing runs in the background."
-      ]
-    },
-    {
-      "t": "type",
-      "name": "Fixed window",
-      "kind": "SIMPLEST",
-      "what": "Count requests per caller in each clock window (this minute, this second) and reject past the limit. The count resets when the window changes.",
-      "use": "Daily or monthly quotas, where an edge effect does not matter.",
-      "avoid": "Short limits that protect capacity: a caller can send the full limit at the end of one window and again at the start of the next.",
-      "ex": "A partner's plan includes 1 lakh requests a day, counted from midnight.",
-      "like": "A canteen that serves 100 plates per hour slot: 100 people at 12:59 and another 100 at 1:00 still crowd the kitchen.",
-      "more": [
-        "In Redis it is one `INCR` on a key such as `rl:partner42:2026-11-04` plus an expiry, which is why it is so common."
-      ]
-    },
-    {
-      "t": "type",
-      "name": "Sliding window",
-      "kind": "STRICT",
-      "what": "Count requests in the last N seconds, measured from now, not from the clock.",
-      "use": "Limits that must hold in any period, such as login attempts.",
-      "avoid": "Very high traffic per key if you keep a log of every request; use the counter version.",
-      "ex": "At most 5 OTP requests per phone number in any hour, not five at 9:59 and five more at 10:00.",
-      "like": "A bank that allows five withdrawals in any 30 days, counted back from today.",
-      "more": [
-        "The log version stores every request's time and counts them: exact, but memory grows with traffic. The counter version keeps this window's and the previous window's count and weights the previous one by how much of it still overlaps: nearly exact, and only two numbers."
-      ]
-    },
-    {
-      "t": "more",
-      "label": "Rate limiting across many servers",
-      "body": [
-        {
-          "t": "p",
-          "x": "One gateway server can count in its own memory. Ten gateway servers each counting alone would let ten times the limit through. The usual fix is a shared counter in Redis, updated with one atomic operation (a Lua script for a token bucket). It adds about a millisecond per request."
-        },
-        {
-          "t": "p",
-          "x": "Decide what happens if Redis is down. Most teams fail open (let requests through, maybe with a looser limit in each server's memory) for normal endpoints, and fail closed for expensive or risky ones like OTPs and payments."
-        },
-        {
-          "t": "p",
-          "x": "Choose the key carefully. Per user or per API key is fair. Per IP address catches anonymous abuse, but many people can share one IP address behind a mobile network or an office."
-        }
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "What it costs you"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Latency: every request passes through one more hop. A managed gateway adds a few milliseconds to about 10 ms.",
-        "Money: managed gateways bill per request, about $3.50 per million for Amazon's REST APIs. At an average of 1,000 requests a second, that is 2.6 billion requests a month: about $6,800 once the cheaper rates for high volume kick in, often more than the servers behind it.",
-        "One more thing that can fail or become the bottleneck. Managed gateways also have their own limits (around 10,000 requests a second per account by default on Amazon API Gateway) that you must raise ahead of a big event.",
-        "A tempting place for logic. Keep business rules in the services; a gateway full of special cases becomes the hardest part of the system to change."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "The main choices"
+      "x": "The gateway can check that a login is real and hasn't expired. It can't decide whether Sofia may see order 9101, because only the order service knows whose order that is. If the services trust the gateway for this as well, anyone with a login can read every order by changing the number in the address."
     },
     {
       "t": "table",
-      "label": "Gateway options",
+      "label": "Who does what",
       "head": [
-        "Option",
-        "What it is",
-        "Good for",
-        "Watch out for"
+        "Job",
+        "Gateway",
+        "Service"
       ],
       "rows": [
         [
-          "Managed (cloud API gateways)",
-          "A service you configure; the provider runs it",
-          "Starting out, spiky or low traffic, small teams",
-          "Per-request cost, request timeouts and payload limits, less control"
+          "Is this login valid?",
+          "Yes",
+          "Trusts the result, from the gateway only"
         ],
         [
-          "Kong",
-          "Open-source gateway built on NGINX, extended with plugins",
-          "Teams wanting plugins for auth, limits and transforms on their own servers",
-          "Running it: upgrades, the config database or declarative files"
+          "Is this order Sofia's?",
+          "No",
+          "Yes"
         ],
         [
-          "Envoy (and Envoy-based gateways)",
-          "A fast proxy configured through an API; also the data plane of most service meshes",
-          "High traffic, gRPC, fine-grained routing, one proxy for edge and mesh",
-          "Configuration is detailed; usually paired with a control plane"
+          "Is this caller sending too much?",
+          "Yes",
+          "Only for its own costly steps"
         ],
         [
-          "NGINX",
-          "A web server and proxy",
-          "Simple routing and TLS in front of a few services",
-          "Auth and rate limiting beyond the basics need modules or scripts"
+          "Is the request too large or badly formed?",
+          "Size and form",
+          "Meaning: does this dish exist?"
+        ],
+        [
+          "What does an order cost?",
+          "Never",
+          "Yes"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "What it costs as traffic grows"
+      "t": "p",
+      "x": "The last row is the rule to remember. Once business rules move into the gateway, every team has to change the same program to ship, and the five services are one program again."
     },
     {
-      "t": "fig",
-      "id": "gw-cost",
-      "cap": "Per-request pricing grows with traffic; servers grow in steps. The crossover comes early, but the people needed to run a gateway are a real cost too."
+      "t": "p",
+      "x": "The third column hides a risk. A service that trusts the gateway must not be reachable around it. Keep the services on a private network, and let the gateway remove any \"user is 77\" header that arrives from outside before it writes its own."
+    },
+    {
+      "t": "h2",
+      "x": "Slowing down one caller"
+    },
+    {
+      "t": "p",
+      "x": "A partner's program has a bug and asks for the same menu 3,000 times a second. The menu service can answer 2,000. Now every customer's menu is slow, because of one caller."
+    },
+    {
+      "t": "p",
+      "x": "So the gateway counts per caller and refuses above a limit with status `429`. The usual way to count is a bucket of tokens. FoodApp gives each partner a bucket of 100 that refills with 50 a second. Each request takes one token, and an empty bucket means no."
+    },
+    {
+      "t": "p",
+      "x": "Follow the partner's bug: the first 100 requests drain the bucket in about 34 milliseconds, helped by a few refilled tokens. From then on 50 a second pass and 2,950 are refused. A normal partner who loads 40 menus at once never notices the limit."
+    },
+    {
+      "t": "p",
+      "x": "Whom you count matters as much as how. By API key or user is fair. By IP address also catches callers without a login, but a whole office can share one address, so give it a much higher limit."
+    },
+    {
+      "t": "p",
+      "x": "There is a catch with several gateway servers. If four of them count separately, a limit of 50 can become 200. Either divide the limit by four and accept that it is rough, or keep the count in a shared store such as Redis, at the price of one more network trip per request. Then decide now what happens when that store is down: let menus through, but refuse password attempts."
+    },
+    {
+      "t": "h2",
+      "x": "The door can close for everyone"
+    },
+    {
+      "t": "p",
+      "x": "All traffic goes through one place. When it fails, five healthy services are unreachable. The gateway must therefore be the most boring part of the system:"
     },
     {
       "t": "list",
       "items": [
-        "Some managed gateways offer a cheaper, simpler tier (fewer features, lower price per million). Check whether it covers what you need before paying for the full one.",
-        "A gateway in front of a CDN-cached API only pays for the misses that reach it.",
-        "Self-hosting means at least two instances across zones, a load balancer, monitoring and someone on call."
+        "Several copies. It stores nothing itself, so any copy can take any request. Put them behind a load balancer, in more than one zone.",
+        "Enough room. If three copies carry the load and one dies, the other two get half as much again. Plan for that moment.",
+        "A time limit on every call. If the review service hangs, requests to it wait and hold connections until none are left for orders. Give up after 2 seconds, and limit how many requests may wait for each service.",
+        "Careful changes. A wrong line in the routing table reaches everybody at once. Send 1% of the traffic through the new version first, and keep the old one ready."
       ]
     },
     {
-      "t": "h2",
-      "x": "Limits that bite"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Request time: managed gateways cut off slow requests (around 30 seconds on some). Long work belongs in a job, not a held request.",
-        "Payload size: often around 10 MB per request; uploads should go straight to object storage with a signed URL.",
-        "Account-wide rate limits that must be raised ahead of a big event.",
-        "WebSockets and streaming: supported differently by each product; check before you design live updates through it."
-      ]
+      "t": "p",
+      "x": "It also costs time. Each request makes one more stop, usually a few milliseconds. If the home screen needs six calls one after another, it pays six times. Some teams let the gateway collect the six answers and return one. That helps on a slow mobile connection, but it is code about one screen, so it is better placed in a small service of its own."
     },
     {
       "t": "h2",
-      "x": "Releasing safely through the gateway"
-    },
-    {
-      "t": "fig",
-      "id": "gw-canary",
-      "cap": "The gateway is the one place every request passes, so it is the natural place to split traffic between versions and to undo the split."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Weighted routes send a share of traffic to a new version: 5%, then 50%, then all of it, while error rates and latency are compared.",
-        "Header or user-based routing sends only staff or beta users to the new version first.",
-        "Keep the old version running briefly after the switch; rolling back is then a configuration change, not a redeploy.",
-        "Shadowing copies live traffic to a new version and throws its answers away, to test it under real load without risk."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Running your own"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Keep configuration in version control and roll it out like code, with review and a test environment.",
-        "Rate limiting across many gateway instances needs a shared counter (usually Redis), or per-instance limits that add up to the total.",
-        "Log one line per request with a request ID, route, status and latency; the gateway is the best place to see the whole API at once.",
-        "Keep business logic out. A gateway full of special cases becomes the hardest thing to change."
-      ]
-    },
-    {
-      "t": "code",
-      "label": "KONG · DECLARATIVE CONFIG FOR /orders",
-      "x": "_format_version: \"3.0\"\nservices:\n  - name: orders\n    url: http://orders-v1.internal:8080\n    routes:\n      - name: orders\n        paths: [/orders]\n    plugins:\n      - name: jwt                    # reject requests without a valid token\n      - name: rate-limiting\n        config: { minute: 600, policy: local }   # per node; 'redis' shares one count",
-      "say": "A Kong configuration file, kept in version control. One service, orders, at an internal address, reached through the path /orders. Two plugins: JWT checks the token, and rate limiting allows 600 requests a minute, counted on each gateway node; the redis policy would share one count across nodes."
-    },
-    {
-      "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "Do you need one?"
     },
     {
       "t": "table",
-      "label": "Rough figures; check the current documentation",
+      "label": "Gateway or not",
       "head": [
-        "What",
-        "Roughly"
+        "Situation",
+        "Choice"
       ],
       "rows": [
         [
-          "Managed per-request price",
-          "about $1 to $3.50 per million, cheaper at volume"
+          "One program, one app",
+          "No gateway. A load balancer can end HTTPS, and a library checks logins"
         ],
         [
-          "Longest request through some managed gateways",
-          "about 30 seconds"
+          "Two or three services",
+          "A load balancer that routes by path is often enough"
         ],
         [
-          "Largest request body on some managed gateways",
-          "about 10 MB"
+          "Many services, or outside partners with keys and limits",
+          "A gateway"
         ],
         [
-          "One self-hosted instance",
-          "thousands to tens of thousands of requests a second, depending on plugins"
+          "Little traffic, small team",
+          "A managed one, paid per request"
         ],
         [
-          "Self-hosted minimum",
-          "two instances in two zones, behind a load balancer"
+          "Steady heavy traffic, special rules",
+          "Your own, on software such as nginx, Kong or Envoy"
         ]
       ]
+    },
+    {
+      "t": "p",
+      "x": "The difference from a load balancer is what each knows. A load balancer spreads requests over equal copies of one service. A gateway knows the callers and the API. The products overlap, so say which job you mean."
+    },
+    {
+      "t": "p",
+      "x": "Managed gateways bring limits to know in advance. Amazon's REST gateway accepts bodies up to 10 MB, and waits at most 29 seconds for an answer by default. A photo upload should go straight to file storage, and a long report should be a job. Its starting limit is 10,000 requests a second per account and region, shared by all your APIs there. A big sale means asking for more well before the day."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
+      "t": "p",
+      "x": "Draw the gateway, spend two sentences on it and move on: \"All apps call one gateway. It routes by path, checks the login and limits each caller. Whether this user may see this order is checked in the order service.\" Return to it only if the problem is about limits or outside partners."
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Isn't it a single point of failure?",
+          "One copy would be. Several without stored state, in different zones, aren't. A bad configuration still is, so roll it out slowly"
+        ],
+        [
+          "Gateway or load balancer?",
+          "One knows callers and paths, the other spreads load over copies. Often both"
+        ],
+        [
+          "Where do you keep the counters for limits?",
+          "In each copy if roughly right is enough, in Redis if the limit must be shared"
+        ],
+        [
+          "Do calls between services go through it?",
+          "No. They call each other directly on the private network"
+        ],
+        [
+          "How do you release a new version of a service?",
+          "Send 1% of its traffic there, compare errors, then raise the share"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
       "t": "list",
       "items": [
-        "Put a gateway at the edge when there are several services or outside partners, and say what it does: auth, rate limits, routing.",
-        "Name the algorithm and its two numbers: \"token bucket per API key, refill 10 a second, burst 20\".",
-        "Say where the counters live (Redis) and what happens when Redis is unavailable.",
-        "Return `429` with `Retry-After`, and expect clients to back off.",
-        "If cost or latency comes up, mention that a self-hosted gateway or a plain load balancer can be cheaper at very high request rates.",
-        "Say which kind you'd use and why: managed for a new product, self-hosted Envoy or Kong at high, steady traffic.",
-        "Do the cost maths in one line: requests a month × price per million, against a few servers.",
-        "Mention timeouts and payload limits, and route uploads and long work around them.",
-        "Use the gateway for canary releases and rollbacks."
+        "Five minutes on the gateway in a problem about something else.",
+        "Ownership checks left to the gateway.",
+        "Prices or order rules in the gateway.",
+        "No time limit, so one slow service holds everyone's connections.",
+        "A gateway in front of a single small service."
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: gateway, load balancer or mesh",
-      "body": [
-        {
-          "t": "p",
-          "x": "A load balancer spreads traffic over copies of one service. A gateway decides which service, and whether the caller may enter. A service mesh puts a proxy, usually Envoy, beside every service for traffic between them: retries, timeouts, encryption and metrics without code changes. Many systems use all three, and with Envoy the same proxy software can play every role."
-        }
-      ]
+      "t": "h3",
+      "x": "Remember"
     },
     {
-      "t": "lab",
-      "x": "A full day of FoodApp traffic goes through an API Gateway. Keep every request flowing at the 8:30 pm peak, and watch what the gateway costs at this traffic.",
-      "to": "problems/challenge/first-rush",
-      "go": "Try \"Lunch and dinner rush\""
+      "t": "list",
+      "items": [
+        "Routing is the core. The rest is there because every request passes by.",
+        "The gateway asks who you are. The service asks whether this is yours.",
+        "Limit per caller, and answer 429.",
+        "Keep it without state, in several copies, with time limits."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "Amazon API Gateway: quotas",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html"
+    },
+    {
+      "label": "Amazon API Gateway: limits of REST APIs",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html"
+    },
+    {
+      "label": "Amazon API Gateway: throttling",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html"
+    },
+    {
+      "label": "microservices.io: API gateway",
+      "url": "https://microservices.io/patterns/apigateway.html"
+    },
+    {
+      "label": "OWASP: broken object level authorisation",
+      "url": "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"
+    },
+    {
+      "label": "RFC 6585: status 429",
+      "url": "https://www.rfc-editor.org/rfc/rfc6585"
     }
   ]
 }

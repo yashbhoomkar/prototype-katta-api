@@ -5,193 +5,261 @@
   "no": "COMPONENT // 02",
   "tag": "SEARCH ENGINE",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Elasticsearch: search by words, not by keys",
-  "dek": "Databases find rows by keys and ranges. A search box needs something else: every dish whose name contains these words, ranked by how well it matches, with typos forgiven and results near the user. Here is how an inverted index does that, how to keep it in step with the database, and how to size it.",
+  "date": "25 Dec 2026",
+  "title": "Elasticsearch: finding words in millions of rows",
+  "dek": "Why a database is slow at searching text, how an inverted index works, how results are ordered, and how to keep the index in step with the database.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "How a search finds things"
+      "x": "The dish that is there but can't be found"
+    },
+    {
+      "t": "p",
+      "x": "Sofia types \"tomato soup\" into FoodApp's search. The database looks for dish names that contain exactly this text:"
+    },
+    {
+      "t": "code",
+      "label": "The first version",
+      "x": "SELECT id, name FROM dishes\nWHERE name ILIKE '%tomato soup%'\nLIMIT 20",
+      "say": "A query that looks for the text anywhere in the dish name, ignoring upper and lower case."
+    },
+    {
+      "t": "p",
+      "x": "It has two faults. \"Soup of roasted tomatoes\" isn't found, although it's what she wants. And with the `%` in front an ordinary index can't help, so the database reads all 5 million dishes. If it checks a million names a second, Sofia waits 5 seconds, and so does whoever searches next to her."
+    },
+    {
+      "t": "h2",
+      "x": "Turn the table around"
+    },
+    {
+      "t": "p",
+      "x": "A book has the same problem, and a solution: the index at its back. Instead of going through every page for a word, you look up the word and get the pages. Do the same with dishes. Split each name into words, and store for each word the list of dishes that contain it."
     },
     {
       "t": "fig",
       "id": "es-inverted",
-      "cap": "The index is built once per change; every search then reads only the lists for its own words. That is why searching crores of dishes still takes milliseconds."
+      "cap": "From dishes to words, and back. A search reads two short lists instead of every dish."
     },
     {
-      "t": "list",
-      "items": [
-        "An analyser turns text into tokens: split on spaces and punctuation, lowercase, maybe stem (`masalas` → `masala`), maybe map synonyms (`curd` ↔ `dahi`).",
-        "The same analyser runs on the query, so the words match the way they were indexed.",
-        "BM25 scores a document higher when it contains rare query words, contains them more often, and is shorter.",
-        "Fuzzy queries forgive small typos (`panner` → `paneer`), and edge n-grams or completion suggesters power search-as-you-type."
-      ]
+      "t": "p",
+      "x": "For \"tomato soup\", the engine reads the list of `tomato` and the list of `soup`, and keeps the dishes that are in both. If 40,000 dishes contain tomato and 60,000 soup, it touches 100,000 short entries instead of 5 million names. This structure is called an inverted index. Elasticsearch and OpenSearch are both built around it."
+    },
+    {
+      "t": "p",
+      "x": "Before a word goes into the index it is cleaned: small letters, no punctuation, and the ending cut so that `tomatoes` becomes `tomato`. The words Sofia types go through the same steps. If the two differ, the dish is in the index and still isn't found. That is the first thing to check when a search misses something obvious."
     },
     {
       "t": "h2",
-      "x": "More than words"
+      "x": "Which result comes first"
     },
     {
-      "t": "list",
-      "items": [
-        "Filters (`open_now: true`, `veg: true`) narrow results without affecting the score, and they are cached, so they're cheap.",
-        "Geo queries find documents within a distance of a point, which is how 'restaurants near me' is answered: `geo_distance` of 3 km from the user.",
-        "Aggregations count results by field, which fills the facet counts beside the results: 'North Indian (412) · South Indian (198)'.",
-        "Deep paging with `from`/`size` gets slow and is capped at 10,000 results by default; use `search_after` with a sort key instead."
-      ]
+      "t": "p",
+      "x": "3,000 dishes match, and the screen shows ten. The engine gives each a score. A rare word counts for more than a common one: in \"spicy ramen\", `ramen` says more than `spicy`. A word in a short name counts for more than in a long one. The usual formula is called BM25."
+    },
+    {
+      "t": "p",
+      "x": "But the best text match may be a closed restaurant 20 km away. So a real search has two parts: conditions that must hold, and signals that change the order."
     },
     {
       "t": "code",
-      "label": "FOODAPP · \"PANER TIKKA\", OPEN, WITHIN 3 KM",
-      "x": "GET dishes/_search\n{\n  \"query\": {\n    \"bool\": {\n      \"must\":   { \"match\": { \"name\": { \"query\": \"paner tikka\", \"fuzziness\": \"AUTO\" } } },\n      \"filter\": [\n        { \"term\": { \"open_now\": true } },\n        { \"geo_distance\": { \"distance\": \"3km\", \"location\": { \"lat\": 18.52, \"lon\": 73.85 } } }\n      ]\n    }\n  },\n  \"size\": 20\n}",
-      "say": "A search on the dishes index. It must match the words paner tikka in the name, allowing typos, so paner still finds paneer. Two filters that don't affect the score: the restaurant is open now, and it is within 3 kilometres of the customer. Return 20 results."
+      "label": "Soup nearby, open now",
+      "x": "{ \"query\": { \"bool\": {\n    \"must\":   { \"match\": { \"name\": { \"query\": \"tomatoe soup\",\n                                     \"fuzziness\": \"AUTO\" } } },\n    \"filter\": [\n      { \"term\": { \"open\": true } },\n      { \"geo_distance\": { \"distance\": \"3km\",\n                          \"location\": { \"lat\": 40.73, \"lon\": -73.99 } } }\n    ] } } }",
+      "say": "A search for a misspelled tomato soup, limited to open restaurants within 3 km."
+    },
+    {
+      "t": "p",
+      "x": "The two filters only say yes or no and don't touch the score, so their results can be kept and used again. `fuzziness` forgives typing errors: one wrong letter in words of three to five letters, two in longer ones. It also costs more, because many similar words have to be looked up."
+    },
+    {
+      "t": "p",
+      "x": "Rating, distance and past orders then move the results up or down. No formula tells you by how much. Look at what people tap, and at the searches after which they tap nothing."
     },
     {
       "t": "h2",
-      "x": "Shards, replicas and the refresh"
+      "x": "The index is a copy"
     },
     {
-      "t": "list",
-      "items": [
-        "An index is split into primary shards, each a self-contained search index, and each shard has replicas on other nodes for reads and failover.",
-        "The number of primary shards is set when the index is created; changing it means splitting, shrinking or reindexing. A common guide is shards of 10 to 50 GB.",
-        "New documents become searchable after the next refresh, every second by default. Search is near real-time, not instant.",
-        "A query goes to one copy of every shard and the results are merged, so too many small shards make every search slower."
-      ]
+      "t": "p",
+      "x": "Mina takes the soup off her menu. The database knows at once. If the app also has to tell the search index, one of the two writes can fail, and customers keep finding a soup that no longer exists."
     },
     {
-      "t": "h2",
-      "x": "Keeping it in step with the database"
+      "t": "p",
+      "x": "So the app writes to the database only. A second program reads the database's changes in order and applies them to the index, and it tries again when something fails."
     },
     {
       "t": "fig",
       "id": "es-sync",
-      "cap": "Never write to the database and the index from the same request and hope both succeed. One source of truth and a stream of its changes keep them in step, and an alias lets you rebuild without downtime."
+      "cap": "One place is written by the app. The search index follows it."
     },
     {
-      "t": "list",
-      "items": [
-        "Feed the index from the database's change stream (change-data capture into Kafka, or an outbox), so a failed index write is retried rather than lost. The Change data capture concept covers how.",
-        "Make indexing idempotent: index by the dish's ID, so replaying events overwrites instead of duplicating.",
-        "Changing a field's type or analyser means a new index. Build it beside the old one, then move the alias the search API uses.",
-        "If the index is lost, rebuild it from the database. That is the test of whether it is truly a copy."
-      ]
+      "t": "p",
+      "x": "This makes the index late, on purpose. The changes need a moment to arrive, and Elasticsearch makes new documents visible once a second by default. For a menu that's fine. For the last step it isn't: when Sofia adds the soup to her cart, the app asks the database for price and availability."
+    },
+    {
+      "t": "p",
+      "x": "A late message brings one more trap. An old change that arrives after a newer one must not win. Send the row's version number along, and let the index refuse anything older than what it holds."
+    },
+    {
+      "t": "p",
+      "x": "Because the index is only a copy, you may throw it away. You'll need to: a new way of cutting words changes every entry. Build a second index next to the first, let it catch up, then switch the name the app uses. If the new results are worse, switch back."
     },
     {
       "t": "h2",
-      "x": "Search in the database, or a search engine"
+      "x": "When one machine isn't enough"
+    },
+    {
+      "t": "p",
+      "x": "An index is divided into shards, and each shard lives on a machine and has copies on others. Work out the two reasons to grow separately. In the problems on this site one search machine holds 160 GB and answers about 100 searches a second."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has 5 million dishes of 2 KB, which is 10 GB. One shard is enough, as Elastic advises 10 to 50 GB for each. But at dinner 600 people a second search. That needs six machines, each with a full copy, and a seventh so that one may fail. Here the searches decide, not the data."
+    },
+    {
+      "t": "p",
+      "x": "More shards wouldn't have helped. A search for \"soup\" has to ask every shard and wait for the slowest one, so ten tiny shards mean ten times the questions. Copies share the searches between them. Shards share the data."
+    },
+    {
+      "t": "p",
+      "x": "Deep pages are the other expensive habit. For results 9,991 to 10,000, each shard has to collect its best 10,000 first. By default Elasticsearch stops there. Continue from the last result seen instead (`search_after`), or better, show filters, because nobody reads page 500."
+    },
+    {
+      "t": "h2",
+      "x": "Do you need a second system?"
     },
     {
       "t": "table",
-      "label": "Choosing where search runs",
+      "label": "Where to search",
       "head": [
-        "Option",
-        "Good for",
-        "Falls short when"
+        "Choice",
+        "Fits when",
+        "Stops fitting when"
       ],
       "rows": [
         [
-          "`LIKE '%paneer%'`",
-          "Tiny tables and admin screens",
-          "Always: it reads every row and ranks nothing"
+          "`LIKE '%soup%'`",
+          "A few thousand rows, an admin page",
+          "The table grows"
         ],
         [
-          "PostgreSQL full-text search (`tsvector` + GIN)",
-          "Search over one database, kept in the same transaction",
-          "You need typo tolerance, tuned ranking, facets or many machines"
+          "Word search inside PostgreSQL",
+          "One database, simple search, always up to date",
+          "Typing errors, tuned order, counts per filter, or many searches a second"
         ],
         [
-          "Elasticsearch or OpenSearch",
-          "Search boxes, fuzzy matching, facets, geo, large data",
-          "You need it to be the source of truth or transactional"
+          "A search engine",
+          "Search is a main feature",
+          "You can't live with a second system and a delay of seconds"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "What it costs you"
+      "t": "p",
+      "x": "PostgreSQL is a better start than its reputation. It has an inverted index of its own (GIN), and the result is never late. In the problems here, a small database answers about 100 word searches a second, and those compete with the orders. When search slows down ordering, move it out."
     },
     {
-      "t": "list",
-      "items": [
-        "Memory and disk: indexes, especially with n-grams for typing, can be larger than the data itself.",
-        "Another cluster to run, upgrade and size, or a managed service bill.",
-        "Eventual consistency: a menu change shows in search a second or more later.",
-        "No transactions and no joins worth the name; shape documents for the search, with the restaurant's name and area copied into each dish."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Numbers worth remembering"
-    },
-    {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "New documents become searchable",
-          "after the refresh, every second by default"
-        ],
-        [
-          "Size of one shard",
-          "aim for 10 to 50 GB"
-        ],
-        [
-          "Deepest page with from/size",
-          "10,000 results by default"
-        ],
-        [
-          "Primary shards in a new index",
-          "1 by default; set it when you create the index"
-        ],
-        [
-          "Java heap per node",
-          "about half the memory, at most about 30 GB; the rest caches files"
-        ]
-      ]
+      "t": "lab",
+      "x": "Build the search for FoodApp's menus: words, distance and typing errors, against real test requests.",
+      "to": "problems/menu-search",
+      "go": "Open the problem"
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Use a search engine as soon as the question has a search box, fuzzy matching, 'near me' or facet counts. For search by meaning rather than words, see 'Searching by meaning'.",
-        "Say it is fed from the database through a change stream and can be rebuilt.",
-        "Name the analyser steps and the ranking (BM25, plus your own boosts such as rating and distance).",
-        "Mention the refresh delay and how you'd reindex for a mapping change (a new index and an alias).",
-        "Where it appears here: the Menu search problem builds exactly this, with typos, synonyms and ranking."
+      "t": "p",
+      "x": "Say why the database isn't enough, then how the copy stays right: \"Search needs typing errors and ranking by distance, so I use a search engine. The database stays the source of truth, its changes feed the index, and results may be a few seconds old. Price and stock are checked in the database at checkout.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not make Elasticsearch the main database?",
+          "No transactions over several documents, and new data isn't searchable at once. Keep it as a copy you can rebuild"
+        ],
+        [
+          "How do you change the way words are cut?",
+          "New index beside the old one, fill it, switch the name"
+        ],
+        [
+          "Search is slow at dinner. What do you add?",
+          "Copies, if the machines are busy. Shards only if the data has become too big"
+        ],
+        [
+          "How do suggestions while typing work?",
+          "Index the beginnings of words, wait about 200 ms after the last key, and cache the common beginnings"
+        ],
+        [
+          "The index lost a day of changes. Now what?",
+          "Replay the changes, or rebuild from the database"
+        ]
       ]
     },
     {
-      "t": "lab",
-      "x": "On the canvas, add a search engine to a design and open its schema: OpenSearch indexes every field by its type, and the menu search problem's request tests use it for text and 'near me' queries.",
-      "to": "problems/menu-search",
-      "go": "Solve 'Design menu search'"
+      "t": "h3",
+      "x": "Mistakes that cost points"
     },
     {
-      "t": "more",
-      "label": "Go deeper: why relevance needs tuning",
-      "body": [
-        {
-          "t": "p",
-          "x": "BM25 knows words, not your business. A dish called 'Paneer' at a closed restaurant 20 km away can outrank a popular 'Paneer tikka' nearby. Real search combines the text score with your own signals (distance, rating, open now, past orders) through function scores or a second ranking step, and measures it: which results do people tap, and how often do they search again because the first results were wrong."
-        }
+      "t": "list",
+      "items": [
+        "The app writes to both the database and the index.",
+        "Money or stock decided from search results.",
+        "Many shards for little data.",
+        "A search engine for looking up rows by id.",
+        "No word on how results are ordered."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "An inverted index goes from the word to the documents.",
+        "The words of the query must be cut like the words in the index.",
+        "Filters decide what is in, the score decides what is first.",
+        "The index is a copy: fed by changes, a little late, and replaceable."
       ]
     }
   ],
   "sources": [
     {
-      "label": "Elasticsearch reference: scalability and resilience",
-      "url": "https://www.elastic.co/guide/en/elasticsearch/reference/current/scalability.html"
+      "label": "Elastic: near real-time search",
+      "url": "https://www.elastic.co/docs/manage-data/data-store/near-real-time-search"
+    },
+    {
+      "label": "Elastic: size your shards",
+      "url": "https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards"
+    },
+    {
+      "label": "Elastic: paginate search results",
+      "url": "https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results"
+    },
+    {
+      "label": "Elastic: common options (fuzziness)",
+      "url": "https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options"
+    },
+    {
+      "label": "Elastic: BM25 similarity",
+      "url": "https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity"
+    },
+    {
+      "label": "PostgreSQL: full text search",
+      "url": "https://www.postgresql.org/docs/current/textsearch-intro.html"
+    },
+    {
+      "label": "PostgreSQL: pg_trgm",
+      "url": "https://www.postgresql.org/docs/current/pgtrgm.html"
     }
   ]
 }
