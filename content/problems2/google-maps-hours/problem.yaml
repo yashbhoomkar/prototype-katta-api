@@ -1,7 +1,7 @@
 # Problem 56, google-maps-hours, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 56 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: google-maps-hours
 title: Design Google Maps opening hours
 difficulty: easy
@@ -75,7 +75,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_hours
-        when: there are more than 28 times, or a day is not 0 to 6, or from or to is not 0 to 1439, or from equals to; the old hours stay
+        when: there are more than 28 times, or a day is not 0 to 6, or from or to is not 0 to 1439, or from and to are the same; the old hours stay
     examples:
       - name: a request that succeeds
         request:
@@ -176,7 +176,7 @@ endpoints:
             type: integer
             min: 0
             max: 1439
-            description: The minute at which open changes next; left out when it does not change again
+            description: The minute at which open changes next; left out when closed and it does not open again that date
             optional: true
     errors:
       - status: 400
@@ -239,7 +239,7 @@ rules:
   - Days of the week are 0 (Monday) to 6, and times are minutes of the day.
   - A place is open from the minute from up to, not including, the minute to.
   - A time with to below from is a night. It starts on its day and ends at to on the next date, so 18.00 to 02.00 is from 1080 and to 120.
-  - A closed date removes the times that start on that date, with their nights. A night that started the date before still runs to its end. Other weeks are not touched.
+  - A closed date removes the times that start on that date, with their nights. A night that started the date before still runs to its end. Only that date is closed, not the same weekday in other weeks.
   - A place without hours, also one that was never saved, is closed.
   - Times of one date that touch or overlap count as one opening, together with the night from the date before.
   - When the place is open, changes_at is the minute the opening ends. If it ends at or after midnight, it is that minute of the next date (0 for midnight). Times that start on the next date are not joined to it.

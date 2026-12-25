@@ -1,7 +1,7 @@
 # Problem 28, apple-store-numbers, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 28 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: apple-store-numbers
 title: Design Apple Store visit numbers
 difficulty: medium
@@ -134,13 +134,12 @@ endpoints:
             visit_id: v-1
     safe_to_retry: true
     work_per_request:
-      - One lookup by store
-      - day and number.
+      - One lookup by store, day and number.
 
 # Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
 traffic:
   peak_rps: 2500
-  note: Ten in the morning, when the shops open. One busiest store takes 3 % of all visits.
+  note: Ten in the morning, when the stores open. The busiest store takes 3 % of all visits.
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
@@ -150,13 +149,13 @@ data:
       record_bytes: 100
       initial_records: 10000000
       growth_per_day: 200000
-      note: One visit and its number.
+      note: Its store, day, number and visit id.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
   top_fraction: 0.01
   top_share: 0.15
-  note: A few large shops have far more visitors than the others.
+  note: A few large stores have far more visitors than the others.
 
 # Why: the limits that the failure tests compare against.
 targets:

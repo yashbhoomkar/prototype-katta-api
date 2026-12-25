@@ -1,7 +1,7 @@
 # Problem 40, amazon-delivery-code, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 40 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-delivery-code
 title: Design the Amazon delivery code
 difficulty: easy
@@ -108,7 +108,7 @@ endpoints:
         when: the code is not the code of this delivery and the delivery is not blocked
       - status: 423
         code: blocked
-        when: 5 wrong codes were tried before; also the right code is refused now
+        when: 5 wrong codes were tried before; even the right code is refused
     examples:
       - name: a request that succeeds
         request:
@@ -122,9 +122,10 @@ endpoints:
             delivered: true
     safe_to_retry: false
     rules:
-      - Each wrong code before the delivery is closed counts as one try. The first 5 wrong codes answer 403 wrong_code; every request after the 5th of them answers 423 blocked.
+      - Until success, each wrong code answers 403 wrong_code and counts as one try.
+      - After 5 tries every code answers 423 blocked, also the right one.
       - Tries that come at the same moment all count.
-      - After success the right code answers 200 again. A wrong code then answers 403 wrong_code and is not counted.
+      - After success the right code answers 200 again. A wrong code answers 403 wrong_code. Nothing is counted any more.
     work_per_request:
       - Look up the delivery.
       - Count a wrong try or close the delivery in one step.
@@ -142,7 +143,7 @@ data:
       record_bytes: 200
       initial_records: 35000000
       growth_per_day: 10000
-      note: One delivery with its code and its count of wrong tries, kept 7 days.
+      note: Its code and its count of wrong tries, kept 7 days.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -165,6 +166,4 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - After 5 wrong codes the delivery is blocked, also when the tries come at the same moment.
-  - A correct repeat after success gives success.
   - A delivery and its code are kept for at least 7 days.

@@ -5,82 +5,138 @@
   "no": "CONCEPT // 19",
   "tag": "TIME SERIES",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Data that arrives by the clock: storing time series",
-  "dek": "Rider speeds every 10 seconds, orders per minute per city, the latency of every API: data that arrives in time order, is read by time range, and matters less as it ages. Here is why general databases struggle with it, how time-series stores compress and expire it, and the one mistake that sinks them: too many series.",
+  "date": "25 Dec 2026",
+  "title": "Time series: numbers that arrive by the clock",
+  "dek": "A speed from every rider every five seconds, orders per minute, the response time of every server. Such numbers arrive in order, never change, and matter less each day. Here is how to store billions of them, and the one label that brings it all down.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "What makes this data different"
+      "x": "4,000 rows a second, and most are never read"
     },
     {
-      "t": "list",
-      "items": [
-        "It is written in time order, almost never updated, and arrives fast: 2 lakh riders reporting every 10 seconds is 20,000 points a second.",
-        "It is read by range and summarised: 'average speed per 5 minutes in Pune over the last hour', 'p99 latency today'.",
-        "Its value fades: last hour in full detail, last year as hourly summaries, and older than that, not at all.",
-        "A general database can do it, but one row per point with indexes wastes space and makes deleting old data a heavy job."
-      ]
+      "t": "p",
+      "x": "Every 5 seconds, Leo's phone reports how fast Leo is riding. On a Friday evening 20,000 riders are on the road, so 4,000 numbers arrive every second. The simple design inserts each one as a row into the database that also holds the orders."
+    },
+    {
+      "t": "p",
+      "x": "That fails at once. A small database confirms about 1,000 single-row transactions a second. So collect the numbers for a second and insert all 4,000 in one go. Now one transaction a second is enough."
+    },
+    {
+      "t": "p",
+      "x": "But the table keeps growing. A row with rider, time and speed takes about 80 bytes on disk with its index entry. If the evening lasted all day, that would be 346 million rows and 28 GB. After a month the speeds of last week are many times bigger than all orders together, and almost nobody looks at them."
+    },
+    {
+      "t": "p",
+      "x": "Such data is called a time series: numbers that arrive in the order of time, are never changed, are read as a range (\"the last hour\"), and lose value as they get older. Each of these four facts allows a trick."
     },
     {
       "t": "h2",
-      "x": "How time-series stores keep it small"
+      "x": "Trick 1: throw away whole days"
+    },
+    {
+      "t": "p",
+      "x": "Speeds older than 7 days can go. If you delete them row by row, the database marks 346 million rows, writes each mark to its log, and cleans up later. That's hours of work every night, next to the orders."
+    },
+    {
+      "t": "p",
+      "x": "So split the table by day. Yesterday's rows are in one part, today's in another. To forget a day, drop its part. That takes a moment, however many rows are in it."
     },
     {
       "t": "fig",
       "id": "ts-blocks",
-      "cap": "Points from one series are similar to their neighbours, so storing only what changed shrinks them about tenfold."
+      "cap": "One part per day. The oldest part is dropped as a whole, and a question about today opens only today's part."
     },
     {
-      "t": "list",
-      "items": [
-        "Each series' points are kept together, so reading one series over an hour reads one block, not points scattered among others.",
-        "Old data is removed by dropping whole blocks, which is instant compared with deleting crores of rows.",
-        "Compression of times (delta of delta) and values (XOR with the previous value) brings a point from 16 bytes to around 1.4 in typical monitoring data."
-      ]
+      "t": "p",
+      "x": "It helps reading too. A question about the last hour opens one part and never touches the other six. PostgreSQL can do this by itself, and calls it partitioning."
     },
     {
       "t": "h2",
-      "x": "Keeping less detail as data ages"
+      "x": "Trick 2: store only what changed"
+    },
+    {
+      "t": "p",
+      "x": "Look at the numbers of one rider next to each other:"
+    },
+    {
+      "t": "code",
+      "label": "Leo, every five seconds",
+      "x": "time       step   change of the step     speed\n19:00:00     -            -              18.0\n19:00:05     5            -              18.0\n19:00:10     5            0              18.0\n19:00:15     5            0              18.5\n19:00:21     6            1              18.5",
+      "say": "Five reports of one rider. The step between the times is nearly always five seconds, and the speed changes little."
+    },
+    {
+      "t": "p",
+      "x": "The full time takes 8 bytes. But the step is nearly always 5, so the change of the step is nearly always 0, and a 0 fits into a single bit. The same works for the speed: if it equals the last one, one bit says so."
+    },
+    {
+      "t": "p",
+      "x": "Facebook built its monitoring database, Gorilla, on this idea. There, a time and a value shrank from 16 bytes to 1.37 on average. If Leo's numbers behave as well, a day takes about 0.5 GB instead of 28."
+    },
+    {
+      "t": "p",
+      "x": "It only works if the numbers of one rider lie together. In a normal table, Leo's row lies next to that of whoever reported in the same moment. And a compressed block is hard to change, which is fine here, because nobody corrects a speed from last Tuesday."
+    },
+    {
+      "t": "h2",
+      "x": "Trick 3: less detail with age"
+    },
+    {
+      "t": "p",
+      "x": "Now someone wants the average speed in New York for each day of the past year. The raw numbers are gone after 7 days. Even if you had kept them, the question would read billions of rows to draw 365 points."
+    },
+    {
+      "t": "p",
+      "x": "So make summaries while the data is fresh. Every minute, write one row per city. Every hour, make one row out of 60. Keep the raw numbers for 7 days, the minutes for 90 days and the hours for years. One city needs 8,760 rows for a year of hours."
     },
     {
       "t": "fig",
       "id": "ts-rollup",
-      "cap": "Dashboards rarely need ten-second detail from last year. Summaries keep the shape of old data at a fraction of the cost."
+      "cap": "The older the data, the wider the step and the fewer the rows."
     },
     {
-      "t": "list",
-      "items": [
-        "Store summaries (minimum, maximum, sum, count) rather than only averages, so the average over a longer window can still be computed correctly.",
-        "Percentiles can't be averaged. Keep a histogram or a sketch per interval and merge those instead.",
-        "Decide retention per metric: business numbers for years, debugging detail for days."
-      ]
+      "t": "p",
+      "x": "This is called a rollup. What should a row hold? If your answer is the average, look at two minutes: in the first, 10 riders at 20 km/h, in the second, 1,000 riders at 10 km/h. The average of both averages is 15. The true average is 10.1."
+    },
+    {
+      "t": "p",
+      "x": "So store the sum and the count, and divide when someone asks. Store the smallest and the largest too. For percentiles store a histogram, because they can't be averaged either."
+    },
+    {
+      "t": "h3",
+      "x": "Numbers that come late"
+    },
+    {
+      "t": "p",
+      "x": "Leo rides through a tunnel. Forty seconds later, eight reports arrive at once, and their minute has already been summed up. So use the time from the phone, not the time of arrival, and calculate the last few minutes again on each run. How far back you look is a choice: 10 minutes catch tunnels, but not a phone that was off all night."
     },
     {
       "t": "h2",
-      "x": "Series, labels and cardinality"
+      "x": "The label that breaks it"
     },
     {
-      "t": "list",
-      "items": [
-        "A series is a metric plus a set of label values: orders_placed{city=pune, app=android} is one series; changing any label makes another.",
-        "Labels should have few values: city, app version, status. Each label multiplies the number of series by its number of values.",
-        "Never put an ID in a label (order_id, user_id, request_id). It makes a series per ID, each with one point, and the index of series grows until the store falls over. Put IDs in logs or traces instead.",
-        "Check with arithmetic: 30 cities × 5 app versions × 4 statuses is 600 series; adding user_id with 1 crore users is 600 crore."
-      ]
+      "t": "p",
+      "x": "The same tools watch the app itself, for example how many orders were placed. You attach labels, so that you can ask by city or by app version:"
     },
     {
       "t": "code",
-      "label": "TWO WAYS TO ASK FOR ORDERS PER MINUTE",
-      "x": "# PromQL (Prometheus): orders a second, per city, over 5-minute windows\nsum by (city) (rate(orders_placed_total[5m]))\n\n-- TimescaleDB (PostgreSQL): average rider speed per 5 minutes, last hour\nSELECT time_bucket('5 minutes', at) AS t, avg(kmph)\nFROM rider_speed\nWHERE at > now() - interval '1 hour'\nGROUP BY t ORDER BY t;",
-      "say": "Two queries. In Prometheus, the rate of the orders placed counter over 5-minute windows, summed per city. In TimescaleDB, average rider speed in 5-minute buckets over the last hour."
+      "label": "One series for each combination",
+      "x": "orders_placed{city=\"new-york\", version=\"8.2\", status=\"paid\"}  48211\n\n50 cities x 10 versions x 6 statuses          =       3,000 series\n... x 200,000 restaurants                     = 600,000,000 series",
+      "say": "A metric with three labels makes three thousand series. With a restaurant label it could make six hundred million."
+    },
+    {
+      "t": "p",
+      "x": "Every combination of values is its own series, with its own place in memory and in the index. Three thousand are nothing. Then someone adds the restaurant as a fourth label. Most combinations never occur, but even a small part of 600 million is enough to take the monitoring down, often during the incident you need it for."
+    },
+    {
+      "t": "p",
+      "x": "The number of combinations is called cardinality. A label should have few values that you know in advance. An order ID, a customer ID or an email address belongs in the logs, where one more value costs one more line and nothing else."
     },
     {
       "t": "h2",
-      "x": "Choosing a store"
+      "x": "Where to keep it"
     },
     {
       "t": "table",
@@ -88,93 +144,118 @@
       "head": [
         "Store",
         "What it is",
-        "Good for"
+        "Take it when"
       ],
       "rows": [
         [
-          "Prometheus",
-          "Pulls metrics from services on a schedule; keeps them locally",
-          "Monitoring and alerting on your own systems"
+          "PostgreSQL with one part per day",
+          "The database you already have",
+          "Some thousand numbers a second, a few questions"
         ],
         [
           "TimescaleDB",
-          "PostgreSQL with tables split into time chunks",
-          "Time series next to relational data, in SQL"
+          "PostgreSQL that makes the parts, the compression and the rollups for you",
+          "You want SQL and joins with your other tables"
         ],
         [
-          "InfluxDB",
-          "A database built for time series, written to by push",
-          "IoT and application metrics"
+          "Prometheus",
+          "Asks each server for its numbers every few seconds and keeps them for 15 days by default",
+          "You watch servers and need alarms"
         ],
         [
           "ClickHouse",
-          "A columnar database for analytics",
-          "Very large event data, aggregated many ways"
-        ],
-        [
-          "Cassandra with time buckets",
-          "Rows per (series, day), sorted by time",
-          "Huge write rates when you control the queries"
+          "A database that stores each column on its own",
+          "Billions of events and questions nobody planned"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "Numbers worth remembering"
-    },
-    {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "Bytes per point after compression",
-          "around 1.4 for typical metrics, versus 16 raw"
-        ],
-        [
-          "Prometheus block",
-          "2 hours; 15 days kept by default"
-        ],
-        [
-          "Common scrape interval",
-          "15 to 60 seconds"
-        ],
-        [
-          "One year at 10-second resolution",
-          "about 31.5 lakh points per series"
-        ],
-        [
-          "Series a single Prometheus handles comfortably",
-          "a few lakh to a few tens of lakhs active"
-        ]
-      ]
+      "t": "p",
+      "x": "Prometheus says itself that it isn't meant for numbers that must be exact, such as a bill per request. It's built to answer during an outage, even if a few numbers are missing."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Name it as time series when data is append-only, time-ordered and read by range: metrics, sensor readings, location trails.",
-        "Give the write rate (sources × frequency) and retention, then the storage after compression.",
-        "Plan rollups for old data and say which store you'd use.",
-        "Watch cardinality: list the labels and multiply.",
-        "Where it appears here: the Ad clicks problem stores counts per ad per minute, a time series built by a stream job."
+      "t": "p",
+      "x": "Work out the flow and the size first: \"20,000 riders every 5 seconds are 4,000 points a second, about 350 million a day. I insert them in batches, one partition per day, keep raw data for 7 days and rollups per minute and hour after that.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not the orders database?",
+          "It could take the writes in batches. But the speeds would push the orders out of memory and fill the disk."
+        ],
+        [
+          "How do you count orders per minute?",
+          "Store a total that only goes up, and subtract. If one report is lost, the next still includes its orders."
+        ],
+        [
+          "What if the total drops to zero?",
+          "The server restarted. The query sees a smaller number than before and counts on from zero."
+        ],
+        [
+          "Do you need the exact history of one ride?",
+          "Then keep it with the order, for a disputed delivery. Rollups are for charts."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: why counters, not gauges, for rates",
-      "body": [
-        {
-          "t": "p",
-          "x": "A counter only goes up (orders placed since the server started); a gauge goes up and down (riders online now). To chart orders per minute, store the counter and let the query compute the rate between samples. If a sample is missed, the next one still contains every order, so nothing is lost; a stored 'orders this minute' value that is missed is simply gone. Rate functions also handle the counter resetting to zero when a server restarts."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One insert per number at thousands a second.",
+        "Deleting old rows one by one instead of dropping a day.",
+        "Storing averages, and then averaging them again.",
+        "Customer or order IDs as labels.",
+        "No answer to the question of how long the data is kept."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Time series arrive in order, never change, are read as ranges and lose value with age.",
+        "Split by time, so that forgetting a day is one cheap step.",
+        "Neighbours are alike, so storing the change saves most of the space.",
+        "Keep sum and count in a rollup, never only the average.",
+        "Multiply the label values before you add a label."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "Pelkonen et al.: Gorilla, a fast, scalable, in-memory time series database (2015)",
+      "url": "https://www.vldb.org/pvldb/vol8/p1816-teller.pdf"
+    },
+    {
+      "label": "PostgreSQL: Table partitioning",
+      "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+    },
+    {
+      "label": "Prometheus: Storage",
+      "url": "https://prometheus.io/docs/prometheus/latest/storage/"
+    },
+    {
+      "label": "Prometheus: Metric and label naming",
+      "url": "https://prometheus.io/docs/practices/naming/"
+    },
+    {
+      "label": "Prometheus: Overview, when does it not fit",
+      "url": "https://prometheus.io/docs/introduction/overview/"
     }
   ]
 }

@@ -5,155 +5,248 @@
   "no": "CONCEPT // 21",
   "tag": "CHANGE DATA CAPTURE",
   "access": "paid",
-  "date": "8 Nov 2026",
+  "date": "25 Dec 2026",
   "title": "Change data capture: turning a database into a stream",
-  "dek": "The search index, the cache and the analytics warehouse all need to know when an order changes. Writing to each from the app breaks the first time a write half-succeeds. Change data capture reads the database's own log instead, so every committed change becomes an event, in order, with nothing missed.",
+  "dek": "How a search index, a cache and reports can follow a database without the app writing everything twice.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Why not just write twice"
+      "x": "Two writes, one crash"
     },
     {
-      "t": "list",
-      "items": [
-        "The app saves an order and then updates the search index. If the process dies between the two, search shows the old status until someone notices.",
-        "Two writers updating the index in different orders can leave the older value there.",
-        "Polling a table for rows with a newer updated_at misses deletes, adds load, and can skip rows committed out of order.",
-        "Triggers that copy changes into another table work, but slow every write and live inside the database's code."
-      ]
+      "t": "p",
+      "x": "Mina marks the tomato soup as sold out. The app changes the row in the database, then tells the search index. Between the two steps the server restarts."
+    },
+    {
+      "t": "code",
+      "label": "Two systems, one after the other",
+      "x": "UPDATE dishes SET sold_out = true WHERE id = 77;   -- done\n-- the server restarts here\nsearch.update(77, { sold_out: true });             -- never happens",
+      "say": "A database change followed by a search update that is lost when the server restarts."
+    },
+    {
+      "t": "p",
+      "x": "The database says sold out. Search says available, tonight, tomorrow and next week, because nobody knows that a step is missing. If this goes wrong once in 100,000 changes and FoodApp makes 2 million a day, 20 dishes a day become wrong and stay wrong."
+    },
+    {
+      "t": "p",
+      "x": "Turning the steps around only moves the fault. Then search says sold out, and the database never heard of it. And one transaction can't cover both, because they are two different systems."
     },
     {
       "t": "h2",
-      "x": "Reading the database's own log"
+      "x": "The database already keeps a list"
+    },
+    {
+      "t": "p",
+      "x": "Before a database changes a table, it writes the change into a log on disk. After a crash it reads this log to repair itself, and its copies follow the same log. Every committed change is in there, in order."
+    },
+    {
+      "t": "p",
+      "x": "So let one more reader follow it. The app writes to the database only. A program called a connector reads the log and passes each change on, usually to Kafka. The search index, the cache and the reports each take the changes from there."
     },
     {
       "t": "fig",
       "id": "cdc-flow",
-      "cap": "The log already exists, already has every committed change in order, and is already how replicas stay in step. CDC is one more reader of it."
+      "cap": "The app writes once. Everything else follows the log."
     },
     {
-      "t": "list",
-      "items": [
-        "PostgreSQL: logical decoding of the write-ahead log through a replication slot. MySQL: the binary log in row format. MongoDB: change streams. DynamoDB: Streams.",
-        "Debezium is the common open-source connector; it publishes to Kafka with one topic per table, keyed by primary key, so a row's changes stay in order.",
-        "Each event carries the row before and after, the operation (create, update, delete), the transaction and the log position.",
-        "A delete becomes an event too, and then a tombstone, so a compacted topic forgets the row."
-      ]
+      "t": "p",
+      "x": "This is called change data capture, or CDC. If the search index is down for ten minutes, nothing is lost: it continues from the place where it stopped."
     },
     {
       "t": "code",
-      "label": "ZOTATO · LETTING A CONNECTOR READ POSTGRESQL",
-      "x": "ALTER SYSTEM SET wal_level = logical;               -- needs a restart\nCREATE PUBLICATION zotato_cdc FOR TABLE orders, restaurants;\n-- the connector creates a replication slot and streams from it\n\n-- how much log each slot is holding back\nSELECT slot_name,\n       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS held\nFROM pg_replication_slots;",
-      "say": "Setting PostgreSQL's write-ahead log level to logical, which needs a restart, and publishing the orders and restaurants tables for change capture. The connector creates a replication slot and streams from it. A monitoring query shows how much log each slot is holding back."
+      "label": "One change, as it arrives",
+      "x": "{ \"op\": \"u\",\n  \"before\": { \"id\": 77, \"sold_out\": false },\n  \"after\":  { \"id\": 77, \"sold_out\": true },\n  \"source\": { \"table\": \"dishes\", \"lsn\": 48216640 } }",
+      "say": "A change event with the row before and after, and its position in the log."
+    },
+    {
+      "t": "p",
+      "x": "`u` stands for update, and `lsn` is the position in the log. By default PostgreSQL logs only the key of the old row, so if you need the full `before`, you have to ask for it (`REPLICA IDENTITY FULL`) and pay with a bigger log."
+    },
+    {
+      "t": "h3",
+      "x": "Why not ask the database every minute?"
+    },
+    {
+      "t": "p",
+      "x": "You could select the rows whose `updated_at` is newer than the last visit. That's simple, and often enough for a daily report. But a deleted row no longer has an `updated_at`, so you never hear of it. A row that changed three times shows only the last state. And each visit costs a query, even if nothing has happened."
     },
     {
       "t": "h2",
-      "x": "Starting up, and staying healthy"
+      "x": "The first day"
+    },
+    {
+      "t": "p",
+      "x": "The log doesn't go back to the beginning. Old parts are deleted once no one needs them, and FoodApp has 5 million dishes from before today. So the connector first copies the whole table, and notes the position of the log at that moment. After the copy it reads the log from this position."
     },
     {
       "t": "fig",
       "id": "cdc-snapshot",
-      "cap": "A snapshot gives the consumer the present; the log position taken with it makes sure every change after that present is delivered."
+      "cap": "First the table as it was at one position of the log, then every change after it."
     },
     {
-      "t": "list",
-      "items": [
-        "Make consumers idempotent and keyed by primary key: snapshots and restarts can deliver a change twice.",
-        "Watch the slot's lag. PostgreSQL keeps all log since the slot's position; cap it (`max_slot_wal_keep_size`) and alert long before the disk is at risk.",
-        "Schema changes reach every consumer. Adding a nullable column is safe; renaming or dropping one breaks them. A schema registry with compatibility rules catches it before deploy.",
-        "Events follow the table's shape, which is an internal detail. For events other teams depend on, publish an outbox table of deliberate events and capture that instead."
-      ]
+      "t": "p",
+      "x": "What if the connector crashes in between? Then some changes arrive twice. The connector notes its position from time to time, not after every change, and after a restart it repeats what came after the last note. So a reader must be able to take the same change twice."
+    },
+    {
+      "t": "p",
+      "x": "For a search index that's easy: \"dish 77 is sold out\" may be written ten times. For \"add 1 to the number of orders\" it isn't. There, remember the position of the last change you applied and skip anything that isn't newer."
     },
     {
       "t": "h2",
-      "x": "CDC or an outbox"
+      "x": "The reader that stops, and the disk that fills"
+    },
+    {
+      "t": "p",
+      "x": "PostgreSQL keeps the log until the connector has read it. On Friday evening the connector stops, and nobody notices. The database writes 5 GB of log an hour. With 200 GB free, the disk is full after 40 hours, on Sunday, and then the database stops taking orders. A tool for the search index has brought down the shop."
+    },
+    {
+      "t": "p",
+      "x": "Two things prevent this. Set an alarm on how far the connector is behind, in minutes and in gigabytes. And set a limit, `max_slot_wal_keep_size`. By default there is none. With a limit of 100 GB, PostgreSQL drops the log beyond it. The connector then has to copy the table again, but the orders go on."
+    },
+    {
+      "t": "h2",
+      "x": "Rows or events?"
+    },
+    {
+      "t": "p",
+      "x": "The change says that column `status` went from 3 to 4. The notification service wants to know that a restaurant accepted an order. If it learns that 4 means accepted, no one can rename or move this column any more without breaking it."
+    },
+    {
+      "t": "p",
+      "x": "For other teams, write the event yourself. In the same transaction as the order, the app inserts a row into a table called `outbox`: \"order 812 accepted\". Both are saved or neither. The connector reads only this table."
     },
     {
       "t": "table",
-      "label": "Two ways to get events out of a database",
+      "label": "What to capture",
       "head": [
         "Compared",
-        "CDC on the tables",
-        "Outbox, captured by CDC"
+        "The tables themselves",
+        "An outbox table"
       ],
       "rows": [
         [
-          "What consumers see",
-          "Row changes in the table's own shape",
-          "Events you designed: 'order accepted', with the fields you chose"
+          "The reader sees",
+          "Rows and columns",
+          "Events with a name and chosen fields"
         ],
         [
-          "Code changes",
-          "None in the app",
-          "The app writes an outbox row in the same transaction"
+          "Work in the app",
+          "None",
+          "One more insert for each event"
+        ],
+        [
+          "If a column changes",
+          "Readers may break",
+          "Readers don't notice"
         ],
         [
           "Good for",
-          "Search indexes, caches, the warehouse: copies of the data",
-          "Events other services rely on as a contract"
-        ],
-        [
-          "Risk",
-          "Internal schema changes leak to consumers",
-          "Remembering to write the event"
+          "Search index, cache, reports",
+          "Other services and other teams"
         ]
       ]
     },
     {
       "t": "h2",
-      "x": "Numbers worth remembering"
+      "x": "How late is it?"
     },
     {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "Delay from commit to event",
-          "usually under a second; seconds under load"
-        ],
-        [
-          "Order guaranteed",
-          "per row (per key), not across tables"
-        ],
-        [
-          "PostgreSQL setting",
-          "wal_level = logical, one replication slot per connector"
-        ],
-        [
-          "DynamoDB Streams retention",
-          "24 hours"
-        ]
-      ]
+      "t": "p",
+      "x": "Usually well under a second, sometimes minutes after a large change. A nightly job that touches 5 million rows puts 5 million changes into the line, and Mina's sold-out soup waits behind them. Whoever reads the copy must be able to live with this. When it matters, such as price and stock at checkout, ask the database."
+    },
+    {
+      "t": "p",
+      "x": "Order is kept for each row, when all changes of a row go to the same Kafka partition. It isn't kept between tables. An order line can arrive before its order, so a reader that needs both has to wait for the second."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "Whenever a design keeps a copy (search index, cache, warehouse, read model), say how it stays in step: CDC from the database's log.",
-        "Mention the snapshot, idempotent consumers keyed by ID, and monitoring how far the connector is behind.",
-        "Use an outbox for events other teams depend on.",
-        "Where it appears here: the Restaurants near me problem feeds its geo index from the database's change stream; the Elasticsearch page shows the same pattern for search."
+      "t": "p",
+      "x": "Whenever your design has a second copy of the data, someone will ask how it stays right. \"The app only writes to the database. The index follows the database's log through CDC, usually within a second. Changes can come twice, so the index is updated by id, and if it's ever wrong I rebuild it from the database.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not write to both from the app?",
+          "A crash between the two leaves them different for good"
+        ],
+        [
+          "What happens when the connector is down?",
+          "Changes wait in the log. I watch the size and limit it, so the database survives"
+        ],
+        [
+          "Can a change arrive twice?",
+          "Yes, after a restart. Readers update by id or skip old positions"
+        ],
+        [
+          "CDC or an outbox?",
+          "CDC for copies of the data, an outbox for events that others build on"
+        ],
+        [
+          "Does it slow the database down?",
+          "A little: more log to write, and one more reader. The first copy of a large table is the heavy part"
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: ordering across tables",
-      "body": [
-        {
-          "t": "p",
-          "x": "Each table's topic is ordered per key, but an order row and its order_items rows land on different topics and can arrive in either order. Consumers that need the whole transaction can group events by the transaction ID the connector attaches, or read from an outbox event that already contains everything. Assume nothing about order between different keys unless you've arranged it."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Writing to two systems and hoping.",
+        "No plan for the data that existed before.",
+        "Readers that count a repeated change twice.",
+        "No alarm for a connector that has stopped.",
+        "Promising that the copy is always up to date."
       ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Write in one place, let the rest follow.",
+        "The log has every committed change, in order.",
+        "First a copy of the table, then the changes from that position.",
+        "An unread log fills the disk, so watch it and limit it."
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "PostgreSQL: logical decoding",
+      "url": "https://www.postgresql.org/docs/current/logicaldecoding-explanation.html"
+    },
+    {
+      "label": "PostgreSQL: max_slot_wal_keep_size",
+      "url": "https://www.postgresql.org/docs/current/runtime-config-replication.html"
+    },
+    {
+      "label": "PostgreSQL: replica identity",
+      "url": "https://www.postgresql.org/docs/current/sql-altertable.html"
+    },
+    {
+      "label": "Debezium: PostgreSQL connector",
+      "url": "https://debezium.io/documentation/reference/stable/connectors/postgresql.html"
+    },
+    {
+      "label": "Debezium: outbox event router",
+      "url": "https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html"
     }
   ]
 }

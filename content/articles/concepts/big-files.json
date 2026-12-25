@@ -5,110 +5,228 @@
   "no": "CONCEPT // 15",
   "tag": "LARGE FILES",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Big files: let the bytes go around your servers",
-  "dek": "Photos, videos and exports don't belong in the database or in an API server's memory. Here is how phones upload straight to storage in parts, how the database tracks each file from 'pending' to 'ready', and how downloads stay fast and private.",
+  "date": "25 Dec 2026",
+  "title": "Big files",
+  "dek": "A video of 1.6 GB blocks a server for 11 minutes and then breaks at 98%. How to send it past your servers, in parts, and how to know that it arrived.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Keep bytes out of the database and the API"
+      "x": "One video of a kitchen"
+    },
+    {
+      "t": "p",
+      "x": "Restaurants on FoodApp can show a video of their kitchen. Mina films one with her phone: 1.6 GB. The first version of the app sends it to an app server like any other request, and the server passes it on to storage."
+    },
+    {
+      "t": "p",
+      "x": "Her phone sends 2.5 MB a second, so the upload takes about 11 minutes. In all this time the server holds the connection and does nothing but copy bytes. Its network can carry about 97 MB a second. So 39 uploads like hers fill it, and nobody can order from that server any more, though its processor is idle."
+    },
+    {
+      "t": "p",
+      "x": "After ten and a half minutes, at 98%, the kitchen door closes and the Wi-Fi is gone. Mina starts again at zero."
+    },
+    {
+      "t": "p",
+      "x": "So there are two problems. The bytes go through a machine that has no use for them, and one short break costs everything."
+    },
+    {
+      "t": "h2",
+      "x": "Where the bytes should live"
+    },
+    {
+      "t": "p",
+      "x": "Not in the database. A database copies and backs up everything that it holds, and 1.6 GB of video has the same place in it as a million small orders. Files go into object storage, such as Amazon S3: a very large store that takes a file under a name and gives it back. It can't search or change a part of the file, and that makes it cheap."
+    },
+    {
+      "t": "p",
+      "x": "The database keeps one row about the file: who owns it, its name in storage, size, type and state. A good limit to remember: photos, videos, PDFs and anything that is read as a whole belongs in storage. Everything you want to search for or filter by belongs in the row."
+    },
+    {
+      "t": "h2",
+      "x": "Let the phone talk to storage"
+    },
+    {
+      "t": "p",
+      "x": "The app server isn't needed for the bytes, but for one decision: may Mina upload this? So it takes only that."
     },
     {
       "t": "list",
       "items": [
-        "A 50 MB video passing through an API server ties up a worker and its memory for the whole upload, on a phone connection that can take minutes. A thousand of those and the API does nothing but copy bytes.",
-        "Databases cost much more per gigabyte than object storage, and they get slow to back up and copy when full of files. Keep files in object storage; in the database, keep the key, size, type, owner and status.",
-        "Object storage (Amazon S3, Google Cloud Storage and others like them) keeps files in buckets, hands out signed URLs and offers cheaper storage classes for files that are rarely read. This is how to use it for big files."
+        "The phone asks: \"I have a video, 1.6 GB, for restaurant 88.\"",
+        "The server checks that restaurant 88 is hers and that the size is allowed. It writes a row with the state `uploading` and makes up the name in storage itself.",
+        "It answers with a signed URL. This is an address with a signature that says: whoever has this may write this one file until 14:30.",
+        "The phone sends the bytes straight to storage. Storage checks the signature and doesn't ask the server."
       ]
     },
     {
+      "t": "p",
+      "x": "The server now handles two small requests for each video instead of 1.6 GB. The 39 uploads don't touch it."
+    },
+    {
+      "t": "p",
+      "x": "A signed URL works for everyone who has it, like a key. So keep it short-lived, for one name only, and never write it to a log."
+    },
+    {
       "t": "h2",
-      "x": "Uploading directly, in parts"
+      "x": "Send it in parts"
+    },
+    {
+      "t": "p",
+      "x": "The second problem is still there: a break at 98% costs 11 minutes. So the phone cuts the file into pieces of 100 MB, 16 of them, and sends each one by itself. Storage confirms each. When all are there, a last call tells storage to join them."
     },
     {
       "t": "fig",
       "id": "multipart",
-      "cap": "A dropped connection costs one 100 MB part, not the whole 1.6 GB. The phone can also pause and resume later, because storage keeps the parts it already has."
+      "cap": "Sixteen parts of 100 MB. The connection breaks during the last part, number 16, and only this part is sent again."
     },
     {
-      "t": "list",
-      "items": [
-        "The API checks who is uploading what, writes the row, and returns signed URLs: one for a small file, one per part for a big one. The bytes never touch the API.",
-        "In S3, every part except the last must be at least 5 MB, and one file can have up to 10,000 parts. Parts of 8 to 100 MB are typical.",
-        "Send a few parts at a time, and keep the ID storage returns for each part, so a restarted app resumes instead of starting again.",
-        "Check integrity: send a checksum with each part, and compare the whole file's checksum after it is joined."
-      ]
+      "t": "p",
+      "x": "A part takes 40 seconds. That is now the most that a break can cost. The phone can send three or four at the same time, and it can ask storage which parts it already has. So Mina can even close the app and go on tomorrow."
+    },
+    {
+      "t": "p",
+      "x": "In S3 a part has between 5 MB and 5 GB (only the last may be smaller), and there are at most 10,000 of them. For a photo of 3 MB all this isn't worth it: one signed URL, one request. A single request to S3 can carry 5 GB at most, but long before that, parts are the better choice. From about 100 MB on, use them."
     },
     {
       "t": "h2",
-      "x": "After the upload"
+      "x": "Who says that it's finished?"
+    },
+    {
+      "t": "p",
+      "x": "The bytes are in storage, and the row still says `uploading`. The phone could tell the server. But it can lose its connection right then, or lie."
+    },
+    {
+      "t": "p",
+      "x": "So let storage tell you. It can send an event for each finished file, and a worker reads it from a queue. The worker looks at the file itself: is the size right, is it really a video, does it carry a virus? Only then does it make smaller versions and set the row to `ready`."
     },
     {
       "t": "fig",
       "id": "file-states",
-      "cap": "The database row is the file's source of truth. Storage holds the bytes, but only the row says whether a file is safe to show."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Never trust an upload: check the real file type and size, scan for malware, and remove location data from photos.",
-        "Do the heavy work in the background: thumbnails, several video qualities for streaming, previews of documents. The Video streaming problem walks through the video pipeline.",
-        "Show 'processing' honestly, and notify the user when the file is ready.",
-        "Clean up: a lifecycle rule on the bucket deletes unfinished multipart uploads after a day, and a sweep deletes rows stuck in pending."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Downloads"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Public files, such as menu photos, go through the CDN with long cache times. When a file changes, give it a new key instead of overwriting the old one, so stale copies don't linger.",
-        "Private files, such as invoices, get a signed download URL that lasts a few minutes, issued after checking who is asking.",
-        "Range requests let a video player jump ahead and a broken download resume. Object storage and CDNs support them already.",
-        "For a huge export, build the file in the background and send a link when it is ready, as in the concept 'Jobs that run for minutes'."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "What it costs"
+      "cap": "The row moves from uploading to checking to ready, or to refused. Customers only ever see files that are ready."
     },
     {
       "t": "p",
-      "x": "Storing bytes is cheap; sending them out is not. Serving videos straight from storage to users can cost more each month than storing them, which is why public files go through a CDN and old files move to cheaper storage classes. Do the maths: files a day × average size × days kept for storage, and gigabytes downloaded a month for transfer."
+      "x": "The same event can arrive twice, so the change of state must be safe to repeat: \"set to checking where it's still uploading\". Two kinds of rows can still get stuck, so a job looks for them once an hour. A row in `uploading` for more than a day means that Mina gave up, and the job closes it. A row in `checking` for more than an hour means that the worker died, and the job sends the file to be checked again."
+    },
+    {
+      "t": "p",
+      "x": "Unfinished parts stay in storage too, are paid for, and don't appear in the normal list of files. A rule on the storage can delete them after some days. It's one setting, and it's often forgotten."
+    },
+    {
+      "t": "more",
+      "label": "How do you know that the bytes are the right ones?",
+      "body": [
+        {
+          "t": "p",
+          "x": "The phone calculates a checksum, a short number made from the bytes, and sends it with each part. Storage calculates it too and refuses the part if they differ."
+        },
+        {
+          "t": "p",
+          "x": "The same number helps with files that come twice. If the phone sends the checksum of the whole file first, the server can see that it already has this file and skip the upload. Do this only among the files of one owner. Otherwise anyone who knows a checksum can find out that someone else has the file."
+        }
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Getting it back to customers"
+    },
+    {
+      "t": "p",
+      "x": "Suppose 1,000 people a day watch the kitchen video. If each of them gets the original, that is 1.6 TB a day, and on a slow phone it doesn't even play. This is why the worker makes smaller versions: a few qualities, cut into pieces of some seconds, so the phone can change between them while it plays."
+    },
+    {
+      "t": "p",
+      "x": "Public files like this one go through a CDN, which keeps copies near the customers. Give a changed file a new name instead of writing over the old one. Then no copy anywhere can be out of date."
+    },
+    {
+      "t": "p",
+      "x": "Private files, for example Mina's monthly invoice, get a signed URL again, this time for reading and only for some minutes. The server checks who asks and gives out the address. And both kinds of file can be read in pieces: a request may ask for \"bytes 5,000,000 to 6,000,000\". That's how a video jumps ahead and how a broken download goes on."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
+      "t": "p",
+      "x": "Say it as soon as a file appears in the question: \"Files go to object storage, and the database keeps a row with a state. The client gets a signed URL and uploads directly, in parts if it's large. An event from storage starts the check, and only then is the file visible.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "The upload breaks at 99%?",
+          "Only the current part is sent again. Storage knows which parts it has."
+        ],
+        [
+          "Someone uploads 10 TB, or a virus?",
+          "The server limits size and number before it signs. A worker checks the file before anyone can see it."
+        ],
+        [
+          "The file is there, but the row isn't ready?",
+          "The event may be late or lost. An hourly job compares old rows with storage."
+        ],
+        [
+          "How do you delete a file?",
+          "First mark the row, so nobody sees it. Then a worker deletes the bytes and tries again if that fails."
+        ],
+        [
+          "Why not through your own servers, with more of them?",
+          "It works, but you pay for machines that only copy. Do it when each byte must be looked at on the way."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
       "t": "list",
       "items": [
-        "Say early that files go to object storage, with a row in the database.",
-        "Describe the upload: a signed URL from the API, a direct upload in parts, and an event that starts processing.",
-        "List the states a file goes through and what the user sees in each.",
-        "Separate public files (CDN) from private ones (signed URLs), and mention the cleanup."
+        "Sending the bytes through the app server without a reason.",
+        "Keeping files in the database.",
+        "Believing the phone when it says \"finished\".",
+        "Giving out signed URLs that hold for days.",
+        "Forgetting the uploads that are never finished."
       ]
     },
     {
-      "t": "lab",
-      "x": "The video for IND vs PAK sits in object storage and reaches 3.5 crore viewers through the CDN. Run the problem's tests with the CDN off, then on, and watch what storage has to send.",
-      "to": "problems/ind-vs-pak",
-      "go": "Try the IND vs PAK problem"
+      "t": "h3",
+      "x": "Remember"
     },
     {
-      "t": "more",
-      "label": "Go deeper: resumable uploads without parts",
-      "body": [
-        {
-          "t": "p",
-          "x": "Some upload APIs offer a single resumable upload instead of parts. The client asks the server how many bytes arrived and continues from there; the open tus protocol works this way, and most cloud storage offers something similar. The idea is the same as multipart: progress is kept on the server, so a broken connection costs seconds, not the whole file."
-        }
+      "t": "list",
+      "items": [
+        "Bytes go straight between phone and storage. The server only decides.",
+        "Large files go in parts: a break costs one part, here 40 seconds.",
+        "The row with its state says whether a file may be shown, not the storage.",
+        "Public files through a CDN, private ones through short-lived signed URLs."
       ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "Amazon S3: Multipart upload limits",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html"
+    },
+    {
+      "label": "Amazon S3: Multipart upload",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html"
+    },
+    {
+      "label": "Amazon S3: Presigned URLs",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html"
+    },
+    {
+      "label": "Amazon S3: Event notifications",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html"
     }
   ]
 }

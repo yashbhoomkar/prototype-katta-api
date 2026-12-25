@@ -1,7 +1,7 @@
 # Problem 82, amazon-recently-viewed, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 82 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-recently-viewed
 title: Design Amazon recently viewed
 difficulty: easy
@@ -94,7 +94,7 @@ endpoints:
         fields:
           product_ids:
             type: list
-            description: The products, the one looked at last comes first
+            description: The products on the list
             items:
               type: string
               description: A product
@@ -165,7 +165,7 @@ data:
       record_bytes: 800
       initial_records: 50000000
       growth_per_day: 30000
-      note: The last products of one person and their times.
+      note: The last products one person looked at, with their times.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -188,10 +188,8 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Newest first, at most 20, no product twice.
-  - Seeing a product again moves it to the front.
-  - After a clear, nothing old returns.
-  - A clear drops every view up to the newest one that is there; a view that is not newer than that is ignored.
-  - The list is ordered by at, the largest first; views with the same at are ordered by product_id, smallest first.
-  - "A product is in the list with the largest at that was reported for it: an older view of it that arrives later does not move it back."
+  - The list is ordered by at, largest first. It holds at most 20 products, none twice.
+  - Products with the same at are ordered by product_id, smallest first.
+  - "A product counts with the largest at reported for it: a late, older view does not move it back."
+  - A clear empties the list. Later views with an at not above the largest cleared at are ignored.
   - The list shows every view and every clear that was already answered.

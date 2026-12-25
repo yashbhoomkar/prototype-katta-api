@@ -1,7 +1,7 @@
 # Problem 34, zillow-saved-homes, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 34 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: zillow-saved-homes
 title: Design Zillow saved homes
 difficulty: easy
@@ -184,11 +184,7 @@ caps:
   shards: 120
   parts: 30
 
-# Why: every behaviour that a test relies on is written where the reader can see it.
+# Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
-  - Tapping twice is the same as once.
-  - Newest first.
-  - At most 50.
-  - After a tap, the person's own next read shows it.
   - A home that was taken out and saved again is the newest one.
   - Homes that were taken out do not count towards the 50.

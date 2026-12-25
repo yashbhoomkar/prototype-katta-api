@@ -1,7 +1,7 @@
 # Problem 45, amazon-gift-cards, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 45 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: amazon-gift-cards
 title: Design Amazon gift cards
 difficulty: medium
@@ -41,7 +41,7 @@ endpoints:
             type: integer
             min: 500
             max: 50000
-            description: The money on the card in cents, 500 to 50000
+            description: The money on the card, in cents
     response:
       status: 201
       body:
@@ -127,7 +127,8 @@ endpoints:
             left: 3800
     safe_to_retry: true
     rules:
-      - "An order spends once on a card: a repeat with the same order_id takes nothing and answers 201 with the same left as the first time, also when the card is empty by now or the repeat names another amount."
+      - An order spends once on each card, so it may also pay with another card.
+      - A repeat takes nothing and answers 201 with the left it answered the first time, even if it names another amount or the card is empty now.
       - A spending that was refused is not remembered; the same order_id may try again.
     work_per_request:
       - Look for the card and for an earlier spending of this order.
@@ -185,7 +186,7 @@ data:
       record_bytes: 300
       initial_records: 5000000
       growth_per_day: 20000
-      note: A card with the money left and its spendings.
+      note: The money left on the card and its spendings.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -209,5 +210,4 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - A card never goes below zero.
-  - One order spends once.
   - The money left is always the start minus all spending.

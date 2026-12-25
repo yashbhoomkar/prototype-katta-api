@@ -7,7 +7,7 @@
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: the page now says what the LLD tests rely on: seat order, what an id may hold, more than one seat per fan, no
 # seat list to load, and that a booking never ends.
-version: 2
+version: 3
 slug: ticket-booking
 title: Design a ticket booking service
 # Why medium: the old statement's level.
@@ -112,7 +112,7 @@ endpoints:
     # Why true: a fan who asks again for the seat they hold gets the same booking.
     safe_to_retry: true
     rules:
-      - A seat is never sold twice, even when the fan's seat map is a second old.
+      - A seat is never sold twice, even when the fan's seat map is old.
       - A fan who asks again for the seat they already hold (their answer was lost) gets the same booking.
       - A confirmed booking is never lost, even if one machine or one whole zone is lost, or a copy kept for speed is emptied.
       # Why: no endpoint makes shows or seats, so a design cannot wait for a seat list to be loaded.
@@ -164,7 +164,7 @@ traffic:
   # Why 3,067: about 2,660 seat maps, 400 bookings and a few lookups a second (old statement). At 3 x, the usual rush,
   # that is the 8,000 seat maps and 1,200 bookings of 10 am.
   peak_rps: 3067
-  note: Sales are open. At 10 am sharp it is about 3 times this.
+  note: A normal sale hour. At 10 am sharp it is about 3 times this.
 
 # Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
 data:
@@ -207,10 +207,6 @@ caps:
   shards: 24
   parts: 30
 
-# Why: every behaviour that a test relies on is written here where the reader can see it.
+# Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
-  - A seat is never sold twice.
-  - A confirmed booking is never lost.
-  # Why written: it says how old a cached copy of the map may be.
-  - A seat map may be at most 2 seconds old, so any copy kept for speed may be up to 2 seconds old.
   - The design must keep working when any one part or a whole zone is lost.
