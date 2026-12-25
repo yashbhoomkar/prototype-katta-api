@@ -5,69 +5,37 @@
   "no": "CONCEPT // 02",
   "tag": "API DESIGN",
   "access": "paid",
-  "date": "7 Dec 2026",
-  "title": "API design: the contract every app depends on",
-  "dek": "Who calls the API and which style fits them, REST resources and methods, requests, responses and errors, pages, retries and concurrent edits, changing an API without breaking apps, GraphQL, gRPC, and who may do what. Told through one FoodApp order.",
+  "date": "25 Dec 2026",
+  "title": "API design: the part you can't easily change later",
+  "dek": "From requirements to endpoints, retries that don't order twice, lists that grow while you read them, and who may see which order.",
   "sources": [
     {
       "label": "RFC 9110: HTTP semantics",
-      "url": "https://www.rfc-editor.org/rfc/rfc9110"
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html"
     },
     {
-      "label": "RFC 9111: HTTP caching",
-      "url": "https://www.rfc-editor.org/rfc/rfc9111"
+      "label": "RFC 6585: status code 429",
+      "url": "https://www.rfc-editor.org/rfc/rfc6585.html"
     },
     {
-      "label": "RFC 5789: PATCH method for HTTP",
-      "url": "https://www.rfc-editor.org/rfc/rfc5789"
+      "label": "RFC 7519: JSON Web Token",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519.html"
     },
     {
-      "label": "RFC 6585: Additional HTTP status codes (428, 429)",
-      "url": "https://www.rfc-editor.org/rfc/rfc6585"
+      "label": "Stripe: idempotent requests",
+      "url": "https://docs.stripe.com/api/idempotent_requests"
     },
     {
-      "label": "RFC 9457: Problem details for HTTP APIs",
-      "url": "https://www.rfc-editor.org/rfc/rfc9457"
+      "label": "OWASP: API security top 10",
+      "url": "https://owasp.org/API-Security/editions/2023/en/0x11-t10/"
     },
     {
-      "label": "RFC 8288: Web linking (the Link header)",
-      "url": "https://www.rfc-editor.org/rfc/rfc8288"
-    },
-    {
-      "label": "RFC 8594: The Sunset HTTP header field",
-      "url": "https://www.rfc-editor.org/rfc/rfc8594"
-    },
-    {
-      "label": "RFC 7519: JSON Web Token (JWT)",
-      "url": "https://www.rfc-editor.org/rfc/rfc7519"
-    },
-    {
-      "label": "RFC 6750: OAuth 2.0 bearer token usage",
-      "url": "https://www.rfc-editor.org/rfc/rfc6750"
-    },
-    {
-      "label": "RFC 6749: The OAuth 2.0 authorization framework",
-      "url": "https://www.rfc-editor.org/rfc/rfc6749"
-    },
-    {
-      "label": "GraphQL specification",
-      "url": "https://spec.graphql.org/"
-    },
-    {
-      "label": "DataLoader (GraphQL Foundation)",
-      "url": "https://github.com/graphql/dataloader"
-    },
-    {
-      "label": "gRPC documentation: core concepts and deadlines",
+      "label": "gRPC: core concepts",
       "url": "https://grpc.io/docs/what-is-grpc/core-concepts/"
     },
     {
-      "label": "Protocol Buffers documentation: proto3 language guide",
-      "url": "https://protobuf.dev/programming-guides/proto3/"
-    },
-    {
-      "label": "Stripe API documentation: idempotent requests",
-      "url": "https://docs.stripe.com/api/idempotent_requests"
+      "label": "DataLoader: collecting many lookups into one",
+      "url": "https://github.com/graphql/dataloader"
     }
   ],
   "body": [
@@ -76,975 +44,325 @@
     },
     {
       "t": "h2",
-      "x": "The contract comes first"
+      "x": "Six lines that everything else depends on"
     },
     {
       "t": "p",
-      "x": "Priya is in New York. At 7:30 pm she orders dinner on FoodApp from Casa Verde, restaurant 42: two pizzas and a tiramisu, $24.90, order 9101. Her phone never touches FoodApp's database. It sends requests to an API, and the API is the only thing her app knows about FoodApp's backend."
+      "x": "Sofia's phone still runs last spring's version of FoodApp. It calls today's servers, and it must work. FoodApp can deploy its servers ten times a day, but it can't update Sofia's phone. So the API, the list of things an app may ask and the answers it gets, is the part that is hardest to change later."
     },
     {
       "t": "p",
-      "x": "An API is a contract: these are the requests you may send, and this is what comes back. Apps are built against it, partners write code against it, and old versions of the app keep calling it for years. Code behind the API can be rewritten in a week; the contract is much harder to change. That is why a system design interview asks for it before any boxes are drawn."
-    },
-    {
-      "t": "h3",
-      "x": "Who calls FoodApp"
-    },
-    {
-      "t": "p",
-      "x": "Start by listing the callers, because they decide almost everything else. FoodApp has four kinds:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Priya's customer app, on Android, iOS and the web: browse, order, pay, track.",
-        "The restaurant app on Casa Verde's tablet: accept order 9101, mark it ready, change the menu.",
-        "The rider app on Leo's phone: take the delivery, pick up, deliver.",
-        "Partners: a restaurant chain's own ordering system that sends menus and reads orders, written by people who will never see FoodApp's code."
-      ]
-    },
-    {
-      "t": "p",
-      "x": "Behind the API, FoodApp's own services (Orders, Payments, Dispatch, Menu) also call each other. Those calls are a separate, internal API, and they can make different choices."
-    },
-    {
-      "t": "h3",
-      "x": "From requirements to endpoints"
-    },
-    {
-      "t": "p",
-      "x": "Each requirement becomes one or more endpoints, and each endpoint should trace back to a requirement. For Priya's order, the first sketch fits on one screen:"
+      "x": "It is also quick to design. Take the requirements one by one, and write the request that each one needs:"
     },
     {
       "t": "code",
-      "label": "FoodApp's API, first sketch",
-      "x": "GET    /v1/restaurants?near=40.74,-73.99      restaurants near Priya\nGET    /v1/restaurants/42/menu                Casa Verde's menu\nPOST   /v1/orders                             place order -> 201 Created\nGET    /v1/orders/9101                        order and status\nPOST   /v1/orders/9101/cancellation           cancel it\nPATCH  /v1/deliveries/9101  {status}          Leo: picked up, delivered\n\nEvery request carries a token. POST /v1/orders takes an\nIdempotency-Key, so a retry can't place a second order.",
-      "say": "A first sketch of FoodApp's API: list restaurants near Priya, read Casa Verde's menu, place an order, which returns 201 Created, read order 9101, cancel it, and let Leo's app update the delivery. Every request carries a token, and placing an order takes an idempotency key."
+      "label": "FoodApp's first version",
+      "x": "GET   /v1/restaurants?near=40.74,-73.99     restaurants near me\nGET   /v1/restaurants/42/menu               one menu\nPOST  /v1/orders                            place an order\nGET   /v1/orders/9101                       one order and its status\nPOST  /v1/orders/9101/cancellation          cancel it\nPATCH /v1/deliveries/9101                   the rider reports: picked up, delivered",
+      "say": "Six endpoints: list restaurants near a place, read a menu, place an order, read an order, cancel an order, and update a delivery."
     },
     {
       "t": "p",
-      "x": "That is most of what an interviewer wants from this step: a style, six endpoints that map to the requirements, and two sentences on who may call them and what happens on a retry. The sections below explain each choice so you can defend it."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Name the callers first: your own apps, partners, your own services.",
-        "Write the endpoints from the requirements, and keep the step to about five minutes.",
-        "Add one line on auth and one on retries before moving on."
-      ]
+      "x": "In an interview this takes three or four minutes. If a requirement has no line, you forgot something. If a line has no requirement, take it out. The rest of this article is about the questions such a list raises."
     },
     {
       "t": "h2",
-      "x": "Choosing a style by who is calling"
+      "x": "Names, methods and answers"
     },
     {
       "t": "p",
-      "x": "REST, GraphQL and gRPC are not better or worse than each other; they suit different callers. Three questions settle the choice in most designs."
+      "x": "In the REST style, an address names a thing: an order, a menu, a restaurant. The method says what to do with it. That is why there is no `/createOrder` in the list."
     },
     {
-      "t": "fig",
-      "id": "ad-choose",
-      "cap": "Three questions settle it in most designs. REST answers the large majority of them; the others are for needs you can name."
+      "t": "p",
+      "x": "What must be there to find the thing goes in the path: `/orders/9101`. What only narrows a list goes after the question mark: `?near=…&open=true`. New data goes in the body."
+    },
+    {
+      "t": "p",
+      "x": "The method also makes a promise that matters when the network fails. Is it harmless to send the same request twice?"
     },
     {
       "t": "table",
-      "label": "API styles by caller",
-      "head": [
-        "Style",
-        "Shape",
-        "Best caller",
-        "FoodApp example"
-      ],
-      "rows": [
-        [
-          "REST",
-          "Resources at URLs, acted on with HTTP methods, usually JSON",
-          "Anyone, including callers you don't control",
-          "GET /v1/restaurants/42/menu, POST /v1/orders"
-        ],
-        [
-          "GraphQL",
-          "One endpoint; the client names the fields it wants",
-          "Your own apps, with many screens that need different shapes of data",
-          "The home screen asking for restaurants, offers and recent orders at once"
-        ],
-        [
-          "gRPC",
-          "Calls to named functions, binary messages over HTTP/2",
-          "Your own services, calling each other often",
-          "Orders calling Payments.ChargeOrder(9101, 2490)"
-        ],
-        [
-          "Server push (SSE, WebSocket)",
-          "A connection kept open so the server can send first",
-          "Apps that need news as it happens",
-          "Order 9101's status changing from cooking to picked up"
-        ]
-      ]
-    },
-    {
-      "t": "p",
-      "x": "REST is the default for the public API because it asks the least of the caller: any language with an HTTP client can use it, its reads can be cached by browsers and CDNs, and every developer already knows its rules. Choose something else only for a reason you can name: many different screens (GraphQL), heavy internal traffic (gRPC), or news the server must push (SSE or a WebSocket, covered in 'When the server speaks first' in Networking for system design)."
-    },
-    {
-      "t": "p",
-      "x": "One system often uses three styles at once. FoodApp's apps call REST at the edge, its services call each other over gRPC, and the tracking screen keeps one server-sent events stream open. Saying that out loud shows you chose each one on purpose."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Start with REST for the apps and partners, unless a requirement points elsewhere.",
-        "Name another style only with its reason: 'many screens, so GraphQL for the app'.",
-        "Keep live updates as a separate choice from the request API."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "REST endpoints"
-    },
-    {
-      "t": "h3",
-      "x": "Resources are the nouns"
-    },
-    {
-      "t": "p",
-      "x": "The things your design deals with become resources: restaurants, menus, orders, deliveries, payments. Each kind gets a collection URL and an item URL, and the HTTP method says what to do with it."
-    },
-    {
-      "t": "code",
-      "label": "FoodApp's resources",
-      "x": "GET    /v1/restaurants                  list (filtered, in pages)\nGET    /v1/restaurants/42               one restaurant\nGET    /v1/restaurants/42/menu          its menu\nPOST   /v1/orders                       create an order\nGET    /v1/orders/9101                  one order\nGET    /v1/users/77/orders              Priya's orders\nPOST   /v1/orders/9101/payments         pay for order 9101",
-      "say": "FoodApp's resources: the list of restaurants, one restaurant, its menu, creating an order, reading order 9101, Priya's orders as user 77, and paying for order 9101."
-    },
-    {
-      "t": "list",
-      "items": [
-        "URLs name things, not actions: placing an order is POST /v1/orders, not /placeOrder.",
-        "An action that doesn't fit a method becomes a thing: cancelling order 9101 is POST /v1/orders/9101/cancellation, which creates a cancellation with its own reason and time.",
-        "Use plural nouns for collections and one naming style everywhere. Few interviewers mark you down for /order, but consistent URLs read as practised."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Path or query"
-    },
-    {
-      "t": "p",
-      "x": "Some resources exist only inside another: a menu belongs to one restaurant. Others can be looked at in many ways: orders by user, by restaurant, by status. One rule decides where the link goes."
-    },
-    {
-      "t": "table",
-      "label": "Path or query",
-      "head": [
-        "If the link is",
-        "Put it in",
-        "Example"
-      ],
-      "rows": [
-        [
-          "Required: the child can't exist without the parent",
-          "The path",
-          "/v1/restaurants/42/menu"
-        ],
-        [
-          "Optional: one of several ways to narrow a list",
-          "The query string",
-          "/v1/orders?restaurant=42&status=cooking"
-        ],
-        [
-          "Both make sense",
-          "Pick one and use it everywhere",
-          "/v1/users/77/orders"
-        ]
-      ]
-    },
-    {
-      "t": "p",
-      "x": "Keep nesting to one or two levels. /v1/restaurants/42/menu/dishes/9/reviews ties the URL to one way of looking at the data; /v1/dishes/9/reviews says the same thing."
-    },
-    {
-      "t": "h3",
-      "x": "Methods, and which are safe to repeat"
-    },
-    {
-      "t": "p",
-      "x": "HTTP defines what each method promises (RFC 9110). Safe means the request changes nothing. Idempotent means sending it twice leaves the system as sending it once would. Networks make repeats unavoidable: Priya's phone can lose signal after sending POST /v1/orders and never learn whether it arrived."
-    },
-    {
-      "t": "table",
-      "label": "HTTP methods for REST",
+      "label": "What happens if it is sent twice",
       "head": [
         "Method",
-        "Does",
-        "Safe",
-        "Idempotent",
-        "Note"
+        "Use it to",
+        "Twice?"
       ],
       "rows": [
         [
-          "GET",
-          "Reads",
-          "Yes",
-          "Yes",
-          "Can be cached and retried freely"
+          "`GET`",
+          "Read",
+          "Harmless. The answer may also be cached"
         ],
         [
-          "PUT",
-          "Replaces the whole resource, or creates it at a known URL",
-          "No",
-          "Yes",
-          "Send the full resource every time"
+          "`PUT`",
+          "Replace the whole thing",
+          "Same result as once"
         ],
         [
-          "DELETE",
-          "Removes",
-          "No",
-          "Yes",
-          "The second call may answer 404, but the end state is the same"
+          "`DELETE`",
+          "Remove",
+          "Same result: it's gone"
         ],
         [
-          "PATCH",
-          "Changes some fields (RFC 5789)",
-          "No",
-          "Not by default",
-          "'Set status to cancelled' is safe to repeat; 'add one pizza' is not"
+          "`PATCH`",
+          "Change some fields",
+          "Depends. `status = delivered` is fine, `add 1` is not"
         ],
         [
-          "POST",
-          "Creates; the server picks the id",
-          "No",
-          "No",
-          "Sent twice, it can create two orders"
+          "`POST`",
+          "Create, or start something",
+          "Two orders, unless you prevent it"
         ]
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "ad-retry-methods",
-      "cap": "The same request sent twice, as on a retry. Only POST, and a PATCH that adds, change the outcome; that is why placing an order needs an idempotency key."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Turn the core entities into resources, then add methods.",
-        "Use the path for required links and the query for optional filters.",
-        "Say which writes are safe to retry, and which need a key."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "One request, piece by piece"
-    },
-    {
-      "t": "h3",
-      "x": "Where input goes"
-    },
-    {
-      "t": "fig",
-      "id": "ad-parts",
-      "cap": "One request, four places for input. The path says which resource, the query narrows the answer, the body carries the data, and headers say who is asking."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Path parameters identify one resource and are always required: the 9101 in /v1/orders/9101.",
-        "Query parameters filter, sort, page and shape the answer; they are optional and have defaults: /v1/restaurants?near=40.74,-73.99&veg=true&limit=20.",
-        "The body carries what is being created or changed. Anything large, structured or private goes here, not in the URL, because URLs are written to logs and browser history.",
-        "Headers carry everything about the request rather than the resource: the token, the idempotency key, the formats the app accepts."
-      ]
-    },
-    {
-      "t": "code",
-      "label": "Placing order 9101",
-      "x": "POST /v1/orders\nAuthorization: Bearer eyJhbGciOi…\nIdempotency-Key: 5d2e8a10-7f3c-4b1e-9a0c-1e2f3a4b5c6d\nContent-Type: application/json\n\n{\n  \"restaurant_id\": 42,\n  \"items\": [{\"dish_id\": 9, \"qty\": 2}, {\"dish_id\": 14, \"qty\": 1}],\n  \"address_id\": 3,\n  \"payment_method\": \"card\"\n}",
-      "say": "Placing an order: a POST to /v1/orders with a token, an idempotency key and the content type in the headers, and a JSON body with the restaurant, two dishes and their quantities, the address and the payment method."
-    },
-    {
-      "t": "h3",
-      "x": "What comes back"
+      ],
+      "say": "For each HTTP method: what it is used for, and what happens when the same request arrives twice."
     },
     {
       "t": "p",
-      "x": "A response is a status code, headers and usually a body. The status code tells the client what kind of outcome it was, so that libraries, proxies and monitoring can act on it without reading the body."
-    },
-    {
-      "t": "code",
-      "label": "Order 9101 created",
-      "x": "HTTP/1.1 201 Created\nLocation: /v1/orders/9101\nContent-Type: application/json\n\n{\"id\": 9101, \"status\": \"placed\", \"total_cents\": 2490, \"currency\": \"USD\"}",
-      "say": "The answer: 201 Created, a Location header pointing to order 9101, and a JSON body with the id, the status placed, and the total of 2,490 cents in US dollars."
-    },
-    {
-      "t": "p",
-      "x": "Money travels as whole cents (2490), never as a decimal like 24.9: binary fractions can't store most decimal amounts exactly, and a rounding error in a payment is a real bug."
+      "x": "The answer begins with a status code. Few are needed, but the difference between them matters, because the app decides by the code whether to try again."
     },
     {
       "t": "table",
-      "label": "Status codes to know",
+      "label": "The codes worth knowing",
       "head": [
         "Code",
-        "Means",
-        "FoodApp"
+        "Meaning",
+        "What the app should do"
       ],
       "rows": [
         [
-          "200 OK",
-          "Here is the result",
-          "GET /v1/orders/9101"
+          "200, 201",
+          "Done, or created",
+          "Go on"
         ],
         [
-          "201 Created",
-          "A new resource exists; Location says where",
-          "POST /v1/orders"
+          "400, 422",
+          "The request itself is wrong",
+          "Fix it. Don't repeat it"
         ],
         [
-          "204 No Content",
-          "Done, nothing to return",
-          "DELETE /v1/cart/items/3"
+          "401",
+          "Who are you?",
+          "Sign in again"
         ],
         [
-          "304 Not Modified",
-          "Your cached copy is still current",
-          "Casa Verde's menu, unchanged"
+          "403, 404",
+          "Not allowed, or not there",
+          "Tell the customer"
         ],
         [
-          "400 Bad Request",
-          "The request is malformed",
-          "Broken JSON"
+          "409",
+          "It conflicts with the present state, for example an order already cooking",
+          "Load it again"
         ],
         [
-          "401 Unauthorized",
-          "No valid credentials: sign in",
-          "Missing or expired token"
-        ],
-        [
-          "403 Forbidden",
-          "Understood, but not allowed",
-          "Leo trying to change a menu"
-        ],
-        [
-          "404 Not Found",
-          "No such resource",
-          "Unknown restaurant"
-        ],
-        [
-          "409 Conflict",
-          "Clashes with the current state",
-          "Cancelling a delivered order"
-        ],
-        [
-          "412 Precondition Failed",
-          "The resource changed since you read it",
-          "Two people editing one menu"
-        ],
-        [
-          "422 Unprocessable Content",
-          "Well-formed, but the values are wrong",
-          "A quantity of -2"
-        ],
-        [
-          "429 Too Many Requests",
-          "Slow down; Retry-After says how long",
-          "Too many sign-in codes"
-        ],
-        [
-          "500 Internal Server Error",
-          "The server failed",
-          "A bug"
-        ],
-        [
-          "503 Service Unavailable",
-          "Overloaded or down for now",
-          "Payments is restarting"
+          "429, 503",
+          "Too many requests, or too busy",
+          "Wait, then try again"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "The split that matters most is 4xx against 5xx. A 4xx says the client must change something before trying again, so retrying the same request is pointless (429 is the exception: wait, then retry). A 5xx says the server failed, so the same request may work later. Clients and proxies decide whether to retry from that first digit."
-    },
-    {
-      "t": "h3",
-      "x": "Errors that apps can act on"
-    },
-    {
-      "t": "p",
-      "x": "The status code says what kind of failure it was; the body should say exactly which one, in the same shape on every endpoint. RFC 9457 defines such a shape, 'problem details', with the media type application/problem+json. FoodApp adds a short code that never changes."
-    },
-    {
-      "t": "code",
-      "label": "One error shape for every endpoint",
-      "x": "HTTP/1.1 409 Conflict\nContent-Type: application/problem+json\n\n{\n  \"type\": \"https://api.foodapp.example/problems/restaurant-closed\",\n  \"title\": \"The restaurant is closed\",\n  \"status\": 409,\n  \"detail\": \"Casa Verde stopped taking orders at 10:30 pm.\",\n  \"code\": \"RESTAURANT_CLOSED\"\n}",
-      "say": "An error response: status 409 Conflict, with a problem details body: a type link that identifies the problem, a title, the status, a detail message for people saying Casa Verde stopped taking orders at 10:30 pm, and a stable code, RESTAURANT_CLOSED."
-    },
-    {
-      "t": "fig",
-      "id": "ad-errors",
-      "cap": "The app branches on the stable code, never on the message. The message can be reworded or translated at any time without breaking a single client."
-    },
-    {
-      "t": "list",
-      "items": [
-        "The code (or the type) is a contract: apps write logic against it, so it never changes.",
-        "The detail is for people and can change freely, including its language.",
-        "A 500 never carries a stack trace or a database message: those help attackers, not users."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Give each endpoint its success status and the one or two errors that matter: 201, 409, 403.",
-        "Say that errors share one shape with a stable code.",
-        "If the exact number escapes you, '4xx, because the client must change the request' is fine."
-      ]
+      "x": "Add a short fixed code to each error, such as `restaurant_closed`, next to the sentence for people. Then the sentence can be translated without breaking an app that checks for it."
     },
     {
       "t": "h2",
-      "x": "Everyday API patterns"
+      "x": "Sofia taps once and pays twice"
     },
     {
       "t": "p",
-      "x": "A handful of patterns appear in almost every API. Each one answers a problem that FoodApp hits in its first month."
-    },
-    {
-      "t": "h3",
-      "x": "Lists come in pages"
+      "x": "Sofia taps \"Place order\" in a lift. The order arrives, the server saves it and charges $24.90, and then the connection breaks before the answer reaches her. The app sees a failure and sends the request again. Now there are two orders."
     },
     {
       "t": "p",
-      "x": "Casa Verde has served 40,000 orders. No screen needs them all, and one request for 'all orders' can slow the database for everyone. Every list endpoint returns a page, with a maximum size, and a way to ask for the next one."
+      "x": "The server can't guess whether the second request is a repeat or a real second pizza. The app knows. So it creates a random key when Sofia taps, and sends the same key with every try of this one order:"
     },
     {
-      "t": "list",
-      "items": [
-        "Offset pagination counts rows: ?offset=40&limit=20 returns rows 41 to 60. It is easy to build and allows 'jump to page 7'.",
-        "Its flaw shows when rows arrive while someone is reading: a new order pushes every row down one place, so the next page repeats one. Large offsets are also slow, because the database still walks past every skipped row.",
-        "Cursor pagination remembers where the last page stopped: the response carries a cursor, usually the encoded id or time of the last row, and the next request asks for rows after it. New rows shift nothing, and the database jumps straight to the cursor through an index.",
-        "Its cost: no jumping to page 7, only next. For order histories, feeds and endless scrolling, next is all anyone needs."
-      ]
+      "t": "code",
+      "label": "The same order, sent twice",
+      "x": "POST /v1/orders\nIdempotency-Key: 7f3c-51aa\n{\"restaurant_id\": 42, \"items\": [{\"id\": 9, \"count\": 1}]}\n-> 201 Created   {\"id\": 9101}        the answer gets lost\n\nPOST /v1/orders\nIdempotency-Key: 7f3c-51aa            same tap, same key\n-> 201 Created   {\"id\": 9101}        the saved answer, no new order",
+      "say": "Two requests with the same key. The first creates order 9101. The second gets the same answer and creates nothing."
+    },
+    {
+      "t": "p",
+      "x": "The server stores the key together with the order, in one transaction, and with a unique rule on the key. If two copies arrive at the same moment, only one can be stored. A key can be removed later. Stripe, for example, keeps keys for at least 24 hours."
+    },
+    {
+      "t": "p",
+      "x": "Notice what isn't in the request: a price and a customer. The server takes the price from the menu and the customer from the sign-in. Anything the app sends can be changed by whoever holds the phone."
+    },
+    {
+      "t": "h2",
+      "x": "Lists: page 2 shows an order again"
+    },
+    {
+      "t": "p",
+      "x": "Mina's restaurant has 40,000 orders. No screen needs them all, so every list returns a page with a maximum size. The simple way is to count rows: `?offset=20&limit=20` skips 20 and returns the next 20."
+    },
+    {
+      "t": "p",
+      "x": "Mina reads page 1. Meanwhile one new order arrives and moves every row down by one place. Page 2 now begins with the order she saw last. Counting also gets slower with every page, because the database must walk past 39,980 rows to show the last 20."
+    },
+    {
+      "t": "p",
+      "x": "So remember a place and not a count. The answer to page 1 includes a cursor, which marks the last order on it, and the next request asks for the 20 orders after this mark. With an index on time and order number, each page costs the same."
     },
     {
       "t": "fig",
       "id": "api-pages",
-      "cap": "A new order arrives between page 1 and page 2. Counting rows (offset) shows order 46 twice; asking for orders older than the last one seen (cursor) does not."
-    },
-    {
-      "t": "code",
-      "label": "A cursor-paged response",
-      "x": "GET /v1/restaurants/42/orders?limit=20\n\nHTTP/1.1 200 OK\nLink: </v1/restaurants/42/orders?limit=20&after=b3JkZXI6OTEwMQ>; rel=\"next\"\n\n{\"orders\": [{\"id\": 9120, …}, …, {\"id\": 9101, …}],\n \"next_cursor\": \"b3JkZXI6OTEwMQ\"}",
-      "say": "A cursor-paged list: twenty orders, newest first, a next cursor that encodes the last order's id, and a Link header with rel next pointing at the following page."
+      "cap": "A new order arrives between two pages. Counting shows order 46 twice, and a cursor doesn't."
     },
     {
       "t": "p",
-      "x": "The cursor can travel in the body, in a Link header with rel=\"next\" (RFC 8288), or both. Keep it opaque, so you can change what is inside it later."
-    },
-    {
-      "t": "h3",
-      "x": "Filtering and sorting"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Filters are query parameters named after fields: /v1/restaurants?near=40.74,-73.99&veg=true&open_now=true.",
-        "Sorting takes a field and a direction; a leading minus for descending is a common convention: ?sort=-rating.",
-        "Use the same names everywhere: if orders filter by status, refunds filter by status too."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Retries that can't double-charge"
-    },
-    {
-      "t": "p",
-      "x": "Priya taps Place order. The request reaches FoodApp and the order is created, but her train enters a tunnel before the answer comes back. Her app can't tell whether the first attempt worked, so it retries. Without protection, she now has two orders and two charges of $24.90."
-    },
-    {
-      "t": "list",
-      "items": [
-        "The app makes a unique key for each order attempt (not for each HTTP request) and sends it with every retry in an `Idempotency-Key` header.",
-        "FoodApp stores the key with the result of the first request. A repeat with the same key gets the stored response: nothing is created or charged again.",
-        "Two copies can arrive at the same moment, so the first claims the key before it starts working, and the second waits or gets 409 until the result is stored.",
-        "Keys are kept for a limited time, such as 24 hours, which covers any realistic retry.",
-        "Keep the key in the region that owns the order: Priya's in Virginia. A key checked in two regions at once can't stop a double.",
-        "Payment providers work the same way (Stripe documents its idempotency keys), so FoodApp passes its own key on to the provider."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "nw-idem",
-      "cap": "The retry carries the same key as the first attempt, so Payments returns the result it already has instead of charging again."
-    },
-    {
-      "t": "h3",
-      "x": "Two edits at once"
-    },
-    {
-      "t": "p",
-      "x": "Sofia owns Casa Verde. At 6 pm she raises the pizza's price on her tablet while her manager, on a laptop, renames it. Both read the menu, both send a PUT, and whichever arrives second silently erases the other's change. HTTP has a built-in answer (RFC 9110): every version of a resource gets a tag, the ETag, and a write can say which version it was based on."
-    },
-    {
-      "t": "code",
-      "label": "A write that checks the version",
-      "x": "GET /v1/restaurants/42/menu/items/9\n-> 200 OK   ETag: \"v17\"\n\nPUT /v1/restaurants/42/menu/items/9\nIf-Match: \"v17\"\n{\"name\": \"Margherita\", \"price_cents\": 1150}\n-> 200 OK   ETag: \"v18\"           Sofia's change\n\nPUT /v1/restaurants/42/menu/items/9\nIf-Match: \"v17\"\n-> 412 Precondition Failed       the manager reloads first",
-      "say": "Both read version 17 of the menu item. Sofia's write says 'only if it is still version 17', succeeds, and creates version 18. Her manager's write also says version 17, so it fails with 412 Precondition Failed, and the manager's app reloads before trying again."
-    },
-    {
-      "t": "p",
-      "x": "The same tag saves bandwidth on reads: an app that already has version 17 sends If-None-Match: \"v17\" and gets 304 Not Modified, with no body, if nothing changed. With Cache-Control: max-age=60 (RFC 9111), it doesn't even ask for a minute."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Say 'paginated' on every list, and choose a cursor for lists that change or grow without limit.",
-        "Put an idempotency key on every write that costs money or creates something people care about.",
-        "If two people can edit the same thing, say how a lost update is prevented: a version and 412."
-      ]
-    },
-    {
-      "t": "more",
-      "label": "Go deeper: what a cursor contains",
-      "body": [
-        {
-          "t": "p",
-          "x": "A cursor for 'newest first' must point at one exact place. Orders created in the same millisecond tie on time, so the cursor holds the time and the id of the last row, and the next query asks for rows where (created_at, id) is less than that pair. An index on (restaurant_id, created_at, id) answers it directly. Encoding the pair (base64 is common) keeps clients from building cursors themselves."
-        }
-      ]
+      "x": "What you lose is the jump to page 7. An admin table with 200 rows can keep offsets. A feed, a chat or an order history needs a cursor."
     },
     {
       "t": "h2",
-      "x": "Changing an API without breaking apps"
-    },
-    {
-      "t": "h3",
-      "x": "Old apps keep calling"
+      "x": "Two people change the same dish"
     },
     {
       "t": "p",
-      "x": "When FoodApp ships version 5.2 of its app, version 3.1 is still on phones that never update, and the restaurant chain's integration was written two years ago. The API serves all of them at once, so every change must be one that old callers can live with."
+      "x": "Mina raises the price of a pizza on her tablet, and at the same moment a colleague renames it on a laptop. Both loaded version 17, and both save the whole dish. The one who saves last wipes out the other change, and nobody sees an error."
     },
     {
-      "t": "fig",
-      "id": "ad-evolve",
-      "cap": "Old app versions keep calling your API for years. Adding an optional field is invisible to them; renaming one breaks every phone that hasn't updated."
+      "t": "p",
+      "x": "HTTP has an answer for this. Each reply carries a version mark, the `ETag`. When saving, the app says which version it started from, with `If-Match: \"v17\"`. Mina's save makes it version 18. The colleague's save is refused with 412, so the laptop loads the dish again and the new name goes on top of the new price."
+    },
+    {
+      "t": "h2",
+      "x": "Changing it while old apps still call"
+    },
+    {
+      "t": "p",
+      "x": "Remember Sofia's old app. Which changes will it survive?"
     },
     {
       "t": "table",
-      "label": "Safe and breaking changes",
+      "label": "Safe or not",
       "head": [
-        "Safe (old callers don't notice)",
-        "Breaking (old callers fail)"
+        "Old apps don't notice",
+        "Old apps break"
       ],
       "rows": [
         [
           "A new endpoint",
-          "Removing or renaming an endpoint"
+          "A removed or renamed field"
         ],
         [
-          "A new optional field in a response",
-          "Removing or renaming a field"
+          "A new field in the answer",
+          "A field with a different type or meaning"
         ],
         [
-          "A new optional parameter with a default",
-          "A new required parameter"
-        ],
-        [
-          "A new error code that old apps treat as 'other'",
-          "Changing a field's type or meaning, such as dollars to cents"
+          "A new optional field in the request",
+          "A new required field"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "Clients have a part to play too: they must ignore fields they don't know. Then adding a field is always safe."
-    },
-    {
-      "t": "h3",
-      "x": "Deploying region by region"
-    },
-    {
-      "t": "p",
-      "x": "FoodApp runs the same API in Virginia, Frankfurt and Mumbai, and a new release goes out one region at a time. For an hour, Frankfurt may run the new code while Mumbai runs the old, and the same app talks to both when Priya travels. So a change must work in both directions: new apps against the old API, and old apps against the new one. Add the field first, start using it in the apps later."
-    },
-    {
-      "t": "h3",
-      "x": "Versions, when you must break"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Put the major version in the URL, /v1/ and later /v2/. It is the most common choice: visible in logs, easy to route at the gateway, easy to try in a browser.",
-        "A version in a header keeps URLs stable but is invisible in a URL and harder to test by hand.",
-        "Run both versions side by side, move callers over, and announce the end. The Sunset header (RFC 8594) tells callers the date an endpoint will stop answering.",
-        "Measure who still calls the old version before turning it off; some callers are partners you must contact."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Put /v1/ in the URL and move on, unless the interviewer asks about change.",
-        "If asked, say: add, don't rename or remove; break only in a new version, and keep the old one running."
-      ]
+      "x": "Most changes can take the safe form. To rename `price` to `price_cents`, send both for a while, and count how many calls still come from apps that read the old one. When a break can't be avoided, run `/v2` next to `/v1`, and tell callers the date on which `/v1` ends."
     },
     {
       "t": "h2",
-      "x": "GraphQL: one query per screen"
-    },
-    {
-      "t": "h3",
-      "x": "The problem it solves"
+      "x": "The order is real, but is it yours?"
     },
     {
       "t": "p",
-      "x": "Facebook built GraphQL in 2012 for its mobile apps and released it in 2015. FoodApp meets the same problem on its home screen. To draw it, Priya's app needs nearby restaurants, today's offers, her last order and its rider. With REST that is four requests, and some depend on others: the rider can only be fetched after the order. On 4G at about 60 ms a round trip, the chain costs a quarter of a second before any server work. Each response also carries every field of its resource, whether the screen shows it or not."
-    },
-    {
-      "t": "fig",
-      "id": "nw-overfetch",
-      "cap": "What GraphQL fixes: a REST endpoint sends the whole object to every client; a GraphQL query names only the fields this screen shows."
-    },
-    {
-      "t": "h3",
-      "x": "How a query works"
+      "x": "Ben signs in and asks for `/v1/orders/9101`, which is Sofia's order. His sign-in is valid. If the server checks nothing else, he sees Sofia's address. This mistake is very common, and it is the first item on OWASP's list of API risks."
     },
     {
       "t": "p",
-      "x": "A GraphQL API publishes one schema: the types, their fields and the links between them. The app sends a query naming exactly the fields it wants, usually as a POST to one URL, /graphql, and the answer comes back as JSON in the same shape."
-    },
-    {
-      "t": "code",
-      "label": "The tracking screen's query",
-      "x": "query Track($id: ID!) {\n  order(id: $id) {\n    status\n    eta\n    rider { name }\n    items { name qty }\n  }\n}",
-      "say": "A GraphQL query for the tracking screen: order 9101's status and arrival time, the rider's name, and each item's name and quantity."
+      "x": "So there are two questions on every request. Who is this? And may this person do this to this order? The first is often answered by a signed token: the sign-in service writes the user's number and an end time into it and signs it, and every server can check the signature without a lookup. The second needs the order itself, so it belongs in the service that owns the orders: `WHERE id = 9101 AND customer_id = 77`. If nothing is found, answer 404. Then Ben doesn't even learn that the order exists."
     },
     {
       "t": "p",
-      "x": "The answer for order 9101 holds those fields and nothing else: status cooking, an arrival time, rider Leo, two items. Casa Verde's tablet asks about the same order with its own query (items, notes, time to prepare) and gets its own shape. When a screen needs a field that the schema already has, the app changes its query; no backend release is needed."
-    },
-    {
-      "t": "code",
-      "label": "Part of FoodApp's schema",
-      "x": "type Order {\n  id: ID!\n  status: OrderStatus!\n  eta: DateTime\n  restaurant: Restaurant!\n  rider: Rider\n  items: [OrderItem!]!\n}\n\ntype Query {\n  order(id: ID!): Order\n  restaurants(near: GeoPoint!, first: Int, after: String): RestaurantConnection!\n}",
-      "say": "Part of a GraphQL schema: an Order type with an id, a status, an arrival time, its restaurant, an optional rider and a list of items, and a Query type with entry points for one order and for a page of nearby restaurants."
-    },
-    {
-      "t": "list",
-      "items": [
-        "An exclamation mark means the field is never null; square brackets mean a list.",
-        "Links are fields: an Order has a Restaurant, so one query can ask for the order and the restaurant's name together.",
-        "Lists that grow take paging arguments (first, after): the same cursor idea as in REST.",
-        "The server rejects any query that names a field the schema doesn't have, and tools generate typed app code from the schema."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Resolvers and the N+1 problem"
+      "x": "A signed token has one weakness. It stays valid until its end time, even after Ben signs out or is blocked. Keep that time short, for example 15 minutes, and let the app fetch a new one with a second, longer token that can be cancelled."
     },
     {
       "t": "p",
-      "x": "Behind each field is a resolver, a function that fetches its value. The orders resolver reads the orders table; the restaurant resolver on Order reads the restaurants table. Run naively over a list, one query becomes many."
-    },
-    {
-      "t": "fig",
-      "id": "ad-nplus-one",
-      "cap": "Asking for 50 orders and each order's restaurant runs 1 query for the list and then 1 per order: 51 in all. A batching loader collects the 50 restaurant ids and fetches them in one query: 2 in all."
-    },
-    {
-      "t": "list",
-      "items": [
-        "The usual fix is a loader (the DataLoader pattern, a GraphQL Foundation project): resolvers ask it for restaurant 42, 17, 42, 8…; it waits for the current batch, removes duplicates and runs one query with all the ids.",
-        "A REST endpoint doesn't need this, because it is written for one known shape and can use one join.",
-        "Any client can send any query, so the server needs limits: maximum depth, a cost budget per query, timeouts, or in production only queries registered in advance."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Permissions on every field"
-    },
-    {
-      "t": "p",
-      "x": "In REST you protect an endpoint. In GraphQL one query can reach many types through their links, so checks live in the resolvers: anyone may see Casa Verde's name and rating, but its payout bank account resolves only for Sofia and FoodApp's finance team. A check forgotten on one field exposes it through every query that can reach it."
-    },
-    {
-      "t": "h3",
-      "x": "When to propose it"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Several clients (customer app, restaurant tablet, support tool) need different shapes of the same data.",
-        "The interviewer raises slow screens that make many calls, or responses full of unused fields.",
-        "App teams need to change screens without waiting for backend releases.",
-        "Say the costs in the same breath: limits on expensive queries, batching in resolvers, a permission check per field, and caching that plain HTTP caches can't do."
-      ]
-    },
-    {
-      "t": "more",
-      "label": "Go deeper: caching GraphQL",
-      "body": [
-        {
-          "t": "p",
-          "x": "HTTP caches and CDNs key on the URL, and every query is a POST to the same URL, so they can't cache the answers. The common answers: persisted queries, where the app sends a short id for a query registered in advance (which can then be a cacheable GET); caching inside the server, per resolver or per object id; and a cache in the app that stores objects by id and reuses them across queries."
-        }
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Propose GraphQL for your own apps when screens need different shapes, and say why.",
-        "Name the N+1 problem and its fix, a batching loader, before the interviewer does.",
-        "Mention query limits and per-field permissions as the price."
-      ]
+      "x": "API keys are for programs, such as a partner's server. A key inside a phone app is no secret, because anyone can take the app apart."
     },
     {
       "t": "h2",
-      "x": "gRPC between your own services"
-    },
-    {
-      "t": "h3",
-      "x": "Actions, not resources"
+      "x": "When REST isn't enough"
     },
     {
       "t": "p",
-      "x": "A REST API asks 'which thing, and what to do to it?'. A remote procedure call asks 'which function, with which arguments?'. Between FoodApp's own services, actions are often the natural fit: Orders doesn't want to create a 'charge resource', it wants Payments to charge order 9101."
-    },
-    {
-      "t": "code",
-      "label": "The same work as calls, with the REST it replaces",
-      "x": "menu   = Menu.GetMenu(restaurant_id: 42)        # GET  /v1/restaurants/42/menu\ncharge = Payments.ChargeOrder(order_id: 9101,    # POST /v1/orders/9101/payments\n                              amount_cents: 2490)\nrider  = Dispatch.AssignRider(order_id: 9101)    # POST /v1/orders/9101/rider-assignment",
-      "say": "Internal calls written as functions, each next to the REST endpoint it replaces: get a menu, charge order 9101 for 2,490 cents, and assign a rider. The REST versions have to invent a resource, such as a rider assignment, for what is really an action."
-    },
-    {
-      "t": "h3",
-      "x": "How a remote call works"
-    },
-    {
-      "t": "fig",
-      "id": "ad-rpc",
-      "cap": "Orders calls a generated function. The client stub packs the arguments into a protobuf message and sends it; the server stub unpacks them and calls the real code in Payments. The result travels back the same way."
+      "x": "Two cases justify another style. Between your own services, gRPC sends compact binary messages and generates the code for both sides from one description. It fits thousands of internal calls a second, but not browsers."
     },
     {
       "t": "p",
-      "x": "The important word is generated. Both sides' code comes from one definition file, so a misspelt function or a field the server doesn't know fails when the code is built, not in production."
+      "x": "And when many different screens need different parts of the same data, GraphQL lets each screen name its fields in one request. It brings a new problem. A list of 50 orders, each with its restaurant, can become 1 query for the list and 50 for the restaurants. The server has to collect the 50 numbers and ask once, and it needs a limit on how expensive a query may be."
     },
     {
-      "t": "code",
-      "label": "payments.proto",
-      "x": "syntax = \"proto3\";\n\nservice Payments {\n  rpc ChargeOrder(ChargeRequest) returns (Charge);\n  rpc RefundCharge(RefundRequest) returns (Charge);\n  rpc WatchCharge(ChargeId) returns (stream ChargeEvent);\n}\n\nmessage ChargeRequest {\n  int64 order_id = 1;\n  int64 amount_cents = 2;\n  string currency = 3;          // \"USD\", \"EUR\"\n  string idempotency_key = 4;\n}",
-      "say": "A protobuf file for the Payments service: calls to charge an order, refund a charge, and watch a charge's events as a stream, and the ChargeRequest message with an order id, an amount in cents, a currency and an idempotency key, each field numbered one to four."
+      "t": "p",
+      "x": "If you can't name the problem that one of them solves, stay with REST."
     },
     {
-      "t": "list",
-      "items": [
-        "Field numbers, not names, travel on the wire, which keeps messages small: order 9101 for 2,490 cents is 6 bytes. Never reuse a number for something else; mark removed ones as reserved.",
-        "A new field with a new number is backward compatible: old code skips fields it doesn't know.",
-        "Code generators produce the client and server in Go, Java, Python, Kotlin and many more, so a Go Orders service and a Java Payments service share one contract."
-      ]
+      "t": "h2",
+      "x": "In an interview"
     },
     {
-      "t": "h3",
-      "x": "What gRPC adds"
-    },
-    {
-      "t": "list",
-      "items": [
-        "HTTP/2 underneath: many calls in flight on one connection, with compressed headers.",
-        "Deadlines that travel with the call. Priya's order request in Virginia has 800 ms left when Orders calls Payments, so Payments knows to stop at the deadline instead of working for a user who has gone.",
-        "Streaming in either direction or both: the stream of charge events above, or a rider app sending locations while the server sends back instructions.",
-        "Status codes of its own, such as DEADLINE_EXCEEDED and UNAVAILABLE, which say whether a retry can help.",
-        "The cost: browsers can't speak it directly (they need gRPC-Web and a proxy), and binary messages are harder to read when debugging. That is why it stays inside."
-      ]
+      "t": "p",
+      "x": "Write the endpoints, then say one sentence about each risk: \"Customers can only read their own orders. Placing an order carries an idempotency key, because phones retry. Lists use a cursor.\" Then go on to the design. Most points are not in the API."
     },
     {
       "t": "table",
-      "label": "REST or gRPC",
+      "label": "Questions that follow",
       "head": [
-        "Use",
-        "When"
+        "They ask",
+        "A short answer"
       ],
       "rows": [
         [
-          "REST",
-          "Public and partner APIs, mobile and web apps, anything a browser calls; easy to read and to cache"
+          "How do you block a user who has a signed token?",
+          "Short tokens, so the block works within minutes. For immediate effect, keep a small list of blocked users that servers check"
         ],
         [
-          "gRPC",
-          "Busy calls between your own services, many languages, strict contracts, streaming, tight latency budgets"
+          "401 or 403?",
+          "401: I don't know who you are. 403: I know, and you may not. 404 if even the existence is private"
+        ],
+        [
+          "Where is the rate limit counted?",
+          "In a shared store such as Redis, per user. If each of ten servers counts alone, a user gets ten times the limit"
+        ],
+        [
+          "The same key arrives with a different order. What now?",
+          "Refuse it with an error. The key names one attempt, so this is a mistake in the app"
+        ],
+        [
+          "How does an app upload a photo?",
+          "Not through the API. It gets a signed link and sends the file to object storage"
         ]
       ]
     },
     {
       "t": "h3",
-      "x": "In the interview"
+      "x": "Mistakes that cost points"
     },
     {
       "t": "list",
       "items": [
-        "Keep internal calls out of the API step; in the design, one sentence is enough: 'services talk over gRPC'.",
-        "Give the reason if you choose it: call volume, typed contracts, streaming or deadlines."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Who is calling, and may they?"
-    },
-    {
-      "t": "p",
-      "x": "Every request answers two questions, in order. Authentication: is this really Priya's app, signed in as Priya? Authorisation: may Priya cancel order 9101? Most real leaks happen at the second: an API that checks only 'is someone signed in' lets any signed-in user read any order by changing a number."
-    },
-    {
-      "t": "h3",
-      "x": "API keys, for programs"
-    },
-    {
-      "t": "list",
-      "items": [
-        "An API key is a long random string issued to a program, not a person: the restaurant chain's ordering system, or a delivery partner.",
-        "It is sent with every request, usually in the Authorization header, and the server looks it up to learn which partner is calling, what it may do and what its limits are.",
-        "Issue one per partner, store only a hash, and make keys easy to rotate and revoke.",
-        "Keys suit programs, not people: they don't expire on their own, and they say nothing about which user is acting."
+        "Ten minutes on endpoints, and no time left for the hard part.",
+        "Trusting `user_id` or `price` from the request body.",
+        "Checking that someone is signed in, but not whose order it is.",
+        "Lists without a maximum size.",
+        "Verbs in addresses, such as `/getOrders`."
       ]
     },
     {
       "t": "h3",
-      "x": "Signed tokens, for people"
-    },
-    {
-      "t": "p",
-      "x": "When Priya signs in, FoodApp's auth service issues an access token holding a few claims (her user id, her role, an expiry) and signs it. A common format is the JSON Web Token (RFC 7519), sent as a bearer token in the Authorization header (RFC 6750). Any service with the verification key can check the signature and read the claims without asking anyone."
-    },
-    {
-      "t": "code",
-      "label": "The claims inside Priya's token",
-      "x": "{\n  \"sub\": \"user_77\",\n  \"role\": \"customer\",\n  \"iss\": \"https://auth.foodapp.example\",\n  \"exp\": 1796691600\n}",
-      "say": "The claims in Priya's token: subject user 77, the role customer, the issuer, FoodApp's auth service, and an expiry time."
-    },
-    {
-      "t": "p",
-      "x": "That matters across regions. Priya's account lives in Virginia. On a work trip to London her app talks to FoodApp in Frankfurt; if every request had to look up her session in Virginia, each would pay about 80 ms more. A signed token is checked in Frankfurt, locally."
-    },
-    {
-      "t": "fig",
-      "id": "ad-jwt",
-      "cap": "The token is checked by its signature, so the gateway in Frankfurt and every service behind it trust it without asking Virginia. The trade-off: a token stays valid until it expires, so keep its life short."
+      "x": "Remember"
     },
     {
       "t": "list",
       "items": [
-        "Keep access tokens short-lived (minutes to an hour) and use a refresh token to get new ones (OAuth 2.0, RFC 6749), because a signed token can't easily be cancelled before it expires.",
-        "A token is signed, not encrypted: anyone holding it can read the claims, so never put secrets in them.",
-        "A server-side session (a random id looked up in a store) is the simpler alternative, and easy to cancel, at the cost of a lookup on every request."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Roles and ownership"
-    },
-    {
-      "t": "table",
-      "label": "FoodApp's roles",
-      "head": [
-        "Role",
-        "May",
-        "May not"
-      ],
-      "rows": [
-        [
-          "Customer (Priya)",
-          "Browse, order, track and cancel their own orders",
-          "See anyone else's orders"
-        ],
-        [
-          "Restaurant owner (Sofia, restaurant 42)",
-          "Edit restaurant 42's menu, accept and prepare its orders",
-          "Touch other restaurants"
-        ],
-        [
-          "Rider (Leo)",
-          "See deliveries assigned to him, mark pickup and delivery",
-          "See customers' payment details"
-        ],
-        [
-          "Support agent (Kenji)",
-          "Read any order, refund up to $50",
-          "Change menus or payouts"
-        ]
-      ]
-    },
-    {
-      "t": "p",
-      "x": "Permissions belong to roles, so a new support agent is one assignment. A role can carry a scope, as Sofia's does: she owns restaurant 42, not every restaurant. And ownership matters as much as role: a customer may cancel an order only if it is hers."
-    },
-    {
-      "t": "fig",
-      "id": "ad-authz",
-      "cap": "Two checks on every request: is the token valid, and may this user do this to this order? A valid token alone is not permission; skipping the second check is the mistake that leaks data."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Check on the server, on every request. Hiding a button in the app is not a permission check.",
-        "When a user asks for an order that isn't theirs, answering 404 instead of 403 doesn't even confirm the order exists (RFC 9110 allows this)."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Rate limits"
-    },
-    {
-      "t": "p",
-      "x": "A rate limit caps how many requests a caller may make in a window. It protects FoodApp from scripts, scraping and app bugs that loop."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Per user, for signed-in traffic: say 600 requests a minute.",
-        "Per IP address, before sign-in: say 60 a minute from 203.0.113.7, so a script can't hammer sign-in and search.",
-        "Per endpoint, for what can be abused: at most 5 sign-in codes per phone number in 15 minutes.",
-        "Enforced at the gateway in each region, with counters in a fast store such as Redis. Over the limit, answer 429 Too Many Requests with Retry-After (RFC 6585), so good clients know how long to wait."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "rate-limit",
-      "cap": "Three common ways to count requests against a limit. In the API step, where the limit is enforced and what the client gets back matter more than the algorithm."
-    },
-    {
-      "t": "h3",
-      "x": "In the interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Say how callers prove who they are: tokens for people, keys for partners.",
-        "Give one ownership check as an example: 'Orders checks the order belongs to the token's user'.",
-        "Add one line on rate limits, and a stricter one on anything that can be abused."
+        "One line per requirement, in a few minutes.",
+        "Creating something needs a key, because every phone retries.",
+        "A cursor for lists that grow while people read them.",
+        "Add fields freely. Never rename or remove them while someone still reads them.",
+        "Two checks: who is it, and is it theirs?"
       ]
     }
   ]
