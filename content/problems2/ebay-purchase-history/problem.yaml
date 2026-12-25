@@ -1,7 +1,7 @@
 # Problem 31, ebay-purchase-history, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 31 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: ebay-purchase-history
 title: Design eBay purchase history
 difficulty: easy
@@ -140,7 +140,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - The order with the largest placed_at comes first; of two with the same placed_at, the larger order_id as text.
-      - "A new order between two pages makes no order repeat or go missing: the next page starts after the last order of the page before."
+      - The next page starts after the last order of the page before.
       - next is end on the last page, also when that page holds exactly 50; a customer without orders gets an empty list and next end.
       - An order shows as soon as it was answered.
     work_per_request:
@@ -183,4 +183,3 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - Pages never repeat or skip an order, even when a new one arrives between two pages.
-  - A page has at most 50 orders.

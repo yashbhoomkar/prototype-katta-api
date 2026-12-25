@@ -1,7 +1,7 @@
 # Problem 60, facebook-live-comments, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 60 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: facebook-live-comments
 title: Design Facebook Live comments
 difficulty: hard
@@ -184,4 +184,4 @@ caps:
 rules:
   - A viewer who keeps asking sees every comment once and in the same order as others.
   - A comment shows within 3 seconds.
-  - An answer has at most 20. next can be used at any time later to ask for what is new, so it is never "end" here.
+  - An answer has at most 20 comments. next can be used at any time later to ask for what is new, so it is never end.
