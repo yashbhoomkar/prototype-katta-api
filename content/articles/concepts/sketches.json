@@ -5,159 +5,237 @@
   "no": "CONCEPT // 20",
   "tag": "PROBABILISTIC DATA",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "Counting the uncountable: sketches for huge data",
-  "dek": "How many different people saw this ad today? Which dishes are trending this hour? What is the p99 latency across 200 servers? Exact answers need memory that grows with the data. Sketches answer in a few kilobytes with a small, known error, and they merge, so each server or hour can keep its own.",
+  "date": "25 Dec 2026",
+  "title": "Sketches: counting millions in a few kilobytes",
+  "dek": "How many different people saw this ad? What do people search for most? Has this phone number ordered before? An exact answer needs memory for every person. If a small error is fine, a few kilobytes are enough.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Why exact counting gets expensive"
+      "x": "How many different people?"
     },
     {
-      "t": "list",
-      "items": [
-        "Counting distinct customers exactly means remembering every ID you've seen: 1 crore IDs is about 80 MB, per ad, per day.",
-        "Counting how often each dish is ordered needs a counter per dish, and the 'top 10' needs all of them sorted.",
-        "Percentiles need every latency value, or at least a sorted sample, and they can't be averaged across servers.",
-        "At small scale, do it exactly. Sketches pay off when the counts are many, wide or spread across machines."
-      ]
+      "t": "p",
+      "x": "Mina pays for an ad in FoodApp and asks one question: how many people have seen it? The ad was shown 9 million times, but Sofia alone saw it six times. So a simple counter doesn't answer the question."
+    },
+    {
+      "t": "p",
+      "x": "The simple design remembers the ID of everyone who saw the ad, and counts only new ones. An ID takes 8 bytes. An ad seen by 10 million people needs 80 MB, for one day. With 500 ads and 30 days that's 1.2 TB, to show a few thousand numbers on a page."
+    },
+    {
+      "t": "p",
+      "x": "Adding up smaller numbers doesn't help either. If Sofia saw the ad on Monday and on Tuesday, she is in both daily counts. The week isn't the sum of its days."
+    },
+    {
+      "t": "p",
+      "x": "But Mina doesn't need to know whether it was 2,000,000 or 2,010,000. If you accept a small error, 12 KB per ad and day is enough."
     },
     {
       "t": "h2",
-      "x": "Distinct counts: HyperLogLog"
+      "x": "The rare thing you saw tells how many you saw"
+    },
+    {
+      "t": "p",
+      "x": "Flip a coin until it shows tails. Ten heads in a row happen about once in 1,000 tries. So if someone tells you that their best run was ten heads, you guess that they tried about 1,000 times. They needed to remember only one number, the best run."
+    },
+    {
+      "t": "p",
+      "x": "A hash turns an ID into bits that look like coin flips. Take the hash of every viewer and remember the longest run of zeros at the start. A run of 20 suggests about a million different people, because 2 to the power of 20 is about a million. And Sofia's six views change nothing, because her ID gives the same hash each time."
+    },
+    {
+      "t": "p",
+      "x": "One such guess is poor, since a single lucky hash spoils it. So use 16,384 boxes. The first bits of the hash choose the box, and each box keeps its own longest run. Then combine all the boxes into one estimate."
     },
     {
       "t": "fig",
       "id": "sketch-hll",
-      "cap": "The longest run of zeros in a hash is a noisy clue to how many distinct items were hashed; averaging thousands of such clues makes it a precise one."
+      "cap": "Each viewer goes to one box, and the box keeps only its longest run of zeros."
+    },
+    {
+      "t": "p",
+      "x": "This is called HyperLogLog. A box needs 6 bits, so 16,384 boxes take 12 KB, whether ten thousand or a hundred million people come. In Redis the standard error is 0.81%. For 2 million viewers that's 16,000 more or fewer in about two of three cases, and rarely more than twice that."
     },
     {
       "t": "code",
-      "label": "FOODAPP · DISTINCT VIEWERS OF AN AD, IN REDIS",
-      "x": "PFADD ad:7:2026-11-08 u77 u12 u903     # add viewers (repeats change nothing)\nPFCOUNT ad:7:2026-11-08                 # about how many distinct viewers\nPFMERGE ad:7:week ad:7:2026-11-02 ad:7:2026-11-03 ad:7:2026-11-04 ad:7:2026-11-05 ad:7:2026-11-06 ad:7:2026-11-07 ad:7:2026-11-08",
-      "say": "Redis HyperLogLog commands. Add viewer IDs to the sketch for ad 7 today; adding a repeat changes nothing. Count about how many distinct viewers. Merge the seven daily sketches into one for the week."
+      "label": "Viewers of ad 7 in Redis",
+      "x": "PFADD   ad:7:mon  sofia ben sofia        # a repeat changes nothing\nPFCOUNT ad:7:mon                         # about 2\nPFMERGE ad:7:week ad:7:mon ad:7:tue      # different people over both days",
+      "say": "Redis commands that add viewers to Monday's sketch, count them, and merge Monday and Tuesday into the week."
+    },
+    {
+      "t": "p",
+      "x": "The last line is the best part. To merge two days, keep the longer run in each box. The result is the same as if one sketch had seen both days, so Sofia counts once. That's why every server and every hour can keep its own."
     },
     {
       "t": "h2",
-      "x": "Frequencies: Count-Min sketch"
+      "x": "What do people search for most?"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's customers type 50 million searches a day, with 8 million different texts. For the list of trending searches, you could keep a counter per text. At about 50 bytes each that's 400 MB, and most of it is for texts typed once."
+    },
+    {
+      "t": "p",
+      "x": "Use a small table of counters instead, with 5 rows of 2,718. For each search, five hashes choose one counter in every row, and each of them goes up by one. Different texts share counters, so a counter can be too high, but never too low. To read \"pizza\", look at its five counters and take the smallest."
     },
     {
       "t": "fig",
       "id": "sketch-cms",
-      "cap": "Collisions can only add to a counter, never subtract, so the smallest of a dish's counters is the closest to the truth."
+      "cap": "Other texts can only push a counter up, so the smallest one is closest to the truth."
     },
     {
-      "t": "list",
-      "items": [
-        "Keep a small heap of the current top items alongside the sketch to answer 'the 10 most ordered dishes this hour'.",
-        "Error is relative to the total: with 2,718 counters per row and 5 rows, an estimate is within 0.1% of all orders, 99% of the time. Big items are accurate; tiny ones are noise.",
-        "It suits trending lists, abuse detection (which IPs are hammering us) and cache admission decisions."
-      ]
+      "t": "p",
+      "x": "This is a Count-Min sketch. With 4 bytes per counter it takes 54 KB. Its promise: in 99% of cases the answer is too high by at most 0.1% of all searches."
+    },
+    {
+      "t": "p",
+      "x": "Now do the sum. 0.1% of 50 million is 50,000. If \"pizza\" was typed 3 million times, the sketch says 3.05 million at most, and the list is right. If \"soup without garlic\" was typed 12 times, the sketch may say 40,000. So use it to find the big ones, and don't ask it about small ones. Next to the sketch, keep a short list of the texts that are on top at the moment, because the sketch itself stores no texts."
     },
     {
       "t": "h2",
-      "x": "The family"
+      "x": "Have I seen this before?"
+    },
+    {
+      "t": "p",
+      "x": "New customers get $5 off the first order. At checkout, FoodApp must know whether this phone number has ordered before. At 2,000 checks a second, and 90% of the numbers new, the database spends its time answering \"no\"."
+    },
+    {
+      "t": "p",
+      "x": "Put a row of bits in front of it. To add a number, seven hashes choose seven bits, and you set them to 1. To check a number, look at its seven bits. If one of them is 0, the number was never added. If all are 1, it was probably added, but other numbers may have set those bits."
+    },
+    {
+      "t": "fig",
+      "id": "sketch-bloom",
+      "cap": "One 0 is proof that the number is new. Seven times 1 is only a hint."
+    },
+    {
+      "t": "p",
+      "x": "This is a Bloom filter. With about 10 bits per number it says \"probably seen\" by mistake for 1% of the new ones. For 10 million numbers that's 12 MB."
+    },
+    {
+      "t": "p",
+      "x": "Only a \"probably\" goes to the database: 200 known numbers a second, and 1% of the 1,800 new ones, which is 18. So 218 checks a second are left of 2,000. And because the database has the last word, no one loses the discount by mistake."
+    },
+    {
+      "t": "p",
+      "x": "It has two limits. You can't remove a number, because its bits may belong to others too. And if you add far more than you planned for, almost all bits are 1 and the answer is always \"probably\"."
+    },
+    {
+      "t": "h2",
+      "x": "The slowest 1%, over 200 servers"
+    },
+    {
+      "t": "p",
+      "x": "Each server reports its p99, the time that 99% of its requests stay under. Can you average them? Server A had 100,000 requests and a p99 of 100 ms. Server B had 100 requests and a p99 of 2,000 ms. The average says 1,050 ms, but almost every customer was on server A."
+    },
+    {
+      "t": "p",
+      "x": "Averages of percentiles mean nothing. Let each server count its requests in fixed steps instead: up to 50 ms, up to 100 ms, up to 200 ms. Such a histogram can be added up, and the p99 is read from the sum. A t-digest does the same with steps that are finer at the slow end."
+    },
+    {
+      "t": "h2",
+      "x": "Which one, and when none"
     },
     {
       "t": "table",
-      "label": "Sketches and what they answer",
+      "label": "Four small summaries",
       "head": [
-        "Sketch",
-        "Answers",
-        "Error",
-        "Typical size"
+        "Question",
+        "Tool",
+        "How it errs",
+        "Size"
       ],
       "rows": [
         [
-          "Bloom filter",
-          "Have I seen this before?",
-          "False 'yes' sometimes, never false 'no'",
-          "About 10 bits per item for 1% false positives"
-        ],
-        [
+          "How many different ones?",
           "HyperLogLog",
-          "How many distinct items?",
-          "About 0.8% with 16,384 registers",
+          "0.81% standard error, in both directions",
           "12 KB"
         ],
         [
+          "How often did this one appear?",
           "Count-Min sketch",
-          "How often has this item appeared?",
-          "Overcounts by a small share of the total",
-          "Tens of KB"
+          "Only too high, by a share of the total",
+          "54 KB in the example"
         ],
         [
-          "t-digest / KLL",
-          "What is the p50, p99 of these values?",
-          "t-digest is most accurate at the tails; KLL bounds the rank error evenly",
+          "Have I seen this one?",
+          "Bloom filter",
+          "\"Yes\" can be wrong, \"no\" can't",
+          "10 bits per item for 1%"
+        ],
+        [
+          "How slow is the slowest 1%?",
+          "Histogram or t-digest",
+          "Depends on the steps",
           "A few KB"
-        ],
-        [
-          "MinHash",
-          "How similar are these two sets?",
-          "Estimates overlap within a few percent",
-          "A few hundred numbers per set"
         ]
       ]
     },
     {
       "t": "p",
-      "x": "All of them are mergeable: per-server sketches combine into a cluster-wide answer, and per-hour sketches into a day."
-    },
-    {
-      "t": "h2",
-      "x": "Numbers worth remembering"
-    },
-    {
-      "t": "table",
-      "label": "Rough figures; check the current documentation",
-      "head": [
-        "What",
-        "Roughly"
-      ],
-      "rows": [
-        [
-          "HyperLogLog in Redis",
-          "12 KB per counter, about 0.81% standard error"
-        ],
-        [
-          "Bloom filter for 1% false positives",
-          "about 10 bits per item"
-        ],
-        [
-          "Count-Min for ±0.1% of total at 99%",
-          "about 2,718 × 5 counters, roughly 54 KB"
-        ],
-        [
-          "Exact distinct count of 1 crore IDs",
-          "about 80 MB"
-        ]
-      ]
+      "x": "All four merge, if they were built with the same settings. But don't use them where money or a promise depends on the exact number. Mina's bill for clicks comes from the stored clicks, not from a sketch. And if the exact set fits into memory, take the exact set: 50,000 IDs are 400 KB."
     },
     {
       "t": "h2",
       "x": "In an interview"
     },
     {
-      "t": "list",
-      "items": [
-        "When the question says 'unique', 'top', 'trending' or 'percentile' at large scale, offer the sketch and its error.",
-        "Say they merge: per-shard or per-minute sketches, combined for the dashboard.",
-        "Keep exact counts where money is involved (billing, payouts) and sketches for the rest.",
-        "Where it appears here: Ad clicks counts distinct viewers with HyperLogLog; Web crawler and Dating swipes use Bloom filters to skip what's been seen."
+      "t": "p",
+      "x": "Say what error is acceptable before you name a tool: \"The page shows roughly how many people saw the ad, so 1% off is fine. I keep one HyperLogLog per ad and day, 12 KB each, and merge seven of them for the week. The bill uses the exact clicks.\""
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Can you count people who saw both ads?",
+          "Only roughly. Count each and the merged one, then subtract. If few saw both, the error can be larger than the answer."
+        ],
+        [
+          "Why several rows in Count-Min?",
+          "In one row a rare text may share its counter with \"pizza\". In five rows this hardly ever happens in all of them."
+        ],
+        [
+          "What if the Bloom filter is lost?",
+          "Build it again from the database. Until then, ask the database every time. A filter that is empty by mistake would say \"new\" to everyone."
+        ],
+        [
+          "How do you get trending for the last hour?",
+          "One sketch per minute. Merge the last 60 and drop the old ones."
+        ]
       ]
     },
     {
-      "t": "more",
-      "label": "Go deeper: why HyperLogLog works",
-      "body": [
-        {
-          "t": "p",
-          "x": "A random hash starts with one zero half the time, two zeros a quarter of the time, k zeros once in 2^k. If the longest run you have seen is 20, you have probably hashed about 10 lakh distinct items. One such clue is wildly noisy, so HyperLogLog splits hashes into 16,384 buckets by their first bits, keeps the longest run per bucket, and combines them with a harmonic mean, which keeps a few lucky buckets from dominating. Repeats hash the same way, so they never change a register: that is why it counts distinct items, not events."
-        }
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Offering a sketch for payments, stock or anything that must be exact.",
+        "Adding up daily numbers of different people to get the week.",
+        "Averaging the p99 of several servers.",
+        "Trusting the \"yes\" of a Bloom filter without a second check.",
+        "Using a sketch for 10,000 items, where a plain set is simpler and exact."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Exact counting of different people needs memory for each person. A sketch has a fixed size.",
+        "HyperLogLog counts different ones, Count-Min counts how often, a Bloom filter answers \"seen before?\".",
+        "Know the direction of the error: Count-Min is only too high, and only the \"yes\" of a Bloom filter can be wrong.",
+        "Sketches merge. That's what makes them useful over many servers and days."
       ]
     }
   ],
@@ -165,6 +243,22 @@
     {
       "label": "Flajolet et al.: HyperLogLog, the analysis of a near-optimal cardinality estimation algorithm (2007)",
       "url": "https://algo.inria.fr/flajolet/Publications/FlFuGaMe07.pdf"
+    },
+    {
+      "label": "Redis: HyperLogLog",
+      "url": "https://redis.io/docs/latest/develop/data-types/probabilistic/hyperloglogs/"
+    },
+    {
+      "label": "Redis: Count-min sketch",
+      "url": "https://redis.io/docs/latest/develop/data-types/probabilistic/count-min-sketch/"
+    },
+    {
+      "label": "Redis: Bloom filter",
+      "url": "https://redis.io/docs/latest/develop/data-types/probabilistic/bloom-filter/"
+    },
+    {
+      "label": "Prometheus: Histograms and summaries",
+      "url": "https://prometheus.io/docs/practices/histograms/"
     }
   ]
 }
