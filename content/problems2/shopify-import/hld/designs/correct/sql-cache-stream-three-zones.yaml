@@ -69,7 +69,7 @@ parts:
     name: Event stream
     zone: null
     sizes:
-      shards: 16
+      shards: 24
   - id: worker_a
     kind: worker
     name: Workers (zone a)

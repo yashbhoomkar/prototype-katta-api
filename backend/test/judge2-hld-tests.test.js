@@ -362,11 +362,11 @@ const withQueue = () => ({
 })
 
 // Intent: a queue that empties within the limit passes; the same drawing fails when the limit is shorter than the time it needs.
-// Why three workers behind a stream of two shards: they take 300 a second while the burst brings 600, so work waits, and the
+// Why three workers behind a stream of three shards: they take 300 a second while the burst brings 600, so work waits, and the
 // stream takes it all, so nothing is refused
 const slowReaders = () => {
   const d = withQueue()
-  d.parts = d.parts.map((x) => (x.id === 'q' ? part('q', 'event-stream', { shards: 2 }) : x.id === 'w' ? part('w', 'worker', { copies: 3 }) : x))
+  d.parts = d.parts.map((x) => (x.id === 'q' ? part('q', 'event-stream', { shards: 3 }) : x.id === 'w' ? part('w', 'worker', { copies: 3 }) : x))
   return d
 }
 test('backlog: the queue drains within a long limit and not within a short one', async () => {

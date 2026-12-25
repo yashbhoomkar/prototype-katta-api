@@ -1,7 +1,8 @@
 # The HLD judge's own file for gmail-search: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: a search engine that is drawn takes the word lookup.
+tests_version: 2
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
@@ -31,7 +32,14 @@ costs:
     - role: server
       op: handle
       count: 1
+    # Why two rows: the words are looked up (by a search engine when the server has one, else the database), then the
+    # mails are read
+    - role: search
+      op: read
+      or: [db]
+      count: 1
+      bytes: 8000
     - role: db
       op: read
-      count: 2
+      count: 1
       bytes: 8000

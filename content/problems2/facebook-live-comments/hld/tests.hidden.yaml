@@ -10,9 +10,10 @@
 
 - id: H-S-flc-03
   title: A goal
-  why: Comments come at 10 times the peak for half a minute.
+  # Why 4 times: each comment is 3 writes (hld.yaml), so the store takes 12 times its peak writes
+  why: Comments come at 4 times the peak for half a minute.
   kind: burst
-  load: { endpoint: "POST /shows/{show_id}/comments", multiplier: 10, duration_s: 30 }
+  load: { endpoint: "POST /shows/{show_id}/comments", multiplier: 4, duration_s: 30 }
   expect: { max_error_rate: 0.01 }
   on_fail: doesnt_scale
   catches: [ wrong/small-store-behind-cache, wrong/far-too-few-partitions ]

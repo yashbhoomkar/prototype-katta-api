@@ -181,7 +181,7 @@ function runTimeline(input, scenario, options) {
     for (const g of groups.values()) {
       const gs = {
         index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey, grows: g.grows,
-        scope: g.scope, perUnit: g.perUnit, everyShard: g.everyShard,
+        scope: g.scope, perUnit: g.perUnit, everyShard: g.everyShard, ceiling: g.ceiling,
         // one queue per shard; `q` stays their sum
         shardQ: ps.shard === null ? null : new Array(ps.shard.length).fill(0),
         q: 0, demand: [], capacity: [], busy: [], queue: [], dropped: [],
@@ -460,7 +460,7 @@ function runTimeline(input, scenario, options) {
     const perEp = new Map()
     for (const { endpoint, rows } of lo) {
       const m = new Map()
-      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
+      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
       perEp.set(endpoint, m)
     }
     for (const { endpoint, rows } of hi) {
@@ -468,7 +468,7 @@ function runTimeline(input, scenario, options) {
       for (const r of rows) {
         const k = rowKey(r)
         if (m.has(k)) Object.assign(m.get(k), { c1: r.count, w1: r.work })
-        else m.set(k, { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
+        else m.set(k, { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
       }
     }
     // with no cache ratio at all there is only one run: its counts do not move
@@ -524,6 +524,8 @@ function runTimeline(input, scenario, options) {
     if (g.grows) return aliveFrac > 0 ? GROWN : 0
     // Why all or nothing: a quorum's rate is the cluster's, and without a majority it answers nothing
     if (ps.majority && aliveN < ps.majority) return 0
+    // Why apart: workers that waited for a partition take over from the ones that died (steady.js streamReaders)
+    if (g.ceiling !== undefined) return Math.min(g.perUnit * aliveN, g.ceiling) / ps.slow
     if (g.unitScoped) return (g.total * aliveFrac) / ps.slow
     return (g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)) / ps.slow
   }
@@ -871,7 +873,8 @@ function runTimeline(input, scenario, options) {
         }
         const f = fOf[r.gi]
         lossOf.set(r.stage, (lossOf.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
-        if (r.count >= TAIL) {
+        // Why not `volume`: as steady.js, the balancer's time is already counted by its call
+        if (r.count >= TAIL && !r.volume) {
           const ms = (HOP_MS + r.ms * P.get(r.part).slow + waitOf[r.gi]) * Math.max(1, Math.ceil(r.count - 1e-9))
           own.set(r.part, (own.get(r.part) ?? 0) + ms)
         }

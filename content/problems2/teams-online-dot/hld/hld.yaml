@@ -1,7 +1,8 @@
 # The HLD judge's own file for teams-online-dot: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: a list of 10 people costs 10 read units.
+tests_version: 2
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
@@ -27,7 +28,8 @@ costs:
       count:
         factor: cache_hit_ratio
         complement: true
-      bytes: 5000
+      # Why 40,960: a list usually has 10 ids, and each id is at least one read unit of 4 KB, as the LLD judge measures
+      bytes: 40960
     - role: cache
       op: set
       count:

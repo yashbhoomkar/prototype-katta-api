@@ -151,8 +151,8 @@ caps:
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16
-  # Why 32: most partitions of one stream (capacity.yaml).
-  shards: 32
+  # Why 64: a partition is read by one worker, and the spike needs 47 or more workers at once.
+  shards: 64
   parts: 30
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
