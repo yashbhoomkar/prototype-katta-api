@@ -74,3 +74,12 @@
     - { send: POST /groups/$h/bills, body: { bill_key: b-1, paid_by: eva, cents: 300, shared_by: [ ana, eva ] }, expect: { status: 201 } }
     - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 50 }, { person: ben, cents: -50 } ] } } }
     - { send: GET /groups/$h/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: -150 }, { person: eva, cents: 150 } ] } } }
+
+- id: L-S-swb-11
+  title: "Balances are in the order of people"
+  why: "One line for each person, in the order the group was made with."
+  kind: example
+  catches: [ wrong/balances-by-name ]
+  steps:
+    - {"send": "POST /groups", "body": {"people": ["zed", "ana", "mia"]}, "expect": {"status": 201, "body": {"group_id": "$g"}}}
+    - {"send": "GET /groups/$g/balances", "expect": {"status": 200, "body": {"balances": [{"person": "zed", "cents": 0}, {"person": "ana", "cents": 0}, {"person": "mia", "cents": 0}]}}}

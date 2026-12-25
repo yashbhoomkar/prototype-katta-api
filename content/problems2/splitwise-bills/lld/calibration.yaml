@@ -87,3 +87,4 @@ expected:
   wrong/no-people-check: { verdict: "Wrong Response", fails: [L-G02, L-S-swb-05, L-S-swb-09, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/payer-not-counted: { verdict: "Wrong Answer", fails: [L-S-swb-01, L-S-swb-02, L-S-swb-03, L-S-swb-04, L-S-swb-10, L-S-swb-07, L-S-swb-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-swb-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/balances-by-name: { verdict: "Wrong Answer", fails: [L-S-swb-11, L-G04, L-G06, L-G11, L-G12] }
