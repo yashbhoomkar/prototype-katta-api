@@ -35,9 +35,12 @@ function readAnswer(call) {
   try {
     return JSON.parse(call())
   } catch (err) {
-    const message = `${UNREADABLE} (${String(err && err.message).split('\n')[0].slice(0, 200)})`
+    const lines = String(err && err.message).trim().split('\n')
+    // Why apart: an error the design raised in Python is not "too much output", and its last line names it (the first only says "Traceback")
+    const raised = err && err.name === 'PythonError' && err.type !== 'MemoryError'
+    const message = raised ? `the run stopped with an error: ${lines[lines.length - 1].slice(0, 300)}` : `${UNREADABLE} (${lines[0].slice(0, 200)})`
     // Why this shape: it is the one a world that cannot be built answers with, which every caller already reports
-    return { ok: false, violations: [{ kind: 'OutputTooLarge', message, file: null, line: null }], error: message, steps: [], traces: [], build: [], wiring: [] }
+    return { ok: false, violations: [{ kind: raised ? 'RunStopped' : 'OutputTooLarge', message, file: null, line: null }], error: message, steps: [], traces: [], build: [], wiring: [] }
   }
 }
 
