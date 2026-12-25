@@ -26,7 +26,7 @@
     },
     {
       "t": "p",
-      "x": "Now let FoodApp grow twenty times: 4,000 orders a second, 40,000 row writes. Even a server sixteen times the small one, if it really did sixteen times the work, would stop at 16,000. Copies of the database don't help here, because every copy must repeat every write. Storage runs out as well. Over a whole day the average is about 1,000 orders a second, so 86 million orders a day at 2 KB each is 173 GB a day, or 63 TB a year. One small server's disk ends at 32 TB."
+      "x": "Now let FoodApp grow twenty times: 4,000 orders a second, 40,000 row writes. Even a server sixteen times the small one, if it really did sixteen times the work, would stop at 16,000. Larger ones exist, but all writes of one database wait for the same log, so more CPUs help less and less. Copies of the database don't help here, because every copy must repeat every write. Storage runs out as well. Over a whole day the average is about 1,000 orders a second, so 86 million orders a day at 2 KB each is 173 GB a day, or 63 TB a year. One small server's disk ends at 32 TB."
     },
     {
       "t": "p",
@@ -53,7 +53,7 @@
         [
           "Too many writes",
           "A larger server; write in batches; move rider locations and other short-lived data out",
-          "The largest server you can rent is not enough"
+          "A larger server no longer takes more writes"
         ],
         [
           "Table too big to clean up or index",
@@ -305,7 +305,7 @@
     },
     {
       "t": "p",
-      "x": "Show that you need it first: \"40,000 writes a second, and the largest server I'd plan for takes 16,000. So I'll shard the orders by customer, because 'my orders' is the most common query. The kitchen screen gets its own copy by restaurant.\" Need, key, reason, and the query that suffers: that is the whole answer."
+      "x": "Show that you need it first: \"40,000 writes a second, and even a large server takes perhaps 16,000. So I'll shard the orders by customer, because 'my orders' is the most common query. The kitchen screen gets its own copy by restaurant.\" Need, key, reason, and the query that suffers: that is the whole answer."
     },
     {
       "t": "table",
