@@ -36,7 +36,8 @@ function testResult(test, outcome) {
     return { ...out, status: 'pass', summary: test.title, ...(test.visibility === 'visible' ? { traces: outcome.traces } : {}) }
   }
   const f = outcome.failure
-  const verdict = failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
+  // Why a refused valid request is a wrong answer: the test that met it (an index, the peak) says nothing about it
+  const verdict = f.refused ? 'Wrong Answer' : failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
   // Why named: a limit fails inside whichever test met it, and the reader should see which rule it was (L-G13)
   const limit = verdict.endsWith('Limit Exceeded') ? { limit: 'L-G13' } : {}
   // Why no inputs or answers for a hidden test, only the rule it checks (`why`): the reader's code could otherwise print hidden inputs back (21 7.4)
@@ -49,7 +50,8 @@ function testResult(test, outcome) {
     status: 'fail',
     verdict,
     ...limit,
-    summary: `${test.title}: ${where}${f.schedule ? ` (what happened: ${f.schedule})` : ''}${where ? ': ' : ''}${f.reason}`,
+    // Why without the title: "Queries on big tables use an index" would send the reader to the wrong place
+    summary: f.refused ? `${f.reason[0].toUpperCase()}${f.reason.slice(1)}` : `${test.title}: ${where}${f.schedule ? ` (what happened: ${f.schedule})` : ''}${where ? ': ' : ''}${f.reason}`,
     details: {
       step: f.step ?? null,
       ...(f.send !== undefined ? { send: f.send } : {}),

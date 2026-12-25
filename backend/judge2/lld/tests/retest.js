@@ -27,8 +27,8 @@ const designs = new WeakMap()
 function unmeasured(out) {
   if (!out.ok) return { failure: { where: '', reason: `the sample requests could not run: ${out.reason}` }, traces: [] }
   if (!out.failure) return null
-  const { reason, trace } = out.failure
-  return { failure: { where: '', reason, ...(trace ? { trace } : {}) }, traces: trace ? [trace] : [] }
+  const { reason, trace, refused } = out.failure
+  return { failure: { where: '', reason, ...(trace ? { trace } : {}), ...(refused ? { refused } : {}) }, traces: trace ? [trace] : [] }
 }
 
 // { design, costs, goals, params } for the checks, or { broken: outcome } when the design cannot be measured.

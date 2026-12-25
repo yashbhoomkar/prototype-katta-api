@@ -278,6 +278,12 @@ const messageOf = (trace) => {
   return said ? said.message || said.errorMessage || String(said) : ''
 }
 
+// "POST /shifts {"places":500}" refused: which request it was and what came back. Why cut: a padded record is long
+function refusal(send, status, body) {
+  const short = (value) => { const text = JSON.stringify(value) ?? ''; return text.length > 120 ? `${text.slice(0, 117)}...` : text }
+  return `your code refused a valid request: ${send.method} ${send.path}${send.body === undefined ? '' : ` with ${short(send.body)}`} answered ${status} ${short(body)}`
+}
+
 // The first sample request or delivery that did not work, as { reason, trace }, or null.
 // Why any of them counts (also a 4xx, and a request that could not be sent): every sample request is valid, so one that
 // is refused, crashes, passes a limit or never goes out did less work than a working one, and the costs measured from it
@@ -293,6 +299,8 @@ function sampleFailure(steps, results, deliveries = []) {
     // Why a range: no answer at all has no status, and that is a failure too
     if (trace.error || !(status >= 100 && status < 400)) {
       const said = messageOf(trace)
+      // Why apart: every sample request is valid, so a 4xx is a wrong answer of the code and nothing about its size
+      if (!trace.error && status >= 400 && status < 500) return { reason: refusal(send, status, trace.response.body), trace, refused: true }
       return { reason: `the sample request ${name} ${status ? `answered ${status}` : 'got no answer'}${said ? ` (${said})` : ''}`, trace }
     }
   }
