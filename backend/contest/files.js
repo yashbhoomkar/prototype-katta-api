@@ -111,7 +111,11 @@ const loadContests = (dir, pool) => {
 }
 
 // only problems with a server judge for both halves can be drawn, else a half would be unsolvable; isJudged is injected (server.js knows the judges)
+// the title rides along so a contest page needs no second lookup (a made-up test store may have none)
 const contestPool = (problemStore, isJudged) =>
-  problemStore.list.filter((p) => isJudged(p.slug)).map((p) => ({ slug: p.slug, difficulty: p.data.difficulty }))
+  problemStore.list.filter((p) => isJudged(p.slug)).map((p) => ({ slug: p.slug, difficulty: p.data.difficulty, ...(p.title && { title: p.title }) }))
 
-module.exports = { loadContests, contestPool }
+// "judged" means both judges have their problem file under this folder (content/problems2, or PROBLEMS2_DIR)
+const judgedIn = (root) => (slug) => ['hld', 'lld'].every((half) => fs.existsSync(path.join(root, slug, half, `${half}.yaml`)))
+
+module.exports = { loadContests, contestPool, judgedIn }

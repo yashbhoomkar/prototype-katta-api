@@ -39,4 +39,7 @@ const parseTrustProxy = (value) => {
 const AUTH_DISABLED_VALUE = 'renovate'
 const resolveAuthDisabled = (env) => env.AUTH_DISABLED === AUTH_DISABLED_VALUE
 
-module.exports = { TERMS_VERSION, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE }
+// contests stay hidden until the owner's go (36-CONTEST-PLAN.md): only the exact value '1' builds them, so a typo or 'true' leaves them off
+const resolveContests = (env) => env.CONTESTS === '1'
+
+module.exports = { resolveContests, TERMS_VERSION, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE }

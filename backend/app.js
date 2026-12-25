@@ -15,6 +15,7 @@ const createSimulateRoutes = require('./routes/simulate')
 const { createRunnerReachability } = require('./services/runnerClient')
 const { createHldSubmitRoutes } = require('./judge2/hld/submit')
 const { createLldSubmitRoutes } = require('./judge2/lld/submit')
+const { createContestRoutes } = require('./contest')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
@@ -24,12 +25,13 @@ const { createLldSubmitRoutes } = require('./judge2/lld/submit')
 // judgeSockets are the judge-runner sockets /health probes (the LLD judge's Submit runs there); without them /health says nothing about a judge
 // hldSubmit is { controller } of judge2/hld/submit (the HLD judge's own Submit); an option for the same reason: apps built without it (older tests, previews) simply have no Submit for HLD
 // lldSubmit is { controller } of judge2/lld/submit (the LLD judge's own Submit), optional for the same reason
+// contests is what contest/index.js builds; only with CONTESTS=1, so without it there is no /v1/contests at all (hidden until the owner's go)
 // hldPrices is { json, etag } of services/hldPriceStore.js, the HLD judge's price table behind GET /v1/hld/prices; an option for the same reason: apps built without it have no such route
 // now is an injectable clock (default Date.now) for the routes whose answer depends on today's date, so a test pins the day instead of racing midnight
 // problemStats is { readAll, readOne } of services/finalStats.js, the submission counters behind the acceptance column; an option so apps built without a database (older tests) still serve problems
 // testUser is the fixed test account (services/testUser.js) that signed-in-only routes run as when the deployment has AUTH_DISABLED=renovate; null (the default, and what production and the prototype get) keeps Google sign-in required
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, solutionStore, judgeSockets, hldSubmit, lldSubmit, hldPrices, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, solutionStore, judgeSockets, hldSubmit, lldSubmit, contests, hldPrices, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -87,6 +89,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, solutionSto
   if (hldSubmit) v1.use('/me', createHldSubmitRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, hldSubmit.controller))
   // Submit for LLD, likewise the LLD judge's own route and storage; reader code runs on the judge-runner, never in this process
   if (lldSubmit) v1.use('/me', createLldSubmitRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, lldSubmit.controller))
+  // contests: public pages that also know a signed-in reader, plus writes behind the same guards as /me
+  if (contests) v1.use('/contests', createContestRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, createOptionalAuth(sessionSecret, secureCookie, testUser), contests.controller))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
   v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie, testUser) : null))
   // problems are public: the site is free, so reading never needs sign-in; only a problem's solution needs it

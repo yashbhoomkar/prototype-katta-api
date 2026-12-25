@@ -57,13 +57,25 @@ const removeRun = async (entryId) => {
   await ContestEntry.deleteOne({ _id: entryId })
 }
 
+// whoever keeps a copy of these rows in memory (the ranking cache) must hear of a deletion, or a deleted name stays public
+const deletionListeners = []
+const onDeleted = (fn) => deletionListeners.push(fn)
+
 // account deletion and its retry pass many readers at once; draws hold no user, so they stay
-const deleteForUsers = (userIds) => Promise.all([
-  ContestEntry.deleteMany({ userId: { $in: userIds } }),
-  ContestSubmit.deleteMany({ userId: { $in: userIds } }),
-])
+const deleteForUsers = async (userIds) => {
+  // allSettled: when one delete fails the other is still running, and a cache cleared too early could store the old name again
+  const done = await Promise.allSettled([
+    ContestEntry.deleteMany({ userId: { $in: userIds } }),
+    ContestSubmit.deleteMany({ userId: { $in: userIds } }),
+  ])
+  // after both, so a read the listeners cause cannot see the old rows; also when one failed, since the other may have gone through
+  deletionListeners.forEach((fn) => fn())
+  const failed = done.find((r) => r.status === 'rejected')
+  // the caller retries a failed deletion later
+  if (failed) throw failed.reason
+}
 
 module.exports = {
   findDraw, insertDraw, recentDraws, findEntries, insertEntry, liveEntries,
-  insertSubmit, removeSubmit, settle, settleMany, submitsOfEntry, liveSubmits, removeRun, deleteForUsers,
+  insertSubmit, removeSubmit, settle, settleMany, submitsOfEntry, liveSubmits, removeRun, deleteForUsers, onDeleted,
 }
