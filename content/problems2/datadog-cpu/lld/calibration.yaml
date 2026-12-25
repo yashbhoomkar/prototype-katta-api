@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/arrival-hour: { verdict: "Wrong Answer", fails: [L-S-dcp-03, L-G04, L-G06, L-G12] }
-  wrong/busy-at-arrival: { verdict: "Wrong Answer", fails: [L-S-dcp-07] }
-  wrong/hour-mixed: { verdict: "Wrong Answer", fails: [L-S-dcp-01, L-G04, L-G06, L-G12] }
-  wrong/hour-read-then-write: { verdict: "Wrong Answer", fails: [L-S-dcp-06] }
-  wrong/ninety-counts: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12] }
-  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-dcp-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/one-graph: { verdict: "Wrong Answer", fails: [L-S-dcp-08, L-G04, L-G06, L-G12, L-G14] }
-  wrong/reading-twice: { verdict: "Wrong Answer", fails: [L-S-dcp-02, L-G04, L-G06, L-G11, L-G12] }
-  wrong/two-are-enough: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12] }
+  wrong/arrival-hour: { verdict: "Wrong Answer", fails: [L-S-dcp-03, L-G04, L-G06, L-G12, L-G10, L-G16] }
+  wrong/busy-at-arrival: { verdict: "Wrong Answer", fails: [L-S-dcp-07, L-G08, L-G16] }
+  wrong/hour-mixed: { verdict: "Wrong Answer", fails: [L-S-dcp-01, L-G04, L-G06, L-G12, L-G08, L-G10, L-G16] }
+  wrong/hour-read-then-write: { verdict: "Wrong Answer", fails: [L-S-dcp-06, L-G10] }
+  wrong/ninety-counts: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12, L-G08, L-G16] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-dcp-05, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/one-graph: { verdict: "Wrong Answer", fails: [L-S-dcp-08, L-G04, L-G06, L-G12, L-G14, L-G16] }
+  wrong/reading-twice: { verdict: "Wrong Answer", fails: [L-S-dcp-02, L-G04, L-G06, L-G11, L-G12, L-G10, L-G16] }
+  wrong/two-are-enough: { verdict: "Wrong Answer", fails: [L-S-dcp-04, L-G04, L-G06, L-G12, L-G08, L-G10, L-G16] }

@@ -1,8 +1,8 @@
 # drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
-# Why 64 servers, 64 workers, 16 partitions and 8 table nodes (3 copies of every row, 5.5 TB after 3 years): the caps and the HLD judge's sizes, so one drawing
+# Why 64 servers, 64 workers, 64 partitions and 8 table nodes (3 copies of every row, 5.5 TB after 3 years): the caps and the HLD judge's sizes, so one drawing
 # passes both judges.
 lb: { nodes: 3 }
 notify_server: { copies: 64 }
-send_stream: { shards: 16 }
+send_stream: { shards: 64 }
 send_worker: { copies: 64 }
 notes_db: { shards: 8 }

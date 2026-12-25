@@ -82,13 +82,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/limit-for-ever: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-02, L-S-gmk-05, L-G04, L-G06, L-G08] }
-  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G12] }
-  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-gmk-01, L-S-gmk-07, L-S-gmk-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/one-count: { verdict: "Wrong Answer", fails: [L-S-gmk-07, L-G04, L-G10, L-G12] }
+  wrong/limit-for-ever: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06, L-G10, L-G11, L-G16] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-02, L-S-gmk-05, L-G04, L-G06, L-S-gmk-90, L-G16] }
+  wrong/no-limit-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G12, L-G16] }
+  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-gmk-01, L-S-gmk-07, L-S-gmk-06, L-G04, L-G06, L-G08, L-G10, L-G12, L-G16] }
+  wrong/one-count: { verdict: "Wrong Answer", fails: [L-S-gmk-07, L-G04, L-G10, L-G12, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-gmk-05, L-S-gmk-06, L-G10] }
-  wrong/refused-counts: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06] }
-  wrong/revoke-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-03, L-G04, L-G06, L-G08] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/usage-lost: { verdict: "Wrong Answer", fails: [L-S-gmk-03, L-G04, L-G06] }
+  wrong/refused-counts: { verdict: "Wrong Answer", fails: [L-S-gmk-02, L-G04, L-G06, L-S-gmk-90, L-G16] }
+  wrong/revoke-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-gmk-03, L-G04, L-G06, L-G08, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-gmk-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/usage-lost: { verdict: "Wrong Answer", fails: [L-S-gmk-03, L-G04, L-G06, L-G08, L-G10, L-G16] }

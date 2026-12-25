@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/below-zero: { verdict: "Wrong Answer", fails: [L-S-fbu-04, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/below-zero: { verdict: "Wrong Answer", fails: [L-S-fbu-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G16] }
   wrong/check-then-count: { verdict: "Wrong Answer", fails: [L-S-fbu-06, L-G10] }
   wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-fbu-05, L-G10] }
-  wrong/key-for-all: { verdict: "Wrong Answer", fails: [L-S-fbu-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
-  wrong/message-twice: { verdict: "Wrong Answer", fails: [L-S-fbu-02, L-S-fbu-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/read-not-counted: { verdict: "Wrong Answer", fails: [L-S-fbu-01, L-S-fbu-02, L-S-fbu-03, L-S-fbu-07, L-S-fbu-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/unread-again: { verdict: "Wrong Answer", fails: [L-S-fbu-03, L-G04, L-G06, L-G12] }
+  wrong/key-for-all: { verdict: "Wrong Answer", fails: [L-S-fbu-07, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14, L-G16] }
+  wrong/message-twice: { verdict: "Wrong Answer", fails: [L-S-fbu-02, L-S-fbu-03, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-fbu-90, L-G16] }
+  wrong/read-not-counted: { verdict: "Wrong Answer", fails: [L-S-fbu-01, L-S-fbu-02, L-S-fbu-03, L-S-fbu-07, L-S-fbu-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-fbu-90, L-G16] }
+  wrong/unread-again: { verdict: "Wrong Answer", fails: [L-S-fbu-03, L-G04, L-G06, L-G12, L-S-fbu-90, L-G16] }

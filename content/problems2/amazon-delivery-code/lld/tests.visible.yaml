@@ -56,3 +56,93 @@
   catches: [ wrong/unknown-crash ]
   steps:
     - { send: POST /deliveries/no-delivery/confirm, body: { code: abcd }, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-adc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /deliveries
+      body:
+        order_id: o-1
+      expect:
+        status: 201
+        body:
+          delivery_id: $x1
+          code: $x2
+    - advance: 1s
+    - send: POST /deliveries/$x1/confirm
+      body:
+        code: "1111"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x1/confirm
+      body:
+        code: $x2
+      expect:
+        status: 200
+        body:
+          delivered: true
+    - advance: 1s
+    - send: POST /deliveries
+      body:
+        order_id: o-2
+      expect:
+        status: 201
+        body:
+          delivery_id: $x3
+          code: $x4
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: "0000"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: "0000"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: "0000"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: "0000"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: "0000"
+      expect:
+        status: 403
+        body:
+          error: wrong_code
+    - advance: 1s
+    - send: POST /deliveries/$x3/confirm
+      body:
+        code: $x4
+      expect:
+        status: 423
+        body:
+          error: blocked

@@ -13,6 +13,8 @@ const { hasLaterWork } = require('../load/problemSpec')
 // Why three constructors: every kind returns the same {status, safe, text, data} shape, so the verdict and the hidden-test stripping never branch on the kind
 // pass: carries data only (the numbers a visible test may show)
 const pass = (data) => ({ status: 'pass', data })
+// Why one sentence: every test about the loss of a zone says the same when the drawing names none
+const NO_ZONES = 'Not checked: the drawing has no zones.'
 const skip = (why) => ({ status: 'skip', safe: why, text: why })
 const fail = (safe, text, data) => ({ status: 'fail', safe, text: text ?? safe, data })
 
@@ -57,4 +59,4 @@ function drainAfter(spec, fromS) {
   return { checks: [{ id: 'drains_within', params: { within_s: within, from_s: fromS } }], options: { durationS: Math.max(60, Math.ceil(fromS + within + 10)) } }
 }
 
-module.exports = { pass, skip, fail, runChecks, steadyView, limitsOf, drainAfter }
+module.exports = { NO_ZONES, pass, skip, fail, runChecks, steadyView, limitsOf, drainAfter }

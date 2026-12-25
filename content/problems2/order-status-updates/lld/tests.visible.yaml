@@ -196,3 +196,52 @@
       expect: { status: 400, body: { error: invalid_status } }
     - send: GET /orders/$o/status
       expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-os-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /orders
+      body:
+        customer_id: c1
+        restaurant_id: r7
+        idempotency_key: cart-5531
+      expect:
+        status: 200
+        body:
+          order_id: $x1
+          status: placed
+          seq: 1
+    - advance: 1s
+    - send: PUT /orders/$x1/status
+      body:
+        status: preparing
+      expect:
+        status: 200
+        body:
+          order_id: $x1
+          status: preparing
+          seq: 2
+    - advance: 1s
+    - send: PUT /orders/$x1/status
+      body:
+        status: on_the_way
+      expect:
+        status: 409
+        body:
+          error: bad_transition
+    - advance: 1s
+    - send: GET /orders/$x1/history
+      expect:
+        status: 200
+        body:
+          order_id: $x1
+          events:
+            - status: placed
+              seq: 1
+            - status: preparing
+              seq: 2

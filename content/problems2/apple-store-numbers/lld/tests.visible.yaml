@@ -60,3 +60,52 @@
     - { send: POST /stores/s-2/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 }, expect: { status: 201, body: { number: 1 } } }
     - { send: GET /stores/s-2/days/numbers/1, query: { day: 2026-12-01 }, expect: { status: 200, body: { visit_id: v-1 } } }
     - { send: GET /stores/s-2/days/numbers/2, query: { day: 2026-12-01 }, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-asn-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /stores/s-1/days/numbers
+      query:
+        day: 2026-12-01
+      body:
+        visit_id: v-1
+      expect:
+        status: 201
+        body:
+          visit_id: v-1
+          number: 1
+    - advance: 1s
+    - send: POST /stores/s-1/days/numbers
+      query:
+        day: 2026-12-01
+      body:
+        visit_id: v-2
+      expect:
+        status: 201
+        body:
+          visit_id: v-2
+          number: 2
+    - advance: 1s
+    - send: POST /stores/s-1/days/numbers
+      query:
+        day: 2026-12-01
+      body:
+        visit_id: v-1
+      expect:
+        status: 201
+        body:
+          visit_id: v-1
+          number: 1
+    - advance: 1s
+    - send: GET /stores/s-1/days/numbers/2
+      query:
+        day: 2026-12-01
+      expect:
+        status: 200
+        body:
+          visit_id: v-2

@@ -2,7 +2,7 @@
 # Why 8 document shards of 2 replicas: enough for the writes of the minute's spike, and a lost primary has a stand-in.
 lb: { nodes: 3 }
 notify_server: { copies: 64 }
-send_stream: { shards: 16 }
+send_stream: { shards: 64 }
 # Why 80 workers: each message is a push and a write, about 225 ms, a worker holds 10 at once, and the minute's spike
 # brings about 3,000 a second: 68 workers are just enough, 80 leave room.
 send_worker: { copies: 80 }

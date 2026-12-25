@@ -164,3 +164,57 @@
     - { send: PUT /people/p-1/saved/h-50, expect: { status: 200 } }
     - { send: PUT /people/p-1/saved/h-5, expect: { status: 200, body: { saved: true } } }
     - { send: PUT /people/p-1/saved/h-51, expect: { status: 409, body: { error: list_full } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-zsh-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /people/p-1/saved/h-1
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: PUT /people/p-1/saved/h-2
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: GET /people/p-1/saved
+      expect:
+        status: 200
+        body:
+          home_ids:
+            - h-2
+            - h-1
+    - advance: 1s
+    - send: PUT /people/p-1/saved/h-1
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: DELETE /people/p-1/saved/h-1
+      expect:
+        status: 200
+        body:
+          saved: false
+    - advance: 1s
+    - send: PUT /people/p-1/saved/h-1
+      expect:
+        status: 200
+        body:
+          saved: true
+    - advance: 1s
+    - send: GET /people/p-1/saved
+      expect:
+        status: 200
+        body:
+          home_ids:
+            - h-1
+            - h-2

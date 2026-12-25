@@ -22,3 +22,73 @@
     - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: $a } } }
     - { send: GET /people/ben/rewards, expect: { status: 200, body: { cents: $b } } }
   check: { name: equals, params: { values: [ $a, $b, 500 ] } }
+
+# Why: The checks come in the order not_found, own_code, already_joined. A solver's code broke this and was accepted.
+- id: L-S-cai-09
+  title: Your own code is own_code, also after you have joined
+  why: The checks come in the order not_found, own_code, already_joined.
+  kind: example
+  catches:
+    - wrong/joined-before-own-code
+  steps:
+    - send: POST /people/ana/code
+      expect:
+        status: 201
+        body:
+          code: $a
+    - send: POST /people/ben/code
+      expect:
+        status: 201
+        body:
+          code: $b
+    - send: POST /codes/$a/joins
+      body:
+        friend_id: ben
+      expect:
+        status: 201
+    - send: POST /codes/$b/joins
+      body:
+        friend_id: ben
+      expect:
+        status: 400
+        body:
+          error: own_code
+
+# Why: The first payment_id the service gets is the first payment; joining later gives no reward. A solver's code broke this and was accepted.
+- id: L-S-cai-10
+  title: A first payment before joining stays the first
+  why: The first payment_id the service gets is the first payment; joining later gives no reward.
+  kind: example
+  catches:
+    - wrong/early-payment-forgotten
+  steps:
+    - send: POST /people/ben/first-payment
+      body:
+        payment_id: b-1
+      expect:
+        status: 200
+        body:
+          rewarded: false
+    - send: POST /people/ana/code
+      expect:
+        status: 201
+        body:
+          code: $a
+    - send: POST /codes/$a/joins
+      body:
+        friend_id: ben
+      expect:
+        status: 201
+    - send: POST /people/ben/first-payment
+      body:
+        payment_id: b-2
+      expect:
+        status: 200
+        body:
+          rewarded: false
+    - send: GET /people/ana/rewards
+      expect:
+        status: 200
+        body:
+          cents: 0
+          friends: 0

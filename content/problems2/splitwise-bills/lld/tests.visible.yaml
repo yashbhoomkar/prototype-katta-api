@@ -83,3 +83,62 @@
   steps:
     - {"send": "POST /groups", "body": {"people": ["zed", "ana", "mia"]}, "expect": {"status": 201, "body": {"group_id": "$g"}}}
     - {"send": "GET /groups/$g/balances", "expect": {"status": 200, "body": {"balances": [{"person": "zed", "cents": 0}, {"person": "ana", "cents": 0}, {"person": "mia", "cents": 0}]}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-swb-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /groups
+      body:
+        people:
+          - ana
+          - ben
+          - eva
+      expect:
+        status: 201
+        body:
+          group_id: $x1
+    - advance: 1s
+    - send: POST /groups/$x1/bills
+      body:
+        bill_key: dinner
+        paid_by: ana
+        cents: 1000
+        shared_by:
+          - ana
+          - ben
+          - eva
+      expect:
+        status: 201
+        body:
+          bill_id: $x2
+    - advance: 1s
+    - send: GET /groups/$x1/balances
+      expect:
+        status: 200
+        body:
+          balances:
+            - person: ana
+              cents: 666
+            - person: ben
+              cents: -333
+            - person: eva
+              cents: -333
+    - advance: 1s
+    - send: POST /groups/$x1/bills
+      body:
+        bill_key: dinner
+        paid_by: ana
+        cents: 1000
+        shared_by:
+          - ana
+          - ben
+          - eva
+      expect:
+        status: 201
+        body:
+          bill_id: $x2

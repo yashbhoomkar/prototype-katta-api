@@ -77,10 +77,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/full-before-known: { verdict: "Wrong Answer", fails: [L-S-zsh-08, L-G04, L-G06, L-G08, L-G12] }
-  wrong/listed-twice: { verdict: "Wrong Answer", fails: [L-S-zsh-03, L-S-zsh-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-zsh-04, L-S-zsh-08, L-S-zsh-06, L-G04, L-G06, L-G08, L-G12] }
-  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-zsh-02, L-G04, L-G06] }
-  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-zsh-05, L-G04, L-G06, L-G12] }
-  wrong/slow-own-read: { verdict: "Wrong Answer", fails: [L-S-zsh-01, L-S-zsh-03, L-G06, L-G08, L-G11, L-G12] }
-  wrong/whole-list-write: { verdict: "Wrong Answer", fails: [L-S-zsh-06, L-S-zsh-07] }
+  wrong/full-before-known: { verdict: "Wrong Answer", fails: [L-S-zsh-08, L-G04, L-G06, L-G12, L-G16] }
+  wrong/listed-twice: { verdict: "Wrong Answer", fails: [L-S-zsh-03, L-S-zsh-08, L-G04, L-G06, L-G11, L-G12, L-S-zsh-90, L-G10, L-G16] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-zsh-04, L-S-zsh-08, L-S-zsh-06, L-G04, L-G06, L-G12, L-G16] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-zsh-02, L-G04, L-G06, L-S-zsh-90, L-G10, L-G16] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-zsh-05, L-G04, L-G06, L-G12, L-G16] }
+  wrong/slow-own-read: { verdict: "Wrong Answer", fails: [L-S-zsh-01, L-S-zsh-03, L-G06, L-G08, L-G11, L-G12, L-S-zsh-90, L-G16] }
+  wrong/whole-list-write: { verdict: "Wrong Answer", fails: [L-S-zsh-06, L-S-zsh-07, L-G10] }

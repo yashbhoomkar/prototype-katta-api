@@ -95,3 +95,63 @@
     - {"send": "POST /articles", "body": {"source": "s-1", "url": "https://news.example/tech/a", "title": "a", "topic": "tech", "published_at": 100}, "expect": {"status": 201, "body": {"article_id": "$a"}}}
     - {"advance": "61s"}
     - {"send": "GET /news/tech", "query": {"after": "start"}, "expect": {"status": 200, "body": {"articles": [{"article_id": "$c"}, {"article_id": "$a"}, {"article_id": "$b"}], "next": "end"}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gnw-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /articles
+      body:
+        source: daily
+        url: https://daily.example/chip
+        title: New chip
+        topic: tech
+        published_at: 200
+      expect:
+        status: 201
+        body:
+          article_id: $x1
+          new: true
+    - advance: 1s
+    - send: POST /articles
+      body:
+        source: daily
+        url: https://daily.example/chip
+        title: Chip again
+        topic: tech
+        published_at: 300
+      expect:
+        status: 201
+        body:
+          article_id: $x1
+          new: false
+    - advance: 1s
+    - send: POST /articles
+      body:
+        source: star
+        url: https://star.example/phone
+        title: Old phone
+        topic: tech
+        published_at: 100
+      expect:
+        status: 201
+        body:
+          article_id: $x2
+          new: true
+    - advance: 1s
+    - send: GET /news/all
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          articles:
+            - article_id: $x1
+              title: New chip
+            - article_id: $x2
+              title: Old phone
+          next: end

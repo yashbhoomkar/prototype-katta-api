@@ -82,13 +82,15 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/bad-row-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12] }
-  wrong/empty-allowed: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/first-row-only: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-shi-01, L-S-shi-02, L-S-shi-07, L-S-shi-08, L-S-shi-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/import-twice: { verdict: "Wrong Answer", fails: [L-S-shi-03, L-S-shi-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
-  wrong/old-price-stays: { verdict: "Wrong Answer", fails: [L-S-shi-04, L-G04, L-G06, L-G07, L-G12] }
-  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-shi-06, L-G11, L-G14] }
-  wrong/stops-at-bad: { verdict: "Wrong Answer", fails: [L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/earlier-row-counts: { verdict: "Wrong Answer", fails: [L-S-shi-08, L-G04, L-G06, L-G07, L-G12] }
-  wrong/errors-backwards: { verdict: "Wrong Answer", fails: [L-S-shi-07, L-G04, L-G06, L-G07, L-G12] }
+  wrong/bad-row-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G10, L-G16] }
+  wrong/empty-allowed: { verdict: "Wrong Response", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/first-row-only: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-shi-01, L-S-shi-02, L-S-shi-07, L-S-shi-08, L-S-shi-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-S-shi-90, L-S-shi-10, L-G10, L-G16] }
+  wrong/import-twice: { verdict: "Wrong Answer", fails: [L-S-shi-03, L-S-shi-06, L-G04, L-G06, L-G07, L-G10, L-G11, L-G12, L-G16] }
+  wrong/old-price-stays: { verdict: "Wrong Answer", fails: [L-S-shi-04, L-G04, L-G06, L-G07, L-G12, L-G10, L-G16] }
+  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-shi-06, L-G11, L-G14, L-G08, L-G16] }
+  wrong/stops-at-bad: { verdict: "Wrong Answer", fails: [L-S-shi-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G10, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-shi-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/earlier-row-counts: { verdict: "Wrong Answer", fails: [L-S-shi-08, L-G04, L-G06, L-G07, L-G12, L-G10, L-G16] }
+  wrong/errors-backwards: { verdict: "Wrong Answer", fails: [L-S-shi-07, L-G04, L-G06, L-G07, L-G12, L-S-shi-10, L-G08, L-G16] }
+  wrong/zero-cents-bad: { verdict: "Wrong Answer", fails: [L-S-shi-09, L-G08, L-G16] }
+  wrong/errors-cut-at-100: { verdict: "Wrong Answer", fails: [L-S-shi-10, L-G08, L-G16] }

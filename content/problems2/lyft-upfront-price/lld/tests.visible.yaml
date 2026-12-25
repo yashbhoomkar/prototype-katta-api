@@ -77,3 +77,53 @@
     - { send: PUT /areas/a-2/fee, body: { cents: 900 }, expect: { status: 200 } }
     - { send: POST /quotes, body: { area_id: a-1, ride_cents: 1000 }, expect: { status: 201, body: { total_cents: 1300 } } }
     - { send: POST /quotes, body: { area_id: a-2, ride_cents: 1000 }, expect: { status: 201, body: { total_cents: 1900 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-lup-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /areas/a-1/fee
+      body:
+        cents: 300
+      expect:
+        status: 200
+        body:
+          cents: 300
+    - advance: 1s
+    - send: POST /quotes
+      body:
+        area_id: a-1
+        ride_cents: 1200
+      expect:
+        status: 201
+        body:
+          quote_id: $x1
+          total_cents: 1500
+    - advance: 1s
+    - send: PUT /areas/a-1/fee
+      body:
+        cents: 900
+      expect:
+        status: 200
+        body:
+          cents: 900
+    - advance: 1s
+    - send: POST /quotes/$x1/use
+      body:
+        ride_id: r-1
+      expect:
+        status: 200
+        body:
+          total_cents: 1500
+    - advance: 1s
+    - send: POST /quotes/$x1/use
+      body:
+        ride_id: r-2
+      expect:
+        status: 409
+        body:
+          error: already_used

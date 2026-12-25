@@ -77,10 +77,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/extend-ignored: { verdict: "Wrong Answer", fails: [L-S-gch-03, L-G04, L-G06] }
-  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-02, L-S-gch-04, L-S-gch-05, L-S-gch-08, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/number-not-checked: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-04, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/one-lock: { verdict: "Wrong Answer", fails: [L-S-gch-06, L-G04, L-G11, L-G14] }
+  wrong/extend-ignored: { verdict: "Wrong Answer", fails: [L-S-gch-03, L-G04, L-G06, L-G16] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-02, L-S-gch-04, L-S-gch-05, L-S-gch-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-S-gch-90, L-G16] }
+  wrong/number-not-checked: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-S-gch-90, L-G16] }
+  wrong/one-lock: { verdict: "Wrong Answer", fails: [L-S-gch-06, L-G04, L-G11, L-G14, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-gch-07, L-S-gch-08, L-G10] }
-  wrong/two-owners: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-01, L-S-gch-02, L-S-gch-03, L-S-gch-07, L-S-gch-08, L-G04, L-G06, L-G08, L-G10, L-G11] }
-  wrong/wakes-up: { verdict: "Wrong Answer", fails: [L-S-gch-05, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/two-owners: { verdict: "Wrong Response", fails: [L-G02, L-S-gch-01, L-S-gch-02, L-S-gch-03, L-S-gch-07, L-S-gch-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-S-gch-90, L-G16] }
+  wrong/wakes-up: { verdict: "Wrong Answer", fails: [L-S-gch-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G16] }

@@ -77,3 +77,50 @@
     - {"send": "POST /imports", "body": {"import_key": "k-1", "rows": [{"product_id": "p-1", "name": "cup", "cents": 500}, {"product_id": "p-1", "name": "mug", "cents": 700}]}, "expect": {"status": 202, "body": {"import_id": "$i"}}}
     - {"advance": "61s"}
     - {"send": "GET /products/p-1", "expect": {"status": 200, "body": {"name": "mug", "cents": 700}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-shi-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /imports
+      body:
+        import_key: k-1
+        rows:
+          - product_id: p-1
+            name: cup
+            cents: 500
+          - product_id: p-2
+            name: mug
+            cents: -5
+      expect:
+        status: 202
+        body:
+          import_id: $x1
+    - advance: 60s
+    - send: GET /imports/$x1
+      expect:
+        status: 200
+        body:
+          status: finished
+          done: 1
+          failed: 1
+          total: 2
+    - advance: 1s
+    - send: GET /imports/$x1/errors
+      expect:
+        status: 200
+        body:
+          errors:
+            - row: 2
+              reason: invalid_cents
+    - advance: 1s
+    - send: GET /products/p-1
+      expect:
+        status: 200
+        body:
+          name: cup
+          cents: 500

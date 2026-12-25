@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/cancel-always: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-02, L-S-aco-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/cancel-not-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-01, L-S-aco-03, L-S-aco-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/cancel-always: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-02, L-S-aco-06, L-G04, L-G06, L-G08, L-G10, L-G12, L-S-aco-90, L-G16] }
+  wrong/cancel-not-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-01, L-S-aco-03, L-S-aco-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-aco-06, L-G10] }
-  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-aco-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/start-always: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-03, L-S-aco-06, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-aco-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/whole-customer: { verdict: "Wrong Answer", fails: [L-S-aco-07, L-G04, L-G06, L-G08, L-G10, L-G12, L-G14] }
+  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-aco-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-aco-90, L-G16] }
+  wrong/start-always: { verdict: "Wrong Response", fails: [L-G02, L-S-aco-03, L-S-aco-06, L-G04, L-G06, L-G10, L-G12, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-aco-05, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/whole-customer: { verdict: "Wrong Answer", fails: [L-S-aco-07, L-G04, L-G06, L-G08, L-G10, L-G12, L-G14, L-G16] }

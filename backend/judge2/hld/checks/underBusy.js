@@ -10,7 +10,7 @@ const EPS = 1e-9
 const STORE_ROLES = new Set(['db', 'object_store', 'search'])
 
 // Why words: the limit's name is the capacity table's key ("reads_per_second"), which is not something a reader should have to decode
-const limitWords = (limit) => String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' ')
+const limitWords = (limit) => (limit === 'throughput_mb_s' ? 'bytes a second' : String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' '))
 
 // Why no percentage for what is gone: a part (or a shard of a split database) with no unit left can do nothing, and the busy
 // figure the engine gives it is only its cap ("100,000 %"), which tells the reader nothing
@@ -38,12 +38,19 @@ module.exports = {
     // Why said here: a store over its limit behind a cache too small for the hot set looks like a store problem only; the
     // hidden sizes go in `reason` (a visible test), never in `safe`
     const short = report.cacheShort && over.some((o) => STORE_ROLES.has(report.parts.find((p) => p.id === o.part).role)) ? report.cacheShort : null
-    const said = over.map((o) => o.lost ?? `${o.part} is ${Math.round(o.busy * 100)} % busy (${limitWords(o.limit)})`).join('; ')
+    // Why said: a reader who adds search nodes as shards sees the load stay the same and cannot tell why
+    const searched = over.some((o) => report.parts.find((p) => p.id === o.part).groups?.some((g) => g.limit === o.limit && g.everyShard))
+    // Why said: more workers than partitions add nothing, which the busy figure alone does not show
+    const waiting = (o) => {
+      const g = report.parts.find((p) => p.id === o.part).groups?.find((x) => x.limit === o.limit)
+      return g?.readers === undefined ? '' : `, as a partition is read by one worker and only ${Math.floor(g.readers)} of its ${g.units} can work`
+    }
+    const said = over.map((o) => o.lost ?? `${o.part} is ${Math.round(o.busy * 100)} % busy (${limitWords(o.limit)}${waiting(o)})`).join('; ')
     return {
       pass: false,
       parts: over.map(({ part, limit, busy }) => ({ part, limit, busy })),
       // the limit is only said when a percentage is
-      reason: `${said}${over.some((o) => !o.lost) ? `; the limit is ${Math.round(max * 100)} %` : ''}.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}`,
+      reason: `${said}${over.some((o) => !o.lost) ? `; the limit is ${Math.round(max * 100)} %` : ''}.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}${searched ? ' Every search is sent to every shard, so only more replicas add searches a second; more shards only add room.' : ''}`,
       safe: `${worst.lost ?? `Busiest part: ${worst.part}, ${bound}`}${short ? '; the cache is too small for the data asked for most' : ''}`,
     }
   },

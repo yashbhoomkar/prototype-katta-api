@@ -1,7 +1,8 @@
 # The HLD judge's own file for microsoft-sign-in-lock: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: the attack is ten times the normal load.
+tests_version: 2
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured

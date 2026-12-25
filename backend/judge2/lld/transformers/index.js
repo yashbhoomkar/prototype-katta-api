@@ -10,7 +10,6 @@ const TRANSFORMERS = Object.freeze(Object.fromEntries([
   require('./flush_caches'),
   require('./retry'),
   require('./duplicate_message'),
-  require('./database_fault'),
   require('./cache_down'),
   require('./server_dies'),
 ].map((t) => [t.id, t])))

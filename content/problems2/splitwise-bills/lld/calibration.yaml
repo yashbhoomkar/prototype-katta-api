@@ -78,13 +78,13 @@ drawing:
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
   wrong/balance-read-then-write: { verdict: "Wrong Answer", fails: [L-S-swb-07, L-G10] }
-  wrong/bill-twice: { verdict: "Wrong Answer", fails: [L-S-swb-04, L-S-swb-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/bill-twice: { verdict: "Wrong Answer", fails: [L-S-swb-04, L-S-swb-08, L-G04, L-G06, L-G08, L-G10, L-G12, L-S-swb-90, L-G16] }
   wrong/check-then-add: { verdict: "Wrong Answer", fails: [L-S-swb-08, L-G10] }
-  wrong/key-for-all-groups: { verdict: "Wrong Answer", fails: [L-S-swb-10, L-G04, L-G06, L-G08, L-G12, L-G14] }
-  wrong/last-takes-rest: { verdict: "Wrong Answer", fails: [L-S-swb-02, L-G04, L-G06, L-G12] }
+  wrong/key-for-all-groups: { verdict: "Wrong Answer", fails: [L-S-swb-10, L-G04, L-G06, L-G12, L-G14, L-G10, L-G16] }
+  wrong/last-takes-rest: { verdict: "Wrong Answer", fails: [L-S-swb-02, L-G04, L-G06, L-G12, L-S-swb-90, L-G10, L-G16] }
   wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-swb-09] }
-  wrong/newest-bill-only: { verdict: "Wrong Answer", fails: [L-S-swb-03, L-S-swb-07, L-G04, L-G06, L-G12] }
-  wrong/no-people-check: { verdict: "Wrong Response", fails: [L-G02, L-S-swb-05, L-S-swb-09, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/payer-not-counted: { verdict: "Wrong Answer", fails: [L-S-swb-01, L-S-swb-02, L-S-swb-03, L-S-swb-04, L-S-swb-10, L-S-swb-07, L-S-swb-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-swb-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/balances-by-name: { verdict: "Wrong Answer", fails: [L-S-swb-11, L-G04, L-G06, L-G11, L-G12] }
+  wrong/newest-bill-only: { verdict: "Wrong Answer", fails: [L-S-swb-03, L-S-swb-07, L-G04, L-G06, L-G12, L-G10, L-G16] }
+  wrong/no-people-check: { verdict: "Wrong Response", fails: [L-G02, L-S-swb-05, L-S-swb-09, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/payer-not-counted: { verdict: "Wrong Answer", fails: [L-S-swb-01, L-S-swb-02, L-S-swb-03, L-S-swb-04, L-S-swb-10, L-S-swb-07, L-S-swb-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-swb-90, L-G10, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-swb-06, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/balances-by-name: { verdict: "Wrong Answer", fails: [L-S-swb-11, L-G04, L-G06, L-G11, L-G12, L-G16] }

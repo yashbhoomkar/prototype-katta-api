@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/any-parent: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/by-time-only: { verdict: "Wrong Answer", fails: [L-S-rdt-01, L-G04, L-G06] }
-  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/deleted-is-gone: { verdict: "Wrong Answer", fails: [L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
-  wrong/deletes-below: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14] }
-  wrong/no-depth-check: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-03, L-G04, L-G06, L-G12] }
-  wrong/text-stays: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G11, L-G12] }
-  wrong/thread-read-then-write: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-S-rdt-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G11, L-G12] }
+  wrong/any-parent: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/by-time-only: { verdict: "Wrong Answer", fails: [L-S-rdt-01, L-G04, L-G06, L-G08, L-G10, L-G16] }
+  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-G04, L-G06, L-G10, L-G11, L-G12, L-G16] }
+  wrong/deleted-is-gone: { verdict: "Wrong Answer", fails: [L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G12, L-G16] }
+  wrong/deletes-below: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14, L-S-rdt-90, L-G16] }
+  wrong/no-depth-check: { verdict: "Wrong Response", fails: [L-G02, L-S-rdt-03, L-G04, L-G06, L-G12, L-G16] }
+  wrong/text-stays: { verdict: "Wrong Answer", fails: [L-S-rdt-02, L-S-rdt-07, L-G04, L-G06, L-G11, L-G12, L-S-rdt-90, L-G08, L-G10, L-G16] }
+  wrong/thread-read-then-write: { verdict: "Wrong Answer", fails: [L-S-rdt-05, L-S-rdt-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-rdt-04, L-G04, L-G06, L-G11, L-G12, L-G08, L-G16] }

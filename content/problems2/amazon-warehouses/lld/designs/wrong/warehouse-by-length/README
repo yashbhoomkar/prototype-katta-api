@@ -1,0 +1,2 @@
+Wrong: warehouse order by length, as a solver's code did (the correct design sql-warehouse-lock with that one change).
+The description says the first warehouse_id in ABC order.

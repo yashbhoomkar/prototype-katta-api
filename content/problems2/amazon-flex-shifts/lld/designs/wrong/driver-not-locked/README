@@ -1,0 +1,2 @@
+Wrong: no driver lock, as a solver's code did (the correct design sql-two-row-locks with that one change).
+A driver never has two shifts that overlap, also when two takes arrive together.

@@ -53,7 +53,7 @@ expected:
     fails: [L-S-cm-12]
   wrong/cache-never-cleared:
     verdict: Wrong Answer
-    fails: [L-S-cm-12, L-S-cm-13]
+    fails: [L-S-cm-12, L-S-cm-13, L-G16]
   wrong/cache-outage-crashes:
     verdict: Runtime Error
     fails: [L-G09]
@@ -62,40 +62,40 @@ expected:
     fails: [L-S-cm-10, L-G10]
   wrong/client-id-alone:
     verdict: Wrong Answer
-    fails: [L-S-cm-05, L-S-cm-11, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-S-cm-05, L-S-cm-11, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-cm-90, L-G16]
   wrong/empty-chat-minutes-from-1970:
     verdict: Time Limit Exceeded
-    fails: [L-G01, L-S-cm-03, L-S-cm-12, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G01, L-S-cm-03, L-S-cm-12, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12, L-G10, L-G16]
   wrong/every-open-kept:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
   wrong/keeps-only-twenty:
     verdict: Wrong Answer
-    fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12, L-G14]
+    fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12, L-G14, L-G16]
   wrong/lazy-health-check:
     verdict: Wrong Answer
     fails: [L-G12, L-G15i]
   wrong/message-id-per-copy:
     verdict: Runtime Error
-    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-11, L-S-cm-13, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-11, L-S-cm-13, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14, L-G16]
   wrong/messages-expire:
     verdict: Wrong Answer
-    fails: [L-S-cm-08, L-S-cm-14, L-G11]
+    fails: [L-S-cm-08, L-S-cm-14, L-G11, L-G08, L-G16]
   wrong/messages-in-memory:
     verdict: Wrong Response
-    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14, L-S-cm-90, L-G16]
   wrong/messages-only-in-cache:
     verdict: Wrong Answer
     fails: [L-G05, L-G09, L-G14]
   wrong/missing-message-crash:
     verdict: Runtime Error
-    fails: [L-G02, L-S-cm-06, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G02, L-S-cm-06, L-G06, L-G11, L-G12, L-G16]
   wrong/newest-first:
     verdict: Wrong Answer
-    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-13, L-G04, L-G06, L-G11, L-G12, L-G10, L-G16]
   wrong/next-number-read-then-write:
     verdict: Wrong Answer
     fails: [L-S-cm-11, L-G10]
@@ -104,22 +104,22 @@ expected:
     fails: [L-G14]
   wrong/oldest-twenty:
     verdict: Wrong Answer
-    fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12]
+    fails: [L-S-cm-07, L-G04, L-G06, L-G12, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
   wrong/open-lists-every-chat:
     verdict: Wrong Answer
-    fails: [L-S-cm-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14]
+    fails: [L-S-cm-03, L-G04, L-G06, L-G11, L-G12, L-G14, L-G10, L-G16]
   wrong/ordered-by-random-id:
     verdict: Wrong Answer
-    fails: [L-S-cm-02, L-S-cm-07, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-S-cm-02, L-S-cm-07, L-G04, L-G06, L-G11, L-G12, L-G10, L-G16]
   wrong/other-error-code:
     verdict: Wrong Response
-    fails: [L-G02, L-S-cm-06, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G02, L-S-cm-06, L-G06, L-G11, L-G12, L-G16]
   wrong/queued-send-stored-twice:
     verdict: Wrong Response
-    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12, L-G16]
   wrong/read-log-too-slow:
     verdict: "Doesn't Scale"
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
@@ -133,13 +133,13 @@ expected:
     fails: [L-G15c, L-G15d, L-G15e]
   wrong/retry-forgotten-after-an-hour:
     verdict: Wrong Answer
-    fails: [L-S-cm-08, L-S-cm-10, L-G09, L-G10, L-G11]
+    fails: [L-S-cm-08, L-S-cm-10, L-G09, L-G10, L-G11, L-G16]
   wrong/retry-moves-the-message:
     verdict: Wrong Answer
-    fails: [L-S-cm-09, L-G06, L-G11]
+    fails: [L-S-cm-09, L-G06, L-G11, L-G16]
   wrong/retry-stores-twice:
     verdict: Wrong Answer
-    fails: [L-S-cm-04, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-S-cm-04, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-cm-90, L-G16]
   wrong/send-waits-for-push:
     verdict: "Doesn't Scale"
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]

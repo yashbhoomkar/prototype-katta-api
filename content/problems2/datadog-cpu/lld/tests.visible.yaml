@@ -64,3 +64,65 @@
     - { send: POST /machines/m-1/readings, body: { at: 10, percent: 20 }, expect: { status: 201 } }
     - { send: POST /machines/m-2/readings, body: { at: 10, percent: 80 }, expect: { status: 201 } }
     - { send: GET /machines/m-2/hours, query: { first: "0", last: "0" }, expect: { status: 200, body: { hours: [ { hour: 0, min: 80, max: 80, count: 1 } ] } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-dcp-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /machines/m-1/readings
+      body:
+        at: 10
+        percent: 95
+      expect:
+        status: 201
+        body:
+          at: 10
+    - advance: 1s
+    - send: POST /machines/m-1/readings
+      body:
+        at: 20
+        percent: 95
+      expect:
+        status: 201
+        body:
+          at: 20
+    - advance: 1s
+    - send: POST /machines/m-1/readings
+      body:
+        at: 40
+        percent: 95
+      expect:
+        status: 201
+        body:
+          at: 40
+    - advance: 1s
+    - send: GET /machines/m-1/busy
+      query:
+        day: "0"
+      expect:
+        status: 200
+        body:
+          periods:
+            - from: 10
+              to: 40
+    - advance: 1s
+    - send: POST /machines/m-1/readings
+      body:
+        at: 20
+        percent: 50
+      expect:
+        status: 201
+        body:
+          at: 20
+    - advance: 1s
+    - send: GET /machines/m-1/busy
+      query:
+        day: "0"
+      expect:
+        status: 200
+        body:
+          periods: []

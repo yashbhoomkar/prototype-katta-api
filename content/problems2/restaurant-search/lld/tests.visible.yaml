@@ -283,3 +283,61 @@
       query: { query: "", area: a1 }
       expect: { status: 400, body: { error: empty_query } }
 
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-rs-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /restaurants/r7
+      body:
+        name: Thai Corner
+        area: a1
+        eta_minutes: 25
+        dishes:
+          - Pad Thai
+          - Green Curry
+      expect:
+        status: 200
+        body:
+          restaurant_id: r7
+          dishes: 2
+          is_open: true
+    - advance: 60s
+    - send: GET /restaurants/search
+      query:
+        query: thai
+        area: a1
+      expect:
+        status: 200
+        body:
+          query: thai
+          area: a1
+          results:
+            - restaurant_id: r7
+              name: Thai Corner
+              eta_minutes: 25
+    - advance: 1s
+    - send: PUT /restaurants/r7/open
+      body:
+        is_open: false
+      expect:
+        status: 200
+        body:
+          restaurant_id: r7
+          dishes: 2
+          is_open: false
+    - advance: 60s
+    - send: GET /restaurants/search
+      query:
+        query: thai
+        area: a1
+      expect:
+        status: 200
+        body:
+          query: thai
+          area: a1
+          results: []

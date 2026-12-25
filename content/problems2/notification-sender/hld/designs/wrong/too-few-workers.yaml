@@ -51,7 +51,7 @@ parts:
     kind: event-stream
     name: "Send stream"
     zone: null
-    sizes: { shards: 16 }
+    sizes: { shards: 64 }
   # The flaw: only 11 workers in zone a; 33 in all take 3,300 notifications a second.
   - id: w_a
     kind: worker

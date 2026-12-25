@@ -66,3 +66,42 @@
   steps:
     - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria } } }
     - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-ign-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: PUT /names/Maria.Lopez
+      body:
+        person_id: p-1
+      expect:
+        status: 201
+        body:
+          name: maria.lopez
+    - advance: 1s
+    - send: DELETE /names/maria.lopez
+      body:
+        person_id: p-1
+      expect:
+        status: 200
+        body: {}
+    - advance: 1s
+    - send: PUT /names/maria.lopez
+      body:
+        person_id: p-2
+      expect:
+        status: 409
+        body:
+          error: taken
+    - advance: 31d
+    - send: PUT /names/maria.lopez
+      body:
+        person_id: p-2
+      expect:
+        status: 201
+        body:
+          name: maria.lopez

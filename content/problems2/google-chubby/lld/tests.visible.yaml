@@ -67,3 +67,47 @@
   steps:
     - { send: POST /locks/l-1, body: { owner: a, seconds: 30 }, expect: { status: 201 } }
     - { send: POST /locks/l-2, body: { owner: b, seconds: 30 }, expect: { status: 201 } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-gch-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /locks/leader
+      body:
+        owner: server-a
+        seconds: 30
+      expect:
+        status: 201
+        body:
+          number: 1
+    - advance: 1s
+    - send: POST /locks/leader
+      body:
+        owner: server-b
+        seconds: 30
+      expect:
+        status: 409
+        body:
+          error: held
+    - advance: 31s
+    - send: POST /locks/leader
+      body:
+        owner: server-b
+        seconds: 30
+      expect:
+        status: 201
+        body:
+          number: 2
+    - advance: 1s
+    - send: PUT /locks/leader
+      body:
+        number: 1
+        seconds: 30
+      expect:
+        status: 409
+        body:
+          error: lost

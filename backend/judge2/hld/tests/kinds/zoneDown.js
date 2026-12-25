@@ -3,7 +3,7 @@
 // part is lost in turn at `at_s` while the peak is running, and the errors must settle within the limits of the problem. Zones that
 // hold no part are not zones of the drawing, so they are never tried (22 section 6.1). A regional part (zone null) loses its share
 // (the fault file says how much). One timeline per zone: a failure in one zone does not hide a failure in another.
-const { pass, fail, runChecks, limitsOf, drainAfter } = require('../outcome')
+const { pass, fail, skip, runChecks, limitsOf, drainAfter, NO_ZONES } = require('../outcome')
 
 module.exports = {
   id: 'zone_down',
@@ -17,6 +17,8 @@ module.exports = {
   run(ctx, p) {
     const { maxErrorRate, recoverWithinS } = limitsOf(ctx.spec, p)
     const zones = ctx.zones()
+    // Why a skip: with no zone to lose nothing was tried, and a pass would tell the reader it had been
+    if (zones.length === 0) return skip(NO_ZONES)
     const bad = []
     const drain = drainAfter(ctx.spec, p.at_s)
     for (const zone of zones) {

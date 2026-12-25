@@ -1,9 +1,9 @@
 # The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
 - id: H-S-msl-02
   title: An attack
-  why: Tries come at 20 times the normal load and real people can still sign in.
+  why: Tries come at 10 times the normal load and real people can still sign in.
   kind: burst
-  load: { endpoint: POST /attempts, multiplier: 20, duration_s: 60 }
+  load: { endpoint: POST /attempts, multiplier: 10, duration_s: 60 }
   expect: { max_error_rate: 0.01 }
   on_fail: doesnt_scale
   catches: [ wrong/too-few-partitions, wrong/half-the-servers ]

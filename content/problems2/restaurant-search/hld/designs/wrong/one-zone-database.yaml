@@ -73,7 +73,7 @@ parts:
     kind: event-stream
     name: "Changes stream"
     zone: null
-    sizes: { shards: 2 }
+    sizes: { shards: 6 }
   # 2 workers in zone a; 6 in all handle 600 changes a second, against 100 at the peak.
   - id: w_a
     kind: worker

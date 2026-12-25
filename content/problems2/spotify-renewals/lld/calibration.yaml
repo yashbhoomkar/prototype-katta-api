@@ -82,10 +82,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/cancel-at-once: { verdict: "Wrong Answer", fails: [L-S-spr-04, L-G04, L-G06, L-G07, L-G08, L-G12] }
-  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-S-spr-07, L-G04, L-G06, L-G07, L-G08, L-G10, L-G12] }
-  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
-  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-spr-06] }
-  wrong/renews-all: { verdict: "Wrong Answer", fails: [L-S-spr-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G14] }
-  wrong/renews-twice: { verdict: "Wrong Answer", fails: [L-S-spr-03, L-S-spr-06, L-G04, L-G06, L-G07, L-G12] }
-  wrong/thirty-days: { verdict: "Wrong Answer", fails: [L-S-spr-01, L-S-spr-02, L-S-spr-03, L-S-spr-04, L-S-spr-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12] }
+  wrong/cancel-at-once: { verdict: "Wrong Answer", fails: [L-S-spr-04, L-G04, L-G06, L-G07, L-G08, L-G12, L-G16] }
+  wrong/joins-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-S-spr-07, L-G04, L-G06, L-G07, L-G08, L-G10, L-G12, L-G16] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-spr-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G16] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-spr-06, L-G10] }
+  wrong/renews-all: { verdict: "Wrong Answer", fails: [L-S-spr-02, L-G04, L-G06, L-G07, L-G08, L-G12, L-G14, L-S-spr-08, L-G16] }
+  wrong/renews-twice: { verdict: "Wrong Answer", fails: [L-S-spr-03, L-S-spr-06, L-G04, L-G06, L-G07, L-G12, L-G10, L-G16] }
+  wrong/thirty-days: { verdict: "Wrong Answer", fails: [L-S-spr-01, L-S-spr-02, L-S-spr-03, L-S-spr-04, L-S-spr-06, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12, L-S-spr-90, L-S-spr-08, L-G16] }
+  wrong/renews-overdue: { verdict: "Wrong Answer", fails: [L-S-spr-08, L-G08, L-G16] }

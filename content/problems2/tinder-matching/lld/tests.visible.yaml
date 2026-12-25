@@ -77,3 +77,48 @@
     - {"send": "POST /swipes", "body": {"from": "cat", "to": "ana", "yes": true}, "expect": {"status": 200, "body": {"match": false}}}
     - {"send": "POST /swipes", "body": {"from": "ana", "to": "cat", "yes": true}, "expect": {"status": 200, "body": {"match": true}}}
     - {"send": "GET /people/ana/matches", "expect": {"status": 200, "body": {"person_ids": ["ben", "cat", "dan"]}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-tdm-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /swipes
+      body:
+        from: ana
+        to: ben
+        yes: true
+      expect:
+        status: 200
+        body:
+          match: false
+    - advance: 1s
+    - send: POST /swipes
+      body:
+        from: ben
+        to: ana
+        yes: true
+      expect:
+        status: 200
+        body:
+          match: true
+    - advance: 1s
+    - send: POST /swipes
+      body:
+        from: ana
+        to: ben
+        yes: true
+      expect:
+        status: 200
+        body:
+          match: false
+    - advance: 1s
+    - send: GET /people/ana/matches
+      expect:
+        status: 200
+        body:
+          person_ids:
+            - ben

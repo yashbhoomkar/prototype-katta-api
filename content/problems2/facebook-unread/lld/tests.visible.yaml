@@ -55,3 +55,43 @@
     - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 0 } } }
     - { advance: 6s }
     - { send: GET /people/ben/unread, expect: { status: 200, body: { unread: 1 } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-fbu-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /people/ana/messages
+      body:
+        message_key: m-1
+      expect:
+        status: 201
+        body:
+          unread: 1
+    - advance: 1s
+    - send: POST /people/ana/read
+      body:
+        message_key: m-1
+      expect:
+        status: 200
+        body:
+          unread: 0
+    - advance: 1s
+    - send: POST /people/ana/messages
+      body:
+        message_key: m-1
+      expect:
+        status: 201
+        body:
+          unread: 0
+    - advance: 1s
+    - send: POST /people/ana/read
+      body:
+        message_key: m-9
+      expect:
+        status: 404
+        body:
+          error: not_found

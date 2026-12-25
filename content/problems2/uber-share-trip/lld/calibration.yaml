@@ -82,12 +82,12 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/long-cache: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-07, L-G04, L-G06, L-G08] }
-  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-02, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/no-hours-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-04, L-G04, L-G08, L-G10, L-G11, L-G12] }
-  wrong/one-link-per-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G14] }
-  wrong/revoke-ignored: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-08, L-S-ust-07, L-G04, L-G06, L-G08, L-G11] }
-  wrong/revoke-twice-reopens: { verdict: "Wrong Answer", fails: [L-S-ust-07, L-G06, L-G11] }
-  wrong/revokes-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G14] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ust-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/wrong-trip: { verdict: "Wrong Answer", fails: [L-S-ust-01, L-G04, L-G06, L-G08, L-G12] }
+  wrong/long-cache: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-07, L-G04, L-G06, L-G08, L-S-ust-90, L-G10, L-G16] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-02, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/no-hours-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ust-04, L-G04, L-G10, L-G11, L-G12, L-G16] }
+  wrong/one-link-per-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G06, L-G10, L-G11, L-G14, L-G16] }
+  wrong/revoke-ignored: { verdict: "Wrong Answer", fails: [L-S-ust-03, L-S-ust-08, L-S-ust-07, L-G04, L-G06, L-G08, L-G11, L-S-ust-90, L-G10, L-G16] }
+  wrong/revoke-twice-reopens: { verdict: "Wrong Answer", fails: [L-S-ust-07, L-G06, L-G11, L-G08, L-G10, L-G16] }
+  wrong/revokes-trip: { verdict: "Wrong Answer", fails: [L-S-ust-06, L-S-ust-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G14, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ust-05, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/wrong-trip: { verdict: "Wrong Answer", fails: [L-S-ust-01, L-G04, L-G06, L-G08, L-G12, L-G10, L-G16] }

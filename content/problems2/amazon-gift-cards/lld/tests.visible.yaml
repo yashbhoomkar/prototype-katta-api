@@ -52,3 +52,47 @@
     - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $a } } }
     - { send: POST /cards, body: { cents: 500 }, expect: { status: 201, body: { card_code: $b } } }
   check: { name: distinct, params: { values: [ $a, $b ] } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-agc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /cards
+      body:
+        cents: 5000
+      expect:
+        status: 201
+        body:
+          card_code: $x1
+          cents: 5000
+    - advance: 1s
+    - send: POST /cards/$x1/spend
+      body:
+        order_id: o-1
+        cents: 1200
+      expect:
+        status: 201
+        body:
+          left: 3800
+    - advance: 1s
+    - send: POST /cards/$x1/spend
+      body:
+        order_id: o-2
+        cents: 4000
+      expect:
+        status: 409
+        body:
+          error: not_enough
+    - advance: 1s
+    - send: POST /cards/$x1/spend
+      body:
+        order_id: o-1
+        cents: 1200
+      expect:
+        status: 201
+        body:
+          left: 3800

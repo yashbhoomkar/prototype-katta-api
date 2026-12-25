@@ -66,3 +66,65 @@
     - { send: GET /shifts/no-shift, expect: { status: 404, body: { error: not_found } } }
     - { send: POST /shifts, body: { starts_at: 1000, ends_at: 2000, places: 1 }, expect: { status: 201, body: { shift_id: $s } } }
     - { send: DELETE /shifts/$s/drivers/d-9, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-afs-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /shifts
+      body:
+        starts_at: 1000
+        ends_at: 2000
+        places: 2
+      expect:
+        status: 201
+        body:
+          shift_id: $x1
+    - advance: 1s
+    - send: POST /shifts/$x1/drivers
+      body:
+        driver_id: d-1
+      expect:
+        status: 201
+        body:
+          shift_id: $x1
+          driver_id: d-1
+    - advance: 1s
+    - send: POST /shifts/$x1/drivers
+      body:
+        driver_id: d-2
+      expect:
+        status: 201
+        body:
+          shift_id: $x1
+          driver_id: d-2
+    - advance: 1s
+    - send: POST /shifts/$x1/drivers
+      body:
+        driver_id: d-3
+      expect:
+        status: 409
+        body:
+          error: full
+    - advance: 1s
+    - send: POST /shifts
+      body:
+        starts_at: 1500
+        ends_at: 2500
+        places: 1
+      expect:
+        status: 201
+        body:
+          shift_id: $x2
+    - advance: 1s
+    - send: POST /shifts/$x2/drivers
+      body:
+        driver_id: d-1
+      expect:
+        status: 409
+        body:
+          error: overlaps

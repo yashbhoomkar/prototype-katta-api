@@ -81,3 +81,58 @@
     - {"send": "POST /folders/root/entries", "body": {"name": "a", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$a"}}}
     - {"send": "POST /folders/root/entries", "body": {"name": "B", "kind": "file"}, "expect": {"status": 201, "body": {"entry_id": "$c"}}}
     - {"send": "GET /folders/root/entries", "query": {"after": "start"}, "expect": {"status": 200, "body": {"entries": [{"entry_id": "$c", "name": "B"}, {"entry_id": "$a", "name": "a"}, {"entry_id": "$b", "name": "b"}], "next": "end"}}}
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-dbf-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /folders/root/entries
+      body:
+        name: work
+        kind: folder
+      expect:
+        status: 201
+        body:
+          entry_id: $x1
+    - advance: 1s
+    - send: POST /folders/root/entries
+      body:
+        name: drafts
+        kind: folder
+      expect:
+        status: 201
+        body:
+          entry_id: $x2
+    - advance: 1s
+    - send: PATCH /entries/$x2
+      body:
+        name: drafts
+        folder_id: $x1
+      expect:
+        status: 200
+        body:
+          path: /work/drafts
+    - advance: 1s
+    - send: PATCH /entries/$x1
+      body:
+        name: work
+        folder_id: $x2
+      expect:
+        status: 409
+        body:
+          error: into_itself
+    - advance: 1s
+    - send: GET /folders/$x1/entries
+      query:
+        after: start
+      expect:
+        status: 200
+        body:
+          entries:
+            - entry_id: $x2
+              name: drafts
+          next: end

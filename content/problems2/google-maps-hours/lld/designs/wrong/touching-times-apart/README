@@ -1,0 +1,2 @@
+Wrong: touching times not merged, as a solver's code did (the correct design kv-place-cached with that one change).
+Touching or overlapping times of a day form one opening.

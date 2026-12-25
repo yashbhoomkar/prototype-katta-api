@@ -87,13 +87,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-ams-08, L-G14] }
-  wrong/no-count-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ams-04, L-S-ams-08, L-G04, L-G08, L-G11, L-G12] }
-  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-ams-01, L-S-ams-02, L-S-ams-06, L-S-ams-07, L-G04, L-G06, L-G10, L-G11, L-G12] }
-  wrong/one-stock: { verdict: "Wrong Response", fails: [L-G01, L-S-ams-01, L-S-ams-10, L-S-ams-07, L-S-ams-08, L-G04, L-G06, L-G11, L-G12, L-G14] }
-  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-S-ams-07, L-G04, L-G06, L-G12] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-ams-08, L-G14, L-G08, L-G16] }
+  wrong/no-count-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ams-04, L-S-ams-08, L-G04, L-G08, L-G11, L-G12, L-G16] }
+  wrong/not-counted: { verdict: "Wrong Answer", fails: [L-S-ams-01, L-S-ams-02, L-S-ams-06, L-S-ams-07, L-G04, L-G06, L-G10, L-G11, L-G12, L-S-ams-90, L-G08, L-G16] }
+  wrong/one-stock: { verdict: "Wrong Response", fails: [L-G01, L-S-ams-01, L-S-ams-10, L-S-ams-07, L-S-ams-08, L-G04, L-G06, L-G11, L-G12, L-G14, L-G08, L-G10, L-G16] }
+  wrong/order-twice: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-S-ams-07, L-G04, L-G06, L-G12, L-S-ams-90, L-G08, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ams-06, L-G10] }
-  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-G04, L-G06, L-G12] }
-  wrong/stock-added: { verdict: "Wrong Answer", fails: [L-S-ams-09, L-G04, L-G06, L-G11, L-G12] }
-  wrong/takes-the-rest: { verdict: "Wrong Answer", fails: [L-S-ams-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
-  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ams-05, L-G04, L-G06, L-G11, L-G12] }
+  wrong/repeat-refused: { verdict: "Wrong Answer", fails: [L-S-ams-03, L-G04, L-G06, L-G12, L-S-ams-90, L-G16] }
+  wrong/stock-added: { verdict: "Wrong Answer", fails: [L-S-ams-09, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/takes-the-rest: { verdict: "Wrong Answer", fails: [L-S-ams-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ams-05, L-G04, L-G06, L-G11, L-G12, L-G08, L-G16] }

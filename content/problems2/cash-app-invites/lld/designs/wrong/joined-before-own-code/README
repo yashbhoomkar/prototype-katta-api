@@ -1,0 +1,2 @@
+Wrong: already_joined before own_code, as a solver's code did (the correct design sql-reward-transaction with that one change).
+The checks come in the order not_found, own_code, already_joined.

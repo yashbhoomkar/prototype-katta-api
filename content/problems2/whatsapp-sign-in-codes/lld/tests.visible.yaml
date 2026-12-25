@@ -74,3 +74,45 @@
   steps:
     - { send: POST /codes, body: { phone: hello }, expect: { status: 400, body: { error: invalid_phone } } }
     - { send: POST /codes/no-request/check, body: { code: "1" }, expect: { status: 404, body: { error: not_found } } }
+
+# Why: the examples of the description (the page shows them), so that code which answers one of them wrongly is refused.
+- id: L-S-wsc-90
+  title: The examples of the description, in order
+  why: What the description's examples show must happen.
+  kind: example
+  from_description: true
+  catches: []
+  steps:
+    - send: POST /codes
+      body:
+        phone: "31600000001"
+      expect:
+        status: 201
+        body:
+          request_id: $x1
+          wait_seconds: 30
+    - advance: 1s
+    - send: GET /sms/31600000001
+      expect:
+        status: 200
+        body:
+          code: $x2
+          texts:
+            - request_id: $x1
+              code: $x2
+    - advance: 1s
+    - send: POST /codes/$x1/check
+      body:
+        code: $x2
+      expect:
+        status: 200
+        body:
+          signed_in: true
+    - advance: 1s
+    - send: POST /codes/$x1/check
+      body:
+        code: $x2
+      expect:
+        status: 410
+        body:
+          error: ended

@@ -82,13 +82,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-xpl-06] }
-  wrong/last-vote-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
-  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-xpl-07] }
-  wrong/never-closes: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/no-options-check: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-04, L-S-xpl-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/one-result: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G09, L-G14] }
-  wrong/one-vote-ever: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-xpl-06, L-G10] }
+  wrong/last-vote-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G09, L-G10, L-S-xpl-90, L-G16] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-xpl-07, L-G16] }
+  wrong/never-closes: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-03, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G16] }
+  wrong/no-options-check: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-04, L-S-xpl-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12, L-G16] }
+  wrong/one-result: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G09, L-G14, L-G10, L-G16] }
+  wrong/one-vote-ever: { verdict: "Wrong Answer", fails: [L-S-xpl-08, L-G04, L-G05, L-G06, L-G09, L-G10, L-G16] }
   wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-xpl-05, L-G10] }
-  wrong/total-only: { verdict: "Wrong Answer", fails: [L-S-xpl-01, L-S-xpl-08, L-G04, L-G05, L-G06, L-G09] }
-  wrong/vote-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10] }
+  wrong/total-only: { verdict: "Wrong Answer", fails: [L-S-xpl-01, L-S-xpl-08, L-G04, L-G05, L-G06, L-G09, L-G08, L-G10, L-G16] }
+  wrong/vote-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-xpl-02, L-S-xpl-05, L-G04, L-G05, L-G06, L-G09, L-G10, L-S-xpl-90, L-G16] }

@@ -94,6 +94,8 @@ function normalizeRow(row, meta) {
     case: meta.case || null,
     // Why `source`: an L-G02 request made from a visible test's set-up says so, so its failure can be traced back
     source: meta.source || null,
+    // Why kept: no generic test is made from the test of the description's examples (runner/suite.js)
+    fromDescription: row.from_description === true,
     // Why `stage` on the row: the verdict of a failure depends on the stage the test belongs to (21 section 7.1)
     stage: meta.stage,
     steps,

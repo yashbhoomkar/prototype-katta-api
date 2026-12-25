@@ -82,11 +82,11 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/by-arrival: { verdict: "Wrong Answer", fails: [L-S-gnw-01, L-G04, L-G05, L-G06, L-G09, L-G12, L-G14] }
+  wrong/by-arrival: { verdict: "Wrong Answer", fails: [L-S-gnw-01, L-G04, L-G05, L-G06, L-G09, L-G12, L-G14, L-S-gnw-90, L-G08, L-G10, L-G16] }
   wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-gnw-07, L-G10, L-G14] }
-  wrong/no-url-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gnw-03, L-G09, L-G11, L-G12] }
-  wrong/page-by-count: { verdict: "Wrong Answer", fails: [L-S-gnw-05, L-G04, L-G05, L-G06, L-G09, L-G12] }
-  wrong/topics-mixed: { verdict: "Wrong Answer", fails: [L-S-gnw-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G12] }
-  wrong/unknown-topic-empty: { verdict: "Wrong Response", fails: [L-G02, L-S-gnw-04, L-G06, L-G09, L-G11, L-G12] }
-  wrong/url-twice: { verdict: "Wrong Answer", fails: [L-S-gnw-02, L-S-gnw-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12] }
-  wrong/topic-backwards: { verdict: "Wrong Answer", fails: [L-S-gnw-08, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/no-url-check: { verdict: "Wrong Response", fails: [L-G02, L-S-gnw-03, L-G09, L-G11, L-G12, L-G16] }
+  wrong/page-by-count: { verdict: "Wrong Answer", fails: [L-S-gnw-05, L-G04, L-G05, L-G06, L-G09, L-G12, L-G08, L-G16] }
+  wrong/topics-mixed: { verdict: "Wrong Answer", fails: [L-S-gnw-06, L-G04, L-G05, L-G06, L-G09, L-G12, L-G16] }
+  wrong/unknown-topic-empty: { verdict: "Wrong Response", fails: [L-G02, L-S-gnw-04, L-G06, L-G09, L-G11, L-G12, L-G16] }
+  wrong/url-twice: { verdict: "Wrong Answer", fails: [L-S-gnw-02, L-S-gnw-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G12, L-S-gnw-90, L-G16] }
+  wrong/topic-backwards: { verdict: "Wrong Answer", fails: [L-S-gnw-08, L-G04, L-G05, L-G06, L-G09, L-G12, L-G16] }

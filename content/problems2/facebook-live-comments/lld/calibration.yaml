@@ -82,13 +82,13 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-flc-02, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12] }
-  wrong/gives-all-again: { verdict: "Wrong Answer", fails: [L-S-flc-01, L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G08, L-G09] }
-  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-flc-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
-  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G09] }
-  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-flc-05, L-G04, L-G05, L-G06, L-G09, L-G11] }
-  wrong/skips-rest: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G09] }
-  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-06, L-S-flc-07, L-S-flc-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11] }
-  wrong/behind-gets-newest: { verdict: "Wrong Answer", fails: [L-S-flc-07] }
+  wrong/comment-twice: { verdict: "Wrong Answer", fails: [L-S-flc-02, L-G04, L-G05, L-G06, L-G09, L-G10, L-G11, L-G12, L-S-flc-90, L-G16] }
+  wrong/gives-all-again: { verdict: "Wrong Answer", fails: [L-S-flc-01, L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-S-flc-90, L-G16] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-flc-03, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12, L-G16] }
+  wrong/no-limit: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G09, L-G16] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-flc-05, L-G04, L-G05, L-G06, L-G09, L-G11, L-G16] }
+  wrong/skips-rest: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-07, L-G04, L-G05, L-G06, L-G09, L-G08, L-G16] }
+  wrong/time-is-the-key: { verdict: "Wrong Answer", fails: [L-S-flc-04, L-S-flc-06, L-S-flc-07, L-S-flc-08, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-S-flc-90, L-G16] }
+  wrong/behind-gets-newest: { verdict: "Wrong Answer", fails: [L-S-flc-07, L-G08, L-G16] }
   wrong/show-unlocked: { verdict: "Runtime Error", fails: [L-S-flc-08] }
-  wrong/window-keeps-first: { verdict: "Wrong Answer", fails: [L-S-flc-07] }
+  wrong/window-keeps-first: { verdict: "Wrong Answer", fails: [L-S-flc-07, L-G16] }

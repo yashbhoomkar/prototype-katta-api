@@ -2,7 +2,7 @@
 
 # Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
 short: arv
-tests_version: 2
+tests_version: 3
 problem_version: 1
 seed: 1
 

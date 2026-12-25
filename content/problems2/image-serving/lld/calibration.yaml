@@ -56,7 +56,7 @@ expected:
     fails: [L-S-is-07, L-G10]
   wrong/created-201:
     verdict: Wrong Response
-    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-07, L-S-is-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-07, L-S-is-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-is-90, L-G16]
   wrong/edge-keeps-errors:
     verdict: Wrong Answer
     fails: [L-G08]
@@ -65,13 +65,13 @@ expected:
     fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
   wrong/empty-photo-kept:
     verdict: Wrong Response
-    fails: [L-G02, L-S-is-03, L-G11, L-G12]
+    fails: [L-G02, L-S-is-03, L-G11, L-G12, L-G16]
   wrong/hit-drops-the-restaurant:
     verdict: Wrong Answer
-    fails: [L-S-is-01, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-S-is-01, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16]
   wrong/missing-photo-crash:
     verdict: Runtime Error
-    fails: [L-G02, L-S-is-02, L-G06, L-G11, L-G12]
+    fails: [L-G02, L-S-is-02, L-G06, L-G11, L-G12, L-G08, L-G16]
   wrong/mover-blanks-on-redelivery:
     verdict: Wrong Answer
     fails: [L-G07]
@@ -80,40 +80,40 @@ expected:
     fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
   wrong/name-from-the-photo:
     verdict: Wrong Answer
-    fails: [L-S-is-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+    fails: [L-S-is-05, L-G04, L-G06, L-G10, L-G11, L-G12, L-G16]
   wrong/no-index-on-name:
     verdict: "Doesn't Scale"
     fails: [L-G14]
   wrong/no-size-limit:
     verdict: Wrong Response
-    fails: [L-G02, L-S-is-04, L-G12]
+    fails: [L-G02, L-S-is-04, L-G12, L-G16]
   wrong/one-database:
     verdict: Not Fault Tolerant
     fails: [L-G15g, L-G15h]
   wrong/photo-trimmed:
     verdict: Wrong Answer
-    fails: [L-S-is-06]
+    fails: [L-S-is-06, L-G16]
   wrong/photos-expire:
     verdict: Wrong Answer
-    fails: [L-S-is-08, L-G11]
+    fails: [L-S-is-08, L-G11, L-G08, L-G16]
   wrong/photos-in-memory:
     verdict: Wrong Response
-    fails: [L-G01, L-S-is-01, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G11, L-G12, L-G14]
+    fails: [L-G01, L-S-is-01, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G11, L-G12, L-G14, L-S-is-90, L-G10, L-G16]
   wrong/photos-only-in-cache:
     verdict: Wrong Answer
     fails: [L-G05, L-G09, L-G14]
   wrong/ready-only-later:
     verdict: Wrong Response
-    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G08, L-G11, L-G12]
+    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16]
   wrong/scans-photo-slowly:
     verdict: Time Limit Exceeded
-    fails: [L-S-is-06]
+    fails: [L-S-is-06, L-G16]
   wrong/servers-in-one-zone:
     verdict: Not Fault Tolerant
     fails: [L-G15h]
   wrong/size-counted-in-bytes:
     verdict: Wrong Answer
-    fails: [L-S-is-06]
+    fails: [L-S-is-06, L-G16]
   wrong/slow-health-check:
     verdict: Wrong Answer
     fails: [L-G12]

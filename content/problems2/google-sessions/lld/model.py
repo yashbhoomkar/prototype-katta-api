@@ -95,9 +95,16 @@ class Model:
         return 200, {"signed_out": True}
 
     def sign_out_all(self, got, body, person_id):
-        count = 0
+        # Why two counts: an unused session may have ended up to an hour early, so the answer may leave it out
+        sure = unsure = 0
         for s in self.sessions.values():
             if s[0] == person_id and s[3] is None and self.sent - s[2] < 30 * 86400000:
                 s[3] = self.done
-                count += 1
-        return 200, {"signed_out_count": count}
+                if self.sent - s[2] >= 30 * 86400000 - 3600000:
+                    unsure += 1
+                else:
+                    sure += 1
+        count = got.get("signed_out_count")
+        if isinstance(count, int) and sure <= count <= sure + unsure:
+            return 200, {"signed_out_count": count}
+        return 200, {"signed_out_count": sure + unsure}

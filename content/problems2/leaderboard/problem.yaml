@@ -7,7 +7,8 @@
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: ties now say how two player ids are compared, and the story no longer rules out a sorted set, which the LLD
 # judge lets a reader use.
-version: 3
+# Why 4: a score may be lost only when its request was not answered with success.
+version: 4
 slug: leaderboard
 title: Design a game leaderboard
 # Why medium: the old statement's level.
@@ -20,8 +21,8 @@ story: |
   own estimates, not Uber's.)
 
   Scores are stored **per player**; the top list is read **per game**. A player plays in one game at a time. Only about
-  a thousand games run at once, so a few lists take all the reads. A lost score is not a disaster: the player's next
-  answer sends it again.
+  a thousand games run at once, so a few lists take all the reads. A score may be lost only if its request was not
+  answered with success: the player's next answer sends it again.
 
 # Why the old ids: canvases that readers saved already carry them.
 callers:
@@ -173,4 +174,4 @@ caps:
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
   - The design must keep working when the cache restarts. The lists are rebuilt from the scores, so the scores are kept in a database, not only in a cache.
-  - A lost score is not a disaster (the player's next answer sends it again), but the design must keep working when any one part or a whole zone is lost.
+  - A score may be lost only if its request was not answered with success (the player's next answer sends it again). The design must keep working when any one part or a whole zone is lost.

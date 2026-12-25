@@ -82,10 +82,10 @@ drawing:
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
 expected:
-  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-ude-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/newest-trip-of-a-day: { verdict: "Wrong Answer", fails: [L-S-ude-01, L-S-ude-06, L-G04, L-G06] }
-  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-ude-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
-  wrong/one-purse: { verdict: "Wrong Answer", fails: [L-S-ude-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
-  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-ude-06] }
-  wrong/trip-twice: { verdict: "Wrong Answer", fails: [L-S-ude-02, L-S-ude-07, L-G04, L-G06] }
-  wrong/week-from-sunday: { verdict: "Wrong Answer", fails: [L-S-ude-03, L-G04, L-G06] }
+  wrong/empty-crash: { verdict: "Runtime Error", fails: [L-G01, L-S-ude-04, L-G04, L-G06, L-G08, L-G11, L-G12, L-G16] }
+  wrong/newest-trip-of-a-day: { verdict: "Wrong Answer", fails: [L-S-ude-01, L-S-ude-06, L-G04, L-G06, L-G08, L-G10, L-G16] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-ude-05, L-G04, L-G06, L-G11, L-G12, L-G16] }
+  wrong/one-purse: { verdict: "Wrong Answer", fails: [L-S-ude-08, L-G04, L-G06, L-G11, L-G12, L-G14, L-G10, L-G16] }
+  wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-ude-06, L-G10] }
+  wrong/trip-twice: { verdict: "Wrong Answer", fails: [L-S-ude-02, L-S-ude-07, L-G04, L-G06, L-S-ude-90, L-G08, L-G10, L-G16] }
+  wrong/week-from-sunday: { verdict: "Wrong Answer", fails: [L-S-ude-03, L-G04, L-G06, L-G08, L-G10, L-G16] }

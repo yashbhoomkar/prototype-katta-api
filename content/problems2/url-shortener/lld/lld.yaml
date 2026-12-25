@@ -6,7 +6,7 @@
 # Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
 short: us
 # Why 5: the design re-test (L-G15) joined; raise it on every change to a test, a setting or a skip.
-tests_version: 5
+tests_version: 6
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 2
 # Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
@@ -56,6 +56,7 @@ generic:
     L-G09: [wrong/cache-outage-crashes]
     L-G10: [wrong/check-then-insert]
     L-G11: [wrong/no-expiry-limit]
+    L-G16: [wrong/counter-per-copy]
     L-G12: [wrong/slow-health-check]
     L-G13: [wrong/slow-expiry]
     L-G14: [wrong/url-lookup-no-index]

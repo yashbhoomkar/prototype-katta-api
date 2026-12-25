@@ -52,7 +52,7 @@ parts:
     kind: event-stream
     name: "Send stream"
     zone: null
-    sizes: { shards: 16 }
+    sizes: { shards: 64 }
   # 18 workers in zone a; 54 in all take 5,400 notifications a second off the stream.
   - id: w_a
     kind: worker

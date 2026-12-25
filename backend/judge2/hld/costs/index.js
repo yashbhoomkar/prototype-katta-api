@@ -145,7 +145,7 @@ function costsForEndpoint(spec, ep, path, idx) {
   // Why the size is applied per contribution and not to the sum: two rows of one (part, op) may move items of different sizes
   // Why `later` is part of the key: one database may be written by the server now and by a worker later, and only the first
   // is in the request's time and errors
-  const bump = (part, op, source, value, note, bytes, later = false, reads = false) => {
+  const bump = (part, op, source, value, note, bytes, later = false, reads = false, volume = false) => {
     if (value === 0) return
     const { role, capKind } = byId.get(part)
     const size = value * unitsFor(capKind, op, bytes)
@@ -154,7 +154,7 @@ function costsForEndpoint(spec, ep, path, idx) {
     if (prev) {
       prev.count += value
       prev.work += size
-    } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads })
+    } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads, volume })
   }
 
   // the serving part's requests that reach a store are shared over the parts it uses for the row by their units
@@ -199,9 +199,12 @@ function costsForEndpoint(spec, ep, path, idx) {
   for (const node of path.nodes) {
     if (node.as !== 'front' || declaredCdn.has(node.part)) continue
     bump(node.part, 'forward', 'path', arrive.get(node.part) ?? 0, null, null)
+    // Why a row of its own and `volume`: the bytes fill a second limit of the balancer, but they are not a second call
+    const big = byId.get(node.part).capKind === 'load_balancer' && spec.hld.balancerBytes.find((b) => b.endpoint === ep.key)
+    if (big) bump(node.part, 'bytes', 'path', arrive.get(node.part) ?? 0, null, big.bytes, false, false, true)
   }
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }) }))
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }), ...(r.volume && { volume: true }) }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
   return { endpoint: ep.key, rows: out, originShare, missing, skipped }

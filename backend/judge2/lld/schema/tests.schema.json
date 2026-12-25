@@ -19,6 +19,8 @@
         "catches",
         "steps"
       ],
+      "if": { "required": ["from_description"], "properties": { "from_description": { "const": true } } },
+      "else": { "properties": { "catches": { "type": "array", "minItems": 1 } } },
       "properties": {
         "id": {
           "description": "L-S-<short slug>-<number>. Never changes and is never reused (23 section 7); a test taken out stays as a row with 'retired'.",
@@ -45,9 +47,8 @@
           ]
         },
         "catches": {
-          "description": "The wrong designs, 'wrong/<folder>', that must fail this test. Why at least one: a test that catches nothing proves nothing (23 section 8, rule 1). That each one exists is checked by the loader; that it really fails is checked by the calibrate command.",
+          "description": "The wrong designs, 'wrong/<folder>', that must fail this test. Why at least one, except for the test of the description's examples: a test that catches nothing proves nothing (23 section 8, rule 1). That each one exists is checked by the loader; that it really fails is checked by the calibrate command.",
           "type": "array",
-          "minItems": 1,
           "uniqueItems": true,
           "items": {
             "type": "string",
@@ -64,6 +65,10 @@
         },
         "check": {
           "$ref": "#/$defs/check"
+        },
+        "from_description": {
+          "description": "True for the test of the description's own examples. Why marked: it needs no wrong design to prove it (the page promises it), and no generic test is made from it, so a Run stays as fast.",
+          "type": "boolean"
         },
         "retired": {
           "description": "Date the test was taken out (YYYY-MM-DD). Why kept in the file: ids are never reused, so a retired test stays as a tombstone and is never run.",
