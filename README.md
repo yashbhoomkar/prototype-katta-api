@@ -17,7 +17,7 @@ The site is free for now: with sign-in off every article is whole; with `SIGNIN_
 | `backend/judge/` | What the judges share on the server: `runner/` is the judge-runner (runs the LLD judge's jobs, `ops/judge-runner@.service`), `core/` the memory limit, the file kind of a part and the simulator's capacity model |
 | `backend/judge2/` | The HLD and LLD judges |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
-| `content/articles/<section>/<slug>.json` | The articles: tech.katta.cc's 69 articles in its own format (`concepts`, `components`, `interview-questions`, `real-systems`). Beside the folders: `index.json` (the reading order), `groups.json` (the group names per section), `example.json` (the made-up Zotato system the articles explain ideas with) and `problem-links.json` (the problems and challenges the articles name, mapped to this site's problems) |
+| `content/articles/<section>/<slug>.json` | The articles: tech.katta.cc's 69 articles in its own format (`concepts`, `components`, `interview-questions`, `real-systems`). Beside the folders: `index.json` (the reading order), `groups.json` (the group names per section), `example.json` (the made-up FoodApp system the articles explain ideas with) and `problem-links.json` (the problems and challenges the articles name, mapped to this site's problems) |
 | `content/problems/<slug>.json` | The problems |
 | `content/solutions/<slug>.json` | The reference solution of a problem (`canvas` and `files`, in canonical form, validated at startup, `docs/API-DESIGN.md` 3.1.2); served to signed-in readers |
 | `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |

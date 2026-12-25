@@ -5,111 +5,217 @@
   "no": "CONCEPT // 13",
   "tag": "SCALING READS",
   "access": "paid",
-  "date": "8 Nov 2026",
-  "title": "When reads outnumber writes: layers that take the load",
-  "dek": "Most apps read far more than they write, and a database that copes with the writes can still sink under the reads. Here is how each layer, from the CDN to read replicas, takes its share, how to handle the one key everyone wants, and how to keep users from seeing their own changes vanish.",
+  "date": "25 Dec 2026",
+  "title": "Scaling reads: four steps before the database is full",
+  "dek": "Most apps read a hundred times for each write. How to answer more reads with better queries, replicas, caches and a store built for the question.",
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Count, and fix the cheap things first"
+      "x": "The database is full at dinner"
     },
     {
       "t": "p",
-      "x": "Start with the numbers: reads a second at the peak, and how many of them repeat. A restaurant's menu is read thousands of times between changes; a customer's own order history is read by one person. The first is easy to cache; the second needs a good index and perhaps replicas."
+      "x": "At dinner 5,000 people a second open a restaurant page in FoodApp. The page runs four queries: the restaurant, its menu, its rating and its opening hours. That is 20,000 reads a second. A small database server does about 5,000 simple ones, so pages take ten seconds and then fail."
     },
     {
       "t": "p",
-      "x": "Then fix what costs nothing: the right indexes, fewer queries per page (no query per item in a loop), and only the columns the screen shows. One missing index can cost more than every layer below can save."
+      "x": "Orders are hardly the problem. For each order placed, people look at a hundred pages. Most applications are like this, and it helps, because reads have a property that writes don't: the same answer can be given twice. So the way out is always some kind of copy. The question is which copy, and how old it may be."
+    },
+    {
+      "t": "p",
+      "x": "There are four steps. Take them in this order, because each one is cheaper to run than the next."
     },
     {
       "t": "h2",
-      "x": "Layers, from the user inwards"
+      "x": "Step 1: ask the database less"
+    },
+    {
+      "t": "p",
+      "x": "Look at the queries before you add anything. Three faults are common:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "No index. A query that reads a million rows to return twenty costs more than thousands of good ones.",
+        "One query for each item in a list. A page with 30 dishes asks 31 times. Ask once for all 30.",
+        "Too much data. The list shows a name and a price, but the query also fetches the long description."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Then look at the shape of the data. The rating is an average over 8,000 reviews, computed for every visitor. Store the number of reviews and their sum with the restaurant, and update both when a review arrives. A review comes in once an hour, and the page is read a thousand times in that hour."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp now needs one query instead of four: 5,000 reads a second. That is exactly full, so it is not enough."
+    },
+    {
+      "t": "h2",
+      "x": "Step 2: more servers that can answer"
+    },
+    {
+      "t": "p",
+      "x": "Make a copy of the whole database on another server and keep it up to date. The first server, the primary, takes all writes and sends each change on. The copies, called read replicas, only answer reads. With two replicas, each server gets about 1,700 reads a second."
+    },
+    {
+      "t": "p",
+      "x": "A replica is a little behind, usually by some milliseconds. Under load it can be seconds. Most readers never notice. The one who does is the person who just changed something."
     },
     {
       "t": "fig",
-      "id": "read-layers",
-      "cap": "Each layer answers what it can and passes on the rest. Of 1 lakh reads a second, 400 reach the primary database."
+      "id": "replica-lag",
+      "cap": "Sofia saves a new address on the primary. Her next page asks a replica that hasn't received it, and shows the old one."
+    },
+    {
+      "t": "p",
+      "x": "Sofia thinks it failed and saves again. Three ways to prevent that:"
     },
     {
       "t": "table",
-      "label": "Layers that answer reads",
+      "label": "Let people see their own changes",
       "head": [
-        "Layer",
-        "Answers",
-        "How fresh",
-        "Watch out for"
+        "Way",
+        "Cost"
       ],
       "rows": [
         [
-          "CDN",
-          "Public, shared content: images, menus, static pages",
-          "Seconds to days, set by the cache time",
-          "Anything personal; updating copies when content changes"
+          "For 10 seconds after a write, send this person's reads to the primary",
+          "Simple. Wrong if the replica is further behind than that"
         ],
         [
-          "Cache",
-          "Reads that repeat: menus, profiles, computed results",
-          "Until the entry expires or is deleted on a write",
-          "Everyone missing at once when a key expires; hot keys"
+          "Remember how far the log was at the write, and use a replica only when it has reached that point",
+          "Exact. The app has to carry the position along"
         ],
         [
-          "Read replicas",
-          "Queries, on copies of the database",
-          "Usually under a second behind; more under load",
-          "A user not seeing their own write"
-        ],
-        [
-          "Read models",
-          "Copies shaped for one screen: a restaurant page document, a search index",
-          "As fresh as the pipeline feeding them",
-          "Keeping them in step with the source"
+          "Show what the person just typed, without asking",
+          "No help on their other device"
         ]
       ]
     },
     {
+      "t": "p",
+      "x": "Replicas have a limit too. Each one must repeat every write, so they add nothing for writes. If the primary is full of writes, the replicas are just as busy with them."
+    },
+    {
       "t": "h2",
-      "x": "Copies shaped for the screen"
+      "x": "Step 3: don't ask the database at all"
     },
     {
       "t": "p",
-      "x": "When a page needs data from many tables, cache the finished answer instead of the pieces: one 'restaurant page' entry with the menu, rating and opening hours, rebuilt when any of them changes. Taken further, this becomes a separate read model. Writes go to the normalised tables, and a stream of changes keeps a denormalised copy, in a document store or a search index, that serves the reads. Splitting the write side from the read side like this is often called CQRS."
+      "x": "20,000 restaurants, but at dinner most people look at the same thousand. The database computes the same answer again and again. Put the finished answer in a cache, in memory, for a minute."
     },
     {
-      "t": "h2",
-      "x": "One key everyone wants"
+      "t": "p",
+      "x": "If 95 of 100 requests find their answer there, the database gets 5% of 5,000: 250 reads a second. One small server would do again. Notice how much the last few points count: at 99% it would be 50 reads, at 90% it is 500."
+    },
+    {
+      "t": "p",
+      "x": "And pictures shouldn't reach your servers at all. A CDN keeps them on servers near the user. The public part of the menu page can live there too, if a minute of delay is fine."
     },
     {
       "t": "fig",
-      "id": "hot-key-merge",
-      "cap": "A hot key turns one expired entry into a flood. Coalescing sends one request to the database, and a short copy in each server spreads the reads."
-    },
-    {
-      "t": "list",
-      "items": [
-        "A hot key is one item read so often that the single cache node or row holding it is overloaded: the restaurant everyone orders from during a match, a celebrity's profile.",
-        "Coalesce: when many requests miss the same key at once, one fetches it and the rest wait for that answer. CDNs do the same and call it request collapsing.",
-        "Keep a copy of the hottest keys in each server's memory for a few seconds. They get slightly older; the cache node stops being the bottleneck.",
-        "Spread one key over copies: store menu:42 as menu:42#0 to menu:42#9 on different cache nodes, and read a random one.",
-        "Refresh hot keys a little before they expire, so they never expire under load."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "Seeing your own changes"
+      "id": "read-layers",
+      "cap": "5,000 page views a second go in. Each layer answers what it can, and 250 reach the database."
     },
     {
       "t": "p",
-      "x": "A customer changes their address and the next screen shows the old one, because the read went to a replica 300 ms behind. Ways out:"
+      "x": "What may be cached, and for how long, is a question about the business:"
     },
     {
-      "t": "list",
-      "items": [
-        "Read from the primary for a short while after this user writes, say 10 seconds, or on the screens right after a change.",
-        "Remember the write's position in the database log and read from a replica only once it has caught up to it. PostgreSQL exposes this position as the LSN.",
-        "Delete the cache entry when the data changes, so the next read reloads it instead of serving the old copy."
+      "t": "table",
+      "label": "How old may it be?",
+      "head": [
+        "Data",
+        "May be old by",
+        "So read it from"
+      ],
+      "rows": [
+        [
+          "Pictures of dishes",
+          "Days: a new picture gets a new address",
+          "CDN"
+        ],
+        [
+          "Menu and rating",
+          "A minute",
+          "Cache"
+        ],
+        [
+          "Is the restaurant open?",
+          "A few seconds",
+          "Cache, deleted at each change"
+        ],
+        [
+          "Status of my order",
+          "Not noticeably",
+          "Primary, or pushed to the phone"
+        ],
+        [
+          "The price at the moment of paying",
+          "Not at all",
+          "Primary, inside the transaction"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Two failures to expect"
+    },
+    {
+      "t": "p",
+      "x": "The first is one entry that everybody wants. A football final ends, and 100,000 people a second open the same pizza place. All those requests go to the one cache server that holds it, and it can do 80,000. More cache servers don't help, because the key still lives on one of them. Keep a copy in the memory of each app server for a second or two. With 500 app servers the cache then sees at most 500 requests a second for that key."
+    },
+    {
+      "t": "p",
+      "x": "The second is the moment an entry expires. For 50 ms nobody has the answer, and the 5,000 requests of those 50 ms all go to the database with the same question. Let the first one ask and the others wait for its answer."
+    },
+    {
+      "t": "h2",
+      "x": "Step 4: a copy built for the question"
+    },
+    {
+      "t": "p",
+      "x": "Some reads are slow for another reason: the data isn't stored in the way they ask. \"Vegan soup near me, open now, best rated first\" touches four tables and a map. No replica makes that query good."
+    },
+    {
+      "t": "p",
+      "x": "So keep a second store shaped for it, such as a search index with one document per restaurant. Changes flow from the main database into it. The orders and prices stay where they are, and the copy may be rebuilt at any time."
+    },
+    {
+      "t": "p",
+      "x": "This is the most expensive step. There is now a pipeline that can stop, and data that can differ. Take it when the query is the problem, not the number of readers."
+    },
+    {
+      "t": "table",
+      "label": "Which step for which problem",
+      "head": [
+        "What you see",
+        "Do"
+      ],
+      "rows": [
+        [
+          "One query is slow even at night",
+          "Index, or a better query"
+        ],
+        [
+          "Queries are fast but too many, and all different",
+          "Read replicas"
+        ],
+        [
+          "The same few answers, over and over",
+          "Cache"
+        ],
+        [
+          "Large files or public pages, users far away",
+          "CDN"
+        ],
+        [
+          "Search, filters, reports",
+          "A store built for that"
+        ]
       ]
     },
     {
@@ -117,33 +223,82 @@
       "x": "In an interview"
     },
     {
+      "t": "p",
+      "x": "Say the number first, then one step at a time: \"20,000 reads a second against 5,000. I'd fold four queries into one, then cache the page for a minute. At a 95% hit rate the database sees 250.\" Then name what must never come from a copy: the price at payment."
+    },
+    {
+      "t": "table",
+      "label": "Questions that follow",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Replicas or cache first?",
+          "If the same answers repeat, the cache: it removes more load. For many different queries, replicas"
+        ],
+        [
+          "What if the cache goes down?",
+          "The database gets 5,000 instead of 250. I run a cache replica, limit the queries let through, and show older pages"
+        ],
+        [
+          "How do you see that a replica is behind?",
+          "Measure the delay. Above a few seconds, take it out of use"
+        ],
+        [
+          "A user sees the new value, reloads, and sees the old one. Why?",
+          "Two replicas with different delays. Send one user to the same replica each time"
+        ],
+        [
+          "Would you shard for reads?",
+          "Last. Copies are easier, and sharding is for writes and size"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
       "t": "list",
       "items": [
-        "Give the read-to-write ratio and the peak reads a second.",
-        "Go layer by layer: the CDN for public content, a cache for repeated reads, replicas for the rest, with a rough hit rate for each.",
-        "Say what may be stale and for how long, and which reads must be fresh.",
-        "Name the hot key in your design and how you would handle it."
+        "A cache in front of a query that only lacks an index.",
+        "Replicas for a write problem.",
+        "\"We cache everything\", without how long and what happens on a change.",
+        "Forgetting the user who just wrote."
       ]
     },
     {
-      "t": "lab",
-      "x": "5,000 people a second open restaurant menus, 4 queries each, and no database on the canvas takes 20,000 queries a second. Put a cache in front and watch where the reads go.",
-      "to": "problems/challenge/read-heavy",
-      "go": "Try \"The menu everyone reads\""
+      "t": "h3",
+      "x": "Remember"
     },
     {
-      "t": "more",
-      "label": "Go deeper: why the hit rate matters more than it looks",
-      "body": [
-        {
-          "t": "p",
-          "x": "At a 90% hit rate, 1 read in 10 reaches the database; at 99%, 1 in 100. Going from 90% to 99% sounds like a small gain, but it cuts database reads tenfold."
-        },
-        {
-          "t": "p",
-          "x": "The danger runs the other way too. If a deploy or a full cache drops the hit rate from 99% to 90%, the database suddenly gets ten times its usual reads. Size the database for the hit rate on a bad day, and warm a fresh cache before sending it traffic."
-        }
+      "t": "list",
+      "items": [
+        "Fix queries, then copy the database, then copy answers, then build a store for the question.",
+        "Every copy is a little old. Decide per kind of data how old is fine.",
+        "From 90% to 99% hits means ten times less work for the database.",
+        "One very popular key needs copies in the app servers."
       ]
+    }
+  ],
+  "sources": [
+    {
+      "label": "PostgreSQL: standby servers and reading from them",
+      "url": "https://www.postgresql.org/docs/current/hot-standby.html"
+    },
+    {
+      "label": "PostgreSQL: functions for the log position",
+      "url": "https://www.postgresql.org/docs/current/functions-admin.html"
+    },
+    {
+      "label": "Amazon RDS: read replicas",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html"
+    },
+    {
+      "label": "Amazon CloudFront: how it delivers content",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HowCloudFrontWorks.html"
     }
   ]
 }

@@ -46,7 +46,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato runs servers in Mumbai and in Singapore for its Southeast Asian users. A restaurant owner in Mumbai renames their restaurant from 'Spice Route' to 'Masala House'. The change is written in Mumbai and copied to Singapore, and a user in Singapore opening the restaurant sees the new name."
+      "x": "FoodApp runs servers in Mumbai and in Singapore for its Southeast Asian users. A restaurant owner in Mumbai renames their restaurant from 'Spice Route' to 'Masala House'. The change is written in Mumbai and copied to Singapore, and a user in Singapore opening the restaurant sees the new name."
     },
     {
       "t": "fig",
@@ -224,7 +224,7 @@
           "Cassandra at ONE, DynamoDB global tables, Redis replicas"
         ],
         [
-          "Zotato",
+          "FoodApp",
           "Payments, wallet, order placement, coupon redemption",
           "Menus, ratings, search, restaurant pages"
         ]
@@ -272,7 +272,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato is the same: placing an order and paying need consistency; menus, ratings and search favour availability. Splitting the system by feature this way is normal, and saying it explicitly is what interviewers look for at senior level."
+      "x": "FoodApp is the same: placing an order and paying need consistency; menus, ratings and search favour availability. Splitting the system by feature this way is normal, and saying it explicitly is what interviewers look for at senior level."
     },
     {
       "t": "fig",
