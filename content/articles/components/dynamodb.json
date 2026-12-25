@@ -197,8 +197,8 @@
     },
     {
       "t": "lab",
-      "x": "Two people want one limited thing at the same second. Try it as a design problem.",
-      "to": "problems/amazon-stock",
+      "x": "Many people want the same seat in the same second. Try it as a design problem.",
+      "to": "problems/ticket-booking",
       "go": "Open the problem"
     },
     {
