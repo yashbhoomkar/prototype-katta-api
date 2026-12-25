@@ -130,6 +130,8 @@ class KvDynamo:
         self.seq += 1
         event = "INSERT" if old is None else "REMOVE" if new is None else "MODIFY"
         log.append((self.seq, self.p._clock.epoch_ms, event, old, new, expired))
+        if self.p.feed is not None:
+            self.p.feed.add(table, event, old, new)
 
     def _trim(self, log):
         oldest = self.p._clock.epoch_ms - _STREAM_MS

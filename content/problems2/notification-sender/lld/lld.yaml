@@ -19,7 +19,7 @@ outside_service:
   # Why here: the push service is not the reader's to design. Their page shows this file read-only, and Run and Submit
   # always use it.
   file: |
-    # push_service.yaml -- the outside service that shows a push on the phone.
+    # The outside service that shows a push on the phone (read only: a problem's own file).
     outside_service:
       name: push_service
       endpoints:
@@ -29,7 +29,7 @@ outside_service:
           errors:
             - { status: 429, headers: { Retry-After: "1" } }
             - { status: 503, body: { error: "service_unavailable" } }
-          # Why supported: a push tried again with the same key is shown once.
+          # Send headers={"Idempotency-Key": ...}: a push tried again with the same key is shown once.
           idempotency_key: supported
       # Why 20000: above the 12,000 sends a second of the minute a match starts.
       rate_limit: { requests_per_second: 20000 }

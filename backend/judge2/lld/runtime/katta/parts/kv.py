@@ -118,6 +118,7 @@ class KvPart(Part, Failable, Stateful):
         # Why None until a cloud library calls: per-entity ETags and batches live in parts/kv_native.py, DynamoDB's
         # own operations in parts/kv_dynamo.py. `_watch` hears each change (indexes and streams).
         self._native = self._ddb = self._watch = None
+        self.feed = None   # parts/change_feed.py, when the canvas has an arrow from this store to an event stream
         # Why at once for a table with a stream: writes before the first read of the stream must be recorded
         if any(t.stream for t in self.tables.values()):
             self._dynamo()
