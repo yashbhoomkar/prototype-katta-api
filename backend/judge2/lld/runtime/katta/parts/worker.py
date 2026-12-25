@@ -51,8 +51,9 @@ _KEEPALIVE_MS = _CONSUMER_DEFAULTS["max_poll_interval_ms"] // 2
 # one injected fault and its retry stay as they were. Why at most 10 s: far inside every "within 30 seconds" of a test.
 _FREE_FAILURES = 3
 _RETRY_HOLD_MAX_MS = 10_000
-# Why 8: a few copies beyond the partitions still join and wait, as at work, and are there to take over
-_STREAM_COPIES_MIN = 8
+# Why 100: below it every copy joins, as before; the meter's costs shift when fewer do (notification-sender's samples
+# failed Rush hour with 8). Only hundreds or thousands of copies are slow enough to cut
+_STREAM_COPIES_MIN = 100
 
 
 class WorkerCopy:
