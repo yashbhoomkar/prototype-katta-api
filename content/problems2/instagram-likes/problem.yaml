@@ -1,7 +1,7 @@
 # Problem 58, instagram-likes, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 58 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: instagram-likes
 title: Design Instagram likes
 difficulty: medium
@@ -61,8 +61,6 @@ endpoints:
           body:
             liked: true
     safe_to_retry: true
-    rules:
-      - Liking twice counts once.
     work_per_request:
       - Save the like so that it survives the loss of any one machine or zone.
       - Keep the photo's number right.
@@ -149,7 +147,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - liked_by_viewer shows a like or a taking back as soon as it was answered.
-      - count may be up to 10 seconds old, and is exact after that.
+      - count shows a like or a taking back at most 10 seconds after it was answered.
       - A photo nobody has liked gives count 0 and liked_by_viewer false.
     work_per_request:
       - Read the number of the photo.
@@ -192,5 +190,3 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - One person is one like.
-  - The number may be 10 seconds old, but ends up exact.
-  - The viewer's own heart is right at once.

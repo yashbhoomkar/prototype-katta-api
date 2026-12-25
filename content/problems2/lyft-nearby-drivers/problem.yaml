@@ -1,7 +1,7 @@
 # Problem 36, lyft-nearby-drivers, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 36 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: lyft-nearby-drivers
 title: Design Lyft nearby drivers
 difficulty: hard
@@ -76,7 +76,7 @@ endpoints:
     safe_to_retry: true
     work_per_request:
       - Check the square.
-      - Save where the driver is and whether free.
+      - Save the driver's square and whether the driver is free.
   - title: Free drivers near a square
     method: GET
     path: /squares/{square_id}/drivers
@@ -97,7 +97,7 @@ endpoints:
         fields:
           driver_ids:
             type: list
-            description: Sorted by driver_id, at most 100
+            description: Sorted by driver_id
             items:
               type: string
               description: A free driver
@@ -134,7 +134,7 @@ data:
       record_bytes: 60
       initial_records: 300000
       growth_per_day: 100
-      note: Where one driver is.
+      note: The driver's square and whether the driver is free.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:

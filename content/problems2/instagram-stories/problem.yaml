@@ -1,7 +1,7 @@
 # Problem 62, instagram-stories, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 62 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: instagram-stories
 title: Design Instagram stories
 difficulty: medium
@@ -122,6 +122,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - A view counts once for each person. Looking again gives the same answer.
+      - A person_id that is empty or over 64 characters is refused with status 422.
     work_per_request:
       - Read the story and check its age.
       - Note the view so that it survives the loss of any one machine or zone.
@@ -215,8 +216,7 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - A story lives for 24 hours. From exactly 24 hours after it was posted it is never shown again, not even one second late.
-  - Stories that were not seen by this viewer come first, then the seen ones. In each part the oldest comes first.
+  - A story ends exactly 24 hours after it was posted. From then on the list never shows it.
   - The list holds the 100 newest stories of the last 24 hours at most.
   - A story that has ended still answers ended, not not_found.
   - A new view shows in the next request. A new story shows within 5 seconds at the latest.
