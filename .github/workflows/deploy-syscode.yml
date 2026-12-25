@@ -107,7 +107,9 @@ jobs:
           PORT: '5400'
           # nginx runs on this host and is the one proxy to believe for the client IP
           TRUST_PROXY: loopback
-          NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY
+          # the owner's go of 2026-12-26: builds the contest routes; anything but '1' takes them away and keeps their data
+          CONTESTS: '1'
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY CONTESTS
         run: |
           set -eu
           # stop before touching the server when the key is missing
