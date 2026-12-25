@@ -63,7 +63,7 @@ function testResult(test, outcome) {
       actual: f.actual ? { status: f.actual.status, body: f.actual.body } : null,
       path: pathOf(f.trace),
       // Why the record and not the whole trace: it names the reader's own file and line (21 section 7.4)
-      error: f.trace ? f.trace.error || null : f.error || null,
+      error: (f.trace ? f.trace.error : f.error) || f.crash || null,
     },
     traces: outcome.traces,
   }

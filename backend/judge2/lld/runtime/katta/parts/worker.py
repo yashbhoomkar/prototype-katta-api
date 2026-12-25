@@ -46,6 +46,11 @@ _ATTRIBUTES = ["ApproximateReceiveCount"]
 # time, so an idle copy never drops out of its group; one keep-alive poll per half interval keeps it a member without
 # a call every tick.
 _KEEPALIVE_MS = _CONSUMER_DEFAULTS["max_poll_interval_ms"] // 2
+# Why: a handler that always raises gets its record back at once (stream, nack), so without a pause it ran at every
+# 100 ms step for hours of a test and the Run was stopped before it could show the error. Why 3 free attempts: a test's
+# one injected fault and its retry stay as they were. Why at most 10 s: far inside every "within 30 seconds" of a test.
+_FREE_FAILURES = 3
+_RETRY_HOLD_MAX_MS = 10_000
 
 
 class WorkerCopy:
@@ -56,7 +61,8 @@ class WorkerCopy:
     """
 
     __slots__ = ("index", "down", "extra_ms", "memory", "generation", "processed", "failed", "timed_out",
-                 "ack_errors", "commit_failures", "in_hand", "current", "consumer", "empty_sig", "last_poll_ms")
+                 "ack_errors", "commit_failures", "in_hand", "current", "consumer", "empty_sig", "last_poll_ms",
+                 "failures", "held_until_ms")
 
     # Why 1-based: traces and the canvas count copies from 1, as server copies do.
     def __init__(self, index):
@@ -75,12 +81,16 @@ class WorkerCopy:
         self.consumer = None       # this generation's KafkaConsumer (stream sources only)
         self.empty_sig = None      # the source's work row at this copy's last empty receive: skip until it changes
         self.last_poll_ms = None   # when this copy's consumer last polled (stream keep-alive)
+        self.failures = 0          # attempts failed in a row
+        self.held_until_ms = 0     # no new work before this, after many failures in a row
 
     # Why: a crash or restart loses everything the process held; the source takes the work back on its own rules
     def drop(self):
         self.in_hand.clear()
         self.current = None
         self.empty_sig = None
+        self.failures = 0
+        self.held_until_ms = 0
 
 
 class Attempt:
@@ -124,6 +134,7 @@ class WorkerPart(Part, Failable):
         batch_max = lat["batch_max"]
         n = _setting(spec, name, "copies", 1, 1, 1000)
         self.copies = [WorkerCopy(i) for i in range(1, n + 1)]
+        self._running = self.copies   # the copies the loop visits (attach_source)
         # Why 1 to the batch cap: 24 11.5, batch size is MaxNumberOfMessages (1 to 10) and defaults to 1.
         self._batch = _setting(spec, name, "batch_size", 1, 1, batch_max)
         # Why: set only by the meter's batch run for a stream (meter/batches.js), whose consumer polls many records
@@ -173,6 +184,11 @@ class WorkerPart(Part, Failable):
         # Why a stream keeps None unless set: a raw Kafka loop has no handler timeout; max_poll_interval_ms is the
         # limit that bites, through the group (24 11.2).
         self._kind, self._client, self._source = kind, client, source
+        # Why only as many as partitions for a stream: the rest can never get a record, and joining a thousand of
+        # them in every test took a Run past its time limit
+        topic = source.topics.get(client.topic) if kind == "event-stream" else None
+        if topic is not None:
+            self._running = self.copies[:len(topic.logs)]
 
     # ---- the Part contract --------------------------------------------------------------------------------------
     # Why refused: nothing calls a worker; it pulls its own work (24 11.1), so a request here is a wiring bug.
@@ -245,10 +261,15 @@ class WorkerPart(Part, Failable):
             return float("inf")
         busy = self._kind == "queue" or self.has_work()
         if self._kind != "queue" and busy:
-            return now_ms
+            # Why the holds asked: when every running copy is held, the steps until then do nothing
+            holds = [c.held_until_ms for c in self._running if not c.down]
+            return max(now_ms, min(holds, default=now_ms))
         wake = next_message_ms(self._source, self._qname, now_ms) if self._kind == "queue" else float("inf")
-        for c in self.copies:
+        for c in self._running:
             if c.down:
+                continue
+            if c.held_until_ms > now_ms and c.current is None:
+                wake = min(wake, c.held_until_ms)
                 continue
             if c.in_hand and c.current is None:
                 return now_ms
@@ -270,7 +291,7 @@ class WorkerPart(Part, Failable):
             return
         if self._kind != "queue":
             self._keep_idle_alive()
-        for c in self.copies:
+        for c in self._running:
             took = False
             while not c.down:
                 now_us = self._clock.now_ms * 1000
@@ -278,6 +299,8 @@ class WorkerPart(Part, Failable):
                     if c.current.finish_us > now_us:
                         break
                     self._complete(c)
+                elif c.held_until_ms > self._clock.now_ms:
+                    break
                 elif c.in_hand:
                     self._start(c, c.in_hand.popleft())
                 elif took or not self._take(c):
@@ -292,7 +315,7 @@ class WorkerPart(Part, Failable):
         first real poll would remove the others. Why not a down copy: it is silent, so the group drops it, as at work.
         """
         now = self._clock.now_ms
-        due = [c for c in self.copies if not c.down and c.current is None and not c.in_hand
+        due = [c for c in self._running if not c.down and c.current is None and not c.in_hand
                and c.last_poll_ms is not None and now - c.last_poll_ms >= _KEEPALIVE_MS]
         if not due or self.has_work():
             return
@@ -344,6 +367,14 @@ class WorkerPart(Part, Failable):
             c.failed += 1
         else:
             c.timed_out += 1
+        # Why only where the message comes straight back: a plain queue's visibility timeout already spaces the retries
+        if a.outcome == "ok":
+            c.failures = 0
+        elif self._kind != "queue" or hasattr(self._client, "nack"):
+            c.failures += 1
+            if c.failures > _FREE_FAILURES:
+                wait = 100 * 2 ** min(c.failures - _FREE_FAILURES, 10)
+                c.held_until_ms = self._clock.now_ms + min(wait, _RETRY_HOLD_MAX_MS)
         if self._kind == "queue":
             if a.outcome == "ok":
                 try:
@@ -404,7 +435,7 @@ class WorkerPart(Part, Failable):
         next_work_ms always says now, so only unread records tell that there is work."""
         if self._handler is None or self._kind is None:
             return False
-        if any(c.current is not None or c.in_hand for c in self.copies if not c.down):
+        if any(c.current is not None or c.in_hand for c in self._running if not c.down):
             return True
         if self._kind == "queue":
             return next_message_ms(self._source, self._qname, self._clock.now_ms) != float("inf")

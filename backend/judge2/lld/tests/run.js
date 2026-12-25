@@ -36,6 +36,14 @@ function judgeRun(ctx, test, results, bindings, stopped, schedule) {
   return limit || (toleratedAnswer(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
 }
 
+// Why added to the reason and not to `error`: the verdict stays what the test found; the reader still learns that
+// their code raised, which is often why (a worker that crashed leaves a count at 0 and nothing else says so).
+function withCrash(failure, crash) {
+  if (!failure || failure.error || failure.trace?.error || !crash) return failure
+  const at = crash.file ? ` (${crash.file} line ${crash.line})` : ''
+  return { ...failure, reason: `${failure.reason}. Your code raised first: ${crash.kind}: ${crash.message}${at}`, crash }
+}
+
 // The traces one run shows (visible tests, 21 section 7.4). Why per step in order: the screen lists the requests of the
 // test as the reader would read them.
 function tracesOf(results, schedule) {
@@ -63,7 +71,7 @@ function runOnce(ctx, test) {
     return { failure: { step: null, reason: `the design could not run: ${v.message || out.error}`, error: { kind, message: v.message || out.error } }, traces: [] }
   }
   if (test.atOnceIndex === null) {
-    const failure = judgeRun(ctx, test, out.steps, out.bindings, out.stopped, null)
+    const failure = withCrash(judgeRun(ctx, test, out.steps, out.bindings, out.stopped, null), out.crash)
     return { failure, traces: tracesOf(out.steps, null) }
   }
   const pre = out.steps.slice(0, test.atOnceIndex)

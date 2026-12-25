@@ -191,7 +191,7 @@ def run_test(req):
     bindings = {}
     before = steps if race_at is None else steps[:race_at]
     results, stopped = _run_steps(world, before, bindings, 0)
-    out.update(ok=True, steps=results, bindings=bindings, stopped=stopped)
+    out.update(ok=True, steps=results, bindings=bindings, stopped=stopped, crash=world.first_error)
     if race_at is None or stopped is not None:
         return out
     try:
