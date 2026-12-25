@@ -289,14 +289,31 @@ def _interval_at(sig, i):
     return None
 
 
+def _starts_interval(sig, i):
+    """Whether the word at `i` writes an interval. Why by what surrounds it: a table or column may be named interval
+    (`INSERT INTO interval (a)`), while `- interval (%s)` and `make_interval '...'` must say what is supported."""
+    word = sig[i].up
+    if word not in ("INTERVAL", "MAKE_INTERVAL") or i + 1 >= len(sig):
+        return False
+    after = sig[i + 1]
+    if word == "MAKE_INTERVAL":
+        if after.kind == "string":
+            raise Refused(f"make_interval is a function: {_INTERVAL_HELP}")
+        return after.text == "("
+    if after.kind == "string":
+        return True
+    if i and sig[i - 1].text in ("+", "-", "*") and (after.text == "(" or after.kind in ("ppos", "pname")):
+        raise Refused(f"interval takes its text written out: {_INTERVAL_HELP}")
+    return False
+
+
 def rewrite_intervals(tokens, make_token):
     """`t + interval ...` and `t - interval ...` (also `n * interval ...`) as `katta_shift(t, seconds)`; returns the new
     token list. `make_token(text)`: a token for text written here. Why on the whole token list and before the other
     rewrites: brackets must stay tokens of their own for them."""
     while True:
         sig = [t for t in tokens if t.kind not in ("ws", "comment") and t.text]
-        found = next((i for i, t in enumerate(sig) if t.kind == "word" and t.up in ("INTERVAL", "MAKE_INTERVAL")
-                      and i + 1 < len(sig) and (sig[i + 1].kind == "string" or sig[i + 1].text == "(")), None)
+        found = next((i for i, t in enumerate(sig) if t.kind == "word" and _starts_interval(sig, i)), None)
         if found is None:
             return tokens
         end, pieces = _interval_at(sig, found)

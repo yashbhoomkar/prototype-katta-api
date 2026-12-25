@@ -351,7 +351,7 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     caches,
     consumers: batches.consumers,
     // Why the batch runs' too: a reader may ask another query for several messages than for one
-    queries: queries([...run.traces, ...batches.deliveries], tableRows(before, after, workload.records), smallTableRows),
+    queries: queries([...run.traces, ...batches.deliveries], tableRows(before, after, workload.records), smallTableRows, run.samples),
   }
   const failure = sampleFailure(steps, out.steps, [...run.deliveries, ...batches.deliveries])
   return { ok: true, costs, traces: [...run.traces, ...batches.deliveries], failure }

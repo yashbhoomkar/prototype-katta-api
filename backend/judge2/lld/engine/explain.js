@@ -20,15 +20,19 @@ const nounOf = (design, pool) => (pool.pool === 'bytes' ? 'bytes' : design.parts
 const UNIT_WORDS = Object.freeze({ server: 'copy', worker: 'copy', 'load-balancer': 'node', cache: 'node', 'sql-database': 'instance', 'document-database': 'instance', 'key-value-store': 'partition' })
 const unitWord = (part) => UNIT_WORDS[part.kind] || 'node'
 
+// Why left out when unknown: a query of no told endpoint may be another endpoint's
+const ranBy = (query, endpoint) => endpoint === undefined || (query.endpoints || []).includes(endpoint)
+
 // Where the reader's code makes the calls of one pool, as " (link_server.py lines 41, 44)", or ''.
 // `operations`: only the statements that start with one of them, so an open's message does not point at a create's line
-function lines(design, costs, pool, operations) {
+// `endpoint`: only what its own sample requests ran, so it does not point at another endpoint's line either
+function lines(design, costs, pool, operations, endpoint) {
   const part = design.parts.get(pool.part)
   // Why FOR UPDATE apart: it starts like a read and uses the primary as a write does
   const inPool = (statement) => pool.pool === 'all' || part.model.pool(statement) === pool.pool || (pool.pool === 'write' && /\bfor\s+update\b/i.test(statement))
   // Why the first word: a row's name may say more ("UPDATE in transaction")
   const verbs = operations && new Set([...operations].map((o) => o.split(' ')[0].toUpperCase()))
-  const found = costs.queries.filter((q) => q.part === pool.part && q.file && inPool(q.statement.trim()) &&
+  const found = costs.queries.filter((q) => q.part === pool.part && q.file && ranBy(q, endpoint) && inPool(q.statement.trim()) &&
     (!verbs || verbs.has(q.statement.trim().split(/\s+/)[0].toUpperCase())))
   const files = new Map()
   for (const q of found) {
@@ -43,11 +47,11 @@ function lines(design, costs, pool, operations) {
 const shortSql = (statement) => { const line = statement.replace(/\s+/g, ' ').trim(); return line.length > 160 ? `${line.slice(0, 157)}...` : line }
 
 // The statements that load a SQL pool, the first two. Why: "4 writes of db (line 12)" does not say which statement ran
-function statements(design, costs, pool, operations) {
+function statements(design, costs, pool, operations, endpoint) {
   const part = design.parts.get(pool.part)
   if (part.kind !== 'sql-database') return ''
   const verbs = new Set([...operations].map((o) => o.split(' ')[0]))
-  const ran = [...new Set(costs.queries.filter((q) => q.part === pool.part && verbs.has(q.statement.trim().split(/\s+/)[0].toUpperCase())).map((q) => shortSql(q.statement)))]
+  const ran = [...new Set(costs.queries.filter((q) => q.part === pool.part && ranBy(q, endpoint) && verbs.has(q.statement.trim().split(/\s+/)[0].toUpperCase())).map((q) => shortSql(q.statement)))]
   return ran.length ? ` It ran: ${ran.slice(0, 2).join(' ; ')}` : ''
 }
 
@@ -83,8 +87,8 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   if (!cached && each <= 1 && ['server', 'load-balancer'].includes(design.parts.get(pool.part).kind)) return ''
   // Why upper case on both sides: a document call is "find" in the rows and the statement's first word in the queries
   const operations = new Set(rows.filter(mine).map((r) => r.operation.toUpperCase()))
-  const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations)}`
-  const ran = statements(design, costs, pool, operations)
+  const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations, e.name)}`
+  const ran = statements(design, costs, pool, operations, e.name)
   if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine))}${ran}`
   const cache = costs.caches.find((c) => c.part === e.cache)
   return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine))}${ran}`

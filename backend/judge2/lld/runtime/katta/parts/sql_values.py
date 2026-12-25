@@ -29,6 +29,26 @@ def date_from_epoch_ms(epoch_ms):
     return iso_from_epoch_ms(epoch_ms)[:10]
 
 
+_MIDNIGHT = "T00:00:00.000000+00:00"
+
+
+# Why: PostgreSQL compares a DATE with a time as midnight UTC that day; as bare text '2026-01-05' sorts before that
+# same midnight, so `day >= CURRENT_DATE - interval '7 days'` lost its boundary day. A collation, because every
+# comparison and index of a DATE column then agrees.
+def by_date(a, b):
+    if len(a) != len(b):
+        a = a + _MIDNIGHT if len(a) == 10 else a
+        b = b + _MIDNIGHT if len(b) == 10 else b
+    return (a > b) - (a < b)
+
+
+# Why: a time stored in a DATE column, or cast to one, keeps only its day, as in PostgreSQL
+def day_of(value):
+    if isinstance(value, str) and len(value) > 10 and value[4] == value[7] == "-" and value[10] in "T ":
+        return value[:10]
+    return value
+
+
 def adapt_param(value):
     """What a query parameter becomes in SQLite, or the error psycopg gives for a type it cannot send."""
     t = type(value)

@@ -19,9 +19,9 @@ from .base import Failable, Part, Stateful, Transactional, approx_bytes, ms_to_u
 from .registry import register
 from .sql_race import RaceTransactions, RaceWait
 from .sql_schema import SchemaError, translate_schema
-from .sql_statement import translate_statement
+from .sql_statement import CAST_DATE, translate_statement
 from .sql_tx import ALONE, LOST_MESSAGE, Transactions
-from .sql_values import adapt_param, date_from_epoch_ms, iso_from_epoch_ms, make_converters
+from .sql_values import adapt_param, by_date, date_from_epoch_ms, day_of, iso_from_epoch_ms, make_converters
 
 # Why a cap: a reader that builds SQL text with string formatting makes a new distinct statement per call; without a
 # cap the cache (and the plan list) would grow without bound. The oldest entry is dropped first.
@@ -152,6 +152,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._col_tags = translated["tags"]
         self._all_columns = translated["columns"]
         self._not_null = translated["not_null"]
+        self._dates = translated["dates"]
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
@@ -174,6 +175,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 last[0], last[1] = ms, iso_from_epoch_ms(ms)
             return last[1]
 
+        # Why on every copy too: the schema names them, so a snapshot's database cannot be read without them
+        db.create_collation("katta_date", by_date)
+        db.create_function("katta_day", 1, day_of, deterministic=True)
         db.create_function("katta_now", 0, katta_now)
         db.create_function("katta_today", 0, lambda: date_from_epoch_ms(now_ms()))
         db.create_function("katta_uuid", 0, lambda: str(uuid.UUID(int=stream.getrandbits(128), version=4)))
@@ -488,7 +492,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         key = (query, params_given)
         prepared = self._cache.get(key)
         if prepared is None:
-            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null))
+            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null, self._dates))
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
             self._cache[key] = prepared
@@ -575,9 +579,14 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 names.append(owned[0])
                 converters.append((i, conv_by_tag[owned[1]]))
                 continue
+            # Why: PostgreSQL names an unaliased CAST(x AS DATE) `date` and types it so
+            if key.startswith("katta_day("):
+                names.append("date")
+                converters.append((i, conv_by_tag["date"]))
+                continue
             names.append(raw)
             origin = origins.get(key, key)
-            tag = self._col_tags.get(origin)
+            tag = "date" if origin == CAST_DATE else self._col_tags.get(origin)
             if tag is not None:
                 converters.append((i, conv_by_tag[tag]))
             elif origin not in self._all_columns:

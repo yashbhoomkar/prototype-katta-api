@@ -818,6 +818,22 @@ def _check_feeds(world, specs, found):
                   "`stream: NEW_AND_OLD_IMAGES`")
 
 
+def _check_feed_topics(world, specs, found):
+    """A table that sends its changes to a stream with several topics, none named like it, never delivers one. Why said
+    here: the send only times out, and the test would only say that a count is 0."""
+    for spec in specs:
+        name = spec.get("name")
+        part = world.part(name)
+        feed = getattr(part, "feed", None)
+        if feed is None:
+            continue
+        for table in feed.unsendable(part.tables.values()):
+            found.add(spec.get("file") or name, 1,
+                      f"the changes of table {table!r} have no topic to go to: {feed.stream.name!r} declares "
+                      f"{', '.join(sorted(feed.stream.topics))} and none is named {table!r}. Name a topic {table!r}, declare "
+                      "only one topic, or set `auto_create_topics: true`")
+
+
 def check_wiring(world, specs, sources, arrows):
     """Stage 2's own findings for a world whose files passed stage 1. `arrows` is the canvas's [{from, to}].
     Why calls, then consumers, then references: the reader's own code first, as the screen lists it."""
@@ -825,5 +841,6 @@ def check_wiring(world, specs, sources, arrows):
     _check_calls(world, specs, sources, found)
     _check_consumers(world, specs, found)
     _check_feeds(world, specs, found)
+    _check_feed_topics(world, specs, found)
     _check_references(world, specs, found)
     return found.items

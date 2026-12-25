@@ -10,6 +10,8 @@ import json
 from collections import deque
 from decimal import Decimal
 
+from ..errors import RetriableError
+
 # Why 1 s: a stream that refuses (down, a fault test) is tried again, not at every step
 _RETRY_MS = 1_000
 
@@ -41,6 +43,17 @@ def record_of(table, event, old, new):
     return out
 
 
+# Why one rule for the send and the wiring check: with several topics the table's name picks one
+def topic_of(stream_part, table_name):
+    topics = list(stream_part.topics)
+    return topics[0] if len(topics) == 1 else table_name
+
+
+# Why: a topic no stream declares or creates fails like a stopped stream, but waiting never mends it
+def has_topic(world, topic):
+    return any(topic in part.topics or part.auto_create for _, part in world.parts_of_kind("event-stream"))
+
+
 class ChangeFeed:
     """A timeline flusher (world.add_flusher): the send is a delivery of its own, so the meter sees it."""
 
@@ -55,10 +68,18 @@ class ChangeFeed:
     # Why the cause kept now: the worker's work is billed to the request that wrote the item
     def add(self, table, event, old, new):
         record = record_of(table, event, old, new)
-        topics = list(self._stream_part.topics)
-        topic = topics[0] if len(topics) == 1 else table.name
+        topic = topic_of(self._stream_part, table.name)
         self._pending.append((self._world.cause.ids, topic, str(record["Keys"][table.pk]),
                               json.dumps(record, separators=(",", ":"), sort_keys=True)))
+
+    # Why: the wiring check says before any run which tables' records could never be sent
+    def unsendable(self, tables):
+        return [t.name for t in tables if t.stream and not has_topic(self._world, topic_of(self._stream_part, t.name))]
+
+    # Why the stream part itself: the finding names it and its topics
+    @property
+    def stream(self):
+        return self._stream_part
 
     def due_ms(self):
         return max(self._not_before, 0) if self._pending else float("inf")
@@ -69,7 +90,9 @@ class ChangeFeed:
             with self._world.cause.of(causes):
                 try:
                     self._client_of(topic).send(key=key, value=value).get()
-                except Exception:  # noqa: BLE001  (the stream is down or slow: the record waits, as DynamoDB's does)
+                except RetriableError:  # the stream is down or slow: the record waits, as DynamoDB's does
+                    if not has_topic(self._world, topic):
+                        raise
                     self._not_before = self._world.clock.now_ms + _RETRY_MS
                     return
             self._pending.popleft()

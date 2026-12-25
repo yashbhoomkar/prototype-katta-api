@@ -42,3 +42,24 @@ test('a stream that only a store without a change feed points to is a wiring err
   assert.deepStrictEqual(out.build, [])
   assert.ok(out.wiring.some((v) => /db does not send its changes/.test(v.message)), JSON.stringify(out.wiring))
 })
+
+// Why: such a send fails for ever and was retried in silence, so the worker's test only counted 0
+test('several topics and none named like the table is a wiring error', async () => {
+  const runtime = await getPythonRuntime()
+  const list = parts(['ev'])
+  list[3].config = { topics: { changes: {}, other: {} } }
+  const arrows = list.flatMap((p) => p.arrows.map((to) => ({ from: p.name, to })))
+  const out = runtime.checkDesign({ seed: 1, files, parts: list, latency, arrows })
+  assert.ok(out.wiring.some((v) => /table 'votes' have no topic.*changes, other/.test(v.message)), JSON.stringify(out.wiring))
+})
+
+// Why: only an unreachable stream is worth waiting for; a record over Kafka's 1 MB was retried for ever in silence
+test('an error that is not the stream being unavailable is not swallowed', async () => {
+  const runtime = await getPythonRuntime()
+  const list = parts(['ev'])
+  list[3].config = parts.config
+  // Why this letter: 380 KB as an item, over 1 MB once the record's JSON escapes it
+  const big = { ...files, 'api.py': files['api.py'].replace('"n": 3', '"n": 3, "text": "\\u00e9" * 190000') }
+  const out = runtime.runInWorld({ seed: 1, files: big, parts: list, latency, frontdoor, calls: [{ send: { method: 'POST', path: '/v' } }, { advance_ms: 5000 }] })
+  assert.strictEqual(out.ok, false)
+})

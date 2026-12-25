@@ -73,3 +73,50 @@ test('a table may be named like a function of SQLite', async () => {
   ])
   assert.deepStrictEqual(trace.response.body.out, ['a'], JSON.stringify(trace.error))
 })
+
+// Why: DATE columns hold 'YYYY-MM-DD' and a shifted time is full timestamp text; PostgreSQL takes the date as midnight
+test('a DATE column compares with a shifted time as midnight of its day', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, day DATE NOT NULL)'], [
+    'for i, n in (("a", 8), ("b", 7), ("c", 1), ("d", 0)):',
+    '    db.execute("INSERT INTO t (id, day) VALUES (%s, CURRENT_DATE - make_interval(days => %s))", (i, n))',
+    'q = lambda w: "".join(r[0] for r in db.execute("SELECT id FROM t WHERE " + w + " ORDER BY id").fetchall())',
+    'out = [q("day >= CURRENT_DATE - interval \'7 days\'"), q("day = CURRENT_DATE - interval \'1 day\'"),',
+    '       q("day > CURRENT_DATE - interval \'7 days\'"), q("day <= CURRENT_DATE - interval \'7 days\'"),',
+    '       q("day < CURRENT_DATE - interval \'7 days\'"),',
+    '       q("day BETWEEN CURRENT_DATE - interval \'7 days\' AND CURRENT_DATE - interval \'1 day\'"),',
+    '       q("day >= now() - interval \'7 days 1 hour\'"), q("day > now() - interval \'167 hours\'"),',
+    '       q("CAST(day AS date) = CURRENT_DATE - interval \'1 day\'"),',
+    '       q("CAST(now() - interval \'1 day\' AS date) = day")]',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, ['bcd', 'c', 'cd', 'ab', 'a', 'bc', 'bcd', 'cd', 'c', 'c'], JSON.stringify(trace.error))
+})
+
+// Why: PostgreSQL cuts a time to its day when a DATE column takes it, also before ON CONFLICT compares it
+test('a DATE column stores only the day of a time written to it', async () => {
+  const trace = await run(['CREATE TABLE t (day DATE PRIMARY KEY, seen DATE DEFAULT now(), n BIGINT NOT NULL)'], [
+    'today = db.execute("SELECT CURRENT_DATE").fetchone()[0]',
+    'db.execute("INSERT INTO t (day, n) VALUES (CURRENT_DATE + interval \'7 days\', 1)")',
+    'for _ in range(2):',
+    '    db.execute("INSERT INTO t (day, n) VALUES (now() + interval \'25 hours\', %s) ON CONFLICT (day) DO UPDATE SET n = t.n + 1", (1,))',
+    'db.execute("INSERT INTO t SELECT now() + interval \'3 days\' AS d, now(), 5")',
+    'db.execute("UPDATE t SET seen = now() + interval \'2 days\' WHERE n = 2")',
+    'rows = db.execute("SELECT CAST(day AS TEXT), CAST(seen AS TEXT), n FROM t ORDER BY day").fetchall()',
+    'out = [[(type(today)(*map(int, d.split("-"))) - today).days for d in r[:2]] + [r[2], len(r[0]), len(r[1])] for r in rows]',
+    'c = db.execute("SELECT CAST(now() AS date), CAST(now() AS date) AS d").fetchone()',
+    'out.append([c[0] == today, c[1] == today])',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, [[1, 2, 2, 10, 10], [3, 0, 5, 10, 10], [7, 0, 1, 10, 10], [true, true]], JSON.stringify(trace.error))
+})
+
+// Why: `interval` is a legal name, and a wrong interval must answer with the help, not a TypeError of the simulator
+test('a table or column named interval passes, and a malformed interval is refused by name', async () => {
+  const named = await run(['CREATE TABLE interval (interval BIGINT PRIMARY KEY)'], [
+    'db.execute("INSERT INTO interval (interval) VALUES (5)")',
+    'out = [r[0] for r in db.execute("SELECT interval - (1) FROM interval").fetchall()]',
+  ])
+  assert.deepStrictEqual(named.response.body.out, [4], JSON.stringify(named.error))
+  for (const [sql, params] of [['SELECT now() - interval (%s)', '(1,)'], ['SELECT now() - make_interval \\\'1 day\\\'', 'None']]) {
+    const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY)'], [`out = db.execute('${sql}', ${params}).fetchall()`])
+    assert.match(trace.error.message, /months, years/, sql)
+  }
+})
