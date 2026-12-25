@@ -236,6 +236,33 @@ test('ranking: ties, pages, own row, no ids', async () => {
   assert.ok(ids.every((id) => !text.includes(id)))
 })
 
+// Intent: a start whose rival's run was removed by a third start makes its own run instead of failing
+test('virtual start after the winner is gone', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  t = END
+  const insert = repo.insertEntry
+  const taken = mock.method(repo, 'insertEntry', (fields) => (taken.mock.callCount() ? insert(fields) : Promise.reject(Object.assign(new Error('taken'), { code: 11000 }))))
+  assert.equal((await post(url, 'virtual', { cookie, name: 'Ada' })).status, 201)
+  assert.equal(await ContestEntry.countDocuments({ kind: 'virtual' }), 1)
+})
+
+// Intent: joins, which crowd at the start, show at once in the ranking without a new read of it
+test('a join is added to the cached ranking', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  t = START
+  await get(url, '/round-one')
+  const reads = mock.method(repo, 'liveEntries')
+  await get(url, '/round-one/ranking')
+  await post(url, 'join', { cookie, name: 'Mine' })
+  const { body } = await get(url, '/round-one/ranking', cookie)
+  assert.deepEqual([body.total, body.rows[0].name, body.own.name, body.own.rank, body.own.points], [1, 'Mine', 'Mine', null, 0])
+  t += RANKING_CACHE_MS
+  assert.deepEqual((await get(url, '/round-one/ranking', cookie)).body.rows, body.rows)
+  assert.equal(reads.mock.callCount(), 2)
+})
+
 // Intent: the ranking costs one read for any number of requests, is refreshed after its time, and once final is kept
 test('ranking cache and single flight', async () => {
   const url = await serve()
@@ -277,6 +304,19 @@ test('account deletion clears a final ranking', async () => {
   await deleteAccount(userId)
   assert.equal(await ContestEntry.countDocuments() + await ContestSubmit.countDocuments(), 0)
   assert.deepEqual((await get(url, '/round-one/ranking')).body.rows, [])
+})
+
+// Intent: when one delete fails, the cache is cleared only after the other is done, and the failure is still told
+test('a half failed deletion clears the cache last', async () => {
+  const order = []
+  mock.method(ContestSubmit, 'deleteMany', async () => { throw new Error('down') })
+  mock.method(ContestEntry, 'deleteMany', async () => {
+    await new Promise(setImmediate)
+    order.push('entries')
+  })
+  repo.onDeleted(() => order.push('cleared'))
+  await assert.rejects(repo.deleteForUsers(['x']), /down/)
+  assert.deepEqual(order, ['entries', 'cleared'])
 })
 
 // Intent: a ranking that was being worked out while an account was deleted is not kept
