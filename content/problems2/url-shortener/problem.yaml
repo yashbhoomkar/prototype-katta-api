@@ -5,7 +5,8 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 2
+# Why 3: the examples use the same links and dates as the page.
+version: 3
 slug: url-shortener
 title: Design a URL shortener
 # Why easy: it is the same level as the problem it replaces (content/problems/url-shortener.json).
@@ -60,7 +61,7 @@ endpoints:
     examples:
       - name: an open link
         request: { path: { code: abc123 } }
-        response: { status: 200, body: { code: abc123, url: "https://ubereats.example/offers/flash-sale" } }
+        response: { status: 200, body: { code: abc123, url: "https://shop.example/flash-sale" } }
       - name: a code that was never made
         request: { path: { code: zzzz99 } }
         response: { status: 404, body: { error: not_found } }
@@ -104,13 +105,13 @@ endpoints:
       - { status: 409, code: alias_taken, when: a link that has not expired already has this alias }
     examples:
       - name: a link with an alias that expires
-        request: { body: { url: "https://ubereats.example/offers/diwali", alias: diwali, expires_in_days: 30 } }
-        response: { status: 201, body: { code: diwali, url: "https://ubereats.example/offers/diwali", expires_at: "2027-01-19T00:00:00Z" } }
+        request: { body: { url: "https://shop.example/diwali", alias: diwali, expires_in_days: 30 } }
+        response: { status: 201, body: { code: diwali, url: "https://shop.example/diwali", expires_at: "2027-01-24T10:00:00Z" } }
       - name: a link without an alias
-        request: { body: { url: "https://ubereats.example/offers/flash-sale" } }
-        response: { status: 201, body: { code: a8Kq2, url: "https://ubereats.example/offers/flash-sale" } }
+        request: { body: { url: "https://shop.example/flash-sale" } }
+        response: { status: 201, body: { code: a8Kq2, url: "https://shop.example/flash-sale" } }
       - name: an alias that is taken
-        request: { body: { url: "https://ubereats.example/offers/other", alias: diwali } }
+        request: { body: { url: "https://shop.example/holi", alias: diwali } }
         response: { status: 409, body: { error: alias_taken } }
     # Why false: a retried create without an alias makes a second link, so a retry is not harmless.
     safe_to_retry: false

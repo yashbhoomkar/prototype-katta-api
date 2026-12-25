@@ -1,7 +1,8 @@
 # Problem 41, uber-driver-earnings, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 41 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: the day and week examples show the one trip that the first example records.
+version: 3
 slug: uber-driver-earnings
 title: Design Uber driver earnings
 difficulty: medium
@@ -129,8 +130,8 @@ endpoints:
         response:
           status: 200
           body:
-            cents: 2000
-            trips: 2
+            cents: 1200
+            trips: 1
     safe_to_retry: true
     rules:
       - A day without trips has cents 0 and trips 0.
@@ -178,8 +179,8 @@ endpoints:
         response:
           status: 200
           body:
-            cents: 2000
-            trips: 2
+            cents: 1200
+            trips: 1
     safe_to_retry: true
     rules:
       - A week starts on Monday and ends on Sunday, and weeks are numbered as ISO 8601 does.

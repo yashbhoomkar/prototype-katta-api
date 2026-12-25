@@ -1,7 +1,7 @@
 # A design with one flaw. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: wrong
-why: "The store has fewer than half of the partitions that fit. Otherwise as correct/kv-no-cache-three-zones: Key-value table with 117 partitions, no cache, 183 servers in each of 3 zones."
+why: "The store has fewer than half of the partitions that fit. Otherwise as correct/kv-no-cache-three-zones: Key-value table with 59 partitions, no cache, 183 servers in each of 3 zones."
 # Why: the other half of each test's `catches`.
 must_fail: [H-S-msl-02, H-S-msl-03]
 # Why zone null: a managed part whose copies the provider spreads over all zones.
@@ -52,7 +52,7 @@ parts:
     name: Key-value table
     zone: null
     sizes:
-      shards: 117
+      shards: 59
 arrows:
   - { from: signin, to: lb }
   - { from: help, to: lb }

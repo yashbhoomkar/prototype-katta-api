@@ -111,3 +111,34 @@ test('a test that allows no refusal does not speak of a limit of 0 s', () => {
   assert.doesNotMatch(r.reason, /limit is 0 s/)
   assert.match(r.reason, /at most 1 % at any moment/)
 })
+
+// Why: the text says an attack sends ten times as much, and the hidden test sent twenty times
+test('microsoft-sign-in-lock: the attack of the hidden test is the one the text names', () => {
+  assert.equal(read('microsoft-sign-in-lock/hld/tests.hidden.yaml').find((t) => t.id === 'H-S-msl-02').load.multiplier, 10)
+})
+
+// Why: a session unused for almost 30 days may end up to an hour early, so a count without it is right too
+test('google-sessions model: sign_out_all may leave out a session that was about to end unused', () => {
+  const script = `
+import importlib.util
+spec = importlib.util.spec_from_file_location("m", ${JSON.stringify(path.join(CONTENT, 'google-sessions/lld/model.py'))})
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+def ask(count):
+    model = m.Model()
+    model.observe("POST", "/people/ana/sessions", {"device": "phone"}, 0, 1, (201, {"token": "a"}))
+    late = 30 * 86400000 - 1800000
+    return model.observe("DELETE", "/people/ana/sessions", None, late, late + 1, (200, {"signed_out_count": count})) is None
+print(ask(0), ask(1), ask(2))
+`
+  assert.equal(require('node:child_process').execFileSync('python3', ['-I', '-c', script], { encoding: 'utf8' }).trim(), 'True True False')
+})
+
+// Why: the starter code is made from these examples, and they showed other links, dates and sums than the page
+test('the examples of url-shortener and uber-driver-earnings are the ones the page shows', () => {
+  const links = read('url-shortener/problem.yaml').endpoints.flatMap((e) => e.examples)
+  assert.doesNotMatch(JSON.stringify(links), /ubereats|2027-01-19/)
+  assert.match(JSON.stringify(links), /2027-01-24T10:00:00Z/)
+  for (const e of read('uber-driver-earnings/problem.yaml').endpoints.filter((x) => x.method === 'GET')) {
+    assert.deepEqual(e.examples[0].response.body, { cents: 1200, trips: 1 })
+  }
+})
