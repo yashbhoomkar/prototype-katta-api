@@ -5,7 +5,8 @@ The file is `<name>.yaml`:
       metrics: {retention: 30d}     # s, m, h or d; left out, points are kept for ever
 
 What it keeps from the real service (InfluxDB 2): a series is a measurement, its tags and one field; writing the same
-series and time again replaces the value; a write older than the retention is refused and expired points are not read;
+series and time again replaces the value; a point older than the retention or of another type is refused (the rest of
+its batch is stored) and expired points are not read;
 windows are aligned to the epoch and stamped with their end; one field keeps one type. Not modelled: Flux and InfluxQL
 text, downsampling tasks and empty windows (a window with no point gives no row).
 """
@@ -79,21 +80,28 @@ class TimeSeriesPart(ManagedPart):
         return self._query(ctx, series, cutoff, *args)
 
     def _write(self, ctx, series, cutoff, points):
-        """All checked before any is stored: a refused batch changes nothing."""
+        """A point of the wrong type or too old is dropped and the others are stored, then the write raises: InfluxDB's
+        partial write. A malformed request stores nothing."""
         if not 1 <= len(points) <= self._lat["batch_max"]:
             raise _bad(f"a write takes 1 to {self._lat['batch_max']} points")
-        types, rows = {}, []
+        types, rows, dropped = {}, [], None
         for measurement, tags, fields, at in points:
             if not isinstance(measurement, str) or not measurement:
                 raise _bad("a point needs a measurement")
             if not isinstance(tags, dict) or not all(isinstance(v, str) for v in tags.values()):
                 raise _bad("tags are a dictionary of strings")
-            if not isinstance(fields, dict) or not fields:
-                raise _bad("a point needs at least one field")
+            if not isinstance(fields, dict):
+                raise _bad("fields are a dictionary")
+            # Why skipped, not refused: the client writes no line for a point with no field, and no error comes back
+            if not fields:
+                continue
             when = self._clock.epoch_ms if at is None else at
             if cutoff is not None and when < cutoff:
-                raise ApiException(422, "unprocessable entity: points are older than the bucket's retention")
-            key_tags = tuple(sorted(tags.items()))
+                dropped = "points are older than the bucket's retention"
+                continue
+            # Why empty tags are dropped: line protocol has no empty tag value, so the client leaves the tag out
+            key_tags = tuple(sorted((k, v) for k, v in tags.items() if v != ""))
+            kept, conflict = [], None
             for field, value in fields.items():
                 if type(value) not in (int, float, str, bool):
                     raise _bad(f"field {field}: a number, a string or a boolean")
@@ -104,13 +112,19 @@ class TimeSeriesPart(ManagedPart):
                                  if m == measurement and f == field and p), type(value))
                     types[(measurement, field)] = kind
                 if type(value) is not kind:
-                    raise ApiException(422, f'field type conflict: "{field}" of "{measurement}" is '
-                                            f"{kind.__name__}, not {type(value).__name__}")
-                rows.append(((measurement, key_tags, field), when, value))
+                    conflict = (f'field type conflict: "{field}" of "{measurement}" is {kind.__name__}, not '
+                                f"{type(value).__name__}")
+                kept.append(((measurement, key_tags, field), when, value))
+            if conflict:
+                dropped = conflict
+            else:
+                rows += kept
         for key, when, value in rows:
             series.setdefault(key, {})[when] = value
         ctx.units = len(points)
-        self._stats["written"] += len(points)
+        self._stats["written"] += len({(key[:2], when) for key, when, _ in rows})
+        if dropped:
+            raise ApiException(422, f"unprocessable entity: partial write: {dropped}")
         return None
 
     def _query(self, ctx, series, cutoff, measurement, start, stop, tags, field, every, fn, schema=False):
@@ -152,6 +166,15 @@ class TimeSeriesPart(ManagedPart):
                 continue
             if fn in ("mean", "sum") and type(points[times[0]]) is str:
                 raise _bad(f"{fn} needs numbers; {f} holds strings")
+            # Why apart: over the whole range min, max and last return the point itself with its time, and mean, sum
+            # and count return a row with no time, as InfluxDB does (recorded, test/twins/influxdb)
+            if window is None and not schema:
+                if fn in ("min", "max", "last"):
+                    at = times[-1] if fn == "last" else (min if fn == "min" else max)(times, key=points.__getitem__)
+                    out.append([head, at, points[at]])
+                else:
+                    out.append([head, None, _AGGREGATES[fn]([points[t] for t in times])])
+                continue
             groups = {}
             for t in times:
                 end = stop if window is None else min((t // window + 1) * window, stop)

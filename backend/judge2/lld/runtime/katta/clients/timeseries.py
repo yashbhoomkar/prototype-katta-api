@@ -108,7 +108,9 @@ class TimeSeriesClient:
         rows = self._call("query", bucket, measurement, self._bound(start),
                           None if stop is None else self._bound(stop),
                           None if tags is None else plain(tags, "query", "tags"), field, every, fn)
-        return [FluxRecord({**head, "_time": self._datetime.fromtimestamp(at / 1000, _UTC), "_value": value})
+        # Why no "_time" key at all when there is none: get_time() then raises KeyError, as the real record does
+        return [FluxRecord({**head, "_value": value,
+                            **({} if at is None else {"_time": self._datetime.fromtimestamp(at / 1000, _UTC)})})
                 for head, at, value in rows]
 
 

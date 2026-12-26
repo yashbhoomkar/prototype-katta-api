@@ -26,15 +26,16 @@ test('write a batch, filter by tag and aggregate by window', async () => {
   assert.deepEqual(out.trace.response, [[3.8, 7], [19, 35], [1, 5], [9, 9], [5, 5], [4, 9], 10, ['a', 'b']])
 })
 
-// Why: the clock is the judge's: points age out, and an old write or a changed field type stores nothing
-test('retention follows the simulated clock; refused writes change nothing', async () => {
+// Why: the clock is the judge's: points age out. A refused point is not stored; the other points of its batch are
+// (InfluxDB's partial write, test/twins/influxdb)
+test('retention follows the simulated clock; a refused point is not stored', async () => {
   const body = ['if not ts.query("short", "x", start="-30d"):', '    ts.write("short", {"measurement": "x", "fields": {"v": 1}})', '    codes = []',
     '    for bad in ([{"measurement": "x", "fields": {"v": 2}}, {"measurement": "x", "fields": {"v": "two"}}], {"measurement": "x", "fields": {"v": 2}, "time": datetime.now(timezone.utc) - timedelta(days=1)}, [{"measurement": "x", "fields": {"v": 1}}] * 5001):',
     '        try:', '            ts.write("short", bad)', '        except ApiException as e:', '            codes.append(e.status)',
     '    return [codes, len(ts.query("short", "x", start="-1h"))]', 'return "kept"']
   const out = await run(body, [RUN, { advance_ms: 3600001 }, { actions: [{ part: 't', action: 'sizes' }] }, RUN])
-  assert.deepEqual(out.traces[0].response, [[422, 422, 400], 1])
-  assert.deepEqual(out.traces[1].response, [[422, 422, 400], 1])
+  assert.deepEqual(out.traces[0].response, [[422, 422, 400], 2])
+  assert.deepEqual(out.traces[1].response, [[422, 422, 400], 2])
 })
 
 // Why: down and slow raise the library's error and store nothing

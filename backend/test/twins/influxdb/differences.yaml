@@ -1,0 +1,4 @@
+# Where our time-series database differs from InfluxDB 2.7, by case and step numbers. Kinds: bug, missing, on_purpose.
+# Not in the cases: ours takes a query as keyword arguments, not Flux text, and returns one flat list of records, not
+# tables; a window with no point gives no row (Flux does the same with createEmpty: false).
+influxdb: []
