@@ -1,0 +1,21 @@
+# Where our vector database differs from Qdrant, by case and step numbers. Kinds: bug, missing, on_purpose.
+# Ours is shaped like Pinecone, whose documentation decides where the two products differ; docs.pinecone.io could not be
+# opened from the recording machine (2026-12-26), so the two reasons below are not checked against it.
+# Not modelled, and not seen by these cases: approximate search (ours always finds the true nearest), and a write that
+# is not yet visible to the next query.
+qdrant:
+  - case: order and scores euclidean
+    steps: [0, 1, 2]
+    kind: on_purpose
+    real: the distance itself (0.1732 for the nearest)
+    ours: its square (0.03), as Pinecone scores euclidean; the order is the same
+  - case: replace, fetch and delete
+    steps: [5]
+    kind: on_purpose
+    real: a cosine collection stores and returns the vector scaled to length 1
+    ours: the values as written, as Pinecone returns them
+  - case: values come back
+    steps: [0, 1]
+    kind: on_purpose
+    real: a cosine collection stores and returns the vector scaled to length 1
+    ours: the values as written, as Pinecone returns them
