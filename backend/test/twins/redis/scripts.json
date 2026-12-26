@@ -1,0 +1,67 @@
+[
+  {"name": "lua-release-lock", "why": "delete only my own lock",
+   "steps": [
+     {"call":["set","l","me"]},
+     {"call":["eval","if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",1,"l","you"]},
+     {"call":["eval","if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",1,"l","me"]},
+     {"call":["exists","l"]}
+   ]},
+  {"name": "lua-rate-limit", "why": "count and set the window in one step",
+   "steps": [
+     {"call":["eval","local n = redis.call('incr', KEYS[1]) if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end if n > tonumber(ARGV[2]) then return 0 end return 1",1,"r",60,2]},
+     {"call":["eval","local n = redis.call('incr', KEYS[1]) if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end if n > tonumber(ARGV[2]) then return 0 end return 1",1,"r",60,2]},
+     {"call":["eval","local n = redis.call('incr', KEYS[1]) if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end if n > tonumber(ARGV[2]) then return 0 end return 1",1,"r",60,2]},
+     {"call":["ttl","r"]},
+     {"call":["get","r"]}
+   ]},
+  {"name": "lua-token-bucket", "why": "a token bucket in a hash",
+   "steps": [
+     {"call":["eval","local t = redis.call('hmget', KEYS[1], 'tokens', 'at')\nlocal tokens = tonumber(t[1]) or tonumber(ARGV[1])\nlocal at = tonumber(t[2]) or tonumber(ARGV[3])\ntokens = math.min(tonumber(ARGV[1]), tokens + (tonumber(ARGV[3]) - at) * tonumber(ARGV[2]))\nlocal ok = 0\nif tokens >= 1 then tokens = tokens - 1 ok = 1 end\nredis.call('hset', KEYS[1], 'tokens', tokens, 'at', ARGV[3])\nreturn {ok, tostring(tokens)}",1,"b",2,1,100]},
+     {"call":["eval","local t = redis.call('hmget', KEYS[1], 'tokens', 'at')\nlocal tokens = tonumber(t[1]) or tonumber(ARGV[1])\nlocal at = tonumber(t[2]) or tonumber(ARGV[3])\ntokens = math.min(tonumber(ARGV[1]), tokens + (tonumber(ARGV[3]) - at) * tonumber(ARGV[2]))\nlocal ok = 0\nif tokens >= 1 then tokens = tokens - 1 ok = 1 end\nredis.call('hset', KEYS[1], 'tokens', tokens, 'at', ARGV[3])\nreturn {ok, tostring(tokens)}",1,"b",2,1,100]},
+     {"call":["eval","local t = redis.call('hmget', KEYS[1], 'tokens', 'at')\nlocal tokens = tonumber(t[1]) or tonumber(ARGV[1])\nlocal at = tonumber(t[2]) or tonumber(ARGV[3])\ntokens = math.min(tonumber(ARGV[1]), tokens + (tonumber(ARGV[3]) - at) * tonumber(ARGV[2]))\nlocal ok = 0\nif tokens >= 1 then tokens = tokens - 1 ok = 1 end\nredis.call('hset', KEYS[1], 'tokens', tokens, 'at', ARGV[3])\nreturn {ok, tostring(tokens)}",1,"b",2,1,100]},
+     {"call":["eval","local t = redis.call('hmget', KEYS[1], 'tokens', 'at')\nlocal tokens = tonumber(t[1]) or tonumber(ARGV[1])\nlocal at = tonumber(t[2]) or tonumber(ARGV[3])\ntokens = math.min(tonumber(ARGV[1]), tokens + (tonumber(ARGV[3]) - at) * tonumber(ARGV[2]))\nlocal ok = 0\nif tokens >= 1 then tokens = tokens - 1 ok = 1 end\nredis.call('hset', KEYS[1], 'tokens', tokens, 'at', ARGV[3])\nreturn {ok, tostring(tokens)}",1,"b",2,1,101]}
+   ]},
+  {"name": "lua-sliding-window", "why": "a sliding window log",
+   "steps": [
+     {"call":["eval","redis.call('zremrangebyscore', KEYS[1], '-inf', tonumber(ARGV[1]) - tonumber(ARGV[2]))\nlocal n = redis.call('zcard', KEYS[1])\nif n >= tonumber(ARGV[3]) then return {false, n} end\nredis.call('zadd', KEYS[1], ARGV[1], ARGV[4])\nreturn {true, n + 1}",1,"w",100,10,2,"a"]},
+     {"call":["eval","redis.call('zremrangebyscore', KEYS[1], '-inf', tonumber(ARGV[1]) - tonumber(ARGV[2]))\nlocal n = redis.call('zcard', KEYS[1])\nif n >= tonumber(ARGV[3]) then return {false, n} end\nredis.call('zadd', KEYS[1], ARGV[1], ARGV[4])\nreturn {true, n + 1}",1,"w",101,10,2,"b"]},
+     {"call":["eval","redis.call('zremrangebyscore', KEYS[1], '-inf', tonumber(ARGV[1]) - tonumber(ARGV[2]))\nlocal n = redis.call('zcard', KEYS[1])\nif n >= tonumber(ARGV[3]) then return {false, n} end\nredis.call('zadd', KEYS[1], ARGV[1], ARGV[4])\nreturn {true, n + 1}",1,"w",102,10,2,"c"]},
+     {"call":["eval","redis.call('zremrangebyscore', KEYS[1], '-inf', tonumber(ARGV[1]) - tonumber(ARGV[2]))\nlocal n = redis.call('zcard', KEYS[1])\nif n >= tonumber(ARGV[3]) then return {false, n} end\nredis.call('zadd', KEYS[1], ARGV[1], ARGV[4])\nreturn {true, n + 1}",1,"w",120,10,2,"d"]}
+   ]},
+  {"name": "lua-language", "why": "loops, tables and the reply conversion",
+   "steps": [
+     {"call":["eval","local out = {}\nlocal sum = 0\nfor i = 10, 1, -3 do sum = sum + i end\nout[#out+1] = sum\nlocal k = 0\nwhile k < 5 do k = k + 1 if k == 3 then break end end\nout[#out+1] = k\nfor i, v in ipairs(ARGV) do table.insert(out, i .. ':' .. string.upper(v)) end\nout[#out+1] = table.concat({'a', 'b'}, '-') .. string.sub('hello', -3) .. #'abc' .. math.floor(7 / 2) .. 7 % 3 .. 2 ^ 3\nout[#out+1] = 3.9\nout[#out+1] = not (1 ~= 1 and nil)\nreturn out",0,"x","y"]}
+   ]},
+  {"name": "lua-replies", "why": "how replies cross into Lua and back",
+   "steps": [
+     {"call":["hset","h","f","1"]},
+     {"call":["eval","return redis.call('get','none')",0]},
+     {"call":["eval","return redis.call('get','none') == false",0]},
+     {"call":["eval","return redis.call('set','k','v')",0]},
+     {"call":["eval","return redis.call('set','k','v','NX')",0]},
+     {"call":["eval","return redis.call('type','h')",0]},
+     {"call":["eval","return redis.call('hgetall','h')",0]},
+     {"call":["eval","redis.call('zadd','z',1.5,'a') return {redis.call('zscore','z','a'), redis.call('zrange','z',0,-1,'withscores')}",0]},
+     {"call":["eval","return {1,'a',nil,3}",0]},
+     {"call":["eval","return",0]}
+   ]},
+  {"name": "lua-errors", "why": "call raises, pcall returns",
+   "steps": [
+     {"call":["hset","h","f","1"]},
+     {"call":["eval","return redis.call('incr','h')",0]},
+     {"call":["eval","local r = redis.pcall('incr','h') return r.err",0]},
+     {"call":["eval","redis.call('set','a','1') redis.call('incr','h') return 1",0]},
+     {"call":["get","a"]},
+     {"call":["eval","return redis.error_reply('My Error')",0]},
+     {"call":["eval","return redis.status_reply('PONG')",0]},
+     {"call":["eval","return 1",-1]},
+     {"call":["eval","return 1",2,"a"]}
+   ]},
+  {"name": "lua-evalsha", "why": "load once, run by its digest",
+   "steps": [
+     {"call":["evalsha","0000000000000000000000000000000000000000",0]},
+     {"call":["script_load","return ARGV[1]"]},
+     {"call":["evalsha","098e0f0d1448c0a81dafe820f66d460eb09263da",0,"hi"]},
+     {"call":["script_exists","098e0f0d1448c0a81dafe820f66d460eb09263da","ffff"]}
+   ]}
+]
