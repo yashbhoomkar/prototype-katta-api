@@ -337,3 +337,88 @@ test('a computation from before a deletion is not stored', async () => {
   await ranking.get(round, [])
   assert.equal(reads.mock.callCount(), 2)
 })
+
+// a second contest a day later, so "mine" has more than one to list; `shown` lets a test take a contest's file away
+const later = { ...round, id: 'round-two', title: 'Round two', start: START + 86400000, end: END + 86400000 }
+const serveTwo = (shown = [round, later]) => serveApp(servers, { contests: createContests({ contests: { list: shown, byId: Object.fromEntries(shown.map((c) => [c.id, c])) }, pool, now: () => t }) })
+// one Submit in any contest, for a problem of its stored draw
+const addSubmitOf = async (entry, i, half, state, at) => {
+  const draw = await repo.findDraw(entry.contest)
+  return repo.insertSubmit({ entry: entry._id, contest: entry.contest, userId: entry.userId, kind: entry.kind, problem: draw.problems[i].slug, half, receivedAt: new Date(at), state, submissionId: newId() })
+}
+
+// Intent: a signed-out reader gets an ordinary, uncached answer with nothing in it
+test('mine: signed out', async () => {
+  const url = await serveTwo()
+  const res = await get(url, '/mine')
+  assert.deepEqual([res.status, res.headers.get('cache-control')], [200, 'no-store'])
+  assert.deepEqual(res.body, { now: new Date(t).toISOString(), signedIn: false, runs: [] })
+})
+
+// Intent: before the start a joined run shows zeros, and neither a draw is made or read nor a problem counted
+test('mine: before the start', async () => {
+  const url = await serveTwo()
+  const cookie = await signIn(url)
+  await post(url, 'join', { cookie, name: 'Ada' })
+  const reads = mock.method(repo, 'findDraws')
+  const submits = mock.method(repo, 'submitsOfEntries')
+  const { body } = await get(url, '/mine', cookie)
+  assert.deepEqual(body.runs, [{ id: 'round-one', kind: 'live', points: 0, seconds: null, solved: 0, halves: null }])
+  assert.deepEqual([reads.mock.callCount(), submits.mock.callCount(), await ContestDraw.countDocuments()], [0, 0, 0])
+})
+
+// Intent: after the start a missing draw is left missing: the list only reads
+test('mine: never draws', async () => {
+  const url = await serveTwo()
+  const cookie = await signIn(url)
+  await post(url, 'join', { cookie, name: 'Ada' })
+  t = END
+  assert.deepEqual((await get(url, '/mine', cookie)).body.runs, [{ id: 'round-one', kind: 'live', points: 0, seconds: null, solved: 0, halves: null }])
+  assert.equal(await ContestDraw.countDocuments(), 0)
+})
+
+// Intent: live and virtual runs of two contests are scored from their own starts with three queries in all, and no id or name is sent
+test('mine: live and virtual scores, bounded queries', async () => {
+  const setup = await serveTwo()
+  const cookie = await signIn(setup)
+  const userId = await userOf('good')
+  t = later.start
+  await get(setup, '/round-one')
+  await get(setup, '/round-two')
+  const one = await addEntry('Secretname', userId)
+  const virtual = await addEntry('Secretname', userId, { kind: 'virtual', startedAt: new Date(END + 1000), endsAt: new Date(2 * END - START + 1000) })
+  const two = await addEntry('Secretname', userId, { contest: later.id, startedAt: new Date(later.start), endsAt: new Date(later.end) })
+  await addSubmitOf(one, 0, 'hld', 'right', START + 10000)
+  await addSubmitOf(one, 0, 'lld', 'right', START + 20000)
+  await addSubmitOf(virtual, 1, 'hld', 'right', END + 6000)
+  await addSubmitOf(two, 0, 'hld', 'wrong', later.start + 1000)
+  await addSubmitOf(two, 0, 'hld', 'right', later.start + 2000)
+  // somebody else's run must not show
+  await addSubmitOf(await addEntry('Other'), 0, 'hld', 'right', START + 1000)
+  t = later.start + 5000
+  // a second server, so no draw is in memory yet
+  const url = await serveTwo()
+  const queries = []
+  mongoose.set('debug', (collection, method) => { if (collection.startsWith('contest_')) queries.push(`${collection}.${method}`) })
+  const { body } = await get(url, '/mine', cookie).finally(() => mongoose.set('debug', false))
+  assert.deepEqual(queries.sort(), ['contest_draws.find', 'contest_entries.find', 'contest_submits.find'])
+  assert.deepEqual(body.runs, [
+    { id: 'round-one', kind: 'live', points: 300, seconds: 20, solved: 2, halves: 4 },
+    { id: 'round-one', kind: 'virtual', points: 300, seconds: 5, solved: 1, halves: 4 },
+    { id: 'round-two', kind: 'live', points: 100, seconds: 302, solved: 1, halves: 4 },
+  ])
+  const text = JSON.stringify(body)
+  for (const secret of ['Secretname', String(userId), String(one._id), String(virtual._id), String(two._id)]) assert.ok(!text.includes(secret))
+  // a contest whose file has been removed is not listed
+  assert.deepEqual((await get(await serveTwo([later]), '/mine', cookie)).body.runs.map((r) => r.id), ['round-two'])
+})
+
+// Intent: the cookie of a deleted account shows nothing of the old runs
+test('mine: deleted account', async () => {
+  const url = await serveTwo()
+  const cookie = await signIn(url)
+  await post(url, 'join', { cookie, name: 'Gone' })
+  await deleteAccount(await userOf('good'))
+  const { body } = await get(url, '/mine', cookie)
+  assert.deepEqual([body.signedIn, body.runs], [false, []])
+})

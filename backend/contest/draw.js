@@ -60,7 +60,18 @@ const createDraws = ({ pool, now, randomInt }) => {
     return pending.get(contest.id)
   }
 
-  return { get }
+  // for lists of many contests: only what is already drawn, so a list read can never create a draw; the rest is read in one query
+  const stored = async (contests) => {
+    const t = now()
+    // the same guard as get(): before the start nothing is read
+    const started = contests.filter((c) => t >= c.start)
+    const missing = started.filter((c) => !drawn.has(c.id)).map((c) => c.id)
+    // kept, as a draw never changes once stored
+    if (missing.length) for (const draw of await repo.findDraws(missing)) drawn.set(draw._id, draw)
+    return new Map(started.filter((c) => drawn.has(c.id)).map((c) => [c.id, drawn.get(c.id)]))
+  }
+
+  return { get, stored }
 }
 
 module.exports = { pickProblems, createDraws }
