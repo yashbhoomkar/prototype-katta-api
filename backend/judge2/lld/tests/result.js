@@ -4,6 +4,7 @@
 // for every kind the same way, so it is written once, here; a kind never builds a result by hand.
 const { failureVerdict } = require('../verdict/verdict')
 const { maySkip } = require('./skips')
+const { noteOf } = require('../transformers/old_reads')
 
 // The hops of a trace as "part#copy". Why: 21 section 7.4 shows a failing visible request's path through the design,
 // and the copy number tells the reader which server copy answered (requests alternate, L-G03).
@@ -33,7 +34,9 @@ function testResult(test, outcome) {
   if (outcome.skip && !maySkip(outcome.skip)) return testResult(test, { failure: { where: '', reason: outcome.skip }, traces: [] })
   if (outcome.skip) return { ...out, status: 'skip', summary: test.visibility === 'hidden' ? test.title : `${test.title}: ${outcome.skip}` }
   if (!outcome.failure) {
-    return { ...out, status: 'pass', summary: test.title, ...(test.visibility === 'visible' ? { traces: outcome.traces } : {}) }
+    // Why checked against the row too: only a row that may only note can carry one (tests/run.js)
+    const note = test.noteOnly && outcome.note ? { note: noteOf(outcome.note, outcome.parts) } : {}
+    return { ...out, status: 'pass', summary: test.title, ...note, ...(test.visibility === 'visible' ? { traces: outcome.traces } : {}) }
   }
   const f = outcome.failure
   // Why a refused valid request is a wrong answer: the test that met it (an index, the peak) says nothing about it

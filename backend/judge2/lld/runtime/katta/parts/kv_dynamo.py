@@ -276,10 +276,14 @@ class KvDynamo:
                 raise validation("Provided list of item keys contains duplicates", op)
             b.check_unused()
             asked.append((t, want, b, paths, keys))
+        was_old = False
         for t, want, b, paths, keys in asked:
             found[t.name], sizes[t.name] = [], []
-            for key, (pk, sk) in zip(want["Keys"], keys):
-                item = self.p._find(t, pk, sk)
+            # Why here and per table: each table of a batch asks for its own consistency
+            with self.p.reading(want.get("ConsistentRead")) as old:
+                items = [self.p._find(t, pk, sk) for pk, sk in keys]
+            was_old = was_old or old
+            for key, item in zip(want["Keys"], items):
                 size = 0 if item is None else item_size(item)
                 if total + size > _BATCH_GET_BYTES:
                     left.setdefault(t.name, []).append(copy_out(key))
@@ -291,6 +295,8 @@ class KvDynamo:
                     self.p._stats["items_returned"] += 1
         ctx.units = sum(len(keys) for *_, keys in asked)
         ctx.detail = {"table": ", ".join(found), "items": ctx.units}
+        if was_old:
+            ctx.detail["old"] = True
         return _ok({"Responses": found, "Unprocessed": left, "Bytes": sizes})
 
     def _writable(self, table, item, op):
@@ -411,17 +417,22 @@ class KvDynamo:
 
     def statements(self, table, params, ctx, op):
         """BatchExecuteStatement: single-item operations in one request, each with its own result or error."""
-        out = []
+        out, was_old = [], False
         for name, request in params["Requests"]:
             t = self.p.tables[request["TableName"]]
-            handler = self.p._ops[name][0]
+            handler, is_write = self.p._ops[name][:2]
             try:
-                out.append(handler(t, request, ctx, name))
+                # Why per statement: each asks for its own consistency; a write always sees the present
+                with self.p.reading(is_write or request.get("ConsistentRead")) as old:
+                    was_old = was_old or old
+                    out.append(handler(t, request, ctx, name))
             except ClientError as err:
                 out.append({"Error": err.response["Error"], "Item": err.response.get("Item")})
         ctx.units = len(out)
         ctx.detail = {"table": ", ".join(dict.fromkeys(r["TableName"] for _, r in params["Requests"])),
                       "items": len(out)}
+        if was_old:
+            ctx.detail["old"] = True
         return _ok({"Results": out})
 
     # ---- table facts ------------------------------------------------------------------------------------------

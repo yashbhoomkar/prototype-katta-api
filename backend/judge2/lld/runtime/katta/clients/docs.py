@@ -30,6 +30,37 @@ class ReturnDocument:
     AFTER = True
 
 
+class _ReadMode(tuple):
+    """One of pymongo's read preference objects; only its mode name matters here.
+
+    Why a tuple with nothing added: the five objects below live as long as the process and every world shares them. A
+    reader may set attributes of any instance (sandbox/owned.py), so these must have none that can be set."""
+
+    __slots__ = ()
+
+    def __new__(cls, mode):
+        return tuple.__new__(cls, (mode,))
+
+    # Why pymongo's attribute name: `mongos_mode` is the string the server is sent. Why no setter: see above
+    @property
+    def mongos_mode(self):
+        return self[0]
+
+
+class ReadPreference:
+    """pymongo.ReadPreference: which server of a replica set answers a read. Writes always go to the primary."""
+
+    PRIMARY = _ReadMode("primary")
+    PRIMARY_PREFERRED = _ReadMode("primaryPreferred")
+    SECONDARY = _ReadMode("secondary")
+    SECONDARY_PREFERRED = _ReadMode("secondaryPreferred")
+    NEAREST = _ReadMode("nearest")
+
+
+# Why: the mode names `docs(name, readPreference=...)` takes, as MongoClient does
+_PREFERENCES = ("primary", "primaryPreferred", "secondary", "secondaryPreferred", "nearest")
+
+
 # Why pymongo's values: `ASCENDING` and `DESCENDING` are 1 and -1, the numbers the server understands.
 ASCENDING = 1
 DESCENDING = -1
@@ -236,15 +267,27 @@ class Cursor:
 class Collection:
     """pymongo's Collection. `name` is the collection, `database` the part that holds it."""
 
-    __slots__ = ("_run", "_enc", "_make_id", "name", "full_name")
+    __slots__ = ("_bind", "_run", "_enc", "_make_id", "name", "full_name")
 
-    # Why closures only: nothing reachable from the object leads to the part or the world.
-    def __init__(self, run, enc, make_id, database, name):
-        self._run = run
+    # Why closures only: nothing reachable from the object leads to the part or the world. Why `bind`: with_options
+    # gives the same collection with another read preference
+    def __init__(self, bind, enc, make_id, database, name, preference=None):
+        self._bind = bind
+        self._run = bind(preference)
         self._enc = enc
         self._make_id = make_id
         self.name = name
         self.full_name = f"{database}.{name}"
+
+    # Why pymongo's check: with_options takes a ReadPreference object, not its name
+    def with_options(self, read_preference=None):
+        if read_preference is None:
+            return self
+        if not isinstance(read_preference, _ReadMode):
+            raise TypeError(f"{read_preference!r} is not valid for read_preference. See pymongo.read_preferences for "
+                            "valid options.")
+        database = self.full_name[:-len(self.name) - 1]
+        return Collection(self._bind, self._enc, self._make_id, database, self.name, read_preference.mongos_mode)
 
     # Why a method for names that do not exist: refused pymongo methods must say "not available here".
     def __getattr__(self, name):
@@ -379,7 +422,7 @@ class Database:
 
 
 def make_docs_client(world):
-    """The `docs` function of one world and its helpers (ObjectId, ReturnDocument, ASCENDING, DESCENDING).
+    """The `docs` function of one world and its helpers (ObjectId, ReturnDocument, ReadPreference, ASCENDING, DESCENDING).
 
     `docs("orders")` is the collection called orders: the part whose file declares it, or the only document part
     when none declares it (MongoDB makes a collection on first write). `docs("orders_db")` names the part itself and
@@ -399,19 +442,25 @@ def make_docs_client(world):
         return encode(value, datetime_cls)
 
     # Why: one collection object per call, bound to its part and name
-    def collection_of(part_name, cname, wait_ms):
-        # Why the part is fixed in the closure: a collection can only ever reach its own database.
-        def run(op, kw):
-            kw["collection"] = cname
-            if wait_ms is not None:
-                kw["serverSelectionTimeoutMS"] = wait_ms
-            return world.call_part(part_name, op, (), kw)
-        return Collection(run, enc, object_id, part_name, cname)
+    def collection_of(part_name, cname, wait_ms, preference):
+        def bind(mode):
+            # Why the part is fixed in the closure: a collection can only ever reach its own database.
+            def run(op, kw):
+                kw["collection"] = cname
+                if wait_ms is not None:
+                    kw["serverSelectionTimeoutMS"] = wait_ms
+                # Why only reads, and only when stated: writes go to the primary, and a design that states nothing
+                #   sends what it always sent
+                if mode is not None and op in ("find", "count_documents"):
+                    kw["read_preference"] = mode
+                return world.call_part(part_name, op, (), kw)
+            return run
+        return Collection(bind, enc, object_id, part_name, cname, preference)
 
     # Why: a collection name, or a database (part) name for pymongo's db['collection'] form
     # Why serverSelectionTimeoutMS: pymongo's name for how long a call waits for a server before it gives up, so code
     # that must answer before its caller gives up can say so.
-    def docs(name, serverSelectionTimeoutMS=None):
+    def docs(name, serverSelectionTimeoutMS=None, readPreference=None):
         if not isinstance(name, str) or not name:
             raise TypeError("name must be an instance of str")
         wait_ms = serverSelectionTimeoutMS
@@ -421,18 +470,21 @@ def make_docs_client(world):
                 raise TypeError("serverSelectionTimeoutMS must be an int or a float")
             if not 0 <= wait_ms < float("inf"):
                 raise ValueError("serverSelectionTimeoutMS must be 0 or more")
+        # Why ValueError: MongoClient's own for a name it does not know
+        if readPreference is not None and readPreference not in _PREFERENCES:
+            raise ValueError(f"Not a valid read preference. Must be one of: {', '.join(_PREFERENCES)}")
         if any(p == name for p, _ in parts):
-            return Database(lambda cname: collection_of(name, cname, wait_ms), name)
+            return Database(lambda cname: collection_of(name, cname, wait_ms, readPreference), name)
         found = owners.get(name)
         if found and len(found) > 1:
             raise ConfigurationError(f"collection {name!r} is declared in two document databases ({', '.join(found)}); "
                                      f"use docs(<database>)[{name!r}]")
         if found:
-            return collection_of(found[0], name, wait_ms)
+            return collection_of(found[0], name, wait_ms, readPreference)
         if len(parts) == 1:
-            return collection_of(parts[0][0], name, wait_ms)
+            return collection_of(parts[0][0], name, wait_ms, readPreference)
         raise ConfigurationError(f"there is no document database with a collection called {name!r} on the canvas"
                                  if parts else f"there is no document database on the canvas for {name!r}")
 
-    return docs, {"ObjectId": object_id, "ReturnDocument": ReturnDocument, "ASCENDING": ASCENDING,
-                  "DESCENDING": DESCENDING}
+    return docs, {"ObjectId": object_id, "ReturnDocument": ReturnDocument, "ReadPreference": ReadPreference,
+                  "ASCENDING": ASCENDING, "DESCENDING": DESCENDING}

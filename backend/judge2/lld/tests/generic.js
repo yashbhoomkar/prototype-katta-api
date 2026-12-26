@@ -34,6 +34,8 @@ function genericTests(ctx) {
     if (entry.from_description || entry.always_on) continue
     const skip = skipFor(ctx.lld, entry.id)
     for (const group of skip ? [{ visibility: entry.shown, runs: [] }] : groupsOf(entry, ctx, settingsFor(ctx.lld, entry.id))) {
+      // Why only for L-G17 and only when the problem promises nothing: no other test may pass with a failure in it
+      const noteOnly = entry.transformer === 'old_reads' && !settingsFor(ctx.lld, entry.id).own_writes
       const why = skip || group.skip || (group.runs.length ? undefined : group.none)
       out.push({
         id: entry.id,
@@ -48,6 +50,7 @@ function genericTests(ctx) {
         endpoints: [...new Set(group.runs.flatMap((r) => r.endpoints))],
         runs: group.runs,
         ...(group.needs ? { needs: group.needs } : {}),
+        ...(noteOnly ? { noteOnly: true } : {}),
         ...(why ? { skip: why } : {}),
       })
     }

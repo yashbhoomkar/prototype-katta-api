@@ -16,6 +16,7 @@ const LINES = Object.freeze([
   { tests: ['L-G06'], say: () => 'Change nothing when a request marked safe to retry is sent again.' },
   { tests: ['L-G07'], say: () => 'Do the work once when a queue message arrives twice.' },
   { tests: ['L-G08'], say: () => 'When a database call fails or times out, give the right answer or 503, and lose no write it said had worked.' },
+  { tests: ['L-G17'], say: (n) => (n('L-G17').own_writes ? 'Show a write to the very next read, though a normal read of a database may be old for a moment.' : 'Expect that a normal read of a database may be old for a moment after a write; you get a note where yours is.') },
   { tests: ['L-G10'], say: () => 'Answer two writes sent at the same moment as if one came after the other.' },
   { tests: ['L-G11'], say: () => 'Stay right over long random sequences of requests.' },
   { tests: ['L-G16'], say: () => 'Keep every rule past its limits, for any key, on a repeated request and on a full page, not only in the examples.' },

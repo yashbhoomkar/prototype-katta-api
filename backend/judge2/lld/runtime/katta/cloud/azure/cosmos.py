@@ -90,6 +90,16 @@ def _error(status, message):
     return _BY_STATUS.get(status, CosmosHttpResponseError)(status, message)
 
 
+# Why the SDK's shape: "0:-1#<number>"; the number is the container's count of writes (parts/docs.py)
+def _token(number):
+    return None if number is None else f"0:-1#{number}"
+
+
+# Why only when given: a call without a token sends what it always did
+def _session(kw):
+    return {"session": kw["session_token"]} if kw.get("session_token") else {}
+
+
 class PartitionKey(dict):
     """How a container is partitioned (the SDK's class: a dict of paths, kind and version)."""
 
@@ -374,7 +384,7 @@ class ContainerProxy(_Proxy):
         else:
             item_, etag = item, item["_etag"]
         headers = self.client_connection.note(
-            etag=etag, x_ms_session_token=None if etag is None else f"0:-1#{int(etag[1:9], 16)}")
+            etag=etag, x_ms_session_token=_token(None if etag is None else int(etag[1:9], 16)))
         out = CosmosDict(item_, response_headers=headers)
         if kw.get("response_hook"):
             kw["response_hook"](headers, out)
@@ -386,7 +396,8 @@ class ContainerProxy(_Proxy):
     def read_item(self, item, partition_key, **kw):
         _no_triggers(kw)
         unless = _conditions(kw.get("etag"), kw.get("match_condition"))[1]
-        return self._item(self._call("read", {"pk": _key(partition_key), "id": _id_of(item), "unless": unless}), kw)
+        return self._item(self._call("read", {"pk": _key(partition_key), "id": _id_of(item), "unless": unless,
+                                            **_session(kw)}), kw)
 
     @options("populate_query_metrics pre_trigger_include post_trigger_include indexing_directive "
              "enable_automatic_id_generation session_token initial_headers priority no_response retry_write "
@@ -419,8 +430,8 @@ class ContainerProxy(_Proxy):
     def delete_item(self, item, partition_key, **kw):
         _no_triggers(kw)
         cond = _conditions(kw.get("etag"), kw.get("match_condition"))
-        self._call("delete", {"pk": _key(partition_key), "id": _id_of(item), "cond": cond})
-        headers = self.client_connection.note()
+        number = self._call("delete", {"pk": _key(partition_key), "id": _id_of(item), "cond": cond})
+        headers = self.client_connection.note(x_ms_session_token=_token(number))
         if kw.get("response_hook"):
             kw["response_hook"](headers, None)
 
@@ -450,14 +461,16 @@ class ContainerProxy(_Proxy):
                 error_index=index, headers=_Headers(), status_code=err.status_code, operation_responses=responses,
                 message=f"There was an error in the transactional batch on index {index}. Error message: {message}"
             ) from None
-        headers = self.client_connection.note()
+        # Why the highest ETag: the batch's writes are numbered in turn, and its token names the last one
+        numbers = [int(r["eTag"][1:9], 16) for r in results if r.get("eTag")]
+        headers = self.client_connection.note(x_ms_session_token=_token(max(numbers, default=None)))
         out = CosmosList(results, response_headers=headers)
         if kw.get("response_hook"):
             kw["response_hook"](headers, out)
         return out
 
     # Why one maker: query_items and read_all_items page the same way
-    def _paged(self, text, parameters, partition_key, cross, size, hook):
+    def _paged(self, text, parameters, partition_key, cross, size, hook, session):
         if size is not None and (type(size) is not int or size < -1 or not size):
             raise _error(400, "max_item_count is a positive number, or -1 for the service's choice.")
         holder = self.client_connection
@@ -466,7 +479,8 @@ class ContainerProxy(_Proxy):
             if token is not None and not _TOKEN.fullmatch(str(token)):
                 raise _error(400, "Invalid Continuation Token")
             reply = self._call("query", {"query": text, "parameters": parameters, "pk": partition_key,
-                                         "cross": cross, "limit": None if size == -1 else size, "token": token})
+                                         "cross": cross, "limit": None if size == -1 else size, "token": token,
+                                         **session})
             headers = holder.note(x_ms_continuation=reply["next"], x_ms_item_count=str(len(reply["items"])))
             items = [CosmosDict(v) if type(v) is dict else v for v in reply["items"]]
             if hook:
@@ -489,12 +503,12 @@ class ContainerProxy(_Proxy):
                 raise ValueError("'partition_key' and 'feed_range' are exclusive parameters, please only set one of "
                                  "them.")
             key, cross = _range_key(kw["feed_range"]), True
-        return self._paged(text, values, key, cross, max_item_count, kw.get("response_hook"))
+        return self._paged(text, values, key, cross, max_item_count, kw.get("response_hook"), _session(kw))
 
     @options("populate_query_metrics session_token initial_headers max_integrated_cache_staleness_in_ms priority "
              "throughput_bucket availability_strategy response_hook excluded_locations")
     def read_all_items(self, max_item_count=None, **kw):
-        return self._paged("SELECT * FROM c", {}, None, True, max_item_count, kw.get("response_hook"))
+        return self._paged("SELECT * FROM c", {}, None, True, max_item_count, kw.get("response_hook"), _session(kw))
 
     @options("continuation feed_range partition_key max_item_count start_time priority mode excluded_locations "
              "availability_strategy response_hook is_start_from_beginning")
@@ -541,7 +555,7 @@ class ContainerProxy(_Proxy):
              "throughput_bucket availability_strategy response_hook")
     def read_items(self, items, **kw):
         wanted = [(str(item_id), _key(pk)) for item_id, pk in items]
-        out = self._call("read_many", {"items": wanted}) if wanted else []
+        out = self._call("read_many", {"items": wanted, **_session(kw)}) if wanted else []
         headers = self.client_connection.note()
         out = CosmosList([CosmosDict(v) for v in out], response_headers=headers)
         if kw.get("response_hook"):
@@ -552,8 +566,8 @@ class ContainerProxy(_Proxy):
              "excluded_locations")
     def delete_all_items_by_partition_key(self, partition_key, **kw):
         _no_triggers(kw)
-        self._call("delete_partition", {"pk": _key(partition_key)})
-        headers = self.client_connection.note()
+        number = self._call("delete_partition", {"pk": _key(partition_key)})
+        headers = self.client_connection.note(x_ms_session_token=_token(number))
         if kw.get("response_hook"):
             kw["response_hook"](headers, None)
 

@@ -13,6 +13,7 @@ import sys
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
 from .clients.blob import make_blob_client
 from .clients.cql import make_cql_client
+from .clients.cql import ConsistencyLevel, SimpleStatement
 from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
@@ -31,12 +32,13 @@ from .clients.mlmodel import make_ml_client
 from .clients.monitoring import make_monitoring_client
 from .clients.warehouse import make_warehouse_client
 from .cloud import part_provider
-from .clients.sql import make_sql_client
+from .clients.sql_replica import make_sql_replica_client
 from .clients.queue import make_queue_client
 from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
 from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
+from .parts.lag import Lagging
 from .parts.sql_race import Race
 from .parts.dns import DnsPart
 from .parts.front import HttpPart, Network, Scriptable
@@ -77,6 +79,8 @@ _ACTIONS = {
     "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
     "pending_push": (PushSource, "pending_push_deliveries"), "take_push": (PushSource, "take_push_deliveries"),
 }
+# Why: the `lag` fault (L-G17) lets reads that may be old answer with the data of a moment ago
+_ACTIONS["lag"] = (Lagging, "lag")
 # Why these two (L10a): the meter asks which tables grow (L-G14) and drops an edge cache to see what a miss costs.
 _ACTIONS.update({"sizes": (Stateful, "sizes"), "purge": (Purgeable, "purge")})
 # Why: what a user's app does in a test (faults/client.js); the reader's code cannot open its callers' sockets
@@ -217,6 +221,9 @@ class World:
         # to pause it there or answer it from its record; only calls made by the request itself (depth 0) are switch
         # points, since a call made inside a part (a server running another handler) belongs to that part's step.
         self.race_hook = None
+        # Why kept for the whole world: L-G17 notes a failure only when some read was old, and the traces the host gets
+        # do not hold every read (a worker's is in none of them)
+        self.old_read = False
         self._call_depth = 0
         # Why a reader depth (L6 part 2): when a request enters through main.py, the reader's code runs inside a server
         # part, two or three calls deep; its own part calls are then the switch points. The depth of the OUTERMOST
@@ -259,7 +266,7 @@ class World:
             if wire is not None:
                 wire(network)
                 self._ticking.append(part)
-        self.sandbox.bind_public("sql", make_sql_client(self))
+        self.sandbox.bind_public("sql", make_sql_replica_client(self, files))
         self.sandbox.bind_public("redis", make_redis_client(self))
         self.sandbox.bind_public("kv", make_kv_client(self))
         docs, docs_helpers = make_docs_client(self)
@@ -287,7 +294,8 @@ class World:
         for cname, client in clients.items():
             self.sandbox.bind_public(cname, client)
         for helper, value in (("Key", Key), ("Attr", Attr), ("TopicPartition", TopicPartition),
-                              ("OffsetAndMetadata", OffsetAndMetadata), *docs_helpers.items()):
+                              ("OffsetAndMetadata", OffsetAndMetadata), ("ConsistencyLevel", ConsistencyLevel),
+                              ("SimpleStatement", SimpleStatement), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
         # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
         self.sandbox.bind_public("http", make_http_client(self))
@@ -495,6 +503,10 @@ class World:
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
         return self._parts.get(name)
+
+    # Why public: the SQL client arms every database of the drawing (clients/sql_replica.py)
+    def part_names(self, kind):
+        return [n for n in self._parts if self.has_part(n, kind)]
 
     # Why public: the timeline delivers only to parts whose handler file was loaded
     def has_code(self, name):
@@ -871,6 +883,7 @@ class World:
                     hop.operation = ctx.operation
                 if ctx.detail is not None:
                     hop.detail = ctx.detail
+                    self.old_read = self.old_read or bool(ctx.detail.get("old"))
                     # Why (L6): a part with copies says which one served (server.py's detail "copy"), so the trace
                     # reads `link_server` copy 2, the copy that really ran the handler.
                     copy = ctx.detail.get("copy") if isinstance(ctx.detail, dict) else None
