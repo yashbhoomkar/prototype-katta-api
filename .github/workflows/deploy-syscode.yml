@@ -120,8 +120,8 @@ jobs:
           TRUST_PROXY: loopback
           # the owner's go of 2026-12-26: builds the contest routes; anything but '1' takes them away and keeps their data
           CONTESTS: '1'
-          # the languages a reader may write an LLD in; 'python,cpp' opens C++ (the owner's decision), 'python' takes it away and keeps every draft
-          LLD_LANGUAGES: python
+          # the languages a reader may write an LLD in; 'python,cpp' opens C++ (the owner's go of 2026-12-26), 'python' takes it away and keeps every draft
+          LLD_LANGUAGES: python,cpp
           NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY CONTESTS LLD_LANGUAGES
         run: |
           set -eu

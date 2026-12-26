@@ -171,12 +171,12 @@ const assertCppOff = (r, runner = true) => {
   for (const f of ['unit', 'user', 'group', 'active']) assert.equal(r.has(f), runner, f)
 }
 
-test('C++: a fresh install is attacked, then the API learns of it; C++ stays closed for readers', () => {
+test('C++: a fresh install is attacked, then the API learns of it; C++ is open to readers', () => {
   const r = run({ cpp: 'on' })
   assertCppOn(r)
   assert.ok(r.calls.indexOf('wallCheck.js') > r.calls.indexOf('restart syscode-judge-compiler'))
   assert.equal(job.env.LLD_CPP, 'on')
-  assert.equal(job.steps[0].env.LLD_LANGUAGES, 'python')
+  assert.equal(job.steps[0].env.LLD_LANGUAGES, 'python,cpp')
   for (const name of ['NAMES']) assert.match(job.steps[0].env[name], /\bLLD_LANGUAGES\b/)
 })
 

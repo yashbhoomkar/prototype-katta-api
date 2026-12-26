@@ -177,7 +177,7 @@ Compiles the C++ of an LLD design (`backend/compiler/`), for Run and Submit. Onl
 `/run/syscode-judge-compiler/sock`; the runner gets finished programs and never the compiler.
 
 - **Two switches in `deploy-syscode.yml`.** `LLD_CPP: 'on'` installs the service. `LLD_LANGUAGES` opens C++ to readers: `python`
-  (now) or `python,cpp`. Turning on the second is the owner's decision. Setting it back to `python` hides C++ and keeps every draft.
+  or `python,cpp` (now, the owner's decision of 2026-12-26). Setting it back to `python` hides C++ and keeps every draft.
 - **What a deploy does.** Nothing is installed with less than 700 MB of memory available or, for the first time, less than 1700 MB of
   disk free (310 MB download, 320 MB compiler, 1 GB that stays). Then: download the version named in
   `backend/judge2/lld/cpp/toolchain.js` and check its checksum, install and restart the unit, attack it
