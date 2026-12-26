@@ -3,4 +3,4 @@
 lb: { nodes: 46 }
 comment_server: { copies: 2481 }
 comment_docs: { shards: 110, replicas: 1 }
-comment_cache: { nodes: 8, replicas: 1 }
+comment_cache: { nodes: 12, replicas: 1 }

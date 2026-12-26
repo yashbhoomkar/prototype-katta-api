@@ -1,9 +1,9 @@
 # drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
 # Why 60 copies and 3 balancer nodes: the HLD judge's own calibrated sizes (10 am is about 9,200 requests a second), so
-# one drawing passes both judges. Why two databases, each with a replica: one SQL primary cannot take 1,200 bookings a
-# second on the HLD judge, and losing a node or a zone must leave the service up.
+# one drawing passes both judges. Why two databases, each with 2 replicas: one SQL primary cannot take 1,200 bookings a
+# second on the HLD judge, losing a node or a zone must leave the service up, and each node has a limit on the data it moves.
 lb: { nodes: 3 }
 booking_server: { copies: 60 }
 seat_cache: { nodes: 3, replicas: 1 }
-bookings_1: { replicas: 1 }
-bookings_2: { replicas: 1 }
+bookings_1: { replicas: 2 }
+bookings_2: { replicas: 2 }

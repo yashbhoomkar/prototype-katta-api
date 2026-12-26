@@ -2,5 +2,5 @@
 # Why these: both judges accept them, so one drawing passes both; every store has a copy that can take over.
 lb: { nodes: 6 }
 follow_server: { copies: 252 }
-follow_docs: { shards: 40, replicas: 1 }
+follow_docs: { shards: 40, replicas: 2 }
 follow_worker: { copies: 32 }

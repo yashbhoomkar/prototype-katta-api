@@ -3,4 +3,4 @@
 lb: { nodes: 7 }
 news_server: { copies: 336 }
 news_db: { shards: 4, replicas: 3 }
-news_cache: { nodes: 3, replicas: 1 }
+news_cache: { nodes: 4, replicas: 1 }

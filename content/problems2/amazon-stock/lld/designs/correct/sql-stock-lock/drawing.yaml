@@ -2,4 +2,4 @@
 # Why these: both judges accept them, so one drawing passes both; every store has a copy that can take over.
 lb: { nodes: 5 }
 stock_server: { copies: 225 }
-stock_db: { shards: 32, replicas: 1 }
+stock_db: { shards: 32, replicas: 2 }

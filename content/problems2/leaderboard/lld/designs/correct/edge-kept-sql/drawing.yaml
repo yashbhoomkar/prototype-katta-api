@@ -1,8 +1,8 @@
 # drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
-# Why 60 copies and a CDN: the HLD judge's own sizes, so one drawing passes both judges. Why 2 shards: the HLD judge's
-# rush of 1,200 submits a second is more than one primary takes. Why 2 replicas: with no server cache every list the
+# Why 60 copies and a CDN: the HLD judge's own sizes, so one drawing passes both judges. Why 3 shards: the HLD judge's
+# rush of 1,200 submits a second, with the data it moves, is more than two primaries take. Why 2 replicas: with no server cache every list the
 # CDN does not have is a query.
 cdn: { copies: 2 }
 lb: { nodes: 3 }
 score_server: { copies: 60 }
-scores_db: { shards: 2, replicas: 2 }
+scores_db: { shards: 3, replicas: 2 }
