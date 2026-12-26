@@ -17,4 +17,4 @@ s3:
     steps: [0]
     kind: missing
     real: put_bucket_versioning turns versions on
-    ours: refused; a bucket is versioned by `versioning: true` in the .yaml file, which is how this case runs
+    ours: "refused; a bucket is versioned by `versioning: true` in the .yaml file, which is how this case runs"
