@@ -120,8 +120,8 @@ jobs:
           TRUST_PROXY: loopback
           # the owner's go of 2026-12-26: builds the contest routes; anything but '1' takes them away and keeps their data
           CONTESTS: '1'
-          # the languages a reader may write an LLD in; 'python,cpp' opens C++ (the owner's decision), 'python' takes it away and keeps every draft
-          LLD_LANGUAGES: python
+          # the languages a reader may write an LLD in; 'python,cpp' opens C++ (the owner's go of 2026-12-26), 'python' takes it away and keeps every draft
+          LLD_LANGUAGES: python,cpp
           NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY CONTESTS LLD_LANGUAGES
         run: |
           set -eu
@@ -500,11 +500,13 @@ jobs:
             # free disk where the compiler goes, in MB; empty when it cannot be read
             disk_mb() { df -Pm "$DATA" 2>/dev/null | awk 'NR==2{print $4}'; }
             # Downloads the one version this commit names, checks its checksum, and removes older ones. Why nice: production shares the
-            # processor. Why the app's user: it must not be able to write anywhere else
-            get_compiler() {
+            # processor. Why the app's user: it must not be able to write anywhere else.
+            # Why from / (in a subshell): this script runs in the login user's home, which the app's user may not read; `node -p` and find then fail
+            get_compiler() (
+              cd / || return 1
               app env KATTA_CPP_ROOT="$CPP_ROOT" nice -n 19 node "$APP/backend/scripts/cpp-toolchain.js" --download-only || return 1
               WANT=$(app node -p "require('$APP/backend/judge2/lld/cpp/toolchain').VERSION") && [ -n "$WANT" ] || return 1
-              app find "$CPP_ROOT" -mindepth 1 -maxdepth 1 ! -name "$WANT" -exec rm -rf {} +; }
+              app find "$CPP_ROOT" -mindepth 1 -maxdepth 1 ! -name "$WANT" -exec rm -rf {} +; )
             # user, unit, then a (re)start on this checkout; it listens once katta.h is prepared, which takes some seconds
             install_compiler() {
               id "$COMPILER_USER" >/dev/null 2>&1 || sudo -n useradd --system --no-create-home --shell /usr/sbin/nologin --gid "$RUNNER_GROUP" "$COMPILER_USER" || return 1
@@ -515,7 +517,7 @@ jobs:
               for attempt in $(seq 1 60); do if compiler_running; then return 0; fi; sleep 1; done
               return 1; }
             # the service's walls, attacked on this very server (backend/compiler/wallCheck.js)
-            walls_hold() { sudo -n -u "$COMPILER_USER" timeout 180 node "$APP/backend/compiler/wallCheck.js" "$COMPILER_SOCK"; }
+            walls_hold() ( cd / && sudo -n -u "$COMPILER_USER" timeout 180 node "$APP/backend/compiler/wallCheck.js" "$COMPILER_SOCK"; )
             # does the API know the service
             compiler_wired() { sudo -n grep -qs '^JUDGE_COMPILER_SOCKET=' "$ETC/api.env"; }
             # takes the service off and tells the API, which must come back

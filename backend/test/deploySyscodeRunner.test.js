@@ -31,8 +31,10 @@ const STUBS = {
   df: 'printf "x\\nx 1 1 %s 1 x\\n" "$DISK"',
   nice: 'shift 2; exec "$@"',
   timeout: 'shift; exec "$@"',
-  // stands for the download, the version it names, and the attack on the walls
+  // stands for the download, the version it names, and the attack on the walls. Why the folder: another user may not read the login user's home
+  // (stood for by $S), and a program started there fails
   node: `
+[ "$PWD" != "$S" ] || { echo 'permission denied: the login home'; exit 1; }
 echo "node $*" >> "$S/calls"
 case "$*" in *cpp-toolchain*) [ -z "$BAD_DOWNLOAD" ] || exit 1; mkdir -p "$S/data/cpp/v2" ;; -p*) echo v2 ;; *wallCheck*) [ -z "$HOLE" ] ;; esac`,
   systemctl: `
@@ -79,7 +81,7 @@ const run = ({ installed = false, memoryMb = 900, mode = 'on', cpp = null, cppIn
   const block = script.slice(script.indexOf('# >>> LLD runner'), script.indexOf(cpp === null ? '# <<< LLD runner' : '# <<< C++ compiler'))
   const file = path.join(S, 'run.sh')
   fs.writeFileSync(file, `${head}\nNAME=R1\nWIRE=${wired ? 1 : 0}\n${block}`)
-  const res = spawnSync('bash', [file], { encoding: 'utf8', env: { PATH: `${S}/bin:${process.env.PATH}`, S, LLD_RUNNER: mode, LLD_CPP: cpp ?? '', DISK: String(diskMb), DEPLOY_SHA: 'abc', DEPLOY_REPO: 'o/r', ...env } })
+  const res = spawnSync('bash', [file], { cwd: S, encoding: 'utf8', env: { PATH: `${S}/bin:${process.env.PATH}`, S, LLD_RUNNER: mode, LLD_CPP: cpp ?? '', DISK: String(diskMb), DEPLOY_SHA: 'abc', DEPLOY_REPO: 'o/r', ...env } })
   const has = (f) => fs.existsSync(path.join(S, f))
   const read = (f) => fs.readFileSync(path.join(S, f), 'utf8')
   const result = { code: res.status, out: res.stdout + res.stderr, has, apiEnv: read('etc/api.env'), dropin: read('dropin'), calls: has('calls') ? read('calls') : '' }
@@ -169,12 +171,12 @@ const assertCppOff = (r, runner = true) => {
   for (const f of ['unit', 'user', 'group', 'active']) assert.equal(r.has(f), runner, f)
 }
 
-test('C++: a fresh install is attacked, then the API learns of it; C++ stays closed for readers', () => {
+test('C++: a fresh install is attacked, then the API learns of it; C++ is open to readers', () => {
   const r = run({ cpp: 'on' })
   assertCppOn(r)
   assert.ok(r.calls.indexOf('wallCheck.js') > r.calls.indexOf('restart syscode-judge-compiler'))
   assert.equal(job.env.LLD_CPP, 'on')
-  assert.equal(job.steps[0].env.LLD_LANGUAGES, 'python')
+  assert.equal(job.steps[0].env.LLD_LANGUAGES, 'python,cpp')
   for (const name of ['NAMES']) assert.match(job.steps[0].env[name], /\bLLD_LANGUAGES\b/)
 })
 
