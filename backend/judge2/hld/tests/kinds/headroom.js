@@ -20,6 +20,6 @@ module.exports = {
     // null: nothing is asked of any part, so nothing can break
     if (bp.multiplier === null || bp.multiplier >= p.min_multiplier - EPS) return pass(data)
     const x = Math.round(bp.multiplier * 100) / 100
-    return fail(`The first part to break is ${bp.part}`, `Something breaks at ${x} x the peak: ${bp.part} (${limitWords(bp.limit)}). It must hold at least ${p.min_multiplier} x.`, data)
+    return fail(`The first part to break is ${bp.part}`, `Something breaks at ${x} x the peak: ${bp.part} (${limitWords(bp.limit)}${bp.shared ? '; reads and writes share each node' : ''}). It must hold at least ${p.min_multiplier} x.`, data)
   },
 }

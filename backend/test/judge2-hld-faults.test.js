@@ -5,7 +5,7 @@
 // apart for endpoints that are safe to retry, a call gives up after 2 s in a queue. Steps are 100 ms: step i is at i / 10 seconds.
 const { test } = require('node:test')
 const assert = require('node:assert')
-const { runTimeline, timeToRecover, peakQueue } = require('../judge2/hld/engine')
+const { runTimeline, timeToRecover, peakQueue, p99WaitMs } = require('../judge2/hld/engine')
 const { FAULTS } = require('../judge2/hld/faults')
 const { tinySpec, client, server, part, arrows, design, inputOf, near, BOTH, realProblem, realDesign } = require('./judge2-hld-kit')
 
@@ -165,19 +165,23 @@ test('slow: the database at 5 x for 20 s has 1/5 of the capacity and 32 ms more 
   const cap = groupOf(r, 'db', 'reads_per_second').capacity
   assert.deepStrictEqual([cap[99], cap[100], cap[299], cap[300]], [15000, 3000, 3000, 15000])
   const p99 = epOf(r, GET).p99Ms
-  assert.ok(near(p99[150] - p99[50], 32, 0.05) && near(p99[350], p99[50], 1e-9))
+  // and the node is then 56 % busy (180 / 3,000 reads + 100 / 200 writes on the same machines), so a read also waits its turn
+  assert.ok(near(p99[150] - p99[50], 32 + p99WaitMs(3, 1000, 0.56), 0.05) && near(p99[350], p99[50], 1e-9))
   assert.deepStrictEqual(eventsOf(r, 'slow_start').map((e) => e.atS).concat(eventsOf(r, 'slow_end').map((e) => e.atS)), [10, 30])
 })
 
 // Intent: a slow part that is pushed past its reduced capacity queues, and a queue stops growing where a request would wait over 2 s.
-// By hand: 200 x slower leaves 75 reads a second; 180 are asked, so the queue grows 105 a second up to 75 x 2 s = 150 requests.
+// By hand: 200 x slower leaves 75 reads or 5 writes a second on the same nodes; 180 and 100 are asked, so the node is
+// 2.4 + 20 = 22.4 x over. It holds 2 s of work: 2.4 / 22.4 of it is reads (16.07 of them), the rest writes (8.93).
 test('slow: a store too slow for its load builds a queue of exactly 2 s of work, then drops what cannot wait', () => {
   const r = run(roomyInput(), [{ fault: 'slow', at: 10, params: { part: 'db', factor: 200 } }], {}, NO_RETRY)
   const q = peakQueue(r, { part: 'db' })
   assert.deepStrictEqual([q.part, q.limit], ['db', 'reads_per_second'])
-  assert.ok(near(q.value, 150, 1e-6))
-  // 180 asked, 75 done: 58 % of the database calls are lost once the queue is full, 20 % of reads make a call
-  assert.ok(near(epOf(r, GET).errorRate[200], 0.2 * (1 - 75 / 180), 1e-6))
+  assert.ok(near(q.value, 150 * 2.4 / 22.4, 1e-6))
+  // the two queues are 2 s of one machine's time together
+  assert.ok(near(q.value / 75 + groupOf(r, 'db', 'writes_per_second').queue[599] / 5, 2, 1e-6))
+  // 1 in 22.4 of the work is done: the rest of the database calls are lost once the queue is full, 20 % of reads make a call
+  assert.ok(near(epOf(r, GET).errorRate[200], 0.2 * (1 - 1 / 22.4), 1e-6))
   assert.strictEqual(timeToRecover(r, { limit: 0.01 }), null)
 })
 

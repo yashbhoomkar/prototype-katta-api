@@ -11,7 +11,7 @@ const { deepFreeze } = require('../load/freeze')
 const { capacityOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
-const { opFor, isKeyed, EXTERNAL_MS } = require('./ops')
+const { opFor, isKeyed, sharesNode, EXTERNAL_MS } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
 
@@ -246,10 +246,75 @@ function analyseLoad(input, scenario) {
       g.dropped = Math.max(g.demand * g.dropFraction, g.hotUnit?.excess ?? 0)
       g.down = down
     }
+    // Why after the loop: the sum needs every limit of the part first. A part that is down is already at the cap on all of them
+    if (!down && sharesNode(part.capKind)) shareNode([...groups.values()], alive, hotEp)
   }
   // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
   return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
+
+// Why: the limits of such a kind are shares of one machine, so a node is as busy as their SUM: writes / write limit on every node
+// of the shard (the primary does them, each replica replays them) plus reads and searches spread over the nodes. A part that fits
+// each limit apart can still be over together. Over 100 %, every kind of work loses the same share. Each shard is judged alone,
+// and so is the shard a hot key lands on. `nodeShare` keeps each limit's part of the sum, for the message.
+function shareNode(groups, alive, hotEp) {
+  // an unsplit part is one "shard" that takes all the demand and whose capacity is the one already worked out
+  const shards = alive ?? [null]
+  const capOf = (g, nodes) => (nodes === null ? g.shown : shardCapacity(g.scope, g.perUnit, nodes))
+  const shareOf = (g) => (alive === null || g.everyShard ? g.demand : g.demand / alive.length)
+  // a lost shard can do nothing: any work for it is at the cap
+  const sharesOn = (units, caps) => units.map((u, i) => (caps[i] > 0 ? u / caps[i] : u > 0 ? BUSY_CAP : 0))
+  const sum = (list) => Math.min(BUSY_CAP, list.reduce((a, b) => a + b, 0))
+  const lossOf = (busy) => (busy > 1 ? 1 - 1 / busy : 0)
+
+  const units = groups.map(shareOf)
+  const lost = groups.map(() => 0)
+  let worst = null
+  let queue = { busy: 0, nodes: 1 }
+  for (const nodes of shards) {
+    const shares = sharesOn(units, groups.map((g) => capOf(g, nodes)))
+    const busy = sum(shares)
+    groups.forEach((g, i) => {
+      const excess = units[i] * (nodes === 0 ? 1 : lossOf(busy))
+      // as in shardGroup: a search is asked of every shard, so the largest loss counts, not the sum
+      lost[i] = g.everyShard && alive !== null ? Math.max(lost[i], excess) : lost[i] + excess
+    })
+    if (worst === null || busy > worst.busy) worst = { busy, shares }
+    if (nodes !== 0 && busy >= queue.busy) queue = { busy, nodes: nodes ?? 1 }
+  }
+  groups.forEach((g, i) => {
+    g.aggBusy = worst.busy
+    g.nodeShare = worst.shares[i]
+    g.dropFraction = g.demand > 0 ? lost[i] / g.demand : 0
+    if (alive !== null) g.queue = { busy: queue.busy, servers: g.scope === 'unit' ? queue.nodes : 1 }
+  })
+
+  // the hot key's reads and writes land on the same shard, on top of its even share of the rest: that node's sum, on the
+  // smallest shard still there (the worst case, as in shardGroup)
+  const live = alive?.filter((n) => n > 0) ?? []
+  if (live.length > 0 && groups.some((g) => g.hotRate > 0)) {
+    const nodes = Math.min(...live)
+    const hotUnits = groups.map((g) => (g.everyShard ? g.demand : Math.max(0, g.demand - g.hotCold) / alive.length + g.hotRate))
+    const caps = groups.map((g) => capOf(g, nodes))
+    const shares = sharesOn(hotUnits, caps)
+    const busy = sum(shares)
+    groups.forEach((g, i) => {
+      const excess = hotUnits[i] * lossOf(busy)
+      g.hotUnit = { demand: hotUnits[i], capacity: caps[i], servers: g.scope === 'unit' ? nodes : 1, busy, excess }
+      const hotAsked = g.byEp.get(hotEp) ?? 0
+      g.hotDropFraction = hotAsked > 0 ? Math.min(1, excess / hotAsked) : 0
+      if (busy > worst.busy) g.nodeShare = shares[i]
+    })
+  }
+  for (const g of groups) {
+    g.busy = Math.min(BUSY_CAP, Math.max(g.aggBusy, g.hotUnit?.busy ?? 0))
+    g.dropped = Math.max(g.demand * g.dropFraction, g.hotUnit?.excess ?? 0)
+  }
+}
+
+// Why one rule for "which limit is named": the limits of one shared node are all equally busy, so the one with the largest part
+// of that sum is the one to name. Used by the report and the breaking point, so they name the same limit.
+const busier = (g, busy, top, topBusy) => top === null || busy > topBusy || (busy === topBusy && g.nodeShare > top.nodeShare)
 
 // Why one rule, shared with the timeline engine: a store that grows by itself has the fewest whole slices that carry the demand
 // (at least one). A reader can check it: 2,400 writes a second on slices of 1,000 is 3 slices, 80 % busy.
@@ -407,7 +472,7 @@ function runSteady(input, scenario) {
     let top = null
     let dropped = 0
     const groupsOut = [...groups.values()].map((g) => {
-      if (top === null || g.busy > top.busy) top = g
+      if (busier(g, g.busy, top, top?.busy)) top = g
       dropped += g.dropped
       return {
         limit: g.limit,
@@ -423,6 +488,8 @@ function runSteady(input, scenario) {
         units: g.units === null ? null : r12(g.units),
         capacity: r12(g.shown),
         busy: r12(g.busy),
+        // Why only on a shared node: this limit's part of `busy`, so a message can show what adds up
+        ...(g.nodeShare !== undefined && { nodeShare: r12(g.nodeShare) }),
         hotUnit: g.hotUnit === null ? null : { demand: r12(g.hotUnit.demand), capacity: g.hotUnit.capacity, busy: r12(g.hotUnit.busy) },
         dropped: r12(g.dropped),
       }
@@ -452,4 +519,4 @@ function runSteady(input, scenario) {
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
-module.exports = { analyseLoad, runSteady, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
+module.exports = { analyseLoad, runSteady, busier, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }

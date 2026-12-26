@@ -16,6 +16,9 @@
 // 4 KB and 1,000 writes/s of up to 1 KB per partition), so one op on a bigger item spends several (21 section 13, row 73). No other
 // kind has it: their numbers are per request (object storage, queues, event streams, whose MB/s limits are separate) or worked
 // out from CPU time for small items (SQL, document store, cache), so no provider says how an item's size is charged.
+// Why `sharedNodeBudget`: a SQL or document node is one machine that does reads, writes and word searches, and every replica
+// replays every write, so these limits are shares of ONE node's time and are added up (engine/steady.js shareNode). Key-value and
+// wide-column tables sell read and write capacity apart, so they do not have it.
 // Why `*`: the op name a problem's hld.yaml writes is free text (`get`, `lookup`, `fetch`), and most kinds spend one limit
 // whatever it is called, so `*` is the answer for every op not listed by name.
 const KIND_OPS = Object.freeze({
@@ -32,6 +35,7 @@ const KIND_OPS = Object.freeze({
   cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 } } },
   sql_database: {
     keyed: false,
+    sharedNodeBudget: true,
     // Why query and index here too: a SQL or document database can search words with its own index, so a problem's search may
     // be answered by it (hld.yaml `or: [db]`). A key-value or wide-column table cannot, so they have neither.
     ops: {
@@ -45,6 +49,8 @@ const KIND_OPS = Object.freeze({
   },
   document_store: {
     keyed: false,
+    // Why: the same one machine as a SQL node
+    sharedNodeBudget: true,
     ops: {
       read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 },
       query: { limit: 'search_queries_per_second', ms: 30 }, index: { limit: 'writes_per_second', ms: 15 },
@@ -135,4 +141,9 @@ function isKeyed(capKind) {
   return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].keyed
 }
 
-module.exports = { KIND_OPS, EXTERNAL_MS, opFor, isKeyed, unitsFor }
+// Why asked here: both engines must add up the limits of the same kinds, and the kinds are data in the table above
+function sharesNode(capKind) {
+  return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].sharedNodeBudget === true
+}
+
+module.exports = { KIND_OPS, EXTERNAL_MS, opFor, isKeyed, unitsFor, sharesNode }

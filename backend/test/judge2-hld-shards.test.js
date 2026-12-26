@@ -54,17 +54,21 @@ test('steady: writes scale with shards only, reads with every node', () => {
   const at20 = (db) => runSteady(input(db), { multiplier: 20 })
   const one = at20(sql(1, 1))
   const five = at20(sql(5, 1))
-  assert.ok(near(group(one, 'writes_per_second').busy, 2) && near(group(one, 'reads_per_second').busy, 1.8))
-  assert.ok(near(group(five, 'writes_per_second').busy, 0.4) && near(group(five, 'reads_per_second').busy, 0.36))
-  assert.strictEqual(breakingPoint(input(sql(5, 1))).multiplier, 50)
+  // reads and writes share a node, so both limits show the sum: 2 + 1.8 with one shard, 0.4 + 0.36 with five
+  assert.ok(near(group(one, 'writes_per_second').nodeShare, 2) && near(group(one, 'reads_per_second').nodeShare, 1.8) && near(dbOf(one).busy, 3.8))
+  assert.ok(near(group(five, 'writes_per_second').nodeShare, 0.4) && near(group(five, 'reads_per_second').nodeShare, 0.36) && near(dbOf(five).busy, 0.76))
+  // 0.76 at 20 x the peak, so full at 20 / 0.76 x
+  assert.strictEqual(breakingPoint(input(sql(5, 1))).multiplier, 26.315789474)
 })
 
 // Intent: one node down is one shard's problem: it loses a replica's worth of reads, or (with no replica) that shard's keys only
 test('steady: one unit down costs one shard one node, never the whole database', () => {
   const lost = runSteady(input(sql(5, 1)), { multiplier: 20, removed: { db: 1 } })
-  assert.ok(near(group(lost, 'reads_per_second').busy, 3600 / 5000), 'the shard left with one node takes its fifth of the reads alone')
-  assert.ok(near(group(lost, 'writes_per_second').busy, 0.4), 'the replica is promoted, so no write ceiling is lost')
-  assert.deepStrictEqual([dbOf(lost).down, dbOf(lost).shardsLost, endpoint(lost, POST).errorRate], [false, undefined, 0])
+  assert.ok(near(group(lost, 'reads_per_second').nodeShare, 3600 / 5000), 'the shard left with one node takes its fifth of the reads alone')
+  assert.ok(near(group(lost, 'writes_per_second').nodeShare, 0.4), 'the replica is promoted, so no write ceiling is lost')
+  // that one node does 0.72 reads + 0.4 writes = 1.12, so 0.12 / 1.12 of this one shard's fifth of the writes is dropped
+  assert.ok(near(dbOf(lost).busy, 1.12) && near(endpoint(lost, POST).errorRate, 0.2 * (0.12 / 1.12)))
+  assert.deepStrictEqual([dbOf(lost).down, dbOf(lost).shardsLost], [false, undefined])
 
   const bare = runSteady(input(sql(5, 0)), { multiplier: 1, removed: { db: 1 } })
   assert.deepStrictEqual([dbOf(bare).down, dbOf(bare).shards, dbOf(bare).shardsLost], [false, 5, 1])
@@ -116,8 +120,9 @@ test('timeline: a queue in front of 5 shards holds back the one shard\'s writes 
 test('steady: a hot key lands on one shard, and a database in one piece is judged as before', () => {
   const scenario = { multiplier: 20, hotKey: { endpoint: GET, share: 0.5 } }
   const hot = group(runSteady(input(sql(5, 1)), scenario), 'reads_per_second').hotUnit
-  // 9,000 reads of the one key + a fifth of the other 9,000, on the two nodes that hold it
-  assert.ok(near(hot.demand, 10800) && hot.capacity === 10000 && near(hot.busy, 1.08))
+  // 9,000 reads of the one key + a fifth of the other 9,000, on the two nodes that hold it (1.08), plus that shard's fifth of
+  // the 2,000 writes (0.4)
+  assert.ok(near(hot.demand, 10800) && hot.capacity === 10000 && near(hot.busy, 1.48))
   assert.strictEqual(group(runSteady(input(sql(1, 1)), scenario), 'reads_per_second').hotUnit, null)
 })
 
