@@ -497,7 +497,8 @@ class ContainerProxy(_Proxy):
                     max_item_count=None, **kw):
         text, values = _query_text(query, parameters)
         key = None if partition_key is None else _key(partition_key)
-        cross = bool(enable_cross_partition_query)
+        # Why on unless switched off: since 4.x the SDK asks every partition when no key is given
+        cross = enable_cross_partition_query is not False
         if kw.get("feed_range") is not None:
             if key is not None:
                 raise ValueError("'partition_key' and 'feed_range' are exclusive parameters, please only set one of "

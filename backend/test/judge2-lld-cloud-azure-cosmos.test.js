@@ -226,7 +226,8 @@ test('partitions, cross-partition queries, paging, hierarchical keys and TTL', a
 seed()
 def one(**kw):
     return [i["id"] for i in orders.query_items("SELECT * FROM c", **kw)]
-assert status(lambda: one()) == 400
+assert status(lambda: one(enable_cross_partition_query=False)) == 400
+assert len(one()) == 3
 assert one(partition_key="ann") == ["o0", "o1"]
 assert [i["id"] for i in orders.query_items("SELECT * FROM c WHERE c.userId = 'bo'")] == ["o2"]
 pages = orders.query_items("SELECT VALUE c.id FROM c", enable_cross_partition_query=True, max_item_count=2).by_page()
