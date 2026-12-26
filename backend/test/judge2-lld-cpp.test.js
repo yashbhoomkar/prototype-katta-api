@@ -40,6 +40,7 @@ void setup(Router& app) {
     using namespace std::chrono; const auto now = [] { return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(); };
     const auto before = now(); std::random_device chance; const auto a = chance(), b = chance(); return {{"now", before}, {"differ", a != b}, {"a", a}, {"id", random_id(18)}}; });
   app.get("/row", []() -> Json { db.exec("INSERT INTO notes (id, text) VALUES ($1, $2)", "n1", "50% of $1"); return db.query_one("SELECT text FROM notes WHERE id = $1 AND text LIKE '50%'", "n1")->json(); });
+  app.get("/truth", []() -> Json { auto row = db.query_one("SELECT 2 > 1 AS yes, 1 > 2 AS no"); return Json::array({row->get<bool>("yes"), row->get<bool>("no")}); });
   app.get("/twice", []() -> Json { try { db.exec("INSERT INTO notes (id, text) VALUES ('a', 'x')"); db.exec("INSERT INTO notes (id, text) VALUES ('a', 'y')"); } catch (const UniqueViolation&) { return "caught"; } return "missed"; });
   app.get("/toofew", []() -> Json { db.exec("INSERT INTO notes (id, text) VALUES ($1, $2)", "only one"); return "no"; });
   app.get("/throw", []() -> Json { throw std::runtime_error("no luck"); });
@@ -68,7 +69,7 @@ const answers = (out) => out.traces.map((t) => t.response)
 
 test('a compiled server answers: values, headers, no body, redirects, refusals, its own memory', { skip }, async () => {
   const out = await go([['GET', '/plain', undefined, { query: { x: 'é"\n' }, headers: { 'X-Agent': 'z' } }], ['GET', '/list/{owner}'.replace('{owner}', 'ann'), undefined, { query: { limit: '7' } }],
-    ['GET', '/empty'], ['GET', '/header'], ['GET', '/redirect'], ['GET', '/refuse'], ['GET', '/count'], ['GET', '/count'], ['GET', '/count'], ['GET', '/print'], ['GET', '/row'], ['GET', '/twice']])
+    ['GET', '/empty'], ['GET', '/header'], ['GET', '/redirect'], ['GET', '/refuse'], ['GET', '/count'], ['GET', '/count'], ['GET', '/count'], ['GET', '/print'], ['GET', '/row'], ['GET', '/twice'], ['GET', '/truth']])
   assert.deepStrictEqual(out.violations, [])
   const [plain, list, empty, header, moved, refused, ...rest] = answers(out)
   assert.deepStrictEqual(plain.body, { method: 'GET', q: 'é"\n', agent: 'z' })
@@ -79,7 +80,8 @@ test('a compiled server answers: values, headers, no body, redirects, refusals, 
   assert.deepStrictEqual([refused.status_code, refused.body, refused.headers['retry-after']], [418, { error: 'teapot' }, '3'])
   // Why 1, 1, 2: two copies take turns and share nothing, as two processes
   assert.deepStrictEqual(rest.slice(0, 3).map((r) => r.body.hits), [1, 1, 2])
-  assert.deepStrictEqual(rest.slice(4).map((r) => r.body), [{ text: '50% of $1' }, 'caught'])
+  // Why the last: the database gives a computed truth back as 1 or 0, and get<bool> must still read it
+  assert.deepStrictEqual(rest.slice(4).map((r) => r.body), [{ text: '50% of $1' }, 'caught', [true, false]])
   assert.ok(JSON.stringify(out).includes('two'), 'what it printed is in the log')
 })
 
