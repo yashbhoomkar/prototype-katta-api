@@ -9,13 +9,18 @@
     "aws-storage",
     "aws-relational",
     "aws-dynamodb",
+    "aws-special-databases",
     "aws-cache",
+    "aws-search-vectors",
     "aws-messaging",
     "aws-streams",
     "aws-workflows",
+    "aws-notify-people",
     "aws-identity",
     "aws-secrets-keys",
     "aws-protection",
-    "aws-monitoring"
+    "aws-monitoring",
+    "aws-analytics",
+    "aws-ai"
   ]
 }

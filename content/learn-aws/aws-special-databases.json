@@ -1,0 +1,444 @@
+{
+  "section": "aws",
+  "slug": "aws-special-databases",
+  "group": "data",
+  "no": "AWS // 10",
+  "tag": "SPECIAL DATABASES",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Documents, wide rows, graphs and time",
+  "dek": "DocumentDB, Keyspaces, Neptune and Timestream each do one job very well. This article shows how to tell a real need for one from a wish to try it, and how to add one without making the order page weaker.",
+  "sources": [
+    {
+      "label": "What is Amazon DocumentDB",
+      "url": "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html"
+    },
+    {
+      "label": "Amazon DocumentDB: quotas and limits",
+      "url": "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html"
+    },
+    {
+      "label": "Amazon DocumentDB: differences from MongoDB",
+      "url": "https://docs.aws.amazon.com/documentdb/latest/developerguide/functional-differences.html"
+    },
+    {
+      "label": "Amazon DocumentDB: how it works",
+      "url": "https://docs.aws.amazon.com/documentdb/latest/developerguide/how-it-works.html"
+    },
+    {
+      "label": "What is Amazon Keyspaces",
+      "url": "https://docs.aws.amazon.com/keyspaces/latest/devguide/what-is-keyspaces.html"
+    },
+    {
+      "label": "Amazon Keyspaces: quotas",
+      "url": "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html"
+    },
+    {
+      "label": "What is Amazon Neptune",
+      "url": "https://docs.aws.amazon.com/neptune/latest/userguide/intro.html"
+    },
+    {
+      "label": "Amazon Neptune: limits",
+      "url": "https://docs.aws.amazon.com/neptune/latest/userguide/limits.html"
+    },
+    {
+      "label": "Amazon Neptune: parameters",
+      "url": "https://docs.aws.amazon.com/neptune/latest/userguide/parameters.html"
+    },
+    {
+      "label": "What is Timestream for InfluxDB",
+      "url": "https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "Five databases, one order page, and 216 minutes down"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's team reads that every kind of data has its own best database. So they split the app. Orders stay in RDS. Menus go to DocumentDB, order history to Keyspaces, friends and referrals to Neptune, and rider positions to Timestream. The order page now reads all five."
+    },
+    {
+      "t": "p",
+      "x": "Say each database is up 99.9% of the time. That is our example number, not a promise from AWS. With one database, the page is down 0.1% of a 43,200 minute month, which is 43 minutes. With five, the page works only when all five work: 0.999 multiplied by itself five times is about 0.995. Now it is down 0.5% of the month, which is about 216 minutes."
+    },
+    {
+      "t": "p",
+      "x": "Nothing got faster for the user. The team also has five things to back up, watch, patch and pay for. And an order in RDS and its menu copy in DocumentDB can't be saved in one transaction, so sometimes they disagree."
+    },
+    {
+      "t": "p",
+      "x": "These are good services. The mistake was picking them by the shape of the data and not by a question the current database can't answer."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "RDS for PostgreSQL, with a JSON column",
+          "Tables, joins, transactions, and free-form JSON in the same row",
+          "Almost always. Menus, settings and forms with changing fields fit in the JSON column",
+          "One of the needs below is real and measured"
+        ],
+        [
+          "DynamoDB",
+          "Items found by key, at any size",
+          "You know every question in advance and each one starts from a key",
+          "You need joins or new questions every week"
+        ],
+        [
+          "DocumentDB",
+          "JSON documents, spoken to with MongoDB drivers",
+          "You already run MongoDB code and want AWS to run the database",
+          "You only want to store some JSON"
+        ],
+        [
+          "Keyspaces",
+          "Wide rows, spoken to with Cassandra's language, CQL",
+          "You already run Cassandra code and want no servers",
+          "You are starting new. DynamoDB does the same job with more AWS services around it"
+        ],
+        [
+          "Neptune",
+          "A graph: things and the links between them",
+          "The question follows links, three or more steps deep, and the depth isn't fixed",
+          "It is one or two joins"
+        ],
+        [
+          "Timestream for InfluxDB",
+          "Readings with a time on each one",
+          "A steady stream of readings, asked by time window, with old ones thrown away",
+          "It is a `created_at` column on an orders table"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Two names you may meet in old articles are gone. QLDB, a ledger database, is closed. Timestream for LiveAnalytics takes no new customers since June 2025, so new work uses Timestream for InfluxDB."
+    },
+    {
+      "t": "h2",
+      "x": "Start with the database you have, and add a copy beside it"
+    },
+    {
+      "t": "fig",
+      "id": "aws-special-databases-copy-beside",
+      "cap": "An order is written to RDS and nowhere else. The change then goes into a queue, and a small worker copies it to Neptune. The fraud check reads Neptune. If Neptune stops, orders are still saved and the queue keeps the changes until it is back."
+    },
+    {
+      "t": "p",
+      "x": "Our default: stay on RDS, or on DynamoDB if you are already there. When one question truly needs another kind of database, keep the first one as the truth and feed the second one from it."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The order is saved in RDS. This is the only write the user waits for.",
+        "The change goes into an SQS queue.",
+        "A worker reads the queue and writes the links into Neptune: this account used this phone, this card, this address.",
+        "The fraud check asks Neptune, after the order is saved."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The second database is now a copy. You can lose it, empty it and fill it again from RDS. That is what makes it safe to add."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default? When one of these facts is true, not when it might become true."
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "You have a working MongoDB app and nobody wants to run its servers",
+          "DocumentDB"
+        ],
+        [
+          "You have a working Cassandra app and nobody wants to run its servers",
+          "Keyspaces"
+        ],
+        [
+          "\"Which accounts are linked to this one by any chain of phones, cards and addresses?\" is a daily question",
+          "Neptune"
+        ],
+        [
+          "5,000 riders send a position every 5 seconds, 1,000 writes a second, and you only ask about the last hours",
+          "Timestream for InfluxDB"
+        ],
+        [
+          "One table is asked by key only and has outgrown one server",
+          "DynamoDB"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The office address that stopped dinner"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp did add Neptune, for fraud. The question is good: start at this account and follow shared phones, cards and addresses to an account we have blocked. But the first version put the check inside the order request, and set no limit on how far it walks."
+    },
+    {
+      "t": "p",
+      "x": "A walk through a graph grows by multiplying. If every point has 10 links, four steps touch 10 x 10 x 10 x 10 = 10,000 points. Six steps touch 1,000,000."
+    },
+    {
+      "t": "p",
+      "x": "At 19:00 someone orders to a big office. 400 accounts share that address. From there, three more steps touch 400 x 10 x 10 x 10 = 400,000 points for one order. A few of these queries fill the only Neptune instance, and every other check waits behind them."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp takes 20 orders a second at this hour. The order service waits 2 seconds for the check, gets no answer, and refuses the order. It takes 20 minutes to find the query and stop it."
+    },
+    {
+      "t": "table",
+      "head": [
+        "",
+        "Check inside the order request",
+        "Check from the queue"
+      ],
+      "rows": [
+        [
+          "Orders refused in 20 minutes",
+          "20 x 1,200 seconds = 24,000",
+          "0"
+        ],
+        [
+          "Checks waiting when Neptune is back",
+          "0, they are lost",
+          "24,000"
+        ],
+        [
+          "Time to catch up at 100 checks a second",
+          "Nothing to catch up",
+          "24,000 / (100 - 20 new ones) = 300 seconds"
+        ],
+        [
+          "Bad orders that slipped through, if 1 in 500 is bad",
+          "0",
+          "48, found up to 25 minutes late"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "48 late answers against 24,000 lost dinners. For a food order, the queue is right. For a bank transfer you might choose the other column, and then the check needs a spare instance, a hard limit and its own plan for \"no answer\"."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "DocumentDB: a document can be 16 MiB",
+          "Plenty for a menu. A list that grows forever inside one document will hit it"
+        ],
+        [
+          "DocumentDB: a `db.t4g.medium` takes 1,000 connections and 50 open transactions",
+          "The small size is for tests. A `db.r6g.large` takes 3,400 and 200"
+        ],
+        [
+          "DocumentDB: one primary writes, up to 15 replicas read",
+          "More replicas give more reads, never more writes. Replicas are usually less than 100 ms behind"
+        ],
+        [
+          "Keyspaces: a row can be 1 MB",
+          "Keep files in S3 and store the key"
+        ],
+        [
+          "Keyspaces: 3,000 CQL queries a second on one connection",
+          "Your driver must open more connections before you blame the table"
+        ],
+        [
+          "Neptune: up to 15 replicas, a volume up to 128 TiB",
+          "Size is rarely the problem. The number of points one query touches is"
+        ],
+        [
+          "Neptune: reached only from inside a VPC",
+          "A laptop or a function outside the VPC can't connect"
+        ],
+        [
+          "Timestream for InfluxDB: up to 16 TiB, smallest instance has 1 vCPU and 8 GiB",
+          "You choose a size, so you also plan for a bigger one"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A graph query never ends. Limit the steps in the query itself, and set `neptune_query_timeout` so a bad one is stopped for you.",
+        "One point has thousands of links. An office address or a shared Wi-Fi is not a sign of fraud. Skip points with more than, say, 50 links.",
+        "The MongoDB app moves and one feature fails. DocumentDB understands MongoDB drivers, but it is not MongoDB. Read AWS's list of differences and run your own tests against it before you move data.",
+        "A user saves and then sees the old value. The read went to a replica. Read from the primary right after a write, or show the value you just saved.",
+        "The copy and the truth disagree. A message was handled twice or in the wrong order. Send the row's version with each change, and let the worker ignore an older one.",
+        "The disk fills with old readings. Set how long the InfluxDB bucket keeps data on the first day. Raw positions for 7 days and one point a minute for a year is a good start.",
+        "One instance, one failure. A Neptune or DocumentDB cluster with no replica has nothing to switch to. Add one in a second zone if anything important waits for the answer."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices are for the smallest useful setup, with 730 hours in a month."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "RDS `db.m7g.large` with 400 GB, already there",
+          "$123 + $46",
+          "$169"
+        ],
+        [
+          "Neptune, two `db.t4g.medium`",
+          "2 x $0.093 x 730",
+          "$136"
+        ],
+        [
+          "DocumentDB, two `db.t4g.medium`",
+          "2 x $0.07566 x 730",
+          "$110"
+        ],
+        [
+          "Timestream for InfluxDB, Multi-AZ, smallest size",
+          "$0.239 x 730",
+          "$174"
+        ],
+        [
+          "Keyspaces, 15 million writes of up to 1 KB",
+          "15 x $0.625",
+          "$9"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Neptune, DocumentDB and Timestream together add $420 a month before anyone asks them a question. That is two and a half times the database that runs the whole shop. Storage, backups and requests come on top. Keyspaces is cheap here because you pay per request, not per hour."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A test cluster nobody deleted. It costs the same as a busy one.",
+        "Neptune and DocumentDB charge for reads and writes to storage, $0.20 per million, unless you choose the plan that includes them. A walk over 400,000 points is paid for each time.",
+        "Keeping every reading forever."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read from the public price list on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "If your reason is \"the data is JSON\", use a JSON column. If it is \"users have friends\", use a table with two columns and a join. If it is \"each row has a time\", add an index on the time. If it is \"we will be big\", wait until you have measured the slow query and tried an index."
+    },
+    {
+      "t": "p",
+      "x": "A good test: write down the one question the current database can't answer, and how slow it is today. If you can't write that line, you don't need the new database."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"I keep orders in one relational database as the truth, and add a special database only for a question it can't answer, fed through a queue so that losing it never stops an order.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not put menus in DocumentDB?",
+          "A menu is one JSON column read by restaurant id. RDS does that, and the order and the menu stay in one transaction"
+        ],
+        [
+          "When is a graph database worth it?",
+          "When the question follows links to an unknown depth. Two joins are not a graph problem"
+        ],
+        [
+          "Is DocumentDB the same as MongoDB?",
+          "No. It works with MongoDB drivers, and some features differ, so I would test first"
+        ],
+        [
+          "How do you keep two databases the same?",
+          "I don't write to both. I write to one, send the change through a queue, and can refill the second from the first"
+        ],
+        [
+          "Where do rider positions go?",
+          "The latest one in a cache or DynamoDB by rider id. The history in a time database, only if someone asks questions about it"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Naming a database for each noun in the question. The interviewer will ask how you keep them in step.",
+        "Writing to two databases in one request and calling it a transaction.",
+        "Adding a fraud check to the order path and not saying what happens when it doesn't answer.",
+        "Suggesting QLDB or Timestream for LiveAnalytics for a new system."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Choose by the question you can't answer today, not by the shape of the data.",
+        "One database is the truth. The others are copies you can rebuild.",
+        "Every database a page must read makes that page go down more often."
+      ]
+    }
+  ]
+}

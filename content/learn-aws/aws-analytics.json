@@ -1,0 +1,452 @@
+{
+  "section": "aws",
+  "slug": "aws-analytics",
+  "group": "analyse",
+  "no": "AWS // 21",
+  "tag": "ANALYTICS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Athena, Redshift, Glue or EMR",
+  "dek": "Your boss asks a question about a whole year of orders. This article shows how to answer it without touching the live database, for a few cents, and when you need a bigger tool.",
+  "sources": [
+    {
+      "label": "Athena: columnar storage formats",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/columnar-storage.html"
+    },
+    {
+      "label": "Athena: partition your data",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/partitions.html"
+    },
+    {
+      "label": "Athena: reuse query results",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/reusing-query-results.html"
+    },
+    {
+      "label": "Athena: data limits for workgroups",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/workgroups-setting-control-limits-cloudwatch.html"
+    },
+    {
+      "label": "Athena: the 100 partition limit",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/ctas-insert-into.html"
+    },
+    {
+      "label": "Athena: Apache Iceberg tables",
+      "url": "https://docs.aws.amazon.com/athena/latest/ug/querying-iceberg.html"
+    },
+    {
+      "label": "RDS: export a snapshot to S3",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ExportSnapshot.html"
+    },
+    {
+      "label": "DynamoDB: export to S3",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html"
+    },
+    {
+      "label": "Redshift Serverless: capacity",
+      "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-capacity.html"
+    },
+    {
+      "label": "Redshift Serverless: billing",
+      "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/serverless-billing.html"
+    },
+    {
+      "label": "Redshift: zero-ETL integrations",
+      "url": "https://docs.aws.amazon.com/redshift/latest/mgmt/zero-etl-using.html"
+    },
+    {
+      "label": "Glue: job properties",
+      "url": "https://docs.aws.amazon.com/glue/latest/dg/add-job.html"
+    },
+    {
+      "label": "EMR Serverless",
+      "url": "https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/emr-serverless.html"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The question that stopped dinner"
+    },
+    {
+      "t": "p",
+      "x": "It is 20:00 and FoodApp takes 50 orders a second. A manager wants to know: \"Which dish sold most in each city this year?\" Somebody opens the live database and runs the query."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has 500,000 orders a day, and an order takes about 1 KB. A year is 500,000 x 1 KB x 365, which is about 180 GB. Say the disk can read 100 MB a second for this query. 180,000 / 100 = 1,800 seconds. So the query keeps the disk busy for 30 minutes."
+    },
+    {
+      "t": "p",
+      "x": "The orders need the same disk. Saving an order takes 100 ms on a normal evening. Now it takes 2 seconds. The app has 40 connections to the database, so it can save 40 / 2 = 20 orders a second. 50 arrive. 30 a second fail, and in 30 minutes that is 30 x 1,800 = 54,000 orders."
+    },
+    {
+      "t": "p",
+      "x": "Nobody did anything wrong in the SQL. The question was fine. The place was wrong."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Amazon Athena",
+          "Runs SQL on files in S3. No server to keep. You pay for the data it reads",
+          "People ask questions now and then, and seconds are fine",
+          "Hundreds of people press refresh all day"
+        ],
+        [
+          "Amazon Redshift",
+          "A database built for big questions",
+          "Dashboards all day, many joins, many people",
+          "Ten questions a week"
+        ],
+        [
+          "AWS Glue",
+          "Runs jobs that copy and clean data, and keeps the list of tables",
+          "Each night, new rows must become good files",
+          "You only want to ask a question. Glue prepares, it doesn't answer"
+        ],
+        [
+          "Amazon EMR",
+          "Runs Spark, Hive, Trino and other open tools",
+          "You already have such jobs, or you must control the tools and versions",
+          "You have no big data team and SQL is enough"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "They are not four answers to one question. Glue or EMR prepares the data. Athena or Redshift answers."
+    },
+    {
+      "t": "h2",
+      "x": "Start with files in S3 and ask with Athena"
+    },
+    {
+      "t": "fig",
+      "id": "aws-analytics-files-beside",
+      "cap": "Orders go to the live database as always. At 03:00 a small Glue job copies yesterday's orders and writes them as Parquet files in S3, one folder for each day. People ask Athena, and Athena reads only the files. Nobody asks the live database big questions."
+    },
+    {
+      "t": "p",
+      "x": "Our default: copy the data to S3 every night, as Parquet files, and ask with Athena."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The first big copy comes from a snapshot. RDS can export a snapshot to S3 in the background, as Parquet, and the live database doesn't feel it.",
+        "After that, a Glue job runs at 03:00. It copies only yesterday's 500,000 orders, about 0.5 GB. An index on the date finds them quickly.",
+        "It writes them into a folder for that day, such as `day=2026-12-25`.",
+        "Athena knows the table from the Glue Data Catalog, the list of tables and their columns."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Parquet is a file format that keeps each column together. A question about dish and city reads those columns and skips the address, the phone number and the rest. The folder for each day is called a partition. A question about December opens only the folders of December."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "A few small questions a day, on the newest rows",
+          "A read replica, a second copy of the live database"
+        ],
+        [
+          "Dashboards that many people use all day",
+          "Redshift Serverless"
+        ],
+        [
+          "The answer must include the last minute",
+          "A Redshift zero-ETL integration, or a stream into Redshift"
+        ],
+        [
+          "Your data is in DynamoDB",
+          "Its export to S3. It uses none of the table's read capacity"
+        ],
+        [
+          "Spark jobs you already own",
+          "EMR Serverless"
+        ],
+        [
+          "Rows change often, or a user must be deleted",
+          "Iceberg tables on S3. Athena can update and delete rows in them"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One dashboard, 20 managers, one hour"
+    },
+    {
+      "t": "p",
+      "x": "The first Athena question was a success. So somebody builds a dashboard on it. 20 managers leave it open, each on their own city. It asks again every minute. That is 20 x 60 = 1,200 queries an hour."
+    },
+    {
+      "t": "p",
+      "x": "Athena costs $5 for each TB it reads. What one hour costs depends only on how the files look."
+    },
+    {
+      "t": "table",
+      "head": [
+        "How the year is stored and asked",
+        "One query reads",
+        "One query",
+        "One hour"
+      ],
+      "rows": [
+        [
+          "Plain text files, 180 GB",
+          "180 GB",
+          "$0.90",
+          "$1,080"
+        ],
+        [
+          "Parquet, say 5 times smaller, 4 of 20 columns",
+          "7.2 GB",
+          "$0.036",
+          "$43.20"
+        ],
+        [
+          "The same, and only this month's folders",
+          "0.6 GB",
+          "$0.003",
+          "$3.60"
+        ],
+        [
+          "The same, and answers are reused for 60 minutes",
+          "0.6 GB, 20 times",
+          "$0.003",
+          "$0.06"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The sums: Parquet makes 180 GB into 36 GB. 4 of 20 columns, if all are the same size, is 7.2 GB. One month of twelve is 0.6 GB."
+    },
+    {
+      "t": "p",
+      "x": "The last line is one setting. Athena can give back the answer of an earlier query when the text of the query is the same. The data changes once a night, so an answer from 40 minutes ago is just as right."
+    },
+    {
+      "t": "p",
+      "x": "The first line should never be possible. Set a limit for each query in the Athena workgroup. With a limit of 20 GB, the 180 GB query is stopped, and somebody asks why."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Athena reads: $5 a TB",
+          "At $0.003 a query, 500 queries cost $1.50"
+        ],
+        [
+          "Redshift Serverless: $0.375 for each RPU-hour, 4 RPU is the smallest",
+          "One busy hour is $1.50. So above about 500 such queries an hour, Redshift is cheaper"
+        ],
+        [
+          "Redshift Serverless starts at 128 RPU if you change nothing",
+          "That is $48 for a busy hour. Set the size yourself"
+        ],
+        [
+          "Redshift Serverless bills at least 60 seconds each time it wakes up",
+          "A question every minute keeps it awake all day"
+        ],
+        [
+          "Athena: 200 running queries in N. Virginia, 100 in Mumbai",
+          "You can ask for more. But if you reach it, think about Redshift first"
+        ],
+        [
+          "One Athena query can write 100 partitions",
+          "A year of days needs four or more queries, not one"
+        ],
+        [
+          "A Glue job may run 8 hours by default, or 48 hours on versions before 5.0",
+          "Set 30 minutes for a job that takes 10. A stuck job then costs little"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A query reads everything because nobody wrote the date. Set the limit for each query, and show people one example query that has the date in it.",
+        "The job writes thousands of tiny files. Athena then spends its time opening files. Write a few large files a day, around 128 MB or more. For FoodApp's 100 MB a day, one file is enough.",
+        "An order is refunded three days later, and the report still counts it. Let the job write the last 7 days again each night, or use Iceberg tables.",
+        "The job runs twice and every order counts double. Let it replace the folder of the day, and never add to it.",
+        "The live database gets a new column and the job stops. Send an alarm when a job fails, and also when the folder of yesterday is missing at 06:00.",
+        "The copy holds names and phone numbers, and now 40 people can read it. Leave those columns out of the copy. Most questions don't need them.",
+        "Two reports give two different numbers for \"orders\". One counts cancelled orders. Build one clean table with the rules in it, and let everyone ask that one."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "500,000 orders a day, one year kept, and 1,000 questions a month that each read 7.2 GB."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "Files in S3",
+          "36 GB x $0.023",
+          "$0.83"
+        ],
+        [
+          "Glue job, 2 DPU for 10 minutes each night",
+          "2 x 1/6 hour x 30 x $0.308",
+          "$3.08"
+        ],
+        [
+          "Athena",
+          "7.2 TB x $5",
+          "$36"
+        ],
+        [
+          "Together",
+          "All parts",
+          "$39.91"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The first big copy costs $0.010 for each GB of the snapshot. 180 GB is $1.80, once."
+    },
+    {
+      "t": "p",
+      "x": "Compare it with other ways. A read replica that is as big as the live database, a `db.m7g.large` with 400 GB, is $169 a month. Redshift Serverless with 8 RPU, busy 2 hours a day, is 8 x 2 x 30 x $0.375 = $180."
+    },
+    {
+      "t": "p",
+      "x": "Glue and EMR Serverless cost nearly the same for the same power. 4 processors and 16 GB for an hour are $0.308 on Glue 6.0 and about $0.30 on EMR Serverless. So choose by what your team knows, not by price."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Text files and `SELECT *`. The same question can cost 300 times more.",
+        "A dashboard that refreshes faster than the data changes.",
+        "Redshift that never sleeps, because one small query arrives each minute. Set a limit on RPU-hours."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read from the public price list on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "If the database has 5 GB, ask it directly, in the morning, when nobody orders. If a page in the app always shows the same number, such as \"orders today\", keep a counter and add 1 for each order. No analytics tool is as fast as a number that is already there."
+    },
+    {
+      "t": "p",
+      "x": "And if the questions come once a month, export the snapshot, ask Athena, and delete the files."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"I keep big questions away from the live database: a nightly job writes yesterday's rows as Parquet files in S3, one folder a day, people ask them with Athena, and I move to Redshift when dashboards run all day.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not a read replica?",
+          "Fine for small questions. It stores rows, so a question about a year still reads whole rows"
+        ],
+        [
+          "Why Parquet?",
+          "It keeps columns together. A question reads 4 columns and skips 16"
+        ],
+        [
+          "How fresh is the answer?",
+          "From last night. If the business needs minutes, I send changes to Redshift all the time and pay for it"
+        ],
+        [
+          "When does Redshift win?",
+          "Many queries every hour. I compare the price of the data read with the price of a busy hour"
+        ],
+        [
+          "What if the job runs twice?",
+          "It replaces the folder of that day. Twice gives the same result as once"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Running the report on the live database \"because it is only one query\".",
+        "Drawing Redshift for ten questions a week.",
+        "Saying \"Glue or Athena\", as if they did the same work.",
+        "Not saying how old the numbers in the report are."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Live orders and big questions never share a disk.",
+        "With Athena you pay for what you read. Columns and folders decide how much that is.",
+        "Ask how fresh the answer must be before you choose the tool."
+      ]
+    }
+  ]
+}
