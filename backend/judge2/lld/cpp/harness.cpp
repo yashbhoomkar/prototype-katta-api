@@ -321,7 +321,7 @@ Client::Client(const char* kind, std::string part, Where at) : kind_(kind), part
 
 Json Client::call(const char* op, Json::Array args, const Where& at) const {
   const int line = static_cast<int>(at.line());
-  Json answer = ask({{"client", kind_}, {"part", part_}, {"op", op}, {"args", std::move(args)}, {"file", at.file_name()}, {"line", line}});
+  Json answer = ::ask({{"client", kind_}, {"part", part_}, {"op", op}, {"args", std::move(args)}, {"file", at.file_name()}, {"line", line}});
   if (answer.contains("error")) raise(kind_, answer.at("error"), at.file_name(), line);
   return std::move(answer["ok"]);
 }

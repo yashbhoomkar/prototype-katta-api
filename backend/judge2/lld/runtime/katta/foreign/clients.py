@@ -11,10 +11,8 @@ import functools
 import re
 import uuid
 
-from ..errors import ProgrammingError
-
-# Why: what a client's name in the program means on the canvas, for "there is no ... called" and the arrow check
-KINDS = {"sql": ("sql-database", "SQL database")}
+from ..errors import ClientError, ProgrammingError
+from ..parts.docs_bson import ObjectIdBase
 
 # Strings, quoted names, comments and dollar-quoted text are passed over; what is left of `$1` is a value's place.
 _SQL = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|/\*.*?\*/|\$(?P<number>\d+)|(?P<tag>\$[A-Za-z_]*\$).*?(?P=tag)|%""",
@@ -88,3 +86,106 @@ CALLS = {
         "exit": _sql_exit,
     },
 }
+
+
+# ---- the clients that are objects with methods --------------------------------------------------------------------
+# Why the Python client's own object does the work: it checks the parameters, words the errors and finds the part of a
+# table, queue or collection, so C++ and Python can never differ in any of them.
+
+# client -> the methods a program may call. Why a list: a program can send any name, and an object has more than these
+METHODS = {
+    "redis": frozenset({"set", "get", "mget", "delete", "exists", "incr", "decr", "expire", "ttl", "hset", "hget",
+                        "hgetall", "hincrby", "hdel", "zadd", "zincrby", "zrange", "zrevrange", "zrank", "zrevrank",
+                        "zscore", "zcard", "zrem", "zremrangebyscore", "zcount", "lpush", "rpush", "lpop", "rpop",
+                        "lrange", "ltrim"}),
+    "kv": frozenset({"get_item", "put_item", "update_item", "delete_item", "query"}),
+    "queue": frozenset({"send_message", "receive_message", "delete_message", "change_message_visibility"}),
+    "docs": frozenset({"insert_one", "insert_many", "find", "find_one", "count_documents", "update_one", "update_many",
+                       "find_one_and_update", "delete_one", "delete_many", "create_index"}),
+}
+
+# What a program reads from the result objects of the document client
+_RESULTS = {
+    "insert_one": ("inserted_id",), "insert_many": ("inserted_ids",), "delete_one": ("deleted_count",),
+    "delete_many": ("deleted_count",), "update_one": ("matched_count", "modified_count", "upserted_id"),
+    "update_many": ("matched_count", "modified_count", "upserted_id"),
+}
+
+
+def _changed(value, change):
+    """`value` with `change` tried on every value in it; `change` gives (True, new) or (False, None)."""
+    done, new = change(value)
+    if done:
+        return new
+    if isinstance(value, dict):
+        return {k: _changed(v, change) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_changed(v, change) for v in value]
+    return value
+
+
+def _kv_in(value):
+    # Why through text: Decimal(0.1) is a number of 55 digits, which the store refuses; repr gives what was written
+    return (True, decimal.Decimal(repr(value))) if type(value) is float else (False, None)
+
+
+def _kv_out(value):
+    if isinstance(value, decimal.Decimal):
+        # Why int where it is one: the store has a single number type, and a counter must read into an int
+        return True, int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, (set, frozenset)):
+        # Why sorted: a set has no order, and two runs must give the same text
+        return True, [_changed(v, _kv_out) for v in sorted(value)]
+    return False, None
+
+
+def _docs_in(object_id):
+    def change(value):
+        # Why this form: it is how MongoDB itself writes an id in JSON
+        if isinstance(value, dict) and len(value) == 1 and isinstance(value.get("$oid"), str):
+            return True, object_id(value["$oid"])
+        return False, None
+    return change
+
+
+def _docs_out(value):
+    return (True, {"$oid": str(value)}) if isinstance(value, ObjectIdBase) else (False, None)
+
+
+def call_method(world, client, name, op, args):
+    """`client(name).op(*args[0], **args[1])` on the world's own Python client, its answer as JSON values."""
+    given, named = args
+    if not isinstance(given, list) or not isinstance(named, dict):
+        raise TypeError("a call sends a list of values and an object of named ones")
+    does = getattr(world.sandbox.facade_attr("katta", client)(name), op)
+    if client == "kv":
+        return _changed(does(*given, **_changed(named, _kv_in)), _kv_out)
+    if client == "docs":
+        change = _docs_in(world.sandbox.facade_attr("katta", "ObjectId"))
+        given, named = _changed(given, change), _changed(named, change)
+        if "sort" in named:
+            named["sort"] = [tuple(pair) for pair in named["sort"]]
+        if op == "create_index":
+            given = [[tuple(pair) for pair in given[0]]]
+        reply = does(*given, **named)
+        if op == "find":
+            reply = list(reply)
+        elif op in _RESULTS:
+            reply = {key: getattr(reply, key) for key in _RESULTS[op]}
+        return _changed(reply, _docs_out)
+    return does(*given, **named)
+
+
+# Why these codes too: the store is there and says "later", which a handler treats as a store that is away
+_LATER = frozenset({"ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded"})
+
+
+def error_kinds(err):
+    """The names a program's catch goes by: the error's class and its bases, nearest first. Why "Unavailable" before
+    them: the clouds' clients have one class for a mistake in the call and for a service that is away."""
+    kinds = [c.__name__ for c in type(err).__mro__ if c not in (Exception, BaseException, object)]
+    if isinstance(err, ClientError):
+        response = err.response
+        if (response.get("ResponseMetadata") or {}).get("HTTPStatusCode", 0) >= 500 or (response.get("Error") or {}).get("Code") in _LATER:
+            kinds.insert(0, "Unavailable")
+    return kinds
