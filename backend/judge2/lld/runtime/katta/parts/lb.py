@@ -4,8 +4,8 @@ Rules (method and path conditions, first match wins, the match-less rule is the 
 group: the copies of one server. The group picks a copy (round robin, or least outstanding requests), keeps a user on
 one copy when stickiness is on, ramps a recovered copy up during slow start, and health-checks every copy on the
 simulated clock; a copy that fails `unhealthy_threshold` checks in a row stops getting traffic. Statuses the balancer
-itself produces follow 24 section 15.4: 502 the copy broke the connection, 503 nobody to send to (no copies, or all
-unhealthy: Decision C4), 504 no answer within `timeout_seconds`.
+itself produces follow 24 section 15.4: 502 the copy broke the connection, 503 nobody to send to (no copies; when every copy is
+unhealthy it sends to all of them, as ALB does), 504 no answer within `timeout_seconds`.
 
 The file is `<name>.yaml` (24 section 15.5):
     load_balancer:
@@ -88,6 +88,8 @@ def _group(name, cfg):
     g.hc_path = hc.text("path", "/health")
     if not g.hc_path.startswith("/"):
         raise hc.error("path must start with '/'", "path")
+    # Why 10 and not ALB's 30 (and 2 good checks, not 5): 21 4.1's starting file; with ALB's own numbers a dead copy is
+    # seen only after 60 s, longer than a whole generic test waits. A reader who writes their own numbers gets them.
     interval = hc.int("interval_seconds", 10, 5, 300)
     timeout = hc.int("timeout_seconds", 5, 2, 120)
     # Why: ALB refuses a check timeout that is not smaller than the interval [S192]
@@ -288,9 +290,14 @@ class LoadBalancerPart(HttpPart):
         copy = self._sticky_copy(g, req, states, now) if g.sticky and states else None
         if copy is None and states:
             copy = self._choose(g, states, now)
+            if copy is None:
+                # Why: ALB fails open: with only unhealthy targets it routes to all of them [S192], so a deep health
+                # check that fails everywhere does not take the pages down that would still work
+                ctx.detail["fail_open"] = True
+                copy = g.next % len(states) + 1
+                g.next = copy % len(states)
         if copy is None:
-            # Why 503 for both "no copies" and "all unhealthy": 24 15.4 rules 1 and 4 (Decision C4; ALB itself fails
-            # open when all are unhealthy [S192], the panel says so).
+            # Why 503 only for "no copies": 24 15.4 rule 1 (ALB's "no registered targets" [S194])
             return self._lb_error(503, "service_unavailable", ctx)
         # Why "target_copy", not "copy" (L6): the world reads a hop's own copy from detail["copy"]; this is the copy of
         # the target group the balancer chose, which the server's own hop shows as its copy.

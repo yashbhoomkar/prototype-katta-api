@@ -1,0 +1,54 @@
+# Load balancer: where ours differs from HAProxy 3.2 (cases.json) or from AWS's documentation (aws.json)
+load-balancer:
+- case: least outstanding with idle copies
+  steps:
+  - 0
+  - 1
+  - 3
+  - 4
+  - 5
+  kind: on_purpose
+  real: HAProxy starts idle copies in another order (2, 1, 3)
+  ours: takes them in turn from copy 1; which idle copy is first is not promised
+- case: a dead copy before any check
+  steps:
+  - 1
+  - 3
+  kind: on_purpose
+  real: HAProxy retries the connection, answers 503 and by then its checks removed the copy
+  ours: 502 at once and no retry, as AWS's balancer documents (aws.json)
+- case: a copy comes back after healthy checks
+  steps:
+  - 6
+  - 7
+  - 8
+  - 9
+  kind: on_purpose
+  real: the rotation goes on with copy 2
+  ours: the rotation goes on with copy 1; only the phase differs
+- case: every health check fails
+  steps:
+  - 3
+  - 4
+  kind: on_purpose
+  real: HAProxy answers 503
+  ours: fails open and serves, as AWS's balancer documents (aws.json)
+- case: every copy is dead
+  steps:
+  - 3
+  kind: on_purpose
+  real: HAProxy answers 503
+  ours: 'fails open, so the dead copy refuses: 502'
+- case: a POST to a dead copy is not sent again elsewhere
+  steps:
+  - 1
+  kind: on_purpose
+  real: 503 after retrying the same copy
+  ours: 502, as AWS's balancer
+- case: default checks are every 30 seconds, two failures remove, five successes return
+  steps:
+  - 2
+  - 9
+  kind: on_purpose
+  real: AWS's defaults are every 30 s, 2 failures to remove, 5 successes to return
+  ours: every 10 s, 2 and 2 (21 4.1's starting file); with 60 s to notice a dead copy no generic test could wait

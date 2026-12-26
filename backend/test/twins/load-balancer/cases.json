@@ -1,0 +1,308 @@
+[
+ {
+  "name": "round robin takes the copies in turn",
+  "copies": 3,
+  "steps": [
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "least outstanding with idle copies",
+  "copies": 3,
+  "group": {
+   "algorithm": "least_outstanding_requests"
+  },
+  "steps": [
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a dead copy before any check",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a dead copy after the checks",
+  "copies": 3,
+  "steps": [
+   [
+    "down",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a copy comes back after healthy checks",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "up",
+    1
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a failing health path removes a copy that still answers",
+  "copies": 2,
+  "steps": [
+   [
+    "sick",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "every health check fails",
+  "copies": 2,
+  "steps": [
+   [
+    "sick",
+    1
+   ],
+   [
+    "sick",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "every copy is dead",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "down",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a copy slower than the timeout",
+  "copies": 1,
+  "timeout_s": 1,
+  "steps": [
+   [
+    "slow",
+    1
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a POST to a dead copy is not sent again elsewhere",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "post"
+   ],
+   [
+    "post"
+   ]
+  ]
+ },
+ {
+  "name": "an error status is passed on and not retried",
+  "copies": 2,
+  "steps": [
+   [
+    "err",
+    1
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "stickiness keeps one user on a copy",
+  "copies": 3,
+  "group": {
+   "sticky": true
+  },
+  "steps": [
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ]
+ },
+ {
+  "name": "a sticky user moves when the copy dies",
+  "copies": 2,
+  "group": {
+   "sticky": true
+  },
+  "steps": [
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "down",
+    1
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "up",
+    1
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ]
+  ]
+ }
+]

@@ -120,9 +120,9 @@ r
   assert.strictEqual(out.stats[1], 2)
 })
 
-// Why: Decision C4 and 24 15.4: every copy unhealthy, or a group whose server has no copies, answers 503 (nobody to
-// send to); a long `advance` catches up the checks without probing every interval one by one.
-test('503 when all copies are unhealthy or the group has no server; long advances catch up', async () => {
+// Why: 24 15.4: a group whose server has no copies answers 503 (nobody to send to); when every copy is unhealthy the
+// balancer fails open instead, as ALB does (aws.json of the twins); a long `advance` catches up the checks without probing every interval one by one.
+test('503 when the group has no server; long advances catch up', async () => {
   const lone = LB.replace('forward_to: app\n    - match: { method: POST', 'forward_to: ghost\n    - match: { method: POST') +
     '    ghost: {}\n'
   const out = await run(`
