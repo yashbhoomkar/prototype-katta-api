@@ -202,18 +202,22 @@ KATTA_EXPORT("katta_start") int katta_start(int steps) {
 KATTA_EXPORT("katta_run") int katta_run(int size, int steps) {
   // Why kept: a server can be asked again while it waits for its own answer, and each request has its own budget
   const long long before = std::exchange(steps_left, steps);
-  Json out;
+  std::string text;
+  // Why the text is made inside the try: an answer that cannot be written (a number that is not finite) is the request's
+  // error, and must not end the program
   try {
     const Json message = Json::parse(std::string_view(exchange().data(), static_cast<std::size_t>(size)));
-    out = describe_response(router().routes().at(message.at("route").get<std::size_t>()).run(message));
-  } catch (const HttpError& e) {
-    out = {{"raised", true}, {"status", e.status}, {"body", e.body}, {"headers", Json(e.headers)}};
+    try {
+      text = describe_response(router().routes().at(message.at("route").get<std::size_t>()).run(message)).dump();
+    } catch (const HttpError& e) {
+      text = Json{{"raised", true}, {"status", e.status}, {"body", e.body}, {"headers", Json(e.headers)}}.dump();
+    }
   } catch (...) {
-    out = {{"error", current_error()}};
+    text = Json{{"error", current_error()}}.dump();
   }
   steps_left = before;
   flush_log();
-  return give(out.dump());
+  return give(std::move(text));
 }
 
 // ---- mistakes the compiler's checks find ----

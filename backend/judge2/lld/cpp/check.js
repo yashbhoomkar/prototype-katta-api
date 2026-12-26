@@ -30,6 +30,9 @@ const WORDS = [
   [/\b(import_module|import_name|export_name|no_sanitize|disable_sanitizer_instrumentation)\b/, 'this attribute is not available'],
 ]
 
+// Why so strict: a name goes to the compiler as an argument, where "-o..." is an option and "@..." a file of options
+const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/
+
 // The text with comments, strings and character constants blanked, line for line. Why: "fork (" in a comment is no call.
 function codeOnly(text) {
   const blank = (found) => found.replace(/[^\n]/g, ' ')
@@ -38,6 +41,8 @@ function codeOnly(text) {
 
 // files: { path: text } of one design's .cpp and .h. -> [{ file, line, column, message }]
 function checkSources(files) {
+  const strange = Object.keys(files).find((f) => !NAME.test(f))
+  if (strange !== undefined) return [{ file: strange, line: null, column: null, message: "a C++ file's name has only letters, digits, '_', '-' and '.', and starts with a letter, a digit or '_'" }]
   const found = []
   const own = new Set(Object.keys(files))
   for (const [file, text] of Object.entries(files)) {

@@ -51,6 +51,8 @@ void setup(Router& app) {
   app.get("/zero", []() -> Json { return 5 / static_cast<int>(kept.size()); });
   app.get("/null", []() -> Json { const Item* none = kept.empty() ? nullptr : new Item(); return none->name; });
   app.get("/index", []() -> Json { std::vector<int> v{1}; return v[kept.size() + 3]; });
+  app.get("/nan", []() -> Json { return {{"average", 0.0 / static_cast<double>(kept.size())}}; });
+  app.get("/refusenan", []() -> Json { throw HttpError(400, 0.0 / static_cast<double>(kept.size())); });
   app.get("/exit", []() -> Json { std::exit(0); });
   app.get("/grow", []() -> Json { for (int i = 0; i < 4; ++i) kept.push_back(std::string(1 << 20, 'k')); ++hits;
     const int n = db.exec("UPDATE notes SET text = 'z' WHERE id = 'none'"); db.exec("INSERT INTO notes (id, text) VALUES ($1, 't') ON CONFLICT DO NOTHING", hits * 1000 + kept.size());
@@ -173,6 +175,22 @@ test('the compiler\'s words reach the reader with their own line', { skip }, asy
   assert.match((await errors(`${HEAD}const char x[] = {\n#embed "/etc/passwd"\n};`))[0].join(' '), /^srv.cpp 4 #embed is not available/)
   // Why allowed: words in a comment or a text are not code
   assert.strictEqual((await compile(`${HEAD}// asm __has_include\nconst char* a = "#embed asm";\nvoid setup(Router& app) {}`)).ok, true)
+})
+
+test('a file name can never be a compiler option', { skip }, async () => {
+  for (const name of ['@args.cpp', '-o/tmp/x.cpp', 'lib/-x.cpp', 'a b.cpp', '../x.cpp']) {
+    const out = await compile({ [FILE]: `${HEAD}void setup(Router& app) {}`, [name]: '' })
+    assert.deepStrictEqual([out.ok, out.errors[0].file], [false, name])
+  }
+})
+
+// Why the server's memory is asked after it: an answer that cannot be written is one request's error, not a crash
+test('an answer that is not finite is a 500 and the server keeps its memory', { skip }, async () => {
+  const out = await go([['GET', '/count'], ['GET', '/nan'], ['GET', '/refusenan'], ['GET', '/count']], { copies: 1 })
+  assert.deepStrictEqual(out.traces.map((t) => t.response.status_code), [200, 500, 500, 200])
+  assert.deepStrictEqual(out.traces.slice(1, 3).map((t) => t.error.message), Array(2).fill('a number that is not finite cannot be written as JSON'))
+  const counts = out.traces.filter((t) => t.response.body.hits)
+  assert.ok(new Set(counts.map((t) => `${t.hops.at(-1).copy}:${t.response.body.hits}`)).size === 2)
 })
 
 test('a file can be split: a header and a second .cpp are linked in', { skip }, async () => {
