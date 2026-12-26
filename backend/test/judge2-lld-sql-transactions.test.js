@@ -262,18 +262,14 @@ def handle():
 // Why: each refusal names what to write instead, or gives PostgreSQL's own error where PostgreSQL refuses too: a
 // count with FOR UPDATE must not pass here as a guard.
 for (const [query, name, needle] of [
-  ['SELECT id FROM seats FOR SHARE', 'SyntaxError', /FOR SHARE is not available; to lock rows write SELECT \.\.\. FOR UPDATE/],
   ['SELECT id FROM seats FOR NO KEY UPDATE', 'SyntaxError', /FOR NO is not available/],
   ['LOCK TABLE seats', 'SyntaxError', /LOCK TABLE is not available/],
-  ['SAVEPOINT a', 'SyntaxError', /SAVEPOINT is not available as a statement/],
-  ['RELEASE SAVEPOINT a', 'SyntaxError', /SAVEPOINT is not available as a statement/],
-  ['ROLLBACK TO SAVEPOINT a', 'SyntaxError', /SAVEPOINT is not available as a statement/],
+  ['SAVEPOINT a', 'NoActiveSqlTransaction', /can only be used in transaction blocks/],
+  ['RELEASE SAVEPOINT a', 'NoActiveSqlTransaction', /can only be used in transaction blocks/],
+  ['ROLLBACK TO SAVEPOINT a', 'NoActiveSqlTransaction', /can only be used in transaction blocks/],
   ['ABORT', 'SyntaxError', /write ROLLBACK/],
   ['COMMIT AND CHAIN', 'SyntaxError', /write COMMIT alone/],
   ['START', 'SyntaxError', /START TRANSACTION/],
-  ['BEGIN ISOLATION LEVEL SERIALIZABLE', 'SyntaxError', /only the READ COMMITTED isolation level/],
-  ['START TRANSACTION ISOLATION LEVEL REPEATABLE READ', 'SyntaxError', /only the READ COMMITTED isolation level/],
-  ['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'SyntaxError', /only the READ COMMITTED isolation level/],
   ['SELECT count(*) FROM seats FOR UPDATE', 'FeatureNotSupported', /not allowed with aggregate functions/],
   ['SELECT taken FROM seats GROUP BY taken FOR UPDATE', 'FeatureNotSupported', /not allowed with GROUP/],
   ['SELECT DISTINCT taken FROM seats FOR UPDATE', 'FeatureNotSupported', /not allowed with DISTINCT/],

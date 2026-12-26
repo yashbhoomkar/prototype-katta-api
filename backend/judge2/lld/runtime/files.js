@@ -20,6 +20,8 @@ const RUNTIME_FILES = [
   'katta/parts/registry.py',
   'katta/parts/sql_lex.py',
   'katta/parts/sql_values.py',
+  'katta/parts/sql_functions.py',
+  'katta/parts/sql_typing.py',
   'katta/parts/sql_schema.py',
   'katta/parts/sql_rewrite.py',
   'katta/parts/sql_statement.py',

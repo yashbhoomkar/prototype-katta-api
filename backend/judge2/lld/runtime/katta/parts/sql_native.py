@@ -19,7 +19,7 @@ many rows it carries, and the rows are counted on it.
 import re
 import sqlite3
 
-from ..errors import (DeadlockDetected, InFailedSqlTransaction, OperationalError, QueryCanceled)
+from ..errors import (DeadlockDetected, InFailedSqlTransaction, OperationalError, QueryCanceled, SerializationFailure)
 from ..sandbox.errors import RaceSignal
 from .base import approx_bytes
 from .sql_race import RaceTransactions
@@ -32,12 +32,6 @@ PENDING_TS = "spanner.pending_commit_timestamp()"
 _VOLATILE = re.compile(r"\b(?:katta_uuid|random)\s*\(")
 # Why a cap: a request holds a handful of snapshots; a loop that opens thousands must not keep a copy for each
 _MAX_SNAPSHOTS = 16
-
-
-class SerializationFailure(OperationalError):
-    """Another transaction changed what this one had read (Spanner: ABORTED)."""
-
-    sqlstate = "40001"
 
 
 class RowNotFound(OperationalError):
@@ -67,6 +61,8 @@ class SqlNative:
     def handle(self, query, params, options, session, ctx):
         """One Spanner request. `options` says which kind: tx (inside a read-write transaction), writes (a commit's
         mutations), groups, batch (DML), snapshot (a multi-use read's time) or stale (a read's age in ms)."""
+        if "single" in options:  # a read or write outside any transaction
+            return self.p.statement(query, params, session, ctx, typed=False)
         if "snapshot" in options or "stale" in options:
             return self._read_at(query, params, options, session, ctx)
         if "groups" in options:
@@ -80,7 +76,7 @@ class SqlNative:
             if not self.p.down:
                 self._validate(session, tx)
             self.reads.pop(session.key, None)
-            return self.p.statement(query, params, session, ctx)
+            return self.p.statement(query, params, session, ctx, typed=False)
         return self._statement(query, params, session, ctx)
 
     # ---- transactions ---------------------------------------------------------------------------------------------
@@ -113,12 +109,12 @@ class SqlNative:
         as in Spanner (PostgreSQL would refuse everything after it)."""
         p = self.p
         if p.down:
-            return p.statement(query, params, session, ctx)  # refused as for any client, the transaction lost
+            return p.statement(query, params, session, ctx, typed=False)  # refused as for any client, the transaction lost
         tx = self._open(session)
         self._validate(session, tx)
         mark = self._mark(tx)
         try:
-            reply = p.statement(query, params, session, ctx)
+            reply = p.statement(query, params, session, ctx, typed=False)
         except RaceSignal:
             self._unmark(tx, mark)  # it has not happened yet; it is made again
             self._forget_start(session)
@@ -157,7 +153,7 @@ class SqlNative:
         txs = self.p._txs
         if not isinstance(txs, RaceTransactions):
             return
-        prepared = self.p._prepare(query, params is not None)
+        prepared = self.p._prepare(query, params is not None, False)
         t = prepared.translated
         binding = self.p._bind(t, params)
         txs._watch()
@@ -236,7 +232,7 @@ class SqlNative:
                     for query, params, check in writes:
                         if params:
                             params = {k: stamp if type(v) is str and v == COMMIT_TS else v for k, v in params.items()}
-                        prepared = p._prepare(query, params is not None)
+                        prepared = p._prepare(query, params is not None, False)
                         binding = p._bind(prepared.translated, params)
                         if prepared.plan is None:
                             prepared.plan = p._explain(prepared.translated.sqlite, binding)
@@ -304,7 +300,7 @@ class SqlNative:
         the ones before stay."""
         p = self.p
         if p.down:
-            return p.statement(statements[0][0], statements[0][1], session, ctx)
+            return p.statement(statements[0][0], statements[0][1], session, ctx, typed=False)
         tx = self._open(session)
         self._validate(session, tx)
         mark = self._mark(tx)
@@ -334,7 +330,7 @@ class SqlNative:
         `query` "BEGIN": no read yet, only fix that copy."""
         p = self.p
         if p.down:
-            return p.statement(query, params, session, ctx)
+            return p.statement(query, params, session, ctx, typed=False)
         key = (session.key, options["snapshot"]) if "snapshot" in options else None
         copy = self.snapshots.get(key)
         age = options.get("stale")
@@ -345,7 +341,7 @@ class SqlNative:
                 "a stale read at this time would not see the latest write, and the simulator keeps no old versions; "
                 "read strong, or with max_staleness (which may return the newest data)")
         if key is None:
-            return p.statement(query, params, session, ctx)
+            return p.statement(query, params, session, ctx, typed=False)
         if query == "BEGIN":
             self._round_trip(ctx)
         if copy is None:
@@ -360,7 +356,7 @@ class SqlNative:
             return {"rows": None, "columns": None, "rowcount": -1}
         live, p._db = p._db, copy
         try:
-            return p.statement(query, params, session, ctx)
+            return p.statement(query, params, session, ctx, typed=False)
         finally:
             p._db = live
 

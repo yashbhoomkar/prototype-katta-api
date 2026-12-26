@@ -52,8 +52,9 @@ function aliasesOf(sql) {
   return aliases
 }
 
-// Why these two forms: "SCAN t" reads every row; "AUTOMATIC" means SQLite built a passing index by reading every row
-const SCAN = /^SCAN (\S+)|^(?:SEARCH|BLOOM FILTER ON) (\S+) .*AUTOMATIC/
+// Why these two forms: "SCAN t" reads every row; "AUTOMATIC" means SQLite built a passing index by reading every row.
+// Why a virtual table is left out: it is the list of `= ANY(%s)`, not a table of the design
+const SCAN = /^SCAN (\S+)(?! VIRTUAL TABLE)(?![^\s])|^(?:SEARCH|BLOOM FILTER ON) (\S+) .*AUTOMATIC/
 
 // Why exempt: a statement with a LIMIT and no condition, grouping or sort of its own stops after that many rows
 const stopsEarly = (sql, plan) => /\blimit\b/i.test(sql) && !/\b(where|group by|count|sum|avg|min|max)\b/i.test(sql) && !plan.some((p) => p.startsWith('USE TEMP B-TREE'))

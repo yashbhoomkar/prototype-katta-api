@@ -19,7 +19,7 @@ class Transaction:
     """One session's transaction. Why `lost` is kept after SQLite has rolled back: without the mark, the statements
     left in the reader's `with` block would run on their own and persist half of the transaction."""
 
-    __slots__ = ("host", "started_ms", "blocks", "failed", "lost", "wrote")
+    __slots__ = ("host", "started_ms", "blocks", "failed", "lost", "wrote", "level", "queried", "named", "seq")
 
     def __init__(self, host, started_ms):
         self.host = host              # "link_server:2": whose death ends it
@@ -30,6 +30,10 @@ class Transaction:
         self.failed = False           # PostgreSQL's "aborted": nothing runs until a rollback
         self.lost = False
         self.wrote = False            # a row was changed or locked: the COMMIT then waits for the log
+        self.level = "read committed"  # its isolation level
+        self.queried = False          # a query has run, after which the level cannot change
+        self.named = []               # (name, savepoint, block depth) of each SAVEPOINT statement still open
+        self.seq = 0                  # numbers the savepoints, so no two share a name
 
 
 class Transactions:
@@ -78,7 +82,8 @@ class Transactions:
 
     # Why names by position: nested blocks end innermost first, so the depth is a unique name among the open ones.
     def savepoint(self, tx):
-        name = f"katta_sp{len(tx.blocks)}"
+        tx.seq += 1
+        name = f"katta_sp{tx.seq}"
         self._db.execute(f"SAVEPOINT {name}")
         return name
 
@@ -95,6 +100,10 @@ class Transactions:
     # Why through here: in a race the same call keeps sessions apart (sql_race.py); alone there is nothing to keep.
     def run(self, session, prepared, binding, execute, stats):
         return execute(prepared, binding)
+
+    # Why True and nothing kept: alone there is nobody to lock against
+    def advisory(self, session, key, attempt):
+        return True
 
     def lose(self, key):
         """The session's connection died: its changes are rolled back now, and the mark stays until its code ends the

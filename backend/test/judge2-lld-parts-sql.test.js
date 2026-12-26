@@ -73,7 +73,7 @@ def handle():
   assert.deepStrictEqual(r, {
     s_ok: 'ok', s_big: ['NumericValueOutOfRange', '22003'], i_big: ['NumericValueOutOfRange', '22003'],
     b_ok: 'ok', b_huge: ['NumericValueOutOfRange', '22003'], v_ok: 'ok', v_long: ['StringDataRightTruncation', '22001'],
-    flag_bad: ['CheckViolation', '23514'], flag_ok: 'ok', uuid_bad: ['InvalidTextRepresentation', '22P02'],
+    flag_bad: ['DatatypeMismatch', '42804'], flag_ok: 'ok', uuid_bad: ['InvalidTextRepresentation', '22P02'],
     json_bad: ['InvalidTextRepresentation', '22P02'], json_ok: 'ok', text_in_int: ['InvalidTextRepresentation', '22P02'],
     bytes_ok: 'ok',
   })
@@ -205,8 +205,7 @@ def handle():
 // Why: each of these is outside the subset (24-FORMATS.md 1.2 and decision 3); the reader must be told WHICH feature
 // and WHERE (file, line) instead of getting a SQLite message about something they never wrote.
 for (const [label, text, line, needle] of [
-  ['NUMERIC', 'CREATE TABLE t (a TEXT,\n price NUMERIC(10,2));', 1, /NUMERIC is not available; use BIGINT in the smallest unit, e\.g\. cents/],
-  ['DECIMAL', 'CREATE TABLE t (price DECIMAL);', 1, /NUMERIC is not available/],
+  ['DECIMAL', 'CREATE TABLE t (price DECIMAL);', 1, /NUMERIC needs a precision and scale here, e\.g\. NUMERIC\(12,2\)/],
   ['ALTER', '-- header\nALTER TABLE t ADD COLUMN x INT;', 2, /ALTER is not allowed in db\.sql: write CREATE TABLE and CREATE INDEX only/],
   ['DROP', 'DROP TABLE t;', 1, /DROP is not allowed/],
   ['INSERT in the schema file', 'INSERT INTO t VALUES (1);', 1, /INSERT is not allowed/],
@@ -440,7 +439,7 @@ def handle():
   assert.match(r[5][2], /`\?` placeholders are not available/)
 })
 
-// Why: values psycopg cannot send must fail the same way, and NUMERIC's Decimal is refused with the cents advice.
+// Why: values psycopg cannot send must fail the same way; Decimal and None and float are sent.
 test('parameters: unsupported Python types are refused like psycopg (dict, list, Decimal)', async () => {
   const r = await respond(`
 from decimal import Decimal
@@ -455,8 +454,7 @@ def handle():
 `)
   assert.strictEqual(r[0][0], 'ProgrammingError')
   assert.match(r[0][1], /cannot adapt type 'dict' using placeholder '%s'; pass json\.dumps\(value\)/)
-  assert.match(r[2][1], /NUMERIC is not available; use int in the smallest unit, e\.g\. cents/)
-  assert.deepStrictEqual([r[3], r[4]], ['ok', 'ok'])
+  assert.deepStrictEqual([r[2], r[3], r[4]], ['ok', 'ok', 'ok'])
 })
 
 // ---- refused statements --------------------------------------------------------------------------------------------
@@ -472,16 +470,11 @@ for (const [label, query, needle] of [
   ['TRUNCATE', 'TRUNCATE links', /TRUNCATE is not available; use DELETE FROM table/],
   ['COPY', 'COPY links FROM STDIN', /COPY is not available/],
   ['PRAGMA', 'PRAGMA table_info(links)', /PRAGMA is not in the SQL subset/],
-  ['ILIKE', "SELECT code FROM links WHERE url ILIKE 'a%%'", /ILIKE is not available; write lower\(col\) LIKE lower\(pattern\)/],
-  ['UPDATE FROM', 'UPDATE links SET url = o.url FROM links o WHERE o.code = links.code', /UPDATE \.\.\. FROM is not available/],
   ['DELETE USING', 'DELETE FROM links USING links o WHERE o.code = links.code', /DELETE \.\.\. USING is not available/],
   ['ON CONFLICT ON CONSTRAINT', "INSERT INTO links (code, url) VALUES ('a','b') ON CONFLICT ON CONSTRAINT links_pkey DO NOTHING", /ON CONFLICT ON CONSTRAINT is not available/],
-  ['DISTINCT ON', 'SELECT DISTINCT ON (code) code FROM links', /DISTINCT ON is not available/],
   ['LATERAL', 'SELECT 1 FROM links, LATERAL (SELECT 1) x', /LATERAL is not available/],
   ['recursive CTE', 'WITH RECURSIVE r AS (SELECT 1) SELECT * FROM r', /recursive queries are not available/],
-  [':: cast', "SELECT '1'::int", /`::` casts are not available; write CAST\(x AS type\)/],
   ['ANY array', 'SELECT 1 WHERE 1 = ANY (ARRAY[1])', /arrays are not available/],
-  ['NUMERIC cast', 'SELECT CAST(1 AS NUMERIC)', /NUMERIC is not available; use BIGINT in the smallest unit, e\.g\. cents/],
   ['SQLite datetime()', "SELECT datetime('now')", /datetime\(\) is not available: SQLite's date and time functions.*use now\(\)/],
   ["'now' argument", "SELECT date('now')", /date\(\) is not available: SQLite's date and time functions.*CURRENT_DATE/],
   ['empty', '   -- nothing', /the query is empty/],
@@ -883,7 +876,7 @@ def handle():
         "count": kinds("SELECT count(*) FROM links"),
     }
 `, [sqlPart('links_db', schema)])
-  assert.deepStrictEqual(r.max, [['datetime', 'max(created_at)']])
+  assert.deepStrictEqual(r.max, [['datetime', 'max']])
   assert.deepStrictEqual(r.min_alias, [['datetime', 'first']])
   assert.deepStrictEqual(r.now, [['datetime', 'now']])
   assert.deepStrictEqual(r.coalesce[0][0], 'datetime')
@@ -978,7 +971,9 @@ test('division: a zero divisor raises DivisionByZero 22012 for / and %, every gu
 def attempt(q, p=None):
     try:
         row = db.execute(q, p).fetchone()
-        return ["ok", row[0] if row else None]
+        value = row[0] if row else None
+        # Why tagged: PostgreSQL's NUMERIC (7.0 / 2, or a number over SUM of BIGINT) reaches Python as Decimal
+        return ["ok", f"Decimal {float(value)}" if type(value).__name__ == "Decimal" else value]
     except Exception as e:
         return [type(e).__name__, e.sqlstate]
 def handle():
@@ -1018,14 +1013,14 @@ def handle():
   assert.deepStrictEqual(r.ok_chain, ['ok', 10])
   assert.deepStrictEqual(r.ok_mixed, ['ok', 4])
   assert.deepStrictEqual(r.ok_neg, ['ok', -3])
-  assert.deepStrictEqual(r.ok_float, ['ok', 3.5])
+  assert.deepStrictEqual(r.ok_float, ['ok', 'Decimal 3.5'])
   assert.deepStrictEqual(r.ok_mod, ['ok', 3])
   assert.deepStrictEqual(r.ok_null, ['ok', null])
   assert.deepStrictEqual(r.nullif, ['ok', null])
   assert.deepStrictEqual(r.case_guard, ['ok', -1])
   assert.deepStrictEqual(r.case_divisor, ['ok', 2])
   assert.deepStrictEqual(r.count, ['ok', 3])
-  assert.deepStrictEqual(r.window, ['ok', 2])
+  assert.deepStrictEqual(r.window, ['ok', 'Decimal 2.5'])
   assert.deepStrictEqual(r.qualified, ['ok', 2])
 })
 

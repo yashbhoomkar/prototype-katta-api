@@ -6,6 +6,7 @@ of a URL shortener is one SELECT and one INSERT, repeated), so the text is analy
 """
 
 from ..errors import FeatureNotSupported, ProgrammingError, SqlSyntaxError, UndefinedTable
+from .sql_typing import Bail, Typer
 from .sql_lex import Refused, Tok, refuse_subset, render, rewrite_functions, significant, tokenize
 from .sql_rewrite import rewrite_intervals, rewrite_operators
 
@@ -16,11 +17,8 @@ REFUSED_STATEMENT_ERROR = SqlSyntaxError
 _ALLOWED_FIRST = {"SELECT": "select", "INSERT": "insert", "UPDATE": "update", "DELETE": "delete", "WITH": "select"}
 # Why these: the statements that begin and end a transaction, with PostgreSQL's two synonyms (START, END)
 _CONTROL_FIRST = {"BEGIN": "begin", "START": "begin", "COMMIT": "commit", "END": "commit", "ROLLBACK": "rollback"}
-# Why refused rather than run as read committed: the reader would believe in a protection that is not there
-_ISOLATION_MESSAGE = ("only the READ COMMITTED isolation level is available (PostgreSQL's default); REPEATABLE READ and "
-                      "SERIALIZABLE are not: lock the rows with SELECT ... FOR UPDATE")
-_SAVEPOINT_MESSAGE = ("SAVEPOINT is not available as a statement; put a `with db.transaction():` inside another one, "
-                      "which is a savepoint")
+_ISOLATION_LEVELS = {("READ", "UNCOMMITTED"): "read committed", ("READ", "COMMITTED"): "read committed",
+                     ("REPEATABLE", "READ"): "repeatable read", ("SERIALIZABLE",): "serializable"}
 # Why these: PostgreSQL does not lock the rows of a result that is not rows of a table (error 0A000)
 _NO_LOCK_WORDS = frozenset({"DISTINCT", "GROUP", "HAVING", "UNION", "INTERSECT", "EXCEPT", "OVER"})
 _AGGREGATES = frozenset({"COUNT", "SUM", "MIN", "MAX", "AVG"})
@@ -31,11 +29,13 @@ _NOT_ALIAS = {"FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING", "U
 class Translated:
     """The analysed form of one statement text (immutable after creation, shared by every call with that text)."""
 
-    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads", "targets")
+    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads", "targets", "hints", "lists",
+                 "out", "distinct_on", "upsert", "extra")
 
     # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
     #   change it later
-    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False, targets=None):
+    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False, targets=None, typed=None,
+                 extra=None):
         self.sqlite = sqlite    # the SQLite statement text, placeholders as `?`
         self.style = style      # "positional", "named" or None
         self.count = count      # how many placeholders
@@ -48,12 +48,18 @@ class Translated:
         self.reads = reads      # a write that also reads rows by SELECT: two can both read before either writes
         # Why: a race asks which rows a failed write was after. (table, probe SQL, slices of the parameters) or None
         self.targets = targets
+        # Why from the typed pass (sql_typing.py): the type each placeholder must have, the result's names and types,
+        # and what must still be done to the rows
+        self.hints = typed.hints if typed else ()
+        self.lists = typed.lists if typed else ()
+        self.out = typed.out if typed else None
+        self.distinct_on = typed.distinct_on if typed else None
+        self.upsert = typed.upsert if typed else False
+        self.extra = extra  # what a transaction statement names: a level, a savepoint, a lock
 
 
 # Why one message per family: the reader learns what to do instead, not only that it is refused.
 def _refuse_first(word, schema_file):
-    if word in ("SAVEPOINT", "RELEASE"):
-        return _SAVEPOINT_MESSAGE
     if word == "ABORT":
         return "ABORT is not available; write ROLLBACK"
     if word == "LOCK":
@@ -189,7 +195,7 @@ def _origins(sig, kind):
 
 
 def _control(sig, kind):
-    """Check the words after BEGIN, START, COMMIT, END or ROLLBACK; only plain forms and READ COMMITTED pass."""
+    """The words after BEGIN, START, COMMIT, END or ROLLBACK: (kind, what it names)."""
     words = [t.up or t.text for t in sig]
     rest = words[1:]
     if words[0] == "START":
@@ -198,13 +204,86 @@ def _control(sig, kind):
         rest = rest[1:]
     elif rest[:1] in (["WORK"], ["TRANSACTION"]):
         rest = rest[1:]
-    if not rest or (kind == "begin" and rest == ["ISOLATION", "LEVEL", "READ", "COMMITTED"]):
-        return
-    if "SERIALIZABLE" in rest or "REPEATABLE" in rest:
-        raise Refused(_ISOLATION_MESSAGE)
+    if not rest:
+        return kind, None
+    if kind == "begin" and rest[:2] == ["ISOLATION", "LEVEL"]:
+        return kind, _isolation(rest[2:])
     if kind == "rollback" and rest[0] == "TO":
-        raise Refused(_SAVEPOINT_MESSAGE)
+        rest = rest[2:] if rest[1:2] == ["SAVEPOINT"] else rest[1:]
+        if len(rest) == 1:
+            return "rollback_to", rest[0].lower()
     raise Refused(f"{words[0]} {' '.join(rest)} is not available; write {words[0]} alone")
+
+
+def _isolation(words):
+    level = _ISOLATION_LEVELS.get(tuple(words))
+    if level is None:
+        raise Refused(f"syntax error: isolation level {' '.join(words)} is not available")
+    return level
+
+
+def _named(sig, first):
+    """SAVEPOINT x, RELEASE [SAVEPOINT] x and SET TRANSACTION ISOLATION LEVEL ...: (kind, what it names) or None."""
+    words = [t.up or t.text for t in sig]
+    if first == "SAVEPOINT" and len(words) == 2:
+        return "savepoint", sig[1].text.lower()
+    if first == "RELEASE":
+        rest = sig[2:] if words[1:2] == ["SAVEPOINT"] else sig[1:]
+        if len(rest) == 1:
+            return "release", rest[0].text.lower()
+    if words[:4] == ["SET", "TRANSACTION", "ISOLATION", "LEVEL"]:
+        return "isolation", _isolation(words[4:])
+    return None
+
+
+_ADVISORY = {"PG_ADVISORY_XACT_LOCK": False, "PG_TRY_ADVISORY_XACT_LOCK": True}
+
+
+def _advisory(tokens, sig, params_given):
+    """`SELECT pg_advisory_xact_lock(key)`, the whole statement: a lock of the transaction on a number. The key is a
+    number, a placeholder or hashtext() of one, or two of them."""
+    name, alias = sig[1].up, None
+    if len(sig) > 5 and sig[-2].up == "AS" and sig[-1].kind == "word":
+        alias, sig = sig[-1].text.lower(), sig[:-2]
+    if len(sig) < 5 or sig[2].text != "(" or sig[-1].text != ")":
+        raise Refused(f"syntax error: write SELECT {name.lower()}(key) as the whole statement")
+    keys = [t for t in sig[3:-1]]
+    if not all(t.kind in ("number", "ppos", "pname", "string") or t.up == "HASHTEXT" or t.text in "(),-" for t in keys):
+        raise Refused(f"{name.lower()}() takes numbers, placeholders or hashtext() here")
+    count, names, style = _placeholders(tokens, params_given)
+    start, end = tokens.index(sig[3]), tokens.index(sig[-1])
+    body = "".join("katta_hashtext" if t.up == "HASHTEXT" else t.text for t in tokens[start:end])
+    return Translated(f"SELECT {body}", style, count, names, "advisory", {}, extra=(name, alias or name.lower()))
+
+
+def _placeholders(tokens, params_given):
+    """Write psycopg's placeholders as `?`; (how many, their names, the style)."""
+    names, count, style = [], 0, None
+    if params_given:
+        for t in tokens:
+            k = t.kind
+            if k == "ppos" or k == "pname":
+                this = "positional" if k == "ppos" else "named"
+                if style is not None and style != this:
+                    raise ProgrammingError("positional (%s) and named (%(name)s) placeholders cannot be mixed in one query")
+                style = this
+                count += 1
+                if k == "pname":
+                    names.append(t.name)
+                t.text = "?"
+            elif k == "pesc":
+                t.text = "%"
+            elif k == "pbad":
+                raise ProgrammingError("only '%s', '%(name)s' and '%%' are allowed as placeholders; write a literal % as %%")
+            elif k == "string" and "%" in t.text:
+                # Why an error: psycopg scans the whole text, strings included, so `LIKE 'a%'` with parameters is an
+                # error there too; the reader should pass the pattern as a parameter.
+                body = t.text.replace("%%", "\0")
+                if "%" in body:
+                    raise ProgrammingError("a % inside a string literal must be written %% when parameters are passed; "
+                                           "pass the pattern as a parameter instead")
+                t.text = body.replace("\0", "%")
+    return count, tuple(names), style
 
 
 def _level(sig, i):
@@ -263,7 +342,7 @@ def _strip_locking(sig):
         return sig[j].up if j < n else None
 
     while i < n:
-        if not (sig[i].up == "FOR" and word(i + 1) == "UPDATE"):
+        if not (sig[i].up == "FOR" and word(i + 1) in ("UPDATE", "SHARE")):
             out.append(sig[i])
             i += 1
             continue
@@ -271,7 +350,7 @@ def _strip_locking(sig):
         query = sig[start:i]
         first_clause = next((k for k, t in enumerate(query) if t.up == "FOR"), len(query))
         _check_lockable(query[:first_clause])
-        j, of, wait = i + 2, [], "wait"
+        j, of, wait, share = i + 2, [], "wait", word(i + 1) == "SHARE"
         if word(j) == "OF":
             while True:
                 j += 1
@@ -293,7 +372,7 @@ def _strip_locking(sig):
         if j < n and sig[j].text != ")" and word(j) not in ("LIMIT", "OFFSET", "FOR"):
             raise Refused(f"syntax error: {sig[j].text!r} after FOR UPDATE")
         end = _level(sig, i)[1]
-        locks.append((sig[start], sig[end] if end < n else None, tuple(of), wait))
+        locks.append((sig[start], sig[end] if end < n else None, tuple(of), wait, share))
         # Why blanked, not deleted: the output is rendered from every token, spacing and comments included
         for t in sig[i:j]:
             t.text = ""
@@ -471,7 +550,7 @@ def _casts_to_date(sig):
     return found
 
 
-def translate_statement(text, params_given, schema_file, not_null=frozenset(), dates=None):
+def translate_statement(text, params_given, schema_file, not_null=frozenset(), dates=None, catalog=None):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
     sig = significant(tokens)
@@ -491,22 +570,24 @@ def translate_statement(text, params_given, schema_file, not_null=frozenset(), d
     first = sig[0].up if sig[0].kind == "word" else sig[0].text
     kind = _ALLOWED_FIRST.get(first)
     if kind is None:
-        kind = _CONTROL_FIRST.get(first)
-        if kind is not None:
-            try:
-                _control(sig, kind)
-            except Refused as r:
-                raise REFUSED_STATEMENT_ERROR(r.message) from None
-            return Translated("", None, 0, (), kind, {})
-        if first == "SET" and any(t.up in ("SERIALIZABLE", "REPEATABLE") for t in sig):
-            raise REFUSED_STATEMENT_ERROR(_ISOLATION_MESSAGE)
-        raise REFUSED_STATEMENT_ERROR(_refuse_first(first, schema_file))
+        try:
+            control = _control(sig, _CONTROL_FIRST[first]) if first in _CONTROL_FIRST else _named(sig, first)
+        except Refused as r:
+            raise REFUSED_STATEMENT_ERROR(r.message) from None
+        if control is None:
+            raise REFUSED_STATEMENT_ERROR(_refuse_first(first, schema_file))
+        return Translated("", None, 0, (), control[0], {}, extra=control[1])
+    if first == "SELECT" and len(sig) > 1 and sig[1].up in _ADVISORY:
+        try:
+            return _advisory(tokens, sig, params_given)
+        except Refused as r:
+            raise REFUSED_STATEMENT_ERROR(r.message) from None
     try:
         locks = ()
         # Why guarded by a plain test: statements without the words pay nothing
         if any(t.up == "FOR" for t in sig):
             sig, locks = _strip_locking(sig)
-        refuse_subset(sig)
+        refuse_subset(sig, typed=catalog is not None)
         if first == "WITH":  # the verb after the CTE list decides read or write
             # Why REPLACE is looked for: SQLite runs `WITH ... REPLACE INTO`, which writes and would pass as a query
             verb = next((t.up for _, t in _depth_zero(sig) if t.kind == "word"
@@ -515,49 +596,37 @@ def translate_statement(text, params_given, schema_file, not_null=frozenset(), d
                 raise Refused("REPLACE INTO is not PostgreSQL; write INSERT ... ON CONFLICT ... DO UPDATE")
             kind = verb.lower()
         top = {t.up for _, t in _depth_zero(sig) if t.kind == "word"}
-        if kind == "update" and "FROM" in top:
-            raise Refused("UPDATE ... FROM is not available; use a subquery in WHERE")
         if kind == "delete" and "USING" in top:
             raise Refused("DELETE ... USING is not available; use a subquery in WHERE")
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
 
-    names, count, style = [], 0, None
-    if params_given:
-        for t in tokens:
-            k = t.kind
-            if k == "ppos" or k == "pname":
-                this = "positional" if k == "ppos" else "named"
-                if style is not None and style != this:
-                    raise ProgrammingError("positional (%s) and named (%(name)s) placeholders cannot be mixed in one query")
-                style = this
-                count += 1
-                if k == "pname":
-                    names.append(t.name)
-                t.text = "?"
-            elif k == "pesc":
-                t.text = "%"
-            elif k == "pbad":
-                raise ProgrammingError("only '%s', '%(name)s' and '%%' are allowed as placeholders; write a literal % as %%")
-            elif k == "string" and "%" in t.text:
-                # Why an error: psycopg scans the whole text, strings included, so `LIKE 'a%'` with parameters is an
-                # error there too; the reader should pass the pattern as a parameter.
-                body = t.text.replace("%%", "\0")
-                if "%" in body:
-                    raise ProgrammingError("a % inside a string literal must be written %% when parameters are passed; "
-                                           "pass the pattern as a parameter instead")
-                t.text = body.replace("\0", "%")
+    count, names, style = _placeholders(tokens, params_given)
     # Why origins first: they read the select list as the reader wrote it, before the rewrites below touch token texts.
     origins = _origins(sig, kind)
+    top = {t.up for _, t in _depth_zero(sig) if t.kind == "word"}
+    reads = kind != "select" and (any(t.up == "SELECT" for t in sig) or (kind == "update" and "FROM" in top))
+    typed = None
+    if catalog is not None:
+        typed = Typer(sig, catalog)
+        try:
+            typed.statement()
+        except (Bail, IndexError, ValueError):
+            typed = None  # run as written
     rewrite_functions(sig)
     try:
-        # Why a plain test first: statements without the words pay nothing
-        if any(t.up in ("INTERVAL", "MAKE_INTERVAL") for t in sig):
-            tokens = rewrite_intervals(tokens, lambda text: Tok("other", text))
+        casts, stored = [], []
+        if typed is not None:
+            tokens = typed.apply(tokens)
             sig = [t for t in significant(tokens) if t.text]
-        # Why found before the next rewrite and written after it: that one changes token texts that are compared here
-        casts = _casts_to_date(sig) if any(t.up == "CAST" for t in sig) else []
-        stored = _stored_dates(sig, dates) if dates and kind in ("insert", "update") else []
+        else:
+            # Why a plain test first: statements without the words pay nothing
+            if any(t.up in ("INTERVAL", "MAKE_INTERVAL") for t in sig):
+                tokens = rewrite_intervals(tokens, lambda text: Tok("other", text))
+                sig = [t for t in significant(tokens) if t.text]
+            # Why found before the next rewrite and written after it: that one changes token texts that are compared here
+            casts = _casts_to_date(sig) if any(t.up == "CAST" for t in sig) else []
+            stored = _stored_dates(sig, dates) if dates and kind in ("insert", "update") else []
         rewrite_operators(sig, not_null)
         for value in stored:
             value[0].text = "katta_day(" + value[0].text
@@ -567,7 +636,6 @@ def translate_statement(text, params_given, schema_file, not_null=frozenset(), d
             close.text += " COLLATE katta_date"
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
-    probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)
-    reads = kind != "select" and any(t.up == "SELECT" for t in sig)
+    probes = tuple((wait, _probe(tokens, start, end, of), share) for start, end, of, wait, share in locks)
     targets = None if kind == "select" else _targets(tokens, kind)
-    return Translated(render(tokens), style, count, tuple(names), kind, origins, probes, reads, targets)
+    return Translated(render(tokens), style, count, names, kind, origins, probes, reads, targets, typed)
