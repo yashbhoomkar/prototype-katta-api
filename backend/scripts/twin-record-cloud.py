@@ -40,6 +40,8 @@ def main():
             number += 1
             # Why a fresh suffix per case and run: nothing left over in the emulator may change an answer
             space = real["setup"](f"{run}n{number}", case)
+            if (folder / "common.py").exists():
+                exec((folder / "common.py").read_text(), space)
             exec(helpers, space)
             exec(program(case["steps"]), space)
             cases[case["name"]] = space["out"]
