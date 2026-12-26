@@ -15,6 +15,8 @@ const submission = new mongoose.Schema({
   passed: { type: Boolean, default: false },
   testsVersion: { type: Number, required: true },
   problemVersion: { type: Number, default: null },
+  // the language of the code files; a row from before C++ has none and is Python
+  language: { type: String, default: 'python' },
   // the HLD tests version of the record that opened the gate, so an old pass stays labelled
   hldTestsVersion: { type: Number, default: null },
   drawingHash: { type: String, required: true },

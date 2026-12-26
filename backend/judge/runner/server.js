@@ -4,7 +4,6 @@
 // PrivateNetwork=yes, and it lets the API (a different user, in a shared group) reach this instance and nothing else.
 const fs = require('node:fs')
 const net = require('node:net')
-const { runJob } = require('./job')
 const { frame, createFrameReader, MAX_FRAME } = require('./frame')
 
 // How often a half-closed caller is checked for being gone. Why: once the caller has said "that is my whole request"
@@ -13,8 +12,10 @@ const { frame, createFrameReader, MAX_FRAME } = require('./frame')
 const GONE_CHECK_MS = 200
 
 // The runner is the judge of whether it is idle, not the API's memory (JUDGE.md 6.1): `busy` is this flag.
-// run: the job runner, injectable so the server's own rules are tested without Python
-const createRunnerServer = ({ socketPath, backstopMs, run = runJob, log = () => {} }) => {
+// run: the job runner. Why loaded only when none is given: the compile service (backend/compiler) speaks the same protocol
+// and sees no file of the judge
+const judge = (...args) => require('./job').runJob(...args)
+const createRunnerServer = ({ socketPath, backstopMs, run = judge, log = () => {} }) => {
   let busy = false
   // allowHalfOpen: a caller may send its frame and then shut down its writing side (sock.end()) while it waits for the
   // answer; without this flag Node closes our side too at that moment and the done frame could never be sent

@@ -14,14 +14,15 @@ const limits = require('./limits')
 // A row as the page reads it. Why named: nothing of the queue's bookkeeping (attempt, lease, drawing) leaves the server
 const submissionView = (row) => ({
   id: String(row._id), status: row.status, verdict: row.verdict ?? null, passed: row.passed === true,
+  language: row.language ?? 'python',
   testsVersion: row.testsVersion, createdAt: row.createdAt, finishedAt: row.finishedAt ?? null,
   // which drawing this Submit was for, in the gate's own hash (gates/hldPassed.js)
   drawingHash: row.drawingHash,
 })
 const view = (row) => ({ submission: submissionView(row), result: row.status === 'done' ? JSON.parse(row.result) : null })
 
-// problems: submit/problems.js; queue: submit/queue.js; records: the HldRecordStore of the gate; now: the clock; blockOf: component id -> generic block
-function createLldSubmitController({ problems, queue, now, blockOf, records = gates, limit = {} }) {
+// languages: the ones switched on; problems: submit/problems.js; queue: submit/queue.js; records: the HldRecordStore of the gate; now: the clock; blockOf: component id -> generic block
+function createLldSubmitController({ problems, queue, now, blockOf, languages = ['python'], records = gates, limit = {} }) {
   if (typeof now !== 'function') throw new TypeError('createLldSubmitController needs a clock: now')
   if (typeof blockOf !== 'function') throw new TypeError('createLldSubmitController needs blockOf')
   // Why counted only for a Submit that was queued: a refused or invalid request never uses up the reader's quota
@@ -53,6 +54,9 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
   // Why it returns the answer instead of sending it: the contest runs the same Submit and must see what was decided (backend/contest/submit.js)
   const submit = async ({ userId, slug, problem, body: sent, submissionId }) => {
     const key = String(userId)
+    // Why python when it says nothing: every page from before C++ sends no language
+    const language = (sent && sent.language) ?? 'python'
+    if (!languages.includes(language)) return refused(400, 'language_off')
     if (await repo.hasPending(userId)) return pending()
     const wait = Math.max(perMinute.check(key), perDay.check(key))
     // the same words as the shared tooMany answer (middleware/rateLimit.js)
@@ -64,10 +68,10 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
     const gate = await checkGate({ mode: 'submit', userId, problem: slug, canvas: drawing.canvas, records })
     if (!gate.open) return refused(409, 'hld_required', { reason: gate.reason, message: gate.message })
 
-    const built = canvasFromDrawing({ drawing: drawing.canvas, names: sent.names, blockOf })
+    const built = canvasFromDrawing({ drawing: drawing.canvas, names: sent.names, blockOf, language })
     if (built.error) return refused(400, built.error)
 
-    const upload = checkFiles(sent.files)
+    const upload = checkFiles(sent.files, language)
     if (upload.error) return refused(400, upload.error)
 
     if ((await repo.countQueued()) >= maxWaiting) {
@@ -79,8 +83,9 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
         // a contest writes its own row first and names the id, so it can find this Submit again after a crash
         ...(submissionId && { _id: submissionId }),
         userId, problem: slug, testsVersion: problem.testsVersion, problemVersion: problem.problemVersion,
-        hldTestsVersion: gate.record.testsVersion, drawingHash: gate.drawingHash,
-        input: JSON.stringify({ canvas: built.canvas, files: upload.files }), createdAt: new Date(now()),
+        hldTestsVersion: gate.record.testsVersion, drawingHash: gate.drawingHash, language,
+        // Why only when it is not Python: a runner of the release before this one knows no language
+        input: JSON.stringify({ canvas: built.canvas, files: upload.files, ...(language !== 'python' && { language }) }), createdAt: new Date(now()),
       })
     } catch (err) {
       // the unique index refused: two presses arrived at once

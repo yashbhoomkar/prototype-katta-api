@@ -83,6 +83,47 @@ jobs:
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
 
+  # The compile service's walls under a real systemd: no unit test can show that a file is not there for a hostile `#include`.
+  # The unit runs from the paths of the server, installed the way deploy-syscode.yml does it, and is then attacked
+  cpp-walls:
+    name: Attack the C++ compile service
+    needs: cpp-compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: backend/.cpp-toolchain
+          key: cpp-${{ runner.os }}-${{ hashFiles('backend/judge2/lld/cpp/toolchain.js') }}
+      - name: Install the unit as on the server
+        run: |
+          sudo install -m 755 "$(command -v node)" /usr/bin/node
+          sudo mkdir -p /opt/prototype-syscode /var/lib/prototype-syscode /etc/prototype-syscode
+          sudo cp -r backend content /opt/prototype-syscode/
+          sudo mv /opt/prototype-syscode/backend/.cpp-toolchain /var/lib/prototype-syscode/cpp
+          # stands for the API's settings, readable by all here, so that only the unit's empty file system can hide it
+          echo 'NOT_A_SECRET=1' | sudo tee /etc/prototype-syscode/api.env >/dev/null
+          sudo chmod -R a+rX /opt/prototype-syscode /var/lib/prototype-syscode /etc/prototype-syscode
+          sudo groupadd --system syscode-judge-socket
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin --gid syscode-judge-socket syscode-judge-compiler
+          sudo install -m 644 ops/syscode-judge-compiler.service /etc/systemd/system/
+          sudo systemd-analyze verify /etc/systemd/system/syscode-judge-compiler.service
+          sudo systemctl daemon-reload
+          sudo systemctl start syscode-judge-compiler
+          for i in $(seq 1 60); do if sudo test -S /run/syscode-judge-compiler/sock; then exit 0; fi; sleep 1; done
+          sudo journalctl -u syscode-judge-compiler --no-pager | tail -50; exit 1
+      - name: Attack it
+        run: sudo -u syscode-judge-compiler /usr/bin/node /opt/prototype-syscode/backend/compiler/wallCheck.js /run/syscode-judge-compiler/sock
+      - name: What it used
+        if: always()
+        run: |
+          sudo systemctl show -p ActiveState -p NRestarts -p MemoryPeak syscode-judge-compiler
+          sudo journalctl -u syscode-judge-compiler --no-pager | tail -30
+
   # decides whether the 20 jobs below are needed: they take about 45 minutes and can't be changed by, say, a route or a certificate
   changes:
     name: Does the LLD judge need its self-check?

@@ -9,7 +9,7 @@ const { loadDesigns } = require('../judge2/lld/calibrate/designs')
 const { createLldProblems, DEFAULT_ROOT } = require('../judge2/lld/submit/problems')
 const { prepareSuite } = require('../judge2/lld/runner/suite')
 const { judgeDesign } = require('../judge2/lld/runner/runner')
-const { compileCanvas } = require('../judge2/lld/cpp/compile')
+const { compileCanvas } = require('../judge2/lld/cpp/design')
 const { runLldJob } = require('../judge2/lld/submit/runner/job')
 
 const SLUG = 'amazon-stock'

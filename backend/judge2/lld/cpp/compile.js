@@ -10,12 +10,11 @@ const { execFile, execFileSync } = require('node:child_process')
 const { toolchain, VERSION } = require('./toolchain')
 const { checkSources } = require('./check')
 const { readLines, strip } = require('./lines')
-const { readCanvas, CODE_KINDS } = require('../build/canvas')
-const { fileKind } = require('../load/workspace')
 
 const INCLUDE = path.join(__dirname, 'include')
 const HARNESS = path.join(__dirname, 'harness.cpp')
-// Why 20 s: far above any design (about a second), and a template that never ends must not hold the service
+// Why 20 s for the whole design and not for each file: far above any design (about a second), and one with many files that
+// never end must not hold the service for minutes
 const TIMEOUT_MS = 20_000
 const MAX_ERRORS = 20
 const MAX_MESSAGE = 500
@@ -58,7 +57,8 @@ function libraryHash() {
 function prepare(tools = toolchain()) {
   // Why the folder too: a header read in advance names its files by their whole path, and two copies of this code (a new
   // release beside the old one) share one compiler
-  const dir = path.join(tools.dir, 'prepared', sha256(libraryHash(), INCLUDE).slice(0, 32))
+  // Why a setting: the compile service may write nowhere but into its own cache folder
+  const dir = path.join(process.env.KATTA_CPP_PREPARED || path.join(tools.dir, 'prepared'), sha256(libraryHash(), INCLUDE).slice(0, 32))
   const out = { dir, harness: path.join(dir, 'harness.o'), header: path.join(dir, 'katta.pch') }
   if (fs.existsSync(dir)) return out
   const work = `${dir}.${process.pid}.part`
@@ -81,11 +81,14 @@ function prepare(tools = toolchain()) {
 const baseFlags = (tools) => [...TARGET, `--sysroot=${tools.sysroot}`, '-resource-dir', tools.resources, '-Xclang', '-iwithsysroot/include/compat',
   ...LANGUAGE, '-I', INCLUDE]
 
-// Runs one tool; { ok, text, timedOut }. Why no environment: nothing of ours may be read from a compile
-function run(file, args, cwd) {
+// Runs one tool until `ends` at the latest; { ok, text, timedOut }. Why no environment: nothing of ours may be read from a compile
+function run(file, args, { cwd, ends, signal }) {
   return new Promise((resolve) => {
-    execFile(file, args, { cwd, env: {}, timeout: TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }, (err, _out, text) => {
-      resolve({ ok: !err, text, timedOut: Boolean(err && err.killed && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') })
+    // Why at least 1: 0 would mean no limit
+    const timeout = Math.max(1, ends - Date.now())
+    execFile(file, args, { cwd, env: {}, timeout, killSignal: 'SIGKILL', signal, maxBuffer: 1024 * 1024 }, (err, _out, text) => {
+      // Why the clock: a compiler killed for its memory is `killed` in no other way
+      resolve({ ok: !err, text, timedOut: Boolean(err) && Date.now() >= ends })
     })
   })
 }
@@ -131,8 +134,9 @@ function readLinkErrors(text, partFile) {
 }
 
 // files: { path: text }, a design's .cpp and .h files; parts: the part files among them ("stock_server.cpp").
-// -> { ok: true, programs: { part file: { hash, wasm (base64), lines (lines.js) } } } or { ok: false, errors: [{ file, line, column, message }] }
-async function compileDesign({ files, parts }) {
+// -> { ok: true, programs: { part file: { hash, wasm (base64), lines (lines.js) } } } or { ok: false, errors: [{ file, line, column, message }], timedOut? }
+// signal: an AbortSignal that ends it (the one who asked has gone); then it throws.
+async function compileDesign({ files, parts, signal, timeoutMs = TIMEOUT_MS }) {
   const refused = checkSources(files)
   if (refused.length) return { ok: false, errors: refused.slice(0, MAX_ERRORS) }
   const tools = toolchain()
@@ -147,15 +151,18 @@ async function compileDesign({ files, parts }) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       fs.writeFileSync(file, text)
     }
+    const limits = { cwd: dir, ends: Date.now() + timeoutMs, signal }
     const sources = Object.keys(files).filter((f) => f.endsWith('.cpp')).sort()
     const objects = new Map()
     const errors = []
     // Why one after another: the service gives a compile one processor
     for (const [i, source] of sources.entries()) {
       const object = path.join(dir, `${i}.o`)
-      const done = await run(tools.clang, [...baseFlags(tools), ...CHECKS, ...WARNINGS, '-I', '.', '-include-pch', ready.header, '-c', source, '-o', object], dir)
-      if (done.timedOut) errors.push({ file: source, line: null, column: null, message: `compiling took longer than ${TIMEOUT_MS / 1000} seconds` })
-      else if (!done.ok) errors.push(...orElse(readErrors(done.text, own), { file: source, line: null, column: null, message: 'the compiler stopped without saying why; make this file simpler' }))
+      const done = await run(tools.clang, [...baseFlags(tools), ...CHECKS, ...WARNINGS, '-I', '.', '-include-pch', ready.header, '-c', source, '-o', object], limits)
+      if (signal?.aborted) throw new Error('compile_aborted')
+      // Why the end here: the files after it have no time left
+      if (done.timedOut) return { ok: false, timedOut: true, errors: [{ file: source, line: null, column: null, message: `compiling took longer than ${timeoutMs / 1000} seconds` }] }
+      if (!done.ok) errors.push(...orElse(readErrors(done.text, own), { file: source, line: null, column: null, message: 'the compiler stopped without saying why; make this file simpler' }))
       objects.set(source, object)
     }
     if (errors.length) return { ok: false, errors: errors.slice(0, MAX_ERRORS) }
@@ -165,7 +172,8 @@ async function compileDesign({ files, parts }) {
     for (const part of parts) {
       const wasm = path.join(dir, 'program.wasm')
       const done = await run(tools.linker, [objects.get(part), ...shared, ready.harness, tools.startFile, `-L${tools.libraries}`,
-        ...tools.libraryNames.map((l) => `-l${l}`), ...LINK, '-o', wasm], dir)
+        ...tools.libraryNames.map((l) => `-l${l}`), ...LINK, '-o', wasm], limits)
+      if (signal?.aborted) throw new Error('compile_aborted')
       if (!done.ok) return { ok: false, errors: readLinkErrors(done.text, part) }
       const lines = readLines({ wasm, symbolizer: tools.symbolizer, dir, files: own })
       const bytes = strip(fs.readFileSync(wasm))
@@ -177,13 +185,6 @@ async function compileDesign({ files, parts }) {
   }
 }
 
-// The same for a whole job: its canvas says which files are parts.
-function compileCanvas({ canvas, files }) {
-  const parts = readCanvas(canvas, 'cpp').parts.filter((p) => CODE_KINDS.has(p.kind) && typeof files[p.file] === 'string').map((p) => p.file)
-  const sources = Object.fromEntries(Object.entries(files).filter(([f]) => fileKind(f) === 'cpp'))
-  return compileDesign({ files: sources, parts })
-}
-
 const orElse = (list, item) => (list.length ? list : [item])
 
-module.exports = { compileDesign, compileCanvas, prepare, libraryHash, readErrors }
+module.exports = { compileDesign, prepare, libraryHash, readErrors }

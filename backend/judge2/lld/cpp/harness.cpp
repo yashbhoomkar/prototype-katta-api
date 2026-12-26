@@ -393,14 +393,22 @@ template <class T> void add(Json& to, const char* name, const std::optional<T>& 
 std::optional<Json> maybe(Json value) { return value.is_null() ? std::nullopt : std::optional<Json>(std::move(value)); }
 }  // namespace
 
-bool Redis::set(const std::string& key, const Json& value, SetOptions options, Where at) const {
+static Json set_words(const SetOptions& options) {
   Json named = Json::object();
   add(named, "ex", options.ex);
   add(named, "px", options.px);
   add(named, "nx", options.nx);
   add(named, "xx", options.xx);
   add(named, "keepttl", options.keepttl);
-  return yes(ask("set", {key, value}, std::move(named), at));
+  return named;
+}
+bool Redis::set(const std::string& key, const Json& value, SetOptions options, Where at) const {
+  return yes(ask("set", {key, value}, set_words(options), at));
+}
+std::optional<std::string> Redis::set_get(const std::string& key, const Json& value, SetOptions options, Where at) const {
+  Json named = set_words(options);
+  add(named, "get", true);
+  return ask("set", {key, value}, std::move(named), at).get<std::optional<std::string>>();
 }
 std::vector<std::optional<std::string>> Redis::mget(const std::vector<std::string>& keys, Where at) const {
   return run<std::vector<std::optional<std::string>>>("mget", {Json(texts(keys))}, at);
@@ -642,18 +650,7 @@ std::string sha256(std::string_view text) {
     for (int shift = 28; shift >= 0; shift -= 4) out += "0123456789abcdef"[word >> shift & 15];
   return out;
 }
-std::string random_id(int bytes) {
-  static constexpr char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  std::vector<std::uint8_t> chance(static_cast<std::size_t>(std::max(bytes, 1)));
-  getentropy(chance.data(), chance.size());
-  std::string out;
-  // Six bits a letter, the last ones filled up with zeros, as base64 for addresses does
-  for (std::size_t bit = 0; bit < chance.size() * 8; bit += 6) {
-    const unsigned two = chance[bit / 8] << 8 | (bit / 8 + 1 < chance.size() ? chance[bit / 8 + 1] : 0);
-    out += letters[two >> (10 - bit % 8) & 63];
-  }
-  return out;
-}
+std::string random_id(int bytes) { return ask_world("token", {Json(std::max(bytes, 1))}).get<std::string>(); }
 
 // ---- sql ----
 

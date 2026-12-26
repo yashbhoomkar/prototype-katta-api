@@ -46,12 +46,12 @@ const createApp = ({ store, problemStore, siteStore, componentStore, solutionSto
   // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
   // limiter's backoff hint on a 429 and would have to guess how long to wait
   app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
-  // the default 100 KB body limit for every route except the three workspace saves, the two Submits (also inside a contest) and the simulate run, which set their own limits (routes/me.js,
+  // the default 100 KB body limit for every route except the three workspace saves, the two Submits (also inside a contest), the C++ compile and the simulate run, which set their own limits (routes/me.js,
   // routes/simulate.js); this parser must skip them, or it would reject a 150 KB answer with 413 before that route's parser (and sign-in, or the
   // simulate limiter) ever ran. The old judge's submissions path stays skipped too, so a late POST of a large design gets the plain 404 without its body being read
   const parseJson = express.json()
   // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace/Canvas reaches the route and must skip this parser too
-  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/(workspace\/(canvas|answer|files)|submissions|hld\/submissions|lld\/submissions)|simulate|contests\/[^/]+\/problems\/[^/]+\/(hld|lld))\/?$/i
+  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/(workspace\/(canvas|answer|files|filesCpp)|submissions|hld\/submissions|lld\/submissions)|problems\/[^/]+\/lld\/compile|simulate|contests\/[^/]+\/problems\/[^/]+\/(hld|lld))\/?$/i
   app.use((req, res, next) => (OWN_PARSER_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
@@ -89,6 +89,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, solutionSto
   if (hldSubmit) v1.use('/me', createHldSubmitRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, hldSubmit.controller))
   // Submit for LLD, likewise the LLD judge's own route and storage; reader code runs on the judge-runner, never in this process
   if (lldSubmit) v1.use('/me', createLldSubmitRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, lldSubmit.controller))
+  // which languages an LLD may be written in, and the compile a Run in C++ needs: public, as Run is
+  if (lldSubmit && lldSubmit.compileRoutes) v1.use('/', lldSubmit.compileRoutes({ optionalAuth: createOptionalAuth(sessionSecret, secureCookie, testUser) }))
   // contests: public pages that also know a signed-in reader, plus writes behind the same guards as /me
   if (contests) v1.use('/contests', createContestRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, createOptionalAuth(sessionSecret, secureCookie, testUser), contests.controller, contests.submit))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole

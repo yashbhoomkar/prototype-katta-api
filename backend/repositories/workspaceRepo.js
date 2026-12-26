@@ -3,7 +3,7 @@
 const Workspace = require('../models/Workspace')
 
 // only these fields are read, so userId and _id never leak and the version of the other half costs nothing extra
-const FIELDS = { _id: 0, answer: 1, canvas: 1, files: 1 }
+const FIELDS = { _id: 0, answer: 1, canvas: 1, files: 1, filesCpp: 1 }
 
 // What the OTHER halves look like in a row a save creates (an untouched half: version 0, nothing in it). It is set explicitly because the half being saved is
 // written by the same update, and Mongoose's automatic defaults could collide with those paths.
@@ -17,6 +17,8 @@ const HALVES = {
   answer: { field: 'text', otherDefaults: { ...UNTOUCHED.canvas, ...UNTOUCHED.files } },
   canvas: { field: 'doc', otherDefaults: { ...UNTOUCHED.answer, ...UNTOUCHED.files } },
   files: { field: 'doc', otherDefaults: { ...UNTOUCHED.answer, ...UNTOUCHED.canvas } },
+  // Why it is in no other half's defaults: a reader who never chooses C++ has no such field
+  filesCpp: { field: 'doc', otherDefaults: { ...UNTOUCHED.answer, ...UNTOUCHED.canvas, ...UNTOUCHED.files } },
 }
 
 // The reader's row for a problem as plain data, or null before the first save ("nothing saved yet" is the normal state of a new problem).
@@ -34,8 +36,10 @@ const saveHalf = async (userId, problem, half, content, version) => {
   // upsert only for version 0: a stale save of a later version must never create a row, it must conflict
   // setDefaultsOnInsert off because otherDefaults already says what the other half starts as, and the half being saved must not be defaulted twice
   // includeResultMetadata tells us whether this save created the row, which is the only save that marks the problem attempted
+  // Why so for a first C++ save: the row is usually there already and has no filesCpp yet
+  const held = half === 'filesCpp' && version === 0 ? { $exists: false } : version
   const write = (upsert) => Workspace.findOneAndUpdate(
-    { userId, problem, [`${half}.version`]: version },
+    { userId, problem, [`${half}.version`]: held },
     { $set: { [`${half}.${field}`]: content, [`${half}.updatedAt`]: at, updatedAt: at }, $inc: { [`${half}.version`]: 1 }, $setOnInsert: otherDefaults },
     { upsert, returnDocument: 'after', includeResultMetadata: true, setDefaultsOnInsert: false, projection: FIELDS }
   ).lean()

@@ -169,15 +169,21 @@ const route = (e) => {
 const FAIL = `// Ends the request with an error of the description, e.g. fail(404, "not_found")
 [[noreturn]] void fail(int status, const char* code) { throw HttpError(status, {{"error", code}}); }`
 
-// The clients of the parts this file has an arrow to, each with its calls
-const clients = (outgoing) => outgoing.map((part) => [part, clientOf(part)]).filter(([, c]) => c).map(([part, c]) => {
+// How to call one part: { name, lines (without the comment mark), declare }, or null for a part no code calls.
+// Why for the page too: an edited file gets no new text when an arrow is added, so the page offers these lines
+function callsOf(part) {
+  const c = clientOf(part)
+  if (!c) return null
   const v = cppName(part.stem)
-  return [
-    `// ${v}: how to call it. If it cannot be reached or is slow, a call throws ${c.away}.`,
-    ...c.rows(v).map(([code, says]) => `//   ${code};  // ${says}`),
-    `${c.type} ${v}(${quoted(part.name)});`,
-  ].join('\n')
-})
+  return {
+    name: v,
+    lines: [`${v}: how to call it. If it cannot be reached or is slow, a call throws ${c.away}.`, ...c.rows(v).map(([code, says]) => `  ${code};  // ${says}`)],
+    declare: `${c.type} ${v}(${quoted(part.name)});`,
+  }
+}
+
+// The clients of the parts this file has an arrow to, each with its calls
+const clients = (outgoing) => outgoing.map(callsOf).filter(Boolean).map(({ lines, declare }) => [...lines.map((line) => `// ${line}`), declare].join('\n'))
 
 const HEAD = '#include "katta.h"\nusing namespace katta;'
 
@@ -226,4 +232,4 @@ function writtenRoutes(files) {
   return out
 }
 
-module.exports = { startOf, writtenRoutes, CLIENTS, HTTP }
+module.exports = { startOf, callsOf, writtenRoutes, CLIENTS, HTTP }

@@ -28,4 +28,12 @@ const judgeError = (testsVersion) => ({
   result: { verdict: 'Judge Error', stage: null, testsVersion, results: [], endpoints: {}, parts: {}, errors: [] },
 })
 
-module.exports = { outcomeOf, judgeError }
+// The result of a Submit whose C++ does not compile. Why the same shape as a Python file that does not build: the page draws
+// one kind of result, and a contest counts both the same way
+const compileError = (errors, testsVersion) => {
+  const verdict = 'Compile Error'
+  const result = redactResult({ verdict, stage: 'build', testsVersion, results: [], endpoints: {}, parts: {}, errors: errors.map((e) => ({ kind: 'cpp', verdict, ...e })) })
+  return { verdict, passed: false, result }
+}
+
+module.exports = { outcomeOf, judgeError, compileError }

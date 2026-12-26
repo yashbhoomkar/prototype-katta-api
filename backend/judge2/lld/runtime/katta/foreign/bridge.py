@@ -198,6 +198,9 @@ class ForeignProgram:
             return None
         if op == "random" and value <= 4096:
             return world.rand.stream("program").randbytes(value).hex()
+        # Why Python's own stream: a description's example can hold an id made by secrets.token_urlsafe, and random_id must give the same one
+        if op == "token" and value <= 4096:
+            return world.rand.token_urlsafe(value)
         raise NotAvailable(f"the world has no operation {op!r}")
 
     # ---- its process ------------------------------------------------------------------------------------------------

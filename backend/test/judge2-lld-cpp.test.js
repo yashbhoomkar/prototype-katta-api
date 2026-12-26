@@ -38,7 +38,7 @@ void setup(Router& app) {
   app.get("/print", []() -> Json { std::printf("one\\ntwo\\n"); return "ok"; });
   app.get("/time", []() -> Json {
     using namespace std::chrono; const auto now = [] { return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(); };
-    const auto before = now(); std::random_device chance; const auto a = chance(), b = chance(); return {{"now", before}, {"differ", a != b}, {"a", a}}; });
+    const auto before = now(); std::random_device chance; const auto a = chance(), b = chance(); return {{"now", before}, {"differ", a != b}, {"a", a}, {"id", random_id(18)}}; });
   app.get("/row", []() -> Json { db.exec("INSERT INTO notes (id, text) VALUES ($1, $2)", "n1", "50% of $1"); return db.query_one("SELECT text FROM notes WHERE id = $1 AND text LIKE '50%'", "n1")->json(); });
   app.get("/truth", []() -> Json { auto row = db.query_one("SELECT 2 > 1 AS yes, 1 > 2 AS no"); return Json::array({row->get<bool>("yes"), row->get<bool>("no")}); });
   app.get("/twice", []() -> Json { try { db.exec("INSERT INTO notes (id, text) VALUES ('a', 'x')"); db.exec("INSERT INTO notes (id, text) VALUES ('a', 'y')"); } catch (const UniqueViolation&) { return "caught"; } return "missed"; });
@@ -85,9 +85,13 @@ test('a compiled server answers: values, headers, no body, redirects, refusals, 
   assert.ok(JSON.stringify(out).includes('two'), 'what it printed is in the log')
 })
 
+// The first secrets.token_urlsafe(18) of Python's world with seed 1
+const TOKEN = 'oBL8D-S6n6x6u-2Mf_YQJduV'
 test('time and chance are the world\'s: the same seed gives the same run', { skip }, async () => {
   const [a, b, c] = await Promise.all([go([['GET', '/time']]), go([['GET', '/time']]), go([['GET', '/time']], { seed: 2 })])
   assert.strictEqual(answers(a)[0].body.differ, true)
+  // Why the exact text: it is what Python's secrets.token_urlsafe(18) gives first in this world, and a description's example may hold it
+  assert.strictEqual(answers(a)[0].body.id, TOKEN)
   assert.deepStrictEqual(answers(a), answers(b))
   assert.notStrictEqual(answers(a)[0].body.a, answers(c)[0].body.a)
 })
