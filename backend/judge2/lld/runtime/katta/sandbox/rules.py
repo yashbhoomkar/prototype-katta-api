@@ -167,6 +167,10 @@ PUBLIC_NAMES = PUBLIC_NAMES | {"coordination"}
 # reader who could call `enter` could skip the design.
 FRONT_NAMES = frozenset({"APIRouter", "BaseModel", "Field", "HTTPException", "Request", "Response", "JSONResponse",
                          "RedirectResponse"})
+# Why: pymongo's request classes of bulk_write
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"InsertOne", "UpdateOne", "UpdateMany", "ReplaceOne", "DeleteOne", "DeleteMany"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"InsertOne", "UpdateOne", "UpdateMany", "ReplaceOne", "DeleteOne", "DeleteMany"}
+
 PUBLIC_HELPERS = PUBLIC_HELPERS | FRONT_NAMES
 PUBLIC_NAMES = PUBLIC_NAMES | FRONT_NAMES
 

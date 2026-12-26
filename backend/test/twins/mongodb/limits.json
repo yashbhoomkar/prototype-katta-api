@@ -1,0 +1,6 @@
+[
+  {"name": "document sizes", "steps": ["c.insert_one({\"_id\": 1, \"t\": \"a\" * 1000000}).inserted_id", "c.insert_one({\"_id\": 2, \"t\": \"a\" * 17000000})", "c.update_one({\"_id\": 1}, {\"$set\": {\"u\": \"a\" * 16000000}})", "c.count_documents({})"]},
+  {"name": "document over one megabyte", "steps": ["c.insert_one({\"_id\": 1, \"t\": \"a\" * 2000000}).inserted_id"]},
+  {"name": "nulls and missing in unique", "steps": ["c.create_index(\"e\", unique=True)", "c.insert_one({\"_id\": 1, \"e\": None})", "c.insert_one({\"_id\": 2})"]},
+  {"name": "multikey unique", "steps": ["c.create_index(\"t\", unique=True)", "c.insert_one({\"_id\": 1, \"t\": [1, 2]})", "c.insert_one({\"_id\": 2, \"t\": [2, 3]})", "c.insert_one({\"_id\": 3, \"t\": [4, 4]})"]}
+]

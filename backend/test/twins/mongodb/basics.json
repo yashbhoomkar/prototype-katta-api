@@ -1,0 +1,15 @@
+[
+  {"name": "insert and find", "steps": ["c.insert_one({\"_id\": 1, \"a\": 2.0})", "c.find_one({\"_id\": 1})", "c.find_one({\"_id\": 9})", "c.find_one(1)", "list(c.find({\"zz\": 1}))", "c.count_documents({})"]},
+  {"name": "duplicate id", "steps": ["c.insert_one({\"_id\": 1})", "c.insert_one({\"_id\": 1})", "c.count_documents({})"]},
+  {"name": "generated id", "steps": ["c.insert_one({\"a\": 1}).inserted_id", "isinstance(c.find_one({})[\"_id\"], ObjectId)"]},
+  {"name": "int and float id are equal", "steps": ["c.insert_one({\"_id\": 1})", "c.insert_one({\"_id\": 1.0})", "c.insert_one({\"_id\": True})", "c.insert_one({\"_id\": \"1\"})", "c.count_documents({})"]},
+  {"name": "insert many ordered", "steps": ["c.insert_many([{\"_id\": 1}])", "c.insert_many([{\"_id\": 2}, {\"_id\": 1}, {\"_id\": 3}])", "sorted(d[\"_id\"] for d in c.find({}))"]},
+  {"name": "insert many unordered", "steps": ["c.insert_many([{\"_id\": 1}])", "c.insert_many([{\"_id\": 2}, {\"_id\": 1}, {\"_id\": 3}], ordered=False)", "sorted(d[\"_id\"] for d in c.find({}))"]},
+  {"name": "insert many empty", "steps": ["c.insert_many([])"]},
+  {"name": "unique index", "steps": ["c.create_index(\"email\", unique=True)", "c.insert_one({\"_id\": 1, \"email\": \"a\"})", "c.insert_one({\"_id\": 2, \"email\": \"a\"})", "c.insert_one({\"_id\": 3})", "c.insert_one({\"_id\": 4})"]},
+  {"name": "unique compound index", "steps": ["c.create_index([(\"a\", 1), (\"b\", -1)], unique=True)", "c.insert_one({\"_id\": 1, \"a\": 1, \"b\": 1})", "c.insert_one({\"_id\": 2, \"a\": 1, \"b\": 2})", "c.insert_one({\"_id\": 3, \"a\": 1, \"b\": 1})", "c.update_one({\"_id\": 2}, {\"$set\": {\"b\": 1}})", "c.find_one({\"_id\": 2})"]},
+  {"name": "unique index over duplicates", "steps": ["c.insert_many([{\"_id\": 1, \"a\": 1}, {\"_id\": 2, \"a\": 1}])", "c.create_index(\"a\", unique=True)"]},
+  {"name": "index names", "steps": ["c.create_index(\"a\")", "c.create_index(\"a\")", "c.create_index([(\"a\", 1), (\"b\", -1)])", "c.create_index(\"a\", unique=True)", "c.create_index(\"a\", name=\"other\")"]},
+  {"name": "bad types", "steps": ["c.insert_one([1])", "c.find_one({\"a\": {1, 2}})", "c.update_one({}, {\"a\": 1})", "c.update_one({}, {})", "c.insert_one({\"_id\": 1, \"d\": {1}})"]},
+  {"name": "copies not shared", "steps": ["c.insert_one({\"_id\": 1, \"l\": [1]})", {"do": "d = c.find_one({})\nd[\"l\"].append(2)"}, "c.find_one({})"]}
+]

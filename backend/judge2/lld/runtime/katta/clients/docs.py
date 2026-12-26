@@ -6,18 +6,14 @@ reader's own dict on insert; the part receives only encoded values. The cursor i
 `.limit()` and `.skip()` change it until the first document is read, then it runs once.
 """
 
-from ..errors import ConfigurationError, InvalidOperation, OperationFailure
+import itertools
+
+from ..errors import ConfigurationError, InvalidOperation, OperationFailure, PyMongoError
 from ..parts.docs_bson import encode, make_object_id_class
 
 # Why named refusals: real Collection methods outside the subset (24 section 4.2 "Refused first") must say "not
 # available here" instead of AttributeError, which reads as a typo. Code 115 is the server's CommandNotSupported.
-_REFUSED = {
-    "aggregate": "the aggregation pipeline", "watch": "change streams", "bulk_write": "bulk writes",
-    "replace_one": "replace_one (use update_one with $set)", "find_one_and_delete": "find_one_and_delete",
-    "find_one_and_replace": "find_one_and_replace", "distinct": "distinct", "drop": "dropping a collection",
-    "estimated_document_count": "estimated_document_count (use count_documents)", "drop_index": "dropping an index",
-    "start_session": "transactions",
-}
+_REFUSED = {"watch": "change streams", "drop_index": "dropping an index"}
 
 # Why: pymongo's own message for a filter that is not a mapping
 _FILTER_TYPE = "filter must be an instance of dict, bson.son.SON, or any other type that inherits from collections.Mapping"
@@ -170,6 +166,180 @@ class DeleteResult:
         self.acknowledged = True
 
 
+# ---- sessions and transactions ---------------------------------------------------------------------------------------
+
+class _Transaction:
+    """What start_transaction() gives back: the `with` block commits, or aborts when it raises."""
+
+    __slots__ = ("_session",)
+
+    def __init__(self, session):
+        self._session = session
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, trace):
+        if self._session.in_transaction:
+            if kind is None:
+                self._session.commit_transaction()
+            else:
+                self._session.abort_transaction()
+        return False
+
+
+class ClientSession:
+    """pymongo's ClientSession. Why nothing is sent until an operation runs: the driver does the same."""
+
+    __slots__ = ("_next", "_state", "_number", "_parts", "_wait", "_ended")
+
+    def __init__(self, numbers):
+        self._next = numbers
+        self._state, self._number, self._parts, self._wait, self._ended = "none", 0, {}, False, False
+
+    @property
+    def in_transaction(self):
+        return self._state == "in"
+
+    def start_transaction(self, read_concern=None, write_concern=None, read_preference=None, max_commit_time_ms=None):
+        if self._state == "in":
+            raise InvalidOperation("Transaction already in progress")
+        self._state, self._number, self._parts = "in", self._next(), {}
+        return _Transaction(self)
+
+    # Why pymongo's rules: a commit may be asked twice, an abort may not
+    def commit_transaction(self):
+        if self._state == "none":
+            raise InvalidOperation("No transaction started")
+        if self._state == "aborted":
+            raise InvalidOperation("Cannot call commitTransaction after calling abortTransaction")
+        again, self._state = self._state == "committed", "committed"
+        if not again:
+            for run in self._parts.values():
+                run("txn.commit", {"txn": self._number})
+
+    def abort_transaction(self):
+        if self._state == "none":
+            raise InvalidOperation("No transaction started")
+        if self._state == "committed":
+            raise InvalidOperation("Cannot call abortTransaction after calling commitTransaction")
+        if self._state == "aborted":
+            raise InvalidOperation("Cannot call abortTransaction twice")
+        self._state = "aborted"
+        for run in self._parts.values():
+            run("txn.abort", {"txn": self._number})
+
+    # Why a limit of tries and not 120 seconds: simulated time does not pass while the callback fails
+    def with_transaction(self, callback, read_concern=None, write_concern=None, read_preference=None,
+                         max_commit_time_ms=None):
+        for attempt in range(1, 101):
+            self.start_transaction()
+            # Why: a retry loop waits for the other transaction rather than spinning on its lock
+            self._wait = True
+            try:
+                result = callback(self)
+                if self.in_transaction:
+                    self.commit_transaction()
+                return result
+            except Exception as error:
+                if self.in_transaction:
+                    self.abort_transaction()
+                if not (isinstance(error, PyMongoError) and error.has_error_label("TransientTransactionError")) \
+                        or attempt == 100:
+                    raise
+            finally:
+                self._wait = False
+
+    def end_session(self):
+        if self._state == "in":
+            self.abort_transaction()
+        self._ended = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, trace):
+        self.end_session()
+        return False
+
+
+class MongoClient:
+    """The client behind `docs(name)`: `db.client.start_session()`."""
+
+    __slots__ = ("_numbers",)
+
+    def __init__(self, numbers):
+        self._numbers = numbers
+
+    def start_session(self, causal_consistency=None, default_transaction_options=None, snapshot=False):
+        return ClientSession(self._numbers)
+
+
+# ---- the request classes of bulk_write -------------------------------------------------------------------------------
+
+class _Request:
+    __slots__ = ("_kind", "_args")
+
+    def __init__(self, kind, args):
+        self._kind, self._args = kind, args
+
+
+class InsertOne(_Request):
+    def __init__(self, document):
+        super().__init__("insert_one", {"document": document})
+
+
+class UpdateOne(_Request):
+    def __init__(self, filter, update, upsert=False, array_filters=None):
+        super().__init__("update_one", {"filter": filter, "update": update, "upsert": upsert,
+                                        "array_filters": array_filters})
+
+
+class UpdateMany(_Request):
+    def __init__(self, filter, update, upsert=False, array_filters=None):
+        super().__init__("update_many", {"filter": filter, "update": update, "upsert": upsert,
+                                         "array_filters": array_filters})
+
+
+class ReplaceOne(_Request):
+    def __init__(self, filter, replacement, upsert=False):
+        super().__init__("replace_one", {"filter": filter, "replacement": replacement, "upsert": upsert})
+
+
+class DeleteOne(_Request):
+    def __init__(self, filter):
+        super().__init__("delete_one", {"filter": filter})
+
+
+class DeleteMany(_Request):
+    def __init__(self, filter):
+        super().__init__("delete_many", {"filter": filter})
+
+
+class BulkWriteResult:
+    """pymongo's BulkWriteResult."""
+
+    __slots__ = ("inserted_count", "matched_count", "modified_count", "deleted_count", "upserted_count",
+                 "acknowledged")
+
+    def __init__(self, reply):
+        self.inserted_count = reply["inserted"]
+        self.matched_count = reply["matched"]
+        self.modified_count = reply["modified"]
+        self.deleted_count = reply["deleted"]
+        self.upserted_count = reply["upserted"]
+        self.acknowledged = True
+
+
+# Why: a replacement is a whole document; a "$" key means an update was meant
+def _replacement(value, enc):
+    if not isinstance(value, dict):
+        raise TypeError("replacement must be an instance of dict, bson.son.SON, or any other type that inherits from collections.Mapping")
+    if value and str(next(iter(value))).startswith("$"):
+        raise ValueError("replacement can not include $ operators")
+    return enc(value)
+
+
 class Cursor:
     """pymongo's Cursor: options until the first read, then one request to the part and iteration over the batch.
 
@@ -267,11 +437,12 @@ class Cursor:
 class Collection:
     """pymongo's Collection. `name` is the collection, `database` the part that holds it."""
 
-    __slots__ = ("_bind", "_run", "_enc", "_make_id", "name", "full_name")
+    __slots__ = ("_bind", "_run", "_enc", "_make_id", "name", "full_name", "_database")
 
     # Why closures only: nothing reachable from the object leads to the part or the world. Why `bind`: with_options
     # gives the same collection with another read preference
-    def __init__(self, bind, enc, make_id, database, name, preference=None):
+    def __init__(self, bind, enc, make_id, database, name, preference=None, owner=None):
+        self._database = owner
         self._bind = bind
         self._run = bind(preference)
         self._enc = enc
@@ -287,7 +458,8 @@ class Collection:
             raise TypeError(f"{read_preference!r} is not valid for read_preference. See pymongo.read_preferences for "
                             "valid options.")
         database = self.full_name[:-len(self.name) - 1]
-        return Collection(self._bind, self._enc, self._make_id, database, self.name, read_preference.mongos_mode)
+        return Collection(self._bind, self._enc, self._make_id, database, self.name, read_preference.mongos_mode,
+                          self._database)
 
     # Why a method for names that do not exist: refused pymongo methods must say "not available here".
     def __getattr__(self, name):
@@ -311,23 +483,44 @@ class Collection:
         # Why `_id` first: the server stores `_id` as the first field, and a find returns it first.
         return {"_id": encoded["_id"], **{k: v for k, v in encoded.items() if k != "_id"}}
 
+    @property
+    def database(self):
+        return self._database()
+
+    # Why one door for every operation: an operation inside a transaction says so, and the session learns which
+    #   databases it must commit
+    def _call(self, op, kw, session, run=None):
+        run = run or self._run
+        if session is not None:
+            if not isinstance(session, ClientSession):
+                raise ValueError("'session' argument must be a ClientSession or None.")
+            if session._ended:
+                raise InvalidOperation("Cannot use ended session")
+            if session.in_transaction:
+                session._parts.setdefault(self.full_name[:-len(self.name) - 1], self._run)
+                kw["txn"], kw["txn_wait"] = session._number, session._wait
+        return run(op, kw)
+
+    def _filtered(self, filter, **more):
+        return {"filter": _filter(filter, self._enc), **more}
+
     # Why: pymongo's insert_one: one document, its _id set in the reader's dict
-    def insert_one(self, document):
-        return InsertOneResult(self._run("insert_one", {"document": self._new_doc(document)}))
+    def insert_one(self, document, session=None):
+        return InsertOneResult(self._call("insert_one", {"document": self._new_doc(document)}, session))
 
     # Why: pymongo's insert_many: a non-empty list, each given an _id
-    def insert_many(self, documents, ordered=True):
+    def insert_many(self, documents, ordered=True, session=None):
         if isinstance(documents, dict) or not hasattr(documents, "__iter__"):
             raise TypeError("documents must be a non-empty list")
         docs = [self._new_doc(d) for d in documents]
         if not docs:
             raise TypeError("documents must be a non-empty list")
-        return InsertManyResult(self._run("insert_many", {"documents": docs, "ordered": bool(ordered)}))
+        return InsertManyResult(self._call("insert_many", {"documents": docs, "ordered": bool(ordered)}, session))
 
     # Why: pymongo's find: options may be given here or chained on the cursor
-    def find(self, filter=None, projection=None, skip=0, limit=0, sort=None, max_time_ms=None):
+    def find(self, filter=None, projection=None, skip=0, limit=0, sort=None, max_time_ms=None, session=None):
         kw = {"filter": _filter(filter, self._enc), "projection": _projection(projection)}
-        cur = Cursor(self._run, kw)
+        cur = Cursor(lambda op, args: self._call(op, args, session), kw)
         if skip:
             cur.skip(skip)
         if limit:
@@ -348,59 +541,122 @@ class Collection:
         return None
 
     # Why: pymongo's count_documents: the filter is required, skip and limit optional
-    def count_documents(self, filter, skip=0, limit=0):
-        kw = {"filter": _filter(filter, self._enc), "skip": skip, "limit": limit}
-        return self._run("count_documents", kw)
+    def count_documents(self, filter, skip=0, limit=0, session=None):
+        return self._call("count_documents", self._filtered(filter, skip=skip, limit=limit), session)
+
+    # Why the same operation with no filter: the server reads the count it keeps, which here is exact
+    def estimated_document_count(self):
+        return self._call("count_documents", {"filter": {}, "skip": 0, "limit": 0}, None)
 
     # Why: update_one and update_many share their checks and the result class
-    def _update(self, op, filter, update, upsert):
-        kw = {"filter": _filter(filter, self._enc), "update": _update_doc(update, self._enc), "upsert": bool(upsert),
-              "make_id": self._make_id}
-        return UpdateResult(self._run(op, kw))
+    def _update_args(self, filter, update, upsert, array_filters):
+        kw = self._filtered(filter, update=_update_doc(update, self._enc), upsert=bool(upsert), make_id=self._make_id)
+        if array_filters is not None:
+            kw["array_filters"] = self._enc(array_filters)
+        return kw
 
     # Why: pymongo's update_one
-    def update_one(self, filter, update, upsert=False):
-        return self._update("update_one", filter, update, upsert)
+    def update_one(self, filter, update, upsert=False, array_filters=None, session=None):
+        return UpdateResult(self._call("update_one", self._update_args(filter, update, upsert, array_filters), session))
 
     # Why: pymongo's update_many
-    def update_many(self, filter, update, upsert=False):
-        return self._update("update_many", filter, update, upsert)
+    def update_many(self, filter, update, upsert=False, array_filters=None, session=None):
+        return UpdateResult(self._call("update_many", self._update_args(filter, update, upsert, array_filters), session))
+
+    def replace_one(self, filter, replacement, upsert=False, session=None):
+        kw = self._filtered(filter, replacement=_replacement(replacement, self._enc), upsert=bool(upsert),
+                            make_id=self._make_id)
+        return UpdateResult(self._call("replace_one", kw, session))
+
+    # Why: the options the find_one_and_ calls share
+    def _one_args(self, filter, projection, sort, **more):
+        kw = self._filtered(filter, projection=_projection(projection), **more)
+        if sort is not None:
+            kw["sort"] = _sort_spec(sort)
+        return kw
 
     # Why: pymongo's atomic claim: BEFORE (default) or AFTER version, optional sort and upsert
     def find_one_and_update(self, filter, update, projection=None, sort=None, upsert=False,
-                            return_document=ReturnDocument.BEFORE):
-        kw = {"filter": _filter(filter, self._enc), "update": _update_doc(update, self._enc),
-              "projection": _projection(projection), "upsert": bool(upsert), "return_after": bool(return_document),
-              "make_id": self._make_id}
-        if sort is not None:
-            kw["sort"] = _sort_spec(sort)
-        return self._run("find_one_and_update", kw)
+                            return_document=ReturnDocument.BEFORE, array_filters=None, session=None):
+        kw = self._one_args(filter, projection, sort, update=_update_doc(update, self._enc), upsert=bool(upsert),
+                            return_after=bool(return_document), make_id=self._make_id)
+        if array_filters is not None:
+            kw["array_filters"] = self._enc(array_filters)
+        return self._call("find_one_and_update", kw, session)
+
+    def find_one_and_replace(self, filter, replacement, projection=None, sort=None, upsert=False,
+                             return_document=ReturnDocument.BEFORE, session=None):
+        kw = self._one_args(filter, projection, sort, replacement=_replacement(replacement, self._enc),
+                            upsert=bool(upsert), return_after=bool(return_document), make_id=self._make_id)
+        return self._call("find_one_and_replace", kw, session)
+
+    def find_one_and_delete(self, filter, projection=None, sort=None, session=None):
+        return self._call("find_one_and_delete", self._one_args(filter, projection, sort), session)
 
     # Why: pymongo's delete_one
-    def delete_one(self, filter):
-        return DeleteResult(self._run("delete_one", {"filter": _filter(filter, self._enc)}))
+    def delete_one(self, filter, session=None):
+        return DeleteResult(self._call("delete_one", self._filtered(filter), session))
 
     # Why: pymongo's delete_many
-    def delete_many(self, filter):
-        return DeleteResult(self._run("delete_many", {"filter": _filter(filter, self._enc)}))
+    def delete_many(self, filter, session=None):
+        return DeleteResult(self._call("delete_many", self._filtered(filter), session))
+
+    def distinct(self, key, filter=None, session=None):
+        if not isinstance(key, str):
+            raise TypeError("key must be an instance of str")
+        return self._call("distinct", self._filtered(filter, key=key), session)
+
+    # Why a list that can be iterated once or many times is enough: the reader loops over a CommandCursor
+    def aggregate(self, pipeline, session=None):
+        if not isinstance(pipeline, (list, tuple)):
+            raise TypeError("pipeline must be a list")
+        stages = [self._enc(stage) for stage in pipeline]
+        return iter(self._call("aggregate", {"pipeline": stages}, session))
+
+    def bulk_write(self, requests, ordered=True, session=None):
+        if not isinstance(requests, (list, tuple)):
+            raise TypeError("requests must be a list")
+        operations = []
+        for request in requests:
+            if not isinstance(request, _Request):
+                raise TypeError(f"{request!r} is not a valid request")
+            args = request._args
+            if request._kind == "insert_one":
+                kw = {"document": self._new_doc(args["document"])}
+            elif request._kind.startswith("delete"):
+                kw = self._filtered(args["filter"])
+            elif request._kind == "replace_one":
+                kw = self._filtered(args["filter"], replacement=_replacement(args["replacement"], self._enc),
+                                    upsert=bool(args["upsert"]), make_id=self._make_id)
+            else:
+                kw = self._update_args(args["filter"], args["update"], args["upsert"], args["array_filters"])
+            operations.append((request._kind, kw))
+        if not operations:
+            raise InvalidOperation("No operations to execute")
+        reply = self._call("bulk_write", {"operations": operations, "ordered": bool(ordered)}, session)
+        return BulkWriteResult(reply)
+
+    def drop(self, session=None):
+        self._call("drop", {}, session)
 
     # Why: pymongo's create_index: a field or a list of (field, direction), unique and TTL options
-    def create_index(self, keys, unique=False, name=None, expireAfterSeconds=None):
+    def create_index(self, keys, unique=False, name=None, expireAfterSeconds=None, session=None):
         kw = {"keys": _sort_spec(keys), "unique": bool(unique), "name": name}
         if expireAfterSeconds is not None:
             if type(expireAfterSeconds) is not int or expireAfterSeconds < 0:
                 raise OperationFailure("TTL index 'expireAfterSeconds' option must be a non-negative number", code=67)
             kw["ttl"] = expireAfterSeconds
-        return self._run("create_index", kw)
+        return self._call("create_index", kw, session)
 
 
 class Database:
     """pymongo's Database: `db["orders"]`, `db.orders` or `db.get_collection("orders")`."""
 
-    __slots__ = ("_collection", "name")
+    __slots__ = ("_collection", "name", "client")
 
     # Why a factory: the database hands out collections of its own part only.
-    def __init__(self, collection, name):
+    def __init__(self, collection, name, client=None):
+        self.client = client
         self._collection = collection
         self.name = name
 
@@ -431,6 +687,10 @@ def make_docs_client(world):
     datetime_cls = world.sandbox.facade_attr("datetime", "datetime")
     object_id = make_object_id_class(world.clock, world.rand.stream("bson:objectid"))
     parts = world.parts_of_kind("document-database")
+    # Why one counter for the world: two sessions must never share a transaction number
+    numbers = itertools.count(1)
+    client = MongoClient(lambda: next(numbers))
+
     # Why built once: the declared collections never change during a world, so a name resolves with one lookup.
     owners = {}
     for part_name, part in parts:
@@ -455,7 +715,10 @@ def make_docs_client(world):
                     kw["read_preference"] = mode
                 return world.call_part(part_name, op, (), kw)
             return run
-        return Collection(bind, enc, object_id, part_name, cname, preference)
+        return Collection(bind, enc, object_id, part_name, cname, preference, lambda: database_of(part_name, wait_ms, preference))
+
+    def database_of(part_name, wait_ms, preference):
+        return Database(lambda cname: collection_of(part_name, cname, wait_ms, preference), part_name, client)
 
     # Why: a collection name, or a database (part) name for pymongo's db['collection'] form
     # Why serverSelectionTimeoutMS: pymongo's name for how long a call waits for a server before it gives up, so code
@@ -474,7 +737,7 @@ def make_docs_client(world):
         if readPreference is not None and readPreference not in _PREFERENCES:
             raise ValueError(f"Not a valid read preference. Must be one of: {', '.join(_PREFERENCES)}")
         if any(p == name for p, _ in parts):
-            return Database(lambda cname: collection_of(name, cname, wait_ms, readPreference), name)
+            return database_of(name, wait_ms, readPreference)
         found = owners.get(name)
         if found and len(found) > 1:
             raise ConfigurationError(f"collection {name!r} is declared in two document databases ({', '.join(found)}); "
@@ -487,4 +750,5 @@ def make_docs_client(world):
                                  if parts else f"there is no document database on the canvas for {name!r}")
 
     return docs, {"ObjectId": object_id, "ReturnDocument": ReturnDocument, "ReadPreference": ReadPreference,
-                  "ASCENDING": ASCENDING, "DESCENDING": DESCENDING}
+                  "ASCENDING": ASCENDING, "DESCENDING": DESCENDING, "InsertOne": InsertOne, "UpdateOne": UpdateOne,
+                  "UpdateMany": UpdateMany, "ReplaceOne": ReplaceOne, "DeleteOne": DeleteOne, "DeleteMany": DeleteMany}

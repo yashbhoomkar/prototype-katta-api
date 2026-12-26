@@ -1,0 +1,17 @@
+{
+  "version": "MongoDB 8.3.18",
+  "cases": {
+    "commit": [{"inserted": 1}, "ok", "ok", {"matched": 1, "modified": 1, "upserted": null}, {"inserted": 2}, {"_id": 1, "n": 1}, {"_id": 1, "n": 2}, 1, 2, "ok", [{"_id": 1, "n": 2}, {"_id": 2}]],
+    "abort": [{"inserted": 1}, "ok", "ok", {"matched": 1, "modified": 1, "upserted": null}, {"deleted": 1}, "ok", [{"_id": 1, "n": 1}]],
+    "snapshot reads": [{"inserted": 1}, "ok", "ok", {"_id": 1, "n": 1}, {"inserted": 2}, null, "ok", 2],
+    "context managers": ["ok", 1, {"error": "DuplicateKeyError", "code": 11000}, 1],
+    "exception aborts": ["ok", {"error": "ValueError"}, 0],
+    "with_transaction": [{"inserted": 1}, "ok", "ok", "done", [{"_id": 1, "n": 0}, {"_id": 2, "n": 1}], {"error": "DuplicateKeyError", "code": 11000}, [{"_id": 1, "n": 0}, {"_id": 2, "n": 1}]],
+    "write conflict between two": [{"inserted": 1}, "ok", "ok", "ok", "ok", {"matched": 1, "modified": 1, "upserted": null}, {"error": "OperationFailure", "code": 112, "transient": true}, {"error": "OperationFailure", "code": 251, "transient": true}, "ok", [{"_id": 1, "n": 2}]],
+    "conflict with later plain write": [{"inserted": 1}, "ok", "ok", {"_id": 1, "n": 1}, {"matched": 1, "modified": 1, "upserted": null}, {"_id": 1, "n": 1}, {"error": "OperationFailure", "code": 112, "transient": true}, {"error": "OperationFailure", "code": 251, "transient": true}, [{"_id": 1, "n": 5}]],
+    "both insert one id": [{"inserted": 0}, "ok", "ok", "ok", "ok", {"inserted": 1}, {"error": "OperationFailure", "code": 112, "transient": true}, "ok", [{"_id": 0}, {"_id": 1, "by": "s"}]],
+    "duplicate inside aborts": [{"inserted": 1}, "ok", "ok", {"inserted": 2}, {"error": "DuplicateKeyError", "code": 11000}, {"error": "OperationFailure", "code": 251, "transient": true}, {"error": "OperationFailure", "code": 251, "transient": true}, 1],
+    "misuse": ["ok", {"error": "InvalidOperation"}, {"error": "InvalidOperation"}, "ok", {"error": "InvalidOperation"}, "ok", "ok", false, "ok", true, "ok", {"error": "InvalidOperation"}],
+    "session without transaction": ["ok", {"inserted": 1}, {"_id": 1}]
+  }
+}
