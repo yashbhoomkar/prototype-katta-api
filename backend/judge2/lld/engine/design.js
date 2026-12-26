@@ -2,7 +2,8 @@
 // that decide how it fails (23 section 6). Built from the same part specs the Python world is built from.
 'use strict'
 
-const { MODELS } = require('./models')
+const { modelFor } = require('./models')
+const { serviceOf } = require('./services')
 
 // Why these: the load balancer's own defaults for a target group with no health_check (runtime/katta/parts/lb.py)
 const CHECK_INTERVAL_S = 10
@@ -80,7 +81,7 @@ function twinsOf(specs) {
 function engineDesign(specs) {
   const parts = new Map()
   for (const spec of specs) {
-    const model = MODELS[spec.kind]
+    const model = modelFor(spec)
     if (!model) continue
     const sizes = spec.sizes || {}
     const layout = model.layout(sizes)
@@ -101,6 +102,8 @@ function engineDesign(specs) {
       // Why only replicas make a failover: with one unit there is nothing to promote (row 79)
       failoverS: spec.kind === 'server' ? detectSeconds(specs, spec) : model.failoverS ?? 0,
       replaceS: model.replaceS ?? null,
+      // Why apart from failoverS: it applies only when a shard has no drawn unit left (state.js stateAt)
+      standby: serviceOf(spec)?.standby ?? null,
     })
   }
   const balancer = specs.find((s) => s.kind === 'load-balancer')

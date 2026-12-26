@@ -355,7 +355,10 @@ class World:
                 cls = part_class(spec["kind"])
                 if spec["kind"] not in latency:
                     raise ValueError(f"no latency numbers for part kind {spec['kind']!r}")
-                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls, self.cause,
+                # Why the service's numbers first: a named cloud service has limits of its own (services.yaml)
+                own = latency.get("services", {}).get(spec.get("component"))
+                numbers = own["numbers"] if own and own["kind"] == spec["kind"] else latency[spec["kind"]]
+                env = PartEnv(self.clock, self.rand, numbers, datetime_cls, date_cls, self.cause,
                               aws and self._providers[name] in (None, "aws"))
                 self._parts[name] = cls(name, spec, env)
             except PartConfigError as err:
@@ -801,6 +804,10 @@ class World:
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
         # Why here: every call of the reader's code to a part passes, and it is refused before it costs anything
         count_call()
+        # Why no hop, time, fault or quota: a signed token is checked by the app itself with the provider's cached public
+        # keys, so no call reaches the user store (parts/identity.py check_token)
+        if op == "verify_token":
+            return self._parts[name].check_token(*args)
         depth = 0 if self._reader_depth is None else self._reader_depth
         if self.race_hook is not None and self._call_depth == depth:
             if self.sandbox.loading:

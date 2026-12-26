@@ -4,6 +4,7 @@
 const fs = require('fs')
 const path = require('path')
 const YAML = require('yaml')
+const { SERVICES } = require('../engine/services')
 
 const CAPACITY_FILE = path.join(__dirname, '..', 'capacity.yaml')
 
@@ -259,18 +260,45 @@ MANAGED['data-pipeline'] = (data) => ({ per_message_ms: leaf(data, 'data-pipelin
 // L16b: coordination-service
 MANAGED['coordination-service'] = (data) => ({ read_ms: leaf(data, 'coordination-service', 'latency', 'read_ms'), write_ms: leaf(data, 'coordination-service', 'latency', 'write_ms'), failover_ms: leaf(data, 'coordination-service', 'latency', 'failover_s') * 1000, request_max_bytes: leaf(data, 'coordination-service', 'limits', 'request_max_mib') * 1024 * 1024, storage_max_bytes: leaf(data, 'coordination-service', 'limits', 'storage_max_gib') * 1024 ** 3 })
 
+// The whole table from one parsed document
+function tableFrom(data) {
+  const table = { ...latencyTableFrom(data), ...frontLatency(data) }
+  // Why its own line: see workerLatency
+  Object.assign(table, workerLatency(data))
+  // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
+  Object.assign(table, functionLatency(data))
+  Object.assign(table, schedulerLatency(data))
+  for (const [kind, of] of Object.entries(MANAGED)) table[kind] = of(data)
+  return table
+}
+
+// Why apart: the sizes below are judge rules for a kind (above), which a named service's own published limit replaces
+const SIZE_RULES = Object.freeze({
+  message_max_kib: (kib) => ({ message_max_bytes: kib * 1024 }),
+  record_max_mib: (mib) => ({ record_max_bytes: mib * 1024 * 1024 }),
+  integration_timeout_s: (s) => ({ integration_timeout_max_s: s }),
+})
+
+// { component id: { kind, numbers } }, for the services whose numbers the Python world uses (katta/world.py)
+function serviceTables(data, table) {
+  const out = {}
+  for (const [id, { kind, numbers, table: own }] of SERVICES) {
+    if (!table[kind]) continue
+    const entry = tableFrom({ ...data, kinds: { ...data.kinds, [kind]: own } })[kind]
+    for (const [key, rule] of Object.entries(SIZE_RULES)) if (numbers[key] !== undefined) Object.assign(entry, rule(numbers[key]))
+    // Why only what differs: the table goes to every world that is built
+    if (JSON.stringify(entry) !== JSON.stringify(table[kind])) out[id] = { kind, numbers: entry }
+  }
+  return out
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
   if (!cached) {
     const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
-    cached = { ...latencyTableFrom(data), ...frontLatency(data) }
-    // Why its own line: see workerLatency
-    Object.assign(cached, workerLatency(data))
-    // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
-    Object.assign(cached, functionLatency(data))
-    Object.assign(cached, schedulerLatency(data))
-    for (const [kind, of] of Object.entries(MANAGED)) cached[kind] = of(data)
+    const table = tableFrom(data)
+    cached = { ...table, services: serviceTables(data, table) }
   }
   return cached
 }

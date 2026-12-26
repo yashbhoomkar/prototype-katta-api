@@ -22,6 +22,10 @@ class IdentityClient:
         return self._call("initiate_auth", text(AuthFlow, "InitiateAuth", "AuthFlow"),
                           plain(AuthParameters, "InitiateAuth", "AuthParameters") or {})
 
+    # Why beside get_user: checking a signed token is the app's own work and has no quota
+    def verify_token(self, AccessToken):
+        return self._call("verify_token", text(AccessToken, "VerifyToken", "AccessToken"))
+
     def get_user(self, AccessToken):
         return self._call("get_user", text(AccessToken, "GetUser", "AccessToken"))
 

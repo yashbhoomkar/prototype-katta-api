@@ -227,11 +227,12 @@ const CLIENTS = Object.freeze({
     // Why apart from `rows`: each line needs the tokens of the first
     block: (v) => [
       `t = ${v}.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]`,
-      `${v}.get_user(AccessToken=t["AccessToken"])["Username"]   # checks it: NotAuthorizedException if expired or revoked`,
+      `${v}.verify_token(AccessToken=t["AccessToken"])["Username"]   # checks the signed token itself: no request to the pool`,
+      `${v}.get_user(AccessToken=t["AccessToken"])["Username"]   # asks the pool: NotAuthorizedException if expired or revoked`,
       `${v}.initiate_auth(AuthFlow="REFRESH_TOKEN_AUTH", AuthParameters={"REFRESH_TOKEN": t["RefreshToken"]})   # a new access token`,
       `${v}.revoke_token(Token=t["RefreshToken"])   # also global_sign_out(AccessToken=...)`,
     ],
-    tip: () => 'Every get_user is a request to the pool, which has a quota.',
+    tip: () => 'Check the token of each request with verify_token. Every get_user is a request to the pool, which has a quota.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
   secrets: {
@@ -750,7 +751,7 @@ const MANAGED = Object.freeze({
     },
     words: { start_execution: 'start a run', describe_execution: 'read a run', get_execution_history: 'read the history of a run', stop_execution: 'stop a run' },
   },
-  identity: { start: fromFiles('identity'), words: { sign_up: 'sign a user up', initiate_auth: 'sign in', get_user: 'read the signed-in user', revoke_token: 'revoke a token', global_sign_out: 'sign out everywhere' } },
+  identity: { start: fromFiles('identity'), words: { sign_up: 'sign a user up', initiate_auth: 'sign in', verify_token: 'check a signed token', get_user: 'read the signed-in user', revoke_token: 'revoke a token', global_sign_out: 'sign out everywhere' } },
   secrets: { start: fromFiles('secrets'), words: { get_secret_value: 'read a secret', put_secret_value: 'store a new secret version', rotate_secret: 'rotate a secret' } },
   'ml-model': { start: fromFiles('ml-model'), words: { generate: 'ask the model for text', predict: 'ask the model for a prediction', converse: 'chat with the model', count_tokens: 'count tokens' } },
   monitoring: { start: fromFiles('monitoring'), words: { put_metric: 'send a metric', log: 'write a log line', alarm_state: 'ask about an alarm' } },

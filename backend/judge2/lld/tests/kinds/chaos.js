@@ -27,6 +27,8 @@ const FAULT_PLANS = {
     what: (design, part) => `one ${unitWord(design.parts.get(part))} of ${part} dies`,
     why: ({ design, goals }, part) => {
       const p = design.parts.get(part)
+      // Why its own words: the part comes back by itself, only too late; "add one" still helps
+      if (p.perGroup === 1 && p.standby) return ` Its built-in standby takes ${fmt(p.standby.failoverS)} s to take over. A replica of your own takes over in ${fmt(p.failoverS)} s.`
       if (p.perGroup === 1) return ` It has one ${unitWord(p)}, so nothing takes over. Add one.`
       if (p.kind !== 'server' || p.failoverS <= goals.recoverS) return ''
       return ` The health check in your load balancer file takes ${fmt(p.failoverS)} s (interval x unhealthy_threshold) to stop sending a dead copy its share.`

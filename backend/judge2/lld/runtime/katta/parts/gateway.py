@@ -112,12 +112,12 @@ def _route_key(text, r):
     return method, regex, literals, (path if literals == len(parts) else None)
 
 
-def parse_gateway(config, lines, check_target, payload_max):
+def parse_gateway(config, lines, check_target, payload_max, timeout_max=30):
     """(integration timeout ms, routes, jwt settings) from the file, each refusal at its line."""
     top = Cfg(config, lines, (), "the API gateway file", {"api_gateway"})
     gw = top.sub("api_gateway", "api_gateway", {"integration_timeout_seconds", "routes", "jwt"})
     # Why 0.05 to 30: REST's floor of 50 ms and HTTP API's ceiling of 30 s [S211, S212]; default 29 (24 16.5).
-    timeout_ms = round(gw.num("integration_timeout_seconds", 29, 0.05, 30) * 1000)
+    timeout_ms = round(gw.num("integration_timeout_seconds", 29, 0.05, timeout_max) * 1000)
     jwt = None
     if gw.has("jwt"):
         j = gw.sub("jwt", "api_gateway jwt", {"issuer", "audience"})
@@ -172,7 +172,9 @@ class GatewayPart(HttpPart):
         payload_max = lat["payload_max_bytes"]
         self._timeout_ms, routes, self._jwt = parse_gateway(spec.get("config"), lines,
                                                             lambda t, at: self._check_target(t, lines, *at),
-                                                            payload_max)
+                                                            payload_max,
+                                                            # Why the service's own: some gateways wait for minutes
+                                                            lat.get("integration_timeout_max_s", 30))
         self._api_keys = frozenset(spec.get("api_keys") or ())
         secret = spec.get("jwt_secret")
         self._jwt_secret = secret.encode() if isinstance(secret, str) else None
