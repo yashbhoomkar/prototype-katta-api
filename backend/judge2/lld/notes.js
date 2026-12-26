@@ -313,7 +313,7 @@ const answers = (stem, byStem, out, seen = new Set()) => {
 
 const codeLine = ([line, note]) => `  ${line}   # ${note}`
 // What the caller gets through a front part when everything behind it is down. A balancer, here or further on (the front parts pass its answer through),
-// says 502 only until its health checks notice, then 503; a gateway or CDN with none behind it keeps saying 502, and a WAF lets the refused connection through
+// says 502 for good (it fails open once nothing is healthy), as a gateway or CDN does; a WAF alone lets the refused connection through
 const balancerBehind = (stem, byStem, out, seen = new Set()) => {
   if (seen.has(stem)) return false
   seen.add(stem)
@@ -325,7 +325,7 @@ const allDown = (to, byStem, out) => {
   const balanced = balancerBehind(to.stem, byStem, out)
   if (!balanced && !BAD_GATEWAY.has(to.block)) return []
   return [
-    `  If everything behind it is down, r.status_code is 502${balanced ? ', then 503 once the balancer\'s health checks notice' : ''}.`,
+    '  If everything behind it is down, r.status_code is 502.',
     // Why said: the one case where a call still works with nothing behind it
     ...(to.block === 'cdn' ? ['  An answer the CDN still holds is given as before.'] : []),
   ]
