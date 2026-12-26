@@ -29,6 +29,9 @@ from .front import Cfg, HttpPart, methods_of
 from .http_types import DEFAULT_CLIENT_IP, error_response
 from .registry import register
 
+# Why 10 s: AWS WAF estimates each rate every 10 seconds and acts on that answer until the next, so a burst passes before
+# it reacts (a rate rule is no exact limiter) [S246]
+_CHECK_MS = 10_000
 # Why these windows: the evaluation windows an AWS WAF rate-based rule offers [S246].
 _WINDOWS = (60, 120, 300, 600)
 
@@ -40,12 +43,14 @@ class RateWindow:
     the window (at most 600 buckets) and adding a request is O(1) amortised.
     """
 
-    __slots__ = ("buckets", "total")
+    __slots__ = ("buckets", "total", "checked", "blocked")
 
     # Why a deque of [second, count]: new seconds append on the right, expired ones leave on the left
     def __init__(self):
         self.buckets = deque()
         self.total = 0
+        self.checked = None      # which check period `blocked` was decided for
+        self.blocked = False
 
     def expire(self, now_s, window_s):
         """Drop the seconds that left the window; True when nothing is left."""
@@ -90,11 +95,11 @@ class WafRule:
         return True
 
     def over_limit(self, ip, now_ms):
-        """Count this request in the IP's window; the seconds until it falls back under the limit, or 0 if under.
+        """Count this request in the IP's window; 0 when it passes, else the seconds until the next check.
 
-        Why every matching request counts (blocked ones too): AWS counts the requests it evaluates, so a client that
-        keeps sending stays blocked until it slows down. Why whole seconds: the window is counted in per-second
-        buckets (RateWindow); AWS itself evaluates rate rules on a coarser period.
+        Why the decision is made from the requests before the current check period only: the firewall looks every
+        10 seconds, not on each request. Why every matching request counts (blocked ones too): AWS counts what it
+        evaluates, so a client that keeps sending stays blocked until it slows down.
         """
         window_s = self.window_ms // 1000
         now_s = now_ms // 1000
@@ -109,21 +114,16 @@ class WafRule:
             w = self.seen[ip] = RateWindow()
         else:
             w.expire(now_s, window_s)
+        period = now_ms // _CHECK_MS
+        if period != w.checked:
+            start_s = period * _CHECK_MS // 1000
+            w.checked, w.blocked = period, sum(n for sec, n in w.buckets if sec < start_s) > self.limit
         if w.buckets and w.buckets[-1][0] == now_s:
             w.buckets[-1][1] += 1
         else:
             w.buckets.append([now_s, 1])
         w.total += 1
-        if w.total <= self.limit:
-            return 0
-        # Why this bucket: once the seconds up to it leave the window, at most `limit - 1` requests remain, so one
-        # more passes. Only a blocked request walks the buckets, and at most the window's seconds of them.
-        excess, dropped = w.total - self.limit + 1, 0
-        for sec, count in w.buckets:
-            dropped += count
-            if dropped >= excess:
-                return max(1, math.ceil(((sec + window_s) * 1000 - now_ms) / 1000))
-        return 1
+        return math.ceil(((period + 1) * _CHECK_MS - now_ms) / 1000) if w.blocked else 0
 
 
 def parse_waf(config, lines):
