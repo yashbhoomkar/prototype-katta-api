@@ -12,8 +12,9 @@ const { capacityOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
 const { opFor, isKeyed, sharesNode, EXTERNAL_MS } = require('./ops')
-const { TAIL, p99WaitMs } = require('./queueing')
+const { TAIL, p99WaitMs, meanWaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
+const { HELD_LIMIT, placesOf, heldPairs, heldMs, callMs, biggestWait } = require('./held')
 
 // Why 1 ms: every call between two parts crosses a network inside one Region; low single-digit ms is the usual cost and a
 // round number is easy for a reader to check. Added once per row of DeclaredCosts, because each row is one call.
@@ -257,7 +258,48 @@ function analyseLoad(input, scenario) {
     if (!down && sharesNode(part.capKind)) shareNode([...groups.values()], alive, hotEp)
   }
   // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
-  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
+  const load = { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
+  // Why last: how long a request is held depends on the queues of the parts it waits for, known only now
+  fillPlaces(load, capacity)
+  return load
+}
+
+// Why: the places of each server, as one more limit (engine/held.js). Sets `held` on the part and, when more places are asked
+// than the live copies have, drops that share of its requests, as a rate limit does (the larger loss of the two counts)
+function fillPlaces({ scenario: sc, rateOf, parts, groupOf, costs }, capacity) {
+  const holders = new Map()
+  for (const p of parts) {
+    const places = p.down ? null : placesOf(capacity, p.part)
+    const group = places === null ? undefined : p.groups.get(places.requestLimit)
+    if (group) holders.set(p.part.id, { p, group, places, used: 0, by: new Map() })
+  }
+  if (holders.size === 0) return
+  const cacheIds = new Set(parts.filter((p) => p.part.role === 'cache').map((p) => p.part.id))
+  for (const c of costs) {
+    const rate = rateOf.get(c.endpoint)
+    for (const { row, server, weight, own } of heldPairs(c.rows, c.holders)) {
+      const h = holders.get(server)
+      if (!h) continue
+      const hit = groupOf.get(row.part + SEP + row.op)
+      if (!hit && row.role !== 'external') continue
+      // Why 0 for a dead cache: a client gives up on it at once (the same rule as the timeline)
+      // Why the mean: Little's law (queueing.js). Not thinned here as the timeline does: the places and the waits would depend
+      // on each other, and at rest nothing is refused, so both engines agree
+      const wait = hit && !own && !(hit.group.down && cacheIds.has(row.part)) ? heldWaitMs(hit.group, sc) : 0
+      const used = (rate * row.count * weight * heldMs(own, row.softRead, hit ? hit.ms : EXTERNAL_MS, wait, HOP_MS)) / 1000
+      h.used += used
+      if (!own) h.by.set(row.part, (h.by.get(row.part) ?? 0) + used)
+    }
+  }
+  for (const { p, group, places, used, by } of holders.values()) {
+    const total = places.perUnit * group.units
+    const busy = total > 0 ? Math.min(BUSY_CAP, used / total) : BUSY_CAP
+    p.held = { used, total, busy, waitingFor: biggestWait(by) }
+    if (busy > 1) {
+      group.dropFraction = Math.max(group.dropFraction, 1 - 1 / busy)
+      group.dropped = Math.max(group.dropped, group.demand * group.dropFraction)
+    }
+  }
 }
 
 // Why: the limits of such a kind are shares of one machine, so a node is as busy as their SUM: writes / write limit on every node
@@ -389,10 +431,7 @@ function keptShare(lossOf, byteLossOf) {
 function waitMs(group, endpoint, sc) {
   if (group.down) return DOWN_WAIT_MS
   if (group.waitMs === undefined) {
-    // a sharded part's queue is its busiest shard's (`group.queue`, shardGroup)
-    const c = group.queue ? group.queue.servers : group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
-    const mu = group.queue || group.scope === 'unit' ? group.perUnit : group.total
-    const rho = group.queue ? group.queue.busy : group.aggBusy
+    const [c, mu, rho] = queueOf(group)
     // Why times the units a call spends: `mu` is in request units, but it is calls that queue, and one that spends 10 units keeps the
     // copy busy 10 times as long. The wait grows in step with that service time (queueing.js), so the average is a plain factor.
     const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
@@ -403,6 +442,23 @@ function waitMs(group, endpoint, sc) {
   // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
   const hotCounts = group.hotUnit !== null && endpoint === sc.hotKey?.endpoint && sc.hotKey.share >= TAIL
   return hotCounts ? Math.max(group.waitMs, group.hotWaitMs) : group.waitMs
+}
+
+// Why beside waitMs, with the same queue: the mean wait one call holds its server's place for (held.js)
+function heldWaitMs(group, sc) {
+  if (group.down) return DOWN_WAIT_MS
+  if (group.grows) return 0
+  const [c, mu, rho] = queueOf(group)
+  const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
+  return meanWaitMs(c, mu, rho) * unitsPerCall
+}
+
+// Why one reading of the group's queue: the p99 and the mean must be of the same queue
+function queueOf(group) {
+  // a sharded part's queue is its busiest shard's (`group.queue`, shardGroup)
+  const c = group.queue ? group.queue.servers : group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
+  const mu = group.queue || group.scope === 'unit' ? group.perUnit : group.total
+  return [c, mu, group.queue ? group.queue.busy : group.aggBusy]
 }
 
 // Why a function of its own: the timeline engine (H5) sums an endpoint's p99 along its path at every step, and it must do so
@@ -468,7 +524,7 @@ function runSteady(input, scenario) {
       losses.set(hit.stage, (losses.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
       // Why not `volume`: the balancer's time is already counted by its call
       if (row.count >= TAIL && !row.volume) {
-        const ms = (HOP_MS + hit.ms + waitMs(hit.group, ep.key, sc)) * Math.max(1, Math.ceil(row.count - 1e-9))
+        const ms = callMs(row.softRead, hit.ms, waitMs(hit.group, ep.key, sc), HOP_MS) * Math.max(1, Math.ceil(row.count - 1e-9))
         own.set(row.part, (own.get(row.part) ?? 0) + ms)
         lines.push({ part: row.part, op: row.op, count: row.count, ms: r12(ms) })
       }
@@ -496,7 +552,7 @@ function runSteady(input, scenario) {
   })
 
   let busiest = null
-  const parts = load.parts.map(({ part, removed, down, groups, alive }) => {
+  const parts = load.parts.map(({ part, removed, down, groups, alive, held }) => {
     let top = null
     let dropped = 0
     const groupsOut = [...groups.values()].map((g) => {
@@ -522,6 +578,8 @@ function runSteady(input, scenario) {
         dropped: r12(g.dropped),
       }
     })
+    // Why: the places are one more limit of the part, so they set its busy share and name when they are the fullest
+    const full = held !== undefined && held.busy > (top === null ? 0 : top.busy)
     const out = {
       id: part.id,
       kind: part.kind,
@@ -529,16 +587,17 @@ function runSteady(input, scenario) {
       units: part.units,
       removed,
       down,
-      busy: top === null ? 0 : r12(top.busy),
-      limit: top === null ? null : top.limit,
-      over: top !== null && r12(top.busy) > 1,
+      busy: full ? r12(held.busy) : top === null ? 0 : r12(top.busy),
+      limit: full ? HELD_LIMIT : top === null ? null : top.limit,
+      over: full ? r12(held.busy) > 1 : top !== null && r12(top.busy) > 1,
+      ...(held && { held: { used: r12(held.used), total: r12(held.total), busy: r12(held.busy), waitingFor: held.waitingFor } }),
       dropped: r12(dropped),
       groups: groupsOut,
     }
     // only when a whole shard is gone while others live: the reason texts must say so instead of printing a huge percentage
     const shardsLost = down || alive === null ? 0 : alive.filter((nodes) => nodes === 0).length
     if (shardsLost > 0) Object.assign(out, { shards: alive.length, shardsLost })
-    if (top !== null && (busiest === null || out.busy > busiest.busy)) busiest = { part: part.id, limit: top.limit, busy: out.busy, over: out.over }
+    if (top !== null && (busiest === null || out.busy > busiest.busy)) busiest = { part: part.id, limit: out.limit, busy: out.busy, over: out.over }
     return out
   })
 

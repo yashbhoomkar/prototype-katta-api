@@ -2,6 +2,7 @@
 // Why this file exists: H-G09 (headroom) asks "raise the load until something breaks; the breaking point must be at least 2 x",
 // and the reader's result screen wants the number and the part that breaks first. The judge must find it the same way every time.
 const { analyseLoad, busier } = require('./steady')
+const { HELD_LIMIT } = require('./held')
 
 // Why 9 decimals: the costs step rounds its counts to 12, so 1 / busy carries a few e-12 of noise; 9 decimals is far finer than
 // any verdict needs and prints as the round number a reader expects (3.3, not 3.300000000003)
@@ -20,7 +21,9 @@ const round9 = (x) => Math.round(x * 1e9) / 1e9
 function breakingPoint(input, scenario) {
   const load = analyseLoad(input, { ...scenario, multiplier: 1 })
   let worst = null
-  for (const { part, groups } of load.parts) {
+  for (const { part, groups, held } of load.parts) {
+    // Why taken as proportional too: the waits grow with load, so the true point is a little lower than 1 / busy
+    if (held && held.busy > (worst?.busy ?? 0)) worst = { busy: held.busy, group: {}, part: part.id, limit: HELD_LIMIT, hotUnit: false, shared: false, down: false, waitingFor: held.waitingFor }
     for (const g of groups.values()) {
       // Why only the hot key for a store that grows: more load just adds slices; one file's requests are what cannot move
       const busy = g.grows && !g.down ? (g.hotUnit?.busy ?? 0) : g.busy
@@ -32,7 +35,7 @@ function breakingPoint(input, scenario) {
     }
   }
   if (worst === null || worst.busy <= 0) return { multiplier: null, part: null, limit: null, hotUnit: false }
-  return { multiplier: worst.down ? 0 : round9(1 / worst.busy), part: worst.part, limit: worst.limit, hotUnit: worst.hotUnit, ...(worst.shared && { shared: true }) }
+  return { multiplier: worst.down ? 0 : round9(1 / worst.busy), part: worst.part, limit: worst.limit, hotUnit: worst.hotUnit, ...(worst.shared && { shared: true }), ...(worst.waitingFor && { waitingFor: worst.waitingFor }) }
 }
 
 module.exports = { breakingPoint }

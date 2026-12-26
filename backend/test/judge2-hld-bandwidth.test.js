@@ -76,12 +76,13 @@ test('a cache delete moves no bytes', () => {
 })
 
 // Intent: the timeline moves the same bytes as the steady engine, and an emptied cache is filled again by its sets. By hand: warm,
-// 900 gets and 180 sets of 100,000 bytes are 0.864 Gbps; just emptied, 900 sets as well make 1.44
+// 900 gets and 180 sets of 100,000 bytes are 0.864 Gbps; just emptied, 900 sets as well make 1.44. The balancer sends 91 MB/s of
+// these answers on a node of 62.5, and what it refuses never reaches the cache, so only 62.5 / 91 of the 1.44 is asked
 test('H-G16: the timeline carries the bytes of an emptied cache', () => {
   const r = runTimeline(inputOf(spec(100000), drawing()), { faults: [{ fault: 'flush', at: 5 }] }, { faults: FAULTS, retry: { max: 0 } })
   const net = r.parts.find((p) => p.id === 'c').groups.find((g) => g.limit === 'network_gbps')
   assert.ok(near(net.demand[0], 0.864), String(net.demand[0]))
-  assert.ok(net.demand.some((d) => near(d, 1.44, 0.01)), String(Math.max(...net.demand)))
+  assert.ok(net.demand.some((d) => near(d, 1.44 * 62.5 / 91, 0.01)), String(Math.max(...net.demand)))
 })
 
 // Intent: the reader is told it is bandwidth, how far over, and what the limit is

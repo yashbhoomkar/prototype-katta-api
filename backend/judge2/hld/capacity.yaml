@@ -552,6 +552,16 @@ kinds:
           - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 8.00 GiB memory (the shape the derivation starts from)." }
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs, 8 GiB memory." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs, 8 GB memory." }
+      - name: requests_in_progress
+        # Why: a request holds a place in its server until it is answered, waits included. When a slow part keeps them waiting,
+        # the places run out and requests that never touch that part fail too.
+        value: 200
+        unit: "requests in progress at once per instance"
+        scope: unit
+        estimate: true
+        basis: "Apache Tomcat 10.1's maxThreads, the most requests one instance handles at once, defaults to 200, and a thread is held for the whole request; other servers and runtimes differ, so it is an estimate. The page could not be opened when this row was added (host not allowed), so the figure is from the writer's knowledge and still to be checked."
+        sources:
+          - { cloud: aws, url: "https://tomcat.apache.org/tomcat-10.1-doc/config/http.html", read_on: "2026-12-26", says: "Not opened, to be checked: maxThreads defaults to 200. Server software run on the instance, not a cloud page." }
       - name: cpu_ms_per_second
         # Why: the CPU time a unit has each second is what a handler's declared cost is charged against.
         value: 2000
