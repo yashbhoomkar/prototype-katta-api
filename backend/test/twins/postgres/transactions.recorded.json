@@ -1,0 +1,32 @@
+{
+  "version": "PostgreSQL 16.16",
+  "cases": {
+    "rollback": ["ok",{"columns":null,"rows":null,"rowcount":1},"ok",{"columns":["bal"],"rows":[[100]],"rowcount":1}],
+    "aborted-transaction": ["ok",{"columns":null,"rows":null,"rowcount":1},{"error":"23514"},{"error":"25P02"},"ok",{"columns":["bal"],"rows":[[100],[100]],"rowcount":2}],
+    "savepoint": ["ok",{"columns":null,"rows":null,"rowcount":1},"ok",{"error":"23505"},"ok",{"columns":["bal"],"rows":[[50]],"rowcount":1},"ok",{"columns":["bal"],"rows":[[50]],"rowcount":1}],
+    "savepoint-rollback": ["ok",{"columns":null,"rows":null,"rowcount":1},"ok",{"columns":null,"rows":null,"rowcount":1},"ok",{"columns":["bal"],"rows":[[50]],"rowcount":1},"ok",{"columns":["bal"],"rows":[[50]],"rowcount":1}],
+    "no-dirty-read": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"columns":["c"],"rows":[[0]],"rowcount":1},"ok",{"columns":["bal"],"rows":[[0]],"rowcount":1},"ok"],
+    "read-committed-moves": ["ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"columns":["bal"],"rows":[[70]],"rowcount":1},"ok"],
+    "lost-update": ["ok","ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":6,"then":{"columns":null,"rows":null,"rowcount":1}},"ok","ok",{"columns":["bal"],"rows":[[120]],"rowcount":1}],
+    "atomic-update": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":null,"rows":null,"rowcount":1}},"ok","ok",{"columns":["bal"],"rows":[[130]],"rowcount":1}],
+    "conditional-update": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":null,"rows":null,"rowcount":0}},"ok","ok",{"columns":["bal"],"rows":[[20]],"rowcount":1}],
+    "update-after-rollback": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":["bal"],"rows":[[101]],"rowcount":1}},"ok","ok"],
+    "for-update": ["ok","ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"waited":true,"freed_by":5,"then":{"columns":["bal"],"rows":[[10]],"rowcount":1}},{"columns":null,"rows":null,"rowcount":1},"ok",{"columns":null,"rows":null,"rowcount":1},"ok",{"columns":["bal"],"rows":[[20]],"rowcount":1}],
+    "for-update-plain-read": ["ok","ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":["bal"],"rows":[[100]],"rowcount":1},"ok","ok"],
+    "for-share": ["ok","ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":["bal"],"rows":[[100]],"rowcount":1},{"waited":true,"freed_by":5,"then":{"columns":null,"rows":null,"rowcount":1}},"ok","ok"],
+    "nowait": ["ok","ok",{"columns":["bal"],"rows":[[100]],"rowcount":1},{"error":"55P03"},{"error":"25P02"},"ok","ok"],
+    "skip-locked": ["ok","ok",{"columns":["id"],"rows":[[1]],"rowcount":1},{"columns":["id"],"rows":[[2]],"rowcount":1},"ok","ok"],
+    "claim-update-skip-locked": ["ok","ok",{"columns":["id"],"rows":[[1]],"rowcount":1},{"columns":["id"],"rows":[[2]],"rowcount":1},"ok","ok"],
+    "claim-without-skip-locked": ["ok","ok",{"columns":["id"],"rows":[[1]],"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":["id"],"rows":[[1]],"rowcount":1}},"ok","ok",{"columns":["id","worker"],"rows":[[1,"b"],[2,null],[3,null]],"rowcount":3}],
+    "deadlock": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":5,"then":{"columns":null,"rows":null,"rowcount":1}},{"error":"40P01"},"ok","ok",{"columns":["bal"],"rows":[[10],[30]],"rowcount":2}],
+    "unique-race-commit": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":4,"then":{"error":"23505"}},"ok","ok",{"columns":["who"],"rows":[["a"]],"rowcount":1}],
+    "unique-race-rollback": ["ok","ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":null,"rows":null,"rowcount":1}},"ok","ok",{"columns":["who"],"rows":[["b"]],"rowcount":1}],
+    "unique-race-on-conflict": ["ok","ok",{"columns":["who"],"rows":[["a"]],"rowcount":1},{"waited":true,"freed_by":4,"then":{"columns":["who"],"rows":[],"rowcount":0}},"ok","ok"],
+    "statement-alone-waits": ["ok",{"columns":null,"rows":null,"rowcount":1},{"waited":true,"freed_by":3,"then":{"columns":null,"rows":null,"rowcount":1}},"ok",{"columns":["bal"],"rows":[[5]],"rowcount":1}],
+    "write-skew": ["ok","ok",{"columns":["s"],"rows":[[200]],"rowcount":1},{"columns":["s"],"rows":[[200]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"columns":null,"rows":null,"rowcount":1},"ok","ok",{"columns":["s"],"rows":[[0]],"rowcount":1}],
+    "repeatable-read": ["ok",{"columns":null,"rows":null,"rowcount":-1},{"columns":["bal"],"rows":[[100]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"columns":["bal"],"rows":[[100]],"rowcount":1},{"error":"40001"},"ok",{"columns":["bal"],"rows":[[70]],"rowcount":1}],
+    "serializable": ["ok","ok",{"columns":null,"rows":null,"rowcount":-1},{"columns":null,"rows":null,"rowcount":-1},{"columns":["s"],"rows":[[200]],"rowcount":1},{"columns":["s"],"rows":[[200]],"rowcount":1},{"columns":null,"rows":null,"rowcount":1},{"columns":null,"rows":null,"rowcount":1},"ok",{"error":"40001"},{"columns":["s"],"rows":[[100]],"rowcount":1}],
+    "savepoint-statement": ["ok",{"columns":null,"rows":null,"rowcount":-1},{"columns":null,"rows":null,"rowcount":1},{"columns":null,"rows":null,"rowcount":-1},"ok",{"columns":["bal"],"rows":[[100]],"rowcount":1}],
+    "advisory-lock": ["ok",{"columns":["pg_advisory_xact_lock"],"rows":[[""]],"rowcount":1},"ok"]
+  }
+}

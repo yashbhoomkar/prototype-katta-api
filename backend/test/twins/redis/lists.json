@@ -1,0 +1,50 @@
+[
+  {"name": "list-push-range", "why": "a recent-items list",
+   "steps": [
+     {"call":["lpush","l","a","b"]},
+     {"call":["rpush","l","c","d"]},
+     {"call":["lrange","l",0,-1]},
+     {"call":["lrange","l",-2,-1]},
+     {"call":["lrange","l",2,1]},
+     {"call":["lrange","l",0,100]},
+     {"call":["lrange","none",0,-1]}
+   ]},
+  {"name": "list-pop", "why": "a work list",
+   "steps": [
+     {"call":["rpush","l","1","2","3","4"]},
+     {"call":["lpop","l"]},
+     {"call":["rpop","l"]},
+     {"call":["lpop","l"],"kw":{"count":5}},
+     {"call":["lpop","l"]},
+     {"call":["rpop","l"],"kw":{"count":2}},
+     {"call":["exists","l"]}
+   ]},
+  {"name": "list-pop-bad-count", "why": "count 0 and negative",
+   "steps": [
+     {"call":["rpush","l","1"]},
+     {"call":["lpop","l"],"kw":{"count":0}},
+     {"call":["lpop","l"],"kw":{"count":-1}}
+   ]},
+  {"name": "list-trim", "why": "keep the newest N",
+   "steps": [
+     {"call":["rpush","l","1","2","3","4","5"]},
+     {"call":["ltrim","l",-3,-1]},
+     {"call":["lrange","l",0,-1]},
+     {"call":["ltrim","l",5,9]},
+     {"call":["exists","l"]},
+     {"call":["ltrim","none",0,1]}
+   ]},
+  {"name": "list-no-values", "why": "a push of nothing",
+   "steps": [
+     {"call":["lpush","l"]},
+     {"call":["exists","l"]}
+   ]},
+  {"name": "list-more", "why": "refused by us: other list commands",
+   "steps": [
+     {"call":["rpush","l","a","b"]},
+     {"call":["llen","l"]},
+     {"call":["lindex","l",0]},
+     {"call":["lrem","l",1,"a"]},
+     {"call":["lset","l",0,"z"]}
+   ]}
+]

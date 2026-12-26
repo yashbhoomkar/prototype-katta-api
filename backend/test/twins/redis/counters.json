@@ -1,0 +1,55 @@
+[
+  {"name": "incr-decr", "why": "counters and rate limits",
+   "steps": [
+     {"call":["incr","n"]},
+     {"call":["incr","n",10]},
+     {"call":["decr","n"]},
+     {"call":["decr","n",20]},
+     {"call":["get","n"]},
+     {"call":["incrby","m",3]},
+     {"call":["decrby","m",5]}
+   ]},
+  {"name": "incr-not-a-number", "why": "a counter on text",
+   "steps": [
+     {"call":["set","k","abc"]},
+     {"call":["incr","k"]},
+     {"call":["get","k"]}
+   ]},
+  {"name": "number-formats", "why": "what Redis accepts as an integer",
+   "steps": [
+     {"call":["set","a"," 5"]},
+     {"call":["incr","a"]},
+     {"call":["set","b","05"]},
+     {"call":["incr","b"]},
+     {"call":["set","c","+5"]},
+     {"call":["incr","c"]},
+     {"call":["set","d","1.5"]},
+     {"call":["incr","d"]},
+     {"call":["set","e","-0"]},
+     {"call":["incr","e"]},
+     {"call":["incrby","z",1.5]}
+   ]},
+  {"name": "incr-overflow", "why": "the 64-bit edge",
+   "steps": [
+     {"call":["set","k","9223372036854775807"]},
+     {"call":["incr","k"]},
+     {"call":["set","j","-9223372036854775808"]},
+     {"call":["decr","j"]}
+   ]},
+  {"name": "incr-keeps-ttl", "why": "the fixed-window rate limiter",
+   "steps": [
+     {"call":["incr","k"]},
+     {"call":["expire","k",100]},
+     {"call":["incr","k"]},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "incr-wrong-type", "why": "a counter on a hash",
+   "steps": [
+     {"call":["hset","h","f","1"]},
+     {"call":["incr","h"]}
+   ]},
+  {"name": "incrbyfloat", "why": "refused by us: a float counter",
+   "steps": [
+     {"call":["incrbyfloat","k",1.5]}
+   ]}
+]

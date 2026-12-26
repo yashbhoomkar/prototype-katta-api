@@ -1,0 +1,17 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "get-set": [null,true,"v",true,"w"],
+    "delete-exists": [true,true,3,1,0,0],
+    "set-nx": [true,null,"me"],
+    "set-xx": [null,true,true,"w"],
+    "set-get": [null,"a","b","b"],
+    "set-bad-options": [{"error":"ResponseError","message":"syntax error"},{"error":"ResponseError","message":"invalid expire time in 'set' command"},{"error":"ResponseError","message":"invalid expire time in 'set' command"},{"error":"ResponseError","message":"syntax error"},{"error":"ResponseError","message":"syntax error"},0],
+    "setnx": [true,false,"a"],
+    "mget": [true,1,["1",null,null],{"error":"ResponseError","message":"wrong number of arguments for 'mget' command"}],
+    "number-arguments": [true,"5",true,"1.5",true,"five"],
+    "empty-values": [true,"",1,true,"x",1,[""]],
+    "big-value": [true,{"long":1000000,"sha":"55b443b60176"}],
+    "unicode": [true,"héllo ☃"]
+  }
+}

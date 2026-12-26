@@ -1,0 +1,11 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "list-push-range": [2,4,["b","a","c","d"],["c","d"],[],["b","a","c","d"],[]],
+    "list-pop": [4,"1","4",["2","3"],null,null,0],
+    "list-pop-bad-count": [1,[],{"error":"ResponseError","message":"value is out of range, must be positive"}],
+    "list-trim": [5,true,["3","4","5"],true,0,true],
+    "list-no-values": [{"error":"ResponseError","message":"wrong number of arguments for 'lpush' command"},0],
+    "list-more": [2,2,"a",1,true]
+  }
+}

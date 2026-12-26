@@ -1,0 +1,10 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "evict-lru": [true,true,true,true,true,true,{"long":100000,"sha":"f6ee99edde61"},true,true,true,true,true,true,1,0,0,1],
+    "evict-lfu": [true,true,true,true,true,true,{"long":100000,"sha":"f6ee99edde61"},{"long":100000,"sha":"f6ee99edde61"},{"long":100000,"sha":"f6ee99edde61"},true,true,true,true,true,true,1,1],
+    "evict-volatile-ttl": [true,true,true,true,true,true,true,true,true,true,{"error":"OutOfMemoryError","message":"command not allowed when used memory > 'maxmemory'."},0,0,1],
+    "evict-noeviction": [true,true,true,true,true,true,true,true,{"error":"OutOfMemoryError","message":"command not allowed when used memory > 'maxmemory'."},{"error":"OutOfMemoryError","message":"command not allowed when used memory > 'maxmemory'."},{"long":100000,"sha":"f6ee99edde61"},1],
+    "evict-volatile-lru-nothing-to-evict": [true,true,true,true,true,true,true,true,{"error":"OutOfMemoryError","message":"command not allowed when used memory > 'maxmemory'."},true,1]
+  }
+}

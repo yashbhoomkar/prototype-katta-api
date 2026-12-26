@@ -1,0 +1,19 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "zset-basic": [2,1,{"float":"5"},3,["b","c","a"],[["b",{"float":"2"}],["c",{"float":"3"}],["a",{"float":"5"}]]],
+    "zset-ties": [6,["10","9","B","a","b","c"],["c","b","a","B","9","10"],3,2],
+    "zset-ties-unicode": [4,["z","é","￿","😀"]],
+    "zset-rank-ranges": [4,["c","d"],["b","c"],[],["a"],[],["d","c"],[["d",{"float":"4"}],["c",{"float":"3"}]]],
+    "zset-missing": [null,null,[],0,0,1,null,null],
+    "zadd-flags": [1,0,0,0,2,1,{"error":"ResponseError","message":"XX and NX options at the same time are not compatible"},[["c",{"float":"1"}],["a",{"float":"2"}]]],
+    "zadd-xx-on-missing-key": [0,0],
+    "zincrby": [{"float":"5"},{"float":"2.5"},{"float":"2.5"}],
+    "score-formats": [5,{"float":"0.30000000000000004"},[["d",{"float":"-inf"}],["a",{"float":"0.30000000000000004"}],["b",{"float":"1000"}],["e",{"float":"9007199254740992"}],["c",{"float":"inf"}]],{"error":"ResponseError","message":"resulting score is not a number (NaN)"},{"error":"ResponseError","message":"value is not a valid float"},{"error":"ResponseError","message":"value is not a valid float"}],
+    "zcount-bounds": [3,3,2,3,0,{"error":"ResponseError","message":"min or max is not a float"}],
+    "zremrangebyscore": [3,2,["c"],1,0],
+    "zrem-empties": [1,1,0],
+    "zrangebyscore": [2,["a"]],
+    "zpopmin": [2,["a","1"]]
+  }
+}

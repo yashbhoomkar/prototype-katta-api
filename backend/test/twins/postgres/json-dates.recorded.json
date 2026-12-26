@@ -1,0 +1,17 @@
+{
+  "version": "PostgreSQL 16.16",
+  "cases": {
+    "jsonb-read": [{"columns":["doc"],"rows":[[{"a":1,"b":{"c":"x"},"l":[1,2]}]],"rowcount":1}],
+    "jsonb-operators": [{"columns":["a","t","c","f","n"],"rows":[[1,"1","x",1,null]],"rowcount":1}],
+    "jsonb-filter": [{"columns":["id"],"rows":[[1]],"rowcount":1},{"columns":["id"],"rows":[[1]],"rowcount":1},{"columns":["id"],"rows":[[1]],"rowcount":1}],
+    "jsonb-write": [{"columns":["doc"],"rows":[[[1,{"float":"2.5"},"s",null,true]]],"rowcount":1},{"error":"22P02"}],
+    "uuid": [{"columns":["key"],"rows":[[{"uuid":"a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}]],"rowcount":1},{"error":"22P02"},{"columns":["made"],"rows":[[true]],"rowcount":1}],
+    "timestamp-read": [{"columns":["at","day"],"rows":[[{"datetime":"2026-01-31T23:30:00+00:00"},{"date":"2026-01-31"}]],"rowcount":1}],
+    "timestamp-zones": [{"columns":["at"],"rows":[[{"datetime":"2026-03-01T06:30:00+00:00"}]],"rowcount":1},{"columns":["at"],"rows":[[{"datetime":"2026-03-01T12:00:00+00:00"}]],"rowcount":1},{"columns":["id"],"rows":[[2]],"rowcount":1}],
+    "date-arithmetic": [{"columns":["n","p"],"rows":[[{"date":"2026-02-01"},{"date":"2026-01-30"}]],"rowcount":1},{"columns":["m"],"rows":[[{"datetime":"2026-02-28T00:00:00"}]],"rowcount":1},{"columns":["days"],"rows":[[30]],"rowcount":1}],
+    "interval": [{"columns":["h","d"],"rows":[[{"datetime":"2026-02-01T00:30:00+00:00"},{"datetime":"2026-01-29T23:30:00+00:00"}]],"rowcount":1},{"columns":["id"],"rows":[[1]],"rowcount":1},{"columns":["x"],"rows":[[{"datetime":"2026-01-31T23:31:30+00:00"}]],"rowcount":1}],
+    "bad-date": [{"error":"22008"},{"error":"22007"}],
+    "date-parts": [{"columns":["m","e"],"rows":[[{"decimal":"1"},{"decimal":"1769902200.000000"}]],"rowcount":1},{"columns":["t"],"rows":[[{"datetime":"2026-01-31T00:00:00+00:00"}]],"rowcount":1}],
+    "now-in-transaction": ["ok",{"columns":null,"rows":null,"rowcount":1},{"columns":["same"],"rows":[[true]],"rowcount":1},"ok",{"columns":["earlier"],"rows":[[true]],"rowcount":1}]
+  }
+}

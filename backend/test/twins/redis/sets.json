@@ -1,0 +1,10 @@
+[
+  {"name": "set-members", "why": "refused by us: a set of likers or online users",
+   "steps": [
+     {"call":["sadd","s","a","b","a"]},
+     {"call":["sismember","s","a"]},
+     {"call":["smembers","s"]},
+     {"call":["scard","s"]},
+     {"call":["srem","s","a"]}
+   ]}
+]
