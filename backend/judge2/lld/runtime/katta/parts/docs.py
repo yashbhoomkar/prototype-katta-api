@@ -15,6 +15,8 @@ The file is `<name>.yaml` (24 section 4.5):
         ttl: {field: expires_at, expire_after_seconds: 0}
 """
 
+import contextlib
+import re
 import datetime as _dt
 
 from ..cloud import part_provider
@@ -25,8 +27,19 @@ from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
 from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
                          project, range_conditions, sort_docs, upsert_seed, values_at)
-from .docs_schema import Collection, Index, ParallelArrays, check_fields, index_name, parse_collections
+from .docs_schema import Collection, Index, ParallelArrays, check_fields, clone_collection, consistency_of, \
+    index_name, parse_collections
+from .lag import Lagging
 from .registry import register
+
+# Why these: Cosmos DB's reads of items. The change feed is read by position and is not a read after a write; `docs()`,
+#   like Firestore, reads the newest
+_MAY_BE_OLD = frozenset({"az.read", "az.query", "az.read_many"})
+# Why: the number in a session token, "0:-1#12": the container's count of writes when the token was given
+_LSN = re.compile(r"#(\d+)$")
+# Why these: the pymongo read preferences that may be answered by a secondary, which can be behind. primary and
+#   primaryPreferred read the primary (it is up whenever the part answers at all)
+_FROM_SECONDARY = frozenset({"secondary", "secondaryPreferred", "nearest"})
 
 # Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
 MAX_DOCUMENT_BYTES = 1024 * 1024
@@ -76,7 +89,7 @@ def _index_shell(name, fields, unique, ttl):
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
 #   Stateful are the fault and test hooks
 @register("document-database")
-class DocsPart(Part, Failable, Stateful, Transactional):
+class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
     # Why the file is read here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -90,6 +103,11 @@ class DocsPart(Part, Failable, Stateful, Transactional):
         provider = part_provider(spec)
         self.collections = parse_collections(spec.get("config"), spec.get("lines"), provider in (None, "azure"),
                                              provider in (None, "gcp"))
+        self._consistency = consistency_of(spec.get("config"), spec.get("lines"), provider in (None, "azure"))
+        # Why get: see the key-value part
+        self._old_read_ms = lat.get("old_read_ms")
+        # Why the canvas: only a part drawn with replicas has a secondary to read from
+        self._replicas = (spec.get("sizes") or {}).get("replicas") or 0
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
                        "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
@@ -134,6 +152,11 @@ class DocsPart(Part, Failable, Stateful, Transactional):
             raise ValueError(f"the document part has no operation {op!r}")
         # Why taken out of the arguments: it is the client's setting, not part of the operation
         wait_ms = request.kwargs.pop("serverSelectionTimeoutMS", None)
+        # Why taken out too: it says which server answers, not what the operation does. Only the pymongo client's reads
+        #   carry it
+        preference = request.kwargs.pop("read_preference", None)
+        # Why taken out too: Cosmos DB's session token, sent by a read that was given one (cloud/azure/cosmos.py)
+        token = _LSN.search(str(request.kwargs.pop("session", "")))
         if self.down and ctx.one_call:
             # Why at once and AutoReconnect: pymongo raises it for a connection that drops under a call. Only a database
             # with no server at all is waited for.
@@ -147,6 +170,14 @@ class DocsPart(Part, Failable, Stateful, Transactional):
             ctx.latency_us = selection_us
             self._stats["errors"] += 1
             raise ServerSelectionTimeoutError(f"{self.name}:27017: [Errno 111] Connection refused, "
+                                              f"Timeout: {selection_us / 1e6:.1f}s")
+        if preference == "secondary" and not self._replicas:
+            # Why pymongo's error after the same wait: no server matches, so the driver looks until it gives up.
+            #   secondaryPreferred and nearest fall back to the primary
+            selection_us = self._selection_us if wait_ms is None else max(self._refused_us, round(wait_ms * 1000))
+            ctx.latency_us = selection_us
+            self._stats["errors"] += 1
+            raise ServerSelectionTimeoutError('No replica set members match selector "Secondary()", '
                                               f"Timeout: {selection_us / 1e6:.1f}s")
         handler, is_write = found
         total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
@@ -173,6 +204,46 @@ class DocsPart(Part, Failable, Stateful, Transactional):
                                    "through the Firestore client")
         self._stats["operations"] += 1
         self._stats["writes" if is_write else "reads"] += 1
+        session = ctx.session.host if ctx.session else None
+        # Why: one region, so Strong and BoundedStaleness read the newest; Session only misses what others wrote
+        from_secondary = preference in _FROM_SECONDARY and self._replicas > 0
+        strong = not from_secondary and (op not in _MAY_BE_OLD or self._consistency in ("Strong", "BoundedStaleness"))
+        # Why only Cosmos DB's own reads: a MongoDB secondary knows nothing about what this caller wrote
+        seen = None
+        if op in _MAY_BE_OLD and self._consistency == "Session":
+            name, upto = kw.get("collection"), int(token[1]) if token else 0
+
+            # Why also by number: a token names a write of this container, and the read sees it and all before it
+            def seen(writer):
+                by, into, before = writer
+                return (session is not None and by == session) or (into == name and before is not None and before < upto)
+
+        writes = contextlib.nullcontext()
+        if is_write:
+            col = self.collections.get(kw.get("collection"))
+            before = col.container.rev if col is not None and col.container is not None else None
+            writes = self.writing(self._clock.epoch_ms, (session, kw.get("collection"), before))
+        with writes, self.old_view(strong, self._clock.epoch_ms, seen) as old:
+            try:
+                return self._run(handler, kw, ctx, op, is_write)
+            finally:
+                # Why in `finally`: a read that found nothing raises, and that is the one most worth telling
+                if old and ctx.detail is not None:
+                    ctx.detail["old"] = True
+
+    # Why: an ordered insert_many or update_many may fail after it stored some documents; that write did happen
+    def unchanged(self, state):
+        def held(collections):
+            return {name: col.docs for name, col in collections.items() if col.docs}
+        return held(state) == held(self.collections)
+
+    # Why the session number left out: a delete answers one (parts/docs_native.py), and the bytes of a delete are as
+    # before it did
+    def meter_bytes(self, request, reply):
+        return super().meter_bytes(request, None if request.op in ("az.delete", "az.delete_partition") else reply)
+
+    def _run(self, handler, kw, ctx, op, is_write):
+        """The operation on its collection. Why apart: the collection is looked up in the data the read may see."""
         col = self.collections.get(kw["collection"])
         if col is None:
             # Why created on demand: MongoDB creates a collection on its first write; a read of an unknown one is empty.
@@ -203,7 +274,16 @@ class DocsPart(Part, Failable, Stateful, Transactional):
                 self._stats["expired_docs"] += 1
 
     def _track_ttl(self, col, key, doc):
-        """Schedule the document's expiry from its TTL indexes (only dates count, the earliest of an array)."""
+        """Schedule (or unschedule) the document's expiry."""
+        best = self._expires_at(col, key, doc)
+        if best is None:
+            self._expiry.remove((col.name, key))
+        else:
+            self._expiry.set((col.name, key), best)
+
+    def _expires_at(self, col, key, doc):
+        """When the document is gone, from its TTL indexes (only dates count, the earliest of an array) and its
+        container's TTL; None when it stays."""
         best = None
         for ix in col.indexes:
             if ix.ttl_seconds is None:
@@ -221,10 +301,26 @@ class DocsPart(Part, Failable, Stateful, Transactional):
             if seconds > 0:
                 at = (box.meta[key][1] // 1000 + seconds) * 1000
                 best = at if best is None else min(best, at)
-        if best is None:
-            self._expiry.remove((col.name, key))
-        else:
-            self._expiry.set((col.name, key), best)
+        return best
+
+    # ---- reads that may be old (parts/lag.py) -----------------------------------------------------------------
+    def copy_state(self):
+        return {name: clone_collection(col) for name, col in self.collections.items()}
+
+    def swap_state(self, state):
+        present, self.collections = self.collections, state
+        return present
+
+    # Why not _drop: it also unschedules the present expiry of the same key
+    def drop_expired(self, state):
+        for col in state.values():
+            for key, doc in list(col.docs.items()):
+                at = self._expires_at(col, key, doc)
+                if at is not None and at <= self._clock.epoch_ms:
+                    self._unindex(col, key, doc)
+                    del col.docs[key]
+                    if col.container is not None:
+                        col.container.forget(key)
 
     # ---- indexes ----------------------------------------------------------------------------------------------
     def _index(self, col, key, doc):
@@ -569,6 +665,7 @@ class DocsPart(Part, Failable, Stateful, Transactional):
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
         """Empty every collection; the collections and their indexes stay. For the `flush` fault and test setup."""
+        self.forget_copies()
         for col in self.collections.values():
             col.docs.clear()
             for ix in col.indexes:

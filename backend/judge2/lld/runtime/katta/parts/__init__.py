@@ -23,3 +23,5 @@ from . import monitoring  # noqa: F401,E402
 from . import warehouse  # noqa: F401,E402
 from . import pipeline  # noqa: F401,E402
 from . import coordination  # noqa: F401,E402
+# Why after sql: it takes that simulator's place, adding the standby that `target_session_attrs` asks for
+from . import sql_replica  # noqa: F401,E402

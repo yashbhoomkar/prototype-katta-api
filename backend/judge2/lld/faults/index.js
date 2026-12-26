@@ -15,6 +15,7 @@ const FAULTS = Object.freeze(Object.fromEntries([
   require('./zone_down'),
   require('./stand_in'),
   require('./client'),
+  require('./lag'),
 ].map((f) => [f.id, f])))
 
 // The executor's steps with each fault step turned into the actions of this design (katta/testrun.py "actions").

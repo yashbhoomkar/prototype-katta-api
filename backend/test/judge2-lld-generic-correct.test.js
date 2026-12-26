@@ -11,7 +11,9 @@ const { judgeDesign } = require('../judge2/lld/runner/runner')
 const LATENCY = loadLatencyTable()
 const SUITE = loadSuite('url-shortener')
 // Why these: the only generic tests a correct design may skip, for want of the part
-const PART_TESTS = { 'L-G05': 'cache', 'L-G07': 'queue', 'L-G09': 'cache', 'L-G15k': 'cache', 'L-G15l': 'queue' }
+const PART_TESTS = { 'L-G05': 'cache', 'L-G07': 'queue', 'L-G09': 'cache', 'L-G15k': 'cache', 'L-G15l': 'queue',
+  // Why a list: this one applies to a drawing with any of the three
+  'L-G17': ['key-value-store', 'document-database', 'wide-column-database'] }
 
 // Why one helper: judged once for the verdict and once more for determinism
 const judge = async (name) => judgeDesign({ ...design(name), suite: SUITE, runtime: await getPythonRuntime(), latency: LATENCY, include: 'all' })
@@ -29,7 +31,7 @@ test('every correct design passes every test, with no false verdict', async () =
     assert.strictEqual(r.results.length, SUITE.tests.length, name)
     for (const x of r.results) {
       // Why checked against the drawing: a hidden skip shows its title only, so the reason is not read from it
-      if (x.status === 'skip') assert.ok(PART_TESTS[x.id] && !design(`correct/${name}`).canvas.parts.some((p) => p.kind === PART_TESTS[x.id]), `${name} skipped ${x.id}: ${x.summary}`)
+      if (x.status === 'skip') assert.ok(PART_TESTS[x.id] && !design(`correct/${name}`).canvas.parts.some((p) => [].concat(PART_TESTS[x.id]).includes(p.kind)), `${name} skipped ${x.id}: ${x.summary}`)
       else tried.add(x.id)
     }
   }

@@ -26,10 +26,11 @@ const KIND = Object.freeze({
 const CLIENTS = Object.freeze({
   'sql-database': {
     call: 'sql',
-    rows: (v) => [
+    rows: (v, name) => [
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", ("a1", "Asha")).rowcount`, '1 if stored, 0 if the id is taken'],
       [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).fetchone()`, 'a tuple: row[0], row[1]; None if no row'],
       [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
+      [`sql("${name}", target_session_attrs="prefer-standby").execute("SELECT id FROM items").fetchall()`, 'reads only; with replicas it may be old (test L-G17)'],
     ],
     tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
     // Why both lists: a reader must not learn at run time which time functions there are
@@ -51,7 +52,9 @@ const CLIENTS = Object.freeze({
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s)", ("a1", "Asha"))`, 'writes the row, over an older one'],
       [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).one()`, 'row.name or row[1]; None if no row'],
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) IF NOT EXISTS", ("a1", "B")).was_applied`, 'False if the row is there'],
+      [`${v}.execute(SimpleStatement("SELECT id, name FROM items WHERE id = %s", consistency_level=ConsistencyLevel.QUORUM), ("a1",)).one()`, 'newest if written at QUORUM or with no level; a read at ONE may be old (test L-G17)'],
     ],
+    imports: ['ConsistencyLevel', 'SimpleStatement'],
     down: ['NoHostAvailable'], slow: ['ReadTimeout', 'WriteTimeout'],
   },
   cache: {
@@ -73,7 +76,7 @@ const CLIENTS = Object.freeze({
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1}, ReturnValues="ALL_NEW")["Attributes"]["n"]`, 'the value after the change; without ReturnValues nothing comes back'],
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD tags :t", ExpressionAttributeValues={":t": {"red"}})`, 'a set: each value once; DELETE tags :t takes it out; a set cannot be empty'],
-      [`${v}.get_item(Key={"id": "a1"}, ConsistentRead=True).get("Item")`, 'the newest write for sure; a plain read may lag at work, though not here'],
+      [`${v}.get_item(Key={"id": "a1"}, ConsistentRead=True).get("Item")`, 'the newest write for sure; a plain read may be up to a second old (test L-G17)'],
       [`${v}.query(KeyConditionExpression="id = :id", ExpressionAttributeValues={":id": "a1"})["Items"]`, 'all items of one partition key, in sort key order'],
     ],
     tip: () => 'The .yaml names the key: every Key holds partition_key, and sort_key too if the table has one. A false condition raises ClientError ConditionalCheckFailedException. Also delete_item; keyword arguments only.',
@@ -83,11 +86,12 @@ const CLIENTS = Object.freeze({
     call: 'docs',
     // Why the second name: docs("x") is the database when a part is called x; its collection x is what has the calls
     pick: (name) => `["${name}"]`,
-    rows: (v) => [
+    rows: (v, name) => [
       [`${v}.insert_one({"_id": "a1", "name": "Asha"})`, 'the same _id again raises DuplicateKeyError'],
       [`doc = ${v}.find_one({"_id": "a1"})`, 'a dict: doc["name"], or None'],
       [`${v}.update_one({"_id": "a1"}, {"$set": {"name": "B"}}).modified_count`, '1 if it changed'],
       [`list(${v}.find({"name": "B"}))`, 'a list of dicts'],
+      [`docs("${name}", readPreference="secondaryPreferred")["${name}"].find_one({"_id": "a1"})`, 'with replicas it may be old (test L-G17); a plain read is the newest'],
     ],
     down: ['ServerSelectionTimeoutError'], slow: ['NetworkTimeout'],
   },
@@ -340,7 +344,10 @@ const scaled = (part) => {
   const [item, unique] = SCALED[block]
   return [
     ...(sizes?.shards > 1 ? [`Shards: each ${item} lives on one shard, picked for you (no shard key). ${unique} still hold across all shards.`] : []),
-    ...(sizes?.replicas > 0 ? ['Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
+    // Why apart for documents: pymongo's readPreference can ask a replica, which may be behind
+    ...(sizes?.replicas > 0 ? [block === 'document-database'
+      ? 'Replicas: they serve a read that has a secondary readPreference, which may be old (test L-G17); without one a read after a write still sees it here.'
+      : 'Replicas: they serve a connection made with target_session_attrs="prefer-standby", which may be old (test L-G17); without one a read after a write still sees it here.'] : []),
   ]
 }
 
@@ -353,7 +360,7 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     return [
       head,
       // Why: some clients raise Python's own errors, which are not imported
-      `  from katta import ${[client.call, ...(client.builtinErrors ? [] : errors)].join(', ')}`,
+      `  from katta import ${[client.call, ...(client.imports || []), ...(client.builtinErrors ? [] : errors)].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),

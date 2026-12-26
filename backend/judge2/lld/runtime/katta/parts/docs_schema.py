@@ -5,7 +5,7 @@ structures are shared by the file, by `create_index` and by the request path in 
 """
 
 from .base import PartConfigError, config_line
-from .docs_bson import ObjectIdBase, hkey
+from .docs_bson import ObjectIdBase, copy_out, hkey
 
 # Why these four: the settings only an Azure Cosmos DB container has (its file on any other part may not name them)
 COSMOS_FIELDS = ("partition_key", "unique_keys", "default_ttl", "composite_indexes")
@@ -267,6 +267,24 @@ class Container:
             kept.clear()
 
 
+# Why these five: the consistency levels of an Azure Cosmos DB account (learn.microsoft.com/azure/cosmos-db/
+#   consistency-levels)
+CONSISTENCY = ("Strong", "BoundedStaleness", "Session", "ConsistentPrefix", "Eventual")
+
+
+def consistency_of(config, lines, cosmos):
+    """The top-level `consistency:` of the file, Session when it has none (Cosmos DB's own default)."""
+    if not isinstance(config, dict) or "consistency" not in config:
+        return "Session"
+    line = config_line(lines, "consistency")
+    if not cosmos:
+        raise PartConfigError("consistency is a setting of an Azure Cosmos DB part; this part is not one", line)
+    value = config["consistency"]
+    if value not in CONSISTENCY:
+        raise PartConfigError(f"consistency is one of {', '.join(CONSISTENCY)}", line)
+    return value
+
+
 class Collection:
     """Documents of one collection by `_id`, in insertion order, plus its indexes."""
 
@@ -350,8 +368,9 @@ def parse_collections(config, lines, cosmos=False, firestore=False):
     """The collections of `<name>.yaml`, each field checked, every refusal at its own line."""
     if config is None:
         return {}  # Why: the file starts empty (comments only), and collections may also appear on first insert
-    if not isinstance(config, dict) or set(config) - {"collections"}:
-        extra = sorted(set(config) - {"collections"}) if isinstance(config, dict) else None
+    # Why `consistency` passes here: consistency_of checks it
+    if not isinstance(config, dict) or set(config) - {"collections", "consistency"}:
+        extra = sorted(set(config) - {"collections", "consistency"}) if isinstance(config, dict) else None
         raise PartConfigError(f"unknown setting {extra[0]!r}; the document file holds `collections:`" if extra
                               else "the document file must be a mapping with `collections:`", config_line(lines, *(extra or [])))
     cols = config.get("collections") or {}
@@ -429,3 +448,22 @@ def parse_collections(config, lines, cosmos=False, firestore=False):
     return out
 
 
+
+
+# Why its own copy and not deepcopy: only what a read looks at, and documents copied as the part copies them for a reader
+def clone_collection(col):
+    """The collection as it is now, sharing nothing a later write changes (parts/lag.py)."""
+    out = Collection(col.name)
+    out.docs = {key: copy_out(doc) for key, doc in col.docs.items()}
+    out.firestore = col.firestore
+    for ix in col.indexes:
+        twin = Index(ix.name, ix.fields, ix.unique, ix.ttl_seconds)
+        twin.by_first = {k: dict(v) for k, v in ix.by_first.items()}
+        twin.by_key = None if ix.by_key is None else dict(ix.by_key)
+        out.indexes.append(twin)
+    box = col.container
+    if box is not None:
+        twin = out.container = Container(box.partition, box.unique, box.default_ttl, box.composite)
+        twin.rev, twin.meta, twin.born, twin.taken = box.rev, dict(box.meta), dict(box.born), dict(box.taken)
+        twin.parts = {k: dict(v) for k, v in box.parts.items()}
+    return out

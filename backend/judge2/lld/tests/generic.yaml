@@ -113,6 +113,16 @@
   verdict: Wrong Answer
   defaults: {}
 
+- id: L-G17
+  title: A read right after a write may be old
+  why: A database with more than one copy may answer a normal read from a copy that is behind, so a caller may not see what was just written.
+  shown: visible
+  transformer: old_reads
+  verdict: Wrong Answer
+  # Why false: most descriptions promise nothing about the very next read, so a failure is a note and the test passes. A
+  # problem that promises that a user sees their own write sets own_writes: true, with its reason, and then it fails.
+  defaults: { own_writes: false }
+
 - id: L-G12
   title: A server copy dies
   why: A machine can stop at any time; the load balancer's health check must take it out and the rest must go on.

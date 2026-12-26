@@ -5,6 +5,7 @@
 //   for (const Json& d : areas.find({{"squares", square}}, {.fields = {{"_id", 1}}, .sort = {{"_id", 1}}})) ...
 //
 // An id the database made itself is {"$oid": "..."}, as MongoDB writes it in JSON; it is found again by the same value.
+// There is no read preference here: a C++ design states nothing, so it reads the newest (test L-G17).
 #pragma once
 
 #include <optional>
