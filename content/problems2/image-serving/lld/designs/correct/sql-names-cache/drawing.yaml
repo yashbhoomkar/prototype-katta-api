@@ -6,7 +6,6 @@
 cdn: { copies: 3 }
 # Why 12 balancer nodes: the views the CDN misses and the uploads carry about 375 MB a second at the peak, and twice
 # that must fit; one node moves 500 megabits a second (capacity.yaml).
-# Why 9 cache nodes: the HLD judge counts the photo bytes each cache node sends, and fewer are over their network.
 lb: { nodes: 12 }
 photo_server: { copies: 36 }
 photo_cache: { nodes: 9, replicas: 1 }
