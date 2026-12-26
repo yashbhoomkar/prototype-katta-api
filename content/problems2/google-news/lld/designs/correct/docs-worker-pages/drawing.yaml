@@ -1,5 +1,6 @@
 # drawing.yaml -- the sizes this sample is judged on. A reader sets them on the canvas; this is not a file of theirs.
 # Why these: both judges accept them, so one drawing passes both; every store has a copy that can take over.
+# Why this many cache nodes: one moves 0.93 Gbps, so large values need more nodes than their number does.
 lb: { nodes: 7 }
 news_server: { copies: 336 }
 news_docs: { shards: 40, replicas: 1 }

@@ -3,7 +3,7 @@
 // the queue, so a deploy or a crash loses nothing. The API process never runs reader code: it sends the job over the runner's socket.
 const crypto = require('node:crypto')
 const repo = require('./repo')
-const { outcomeOf, judgeError } = require('./outcome')
+const { outcomeOf, judgeError, compileError } = require('./outcome')
 const limits = require('./limits')
 const { callRunner } = require('../../../services/runnerClient')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
@@ -12,9 +12,9 @@ const { recordSubmitDay, recordProblemSubmit, forgetSubmitDays } = require('../.
 // unguessable, so a late answer of an old attempt cannot match a new one
 const randomId = () => crypto.randomBytes(12).toString('hex')
 
-// instances: runner sockets; problems: submit/problems.js; runner, now, log and the delays are injectable for tests
+// instances: runner sockets; compiler: submit/compiler.js, for C++; problems: submit/problems.js; runner, now, log and the delays are injectable for tests
 function createLldQueue({
-  instances, problems, runner = callRunner, now = Date.now, processId = randomId(), log = console.error,
+  instances, problems, compiler = null, runner = callRunner, now = Date.now, processId = randomId(), log = console.error,
   leaseMs = limits.LEASE_MS, timeoutMs = limits.RUNNER_TIMEOUT_MS, busyRetryMs = limits.BUSY_RETRY_MS, failedRetryMs = limits.FAILED_RETRY_MS,
 }) {
   const slots = instances.map((path) => ({ path, busy: false, retryAt: 0 }))
@@ -91,11 +91,20 @@ function createLldQueue({
       // the problem lost its LLD files after the reader submitted: nobody can judge it
       if (!problem) return await end(row, judgeError(row.testsVersion))
       inflight.set(row.attempt, flight)
-      response = await runner(slot.path, { attempt: row.attempt, job: buildJob(row, problem) },
+      const job = buildJob(row, problem)
+      if (job.language === 'cpp') {
+        // Why only now, when its turn has come: a restart then loses nothing. Without a service it fails like a runner that is away
+        const made = await compiler.compileJob(job)
+        if (flight.cancelled) return
+        if (!made.ok) return await end(row, compileError(made.errors, row.testsVersion))
+        job.programs = made.programs
+        await repo.renew(row, new Date(now() + leaseMs))
+      }
+      response = await runner(slot.path, { attempt: row.attempt, job },
         { timeoutMs, register: (abort) => { flight.abort = abort; if (flight.cancelled) abort() } })
     } catch (err) {
       // only the code or message of a socket error or a timeout: never the job, which holds the reader's code
-      log(`LLD runner call failed: ${err && (err.code || err.name)}`)
+      log(`LLD hand-over failed: ${err && (err.code || err.name)}`)
     } finally {
       inflight.delete(row.attempt)
     }

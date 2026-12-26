@@ -40,6 +40,8 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const canvasError = (message) => ({ kind: 'canvas', verdict: 'Compile Error', file: null, line: null, column: null, message })
 
 // The languages of a design's code files. Why the default is Python: a canvas and a job from before C++ say nothing
+// The kinds of part a program can be (cpp/include/katta/http.h setup and on_message)
+const CPP_KINDS = new Set(['server', 'worker'])
 const LANGUAGES = Object.freeze({ python: '.py', cpp: '.cpp' })
 
 // Why: the extension says how the file is read (workspace.js fileKind), so it follows from the part's kind
@@ -76,6 +78,11 @@ function readCanvas(canvas, language = 'python') {
     if (ids.has(p.id)) { errors.push(canvasError(`two parts have the id ${JSON.stringify(p.id)}`)); return }
     ids.add(p.id)
     if (p.kind === CLIENT_KIND) { clients.push({ id: p.id, caller: p.caller ?? null }); return }
+    // Why said on the canvas: without it the reader would get a compiler's error about a file that can never work
+    if (language === 'cpp' && CODE_KINDS.has(p.kind) && !CPP_KINDS.has(p.kind)) {
+      errors.push(canvasError(`${p.id} is a ${p.kind}, which cannot be written in C++ yet; use a server or a worker, or write this design in Python`))
+      return
+    }
     const file = partFile(p, language)
     if (!file.endsWith(fileExtension(p.kind, language))) {
       errors.push(canvasError(`${p.id} is a ${p.kind}, so its file ends in ${fileExtension(p.kind, language)}, not ${JSON.stringify(file)}`))

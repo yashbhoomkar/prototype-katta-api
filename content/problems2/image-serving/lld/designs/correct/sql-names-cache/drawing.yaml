@@ -2,6 +2,7 @@
 # Why 36 copies: the HLD judge's load of misses and uploads with a zone lost.
 # Why a cache replica and 2 database replicas: losing one node or a zone leaves the service up. Why 2 shards: the HLD
 # judge counts each photo at 200 KB in this database, 62 TB after 3 years, and one holds 35 TB.
+# Why this many cache nodes: one moves 0.93 Gbps, so large values need more nodes than their number does.
 cdn: { copies: 3 }
 # Why 12 balancer nodes: the views the CDN misses and the uploads carry about 375 MB a second at the peak, and twice
 # that must fit; one node moves 500 megabits a second (capacity.yaml).

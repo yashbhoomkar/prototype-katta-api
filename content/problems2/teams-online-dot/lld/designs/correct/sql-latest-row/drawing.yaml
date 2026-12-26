@@ -1,5 +1,6 @@
 # drawing.yaml -- the sizes this sample is judged on. A reader sets them on the canvas; this is not a file of theirs.
 # Why these: both judges accept them, so one drawing passes both; every store has a copy that can take over.
+# Why this many database nodes: reads and writes use the same machine, and every copy replays the writes.
 lb: { nodes: 31 }
 dot_server: { copies: 1656 }
 dot_db: { shards: 330, replicas: 2 }

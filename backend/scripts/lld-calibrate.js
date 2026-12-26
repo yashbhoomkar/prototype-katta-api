@@ -10,7 +10,8 @@ const pad = (s, n) => String(s).padEnd(n)
 
 // Why the differences after the table: the table stays readable and each difference says what to fix
 function print(slug, { rows, problems }, log) {
-  const width = Math.max(...rows.map((r) => r.name.length))
+  // a part of few designs may have none of a small problem
+  const width = Math.max(6, ...rows.map((r) => r.name.length))
   log(`${slug}:\n${pad('design', width)}  ${pad('expected', 22)}  ${pad('actual', 22)}  runner  node s  runner s  result`)
   for (const r of rows) {
     log(`${pad(r.name, width)}  ${pad(r.expected ?? '-', 22)}  ${pad(r.verdict, 22)}  ${pad(r.same ? 'same' : 'DIFF', 6)}  ${pad(r.seconds.node.toFixed(1), 6)}  ${pad(r.seconds.runner.toFixed(1), 8)}  ${r.problems.length ? 'DIFF' : 'ok'}`)
@@ -34,9 +35,11 @@ async function main(argv, { root = process.env.PROBLEMS2_DIR || DEFAULT_ROOT, lo
   const slugs = rest.includes('--all') ? problemsWithLld(root) : rest
   if (!slugs.length) log('no problem has an lld/ folder')
   let failed = false
+  let before = 0
   const started = Date.now()
   for (const slug of slugs) {
-    const out = await calibrate(slug, { root, part })
+    const out = await calibrate(slug, { root, part, before })
+    before += out.designs
     print(slug, out, log)
     if (!out.ok) failed = true
   }

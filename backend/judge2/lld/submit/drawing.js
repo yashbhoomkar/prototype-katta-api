@@ -59,7 +59,7 @@ const settingsOf = (block, feeds) => {
 // drawing: the checked HLD drawing { parts, arrows }; names: { drawing part id: file name without extension } for every part with a simulator;
 // blockOf: component id -> generic block (content/components.json). -> { canvas: { parts, arrows } } or { error }
 // Why only kind, zone, sizes and caller are read from a part: they are what the gate's hash covers, so whatever else a reader adds changes nothing
-function canvasFromDrawing({ drawing, names, blockOf }) {
+function canvasFromDrawing({ drawing, names, blockOf, language }) {
   if (!isObject(names)) return { error: 'names must say what the file of each part is called' }
   // drawing id -> { id, block } in the judged canvas
   const judged = new Map()
@@ -80,7 +80,7 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
     const sizes = Object.fromEntries(SIZE_KEYS.filter((k) => p.sizes?.[k] !== undefined).map((k) => [k, p.sizes[k]]))
     // Why left out when empty: the hash reads no sizes and {} as one drawing, so both must give one canvas
     // Why the drawing's kind too: it is the component ("azure.blob-storage"), which says the part's cloud; the hash covers it
-    parts.push({ id: name, kind: block, component: p.kind, file: `${name}${fileExtension(block)}`, ...(Object.keys(sizes).length && { sizes }), ...(p.zone && { zone: p.zone }) })
+    parts.push({ id: name, kind: block, component: p.kind, file: `${name}${fileExtension(block, language)}`, ...(Object.keys(sizes).length && { sizes }), ...(p.zone && { zone: p.zone }) })
   }
   // Why refused: a name for a part the drawing does not have would be a part the reader added
   if (Object.keys(names).some((id) => !judged.has(id) || judged.get(id).block === CLIENT_KIND)) return { error: 'names has a part that the drawing does not have' }

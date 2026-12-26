@@ -257,3 +257,35 @@ test('textProblem finds control characters and lone surrogates with their line',
   assert.strictEqual(textProblem('\ud800').line, 1)
   assert.strictEqual(textProblem('\ud83d\ude00 fine'), null)
 })
+
+// Intent: a reader who tries C++ must never lose the Python they wrote, nor the other way round
+test('the C++ draft is saved beside the Python one, each with its own version', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const save = (body) => call(url, 'PUT', route(SLUG, '/filesCpp'), { cookie, body })
+  const cpp = (text) => ({ language: 'cpp', files: { 'lld/n1/shop.cpp': text, 'lld/own/money.h': '#pragma once\n', 'lld/n2/db.sql': '-- t\n' } })
+  // as the first save of all, it makes the row; a second first save conflicts
+  const made = await (await save({ filesCpp: cpp('a'), version: 0 })).json()
+  assert.deepStrictEqual([Object.keys(made), made.filesCpp.version], [['filesCpp'], 1])
+  assert.strictEqual((await save({ filesCpp: cpp('b'), version: 0 })).status, 409)
+  assert.strictEqual((await saveFiles(url, cookie, { files: doc(), version: 0 })).status, 200)
+  assert.strictEqual((await (await save({ filesCpp: cpp('c'), version: 1 })).json()).filesCpp.version, 2)
+  const { workspace } = await (await get(url, cookie)).json()
+  assert.deepStrictEqual([workspace.files.doc, workspace.files.version], [{ ...doc(), notes: {} }, 1])
+  assert.deepStrictEqual([workspace.filesCpp.doc.files['lld/n1/shop.cpp'], workspace.filesCpp.version], ['c', 2])
+  // a draft of one language is refused in the other's place, and so is the other's file
+  assert.strictEqual((await save({ filesCpp: doc(), version: 2 })).status, 400)
+  assert.strictEqual((await saveFiles(url, cookie, { files: cpp('d'), version: 1 })).status, 400)
+  assert.strictEqual((await save({ filesCpp: { language: 'cpp', files: { 'lld/n1/shop.py': '' } }, version: 2 })).status, 400)
+})
+
+// Intent: the other order: a row that exists already gets its first C++ draft
+test('a first C++ save on a row with Python work leaves that work alone', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  await saveFiles(url, cookie, { files: doc(), version: 0 })
+  assert.deepStrictEqual(Object.keys((await (await get(url, cookie)).json()).workspace), ['answer', 'canvas', 'files'])
+  const res = await call(url, 'PUT', route(SLUG, '/filesCpp'), { cookie, body: { filesCpp: { language: 'cpp', files: {} }, version: 0 } })
+  assert.strictEqual(res.status, 200)
+  assert.strictEqual((await rowOf()).files.version, 1)
+})

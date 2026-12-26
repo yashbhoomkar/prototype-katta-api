@@ -6,7 +6,7 @@ const crypto = require('node:crypto')
 const { HOLD_MS } = require('./limits')
 
 // what each judge reads of a body; anything else a reader sends (a time, a result) is not content and cannot make two Submits differ
-const JUDGED = { hld: ['design'], lld: ['drawing', 'names', 'files'] }
+const JUDGED = { hld: ['design'], lld: ['drawing', 'names', 'files', 'language'] }
 
 // keys sorted at every level, so the same drawing serialised in another order is still the same content
 const sorted = (key, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v)

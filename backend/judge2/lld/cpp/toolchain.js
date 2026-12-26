@@ -28,7 +28,7 @@ const WANTED = Object.freeze(['install/bin/clang-24', 'install/bin/lld', 'instal
   `${SYSROOT}/${LIB}/${START_FILE}`, ...LIBRARIES.map((name) => `${SYSROOT}/${LIB}/lib${name}.a`)])
 
 // Why outside the folders git and the deploy copy: 310 MB of binaries belong to a machine, not to a release
-const toolchainDir = (env = process.env) => env.KATTA_CPP_DIR || path.join(__dirname, '..', '..', '..', '.cpp-toolchain', VERSION)
+const toolchainDir = (env = process.env) => path.join(env.KATTA_CPP_ROOT || path.join(__dirname, '..', '..', '..', '.cpp-toolchain'), VERSION)
 
 // The paths the compile step uses
 function toolchain(dir = toolchainDir()) {

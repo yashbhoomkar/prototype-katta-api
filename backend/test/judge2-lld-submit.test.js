@@ -321,7 +321,7 @@ test('the list gives a reader\'s own past Submits, newest first, with counts and
   assert.deepEqual(submissions.map((s) => [s.verdict, s.passed, s.status]), [['Wrong Answer', false, 'done'], ['Accepted', true, 'done']])
   assert.deepEqual([submissions[0].ok, submissions[0].ran, submissions[0].failed], [PROBLEM.testIds.length - 1, PROBLEM.testIds.length, ['t1']])
   // never the drawing, the code or the result
-  assert.deepEqual(Object.keys(submissions[0]).sort(), ['createdAt', 'failed', 'id', 'ok', 'passed', 'ran', 'status', 'verdict'])
+  assert.deepEqual(Object.keys(submissions[0]).sort(), ['createdAt', 'failed', 'id', 'language', 'ok', 'passed', 'ran', 'status', 'verdict'])
   // a row stored before the list existed has no brief and reads the same
   await LldSubmission.updateMany({}, { $unset: { brief: '' } })
   assert.deepEqual((await listOf(cookie)).submissions, submissions)

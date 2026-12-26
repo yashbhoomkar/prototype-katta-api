@@ -1,7 +1,7 @@
 // model: the files half of a workspace (JUDGE.md 9.1) and its validator (plain code, no database, no Mongoose)
 const { isObject, textProblem } = require('./rules')
 const { ID_REGEX } = require('./Canvas')
-const { MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL_BYTES, MAX_NOTE_BYTES, MAX_NOTES_TOTAL_BYTES, FILE_PATH_REGEX, LLD_PATH_REGEX } = require('./Workspace')
+const { MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL_BYTES, MAX_NOTE_BYTES, MAX_NOTES_TOTAL_BYTES, FILE_PATH_REGEX, LLD_PATH_REGEX, LLD_CPP_PATH_REGEX } = require('./Workspace')
 
 const TOP_KEYS = new Set(['language', 'files', 'notes'])
 
@@ -15,13 +15,15 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}...` : te
 // could not reopen, or one that breaks a limit, is refused.
 // `lld: true` also accepts the new LLD judge's folder (LLD_PATH_REGEX). Why opt-in: only the routes that receive a reader's saved files may see it;
 // a caller that does not ask (a solution file) keeps the old rule exactly. The count and size limits are for all files together either way.
-const validateFiles = (input, { lld = false } = {}) => {
+// `language: 'cpp'` checks a C++ draft of the new judge: it has that judge's folder only.
+const validateFiles = (input, { lld = false, language = 'python' } = {}) => {
+  const allowed = language === 'cpp' ? (path) => LLD_CPP_PATH_REGEX.test(path) : (path) => FILE_PATH_REGEX.test(path) || (lld && LLD_PATH_REGEX.test(path))
   // clearing the files is DELETE on the workspace; accepting null here would let a buggy autosave wipe the code
   if (input === null) return { error: 'files must be an object, not null (to clear the files, use DELETE on the workspace)' }
   if (!isObject(input)) return { error: 'files must be an object' }
   for (const key of Object.keys(input)) if (!TOP_KEYS.has(key)) return { error: `files.${key} is not a known field` }
-  // the judge reads Python only until C++ and Java follow (JUDGE.md 12), so any other language could not be judged
-  if (input.language !== 'python') return { error: 'files.language must be "python"' }
+  // each draft has one language, so a mixed-up save is refused and never stored over the other one
+  if (input.language !== language) return { error: `files.language must be "${language}"` }
   if (!isObject(input.files)) return { error: 'files.files must be an object of file paths to text' }
   const notes = input.notes === undefined ? {} : input.notes
   if (!isObject(notes)) return { error: 'files.notes must be an object of part ids to text' }
@@ -34,7 +36,7 @@ const validateFiles = (input, { lld = false } = {}) => {
   let total = 0
   for (const path of paths) {
     const at = `files.files["${path}"]`
-    if (!FILE_PATH_REGEX.test(path) && !(lld && LLD_PATH_REGEX.test(path))) return { error: `files.files has the path "${clip(path, 60)}", which must match ${FILE_PATH_REGEX.source}` }
+    if (!allowed(path)) return { error: `files.files has the path "${clip(path, 60)}", which must match ${(language === 'cpp' ? LLD_CPP_PATH_REGEX : FILE_PATH_REGEX).source}` }
     const text = input.files[path]
     if (typeof text !== 'string') return { error: `${at} must be a string` }
     // UTF-8 bytes, checked after parsing: the limits are on what is stored, not on what JSON escaping made of it
@@ -67,7 +69,7 @@ const validateFiles = (input, { lld = false } = {}) => {
     if (text !== '') kept.push([id, text])
   }
 
-  const doc = { language: 'python', files, notes: Object.fromEntries(kept) }
+  const doc = { language, files, notes: Object.fromEntries(kept) }
   return { doc, text: JSON.stringify(doc) }
 }
 

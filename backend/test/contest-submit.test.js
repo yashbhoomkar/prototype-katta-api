@@ -279,6 +279,35 @@ test('LLD settling and the poll', async () => {
   assert.equal((await ContestSubmit.findById(d._id)).state, 'void')
 })
 
+// Intent: code that does not compile costs in C++ what a syntax error costs in Python: one wrong Submit (S31, correction 8)
+test('a Compile Error counts as a wrong Submit, the same in both languages', async () => {
+  const design = lldDesign('correct/sql-unique-catch')
+  const body = bodyOf(design)
+  const inCpp = { ...body, language: 'cpp', files: Object.fromEntries(Object.entries(body.files).map(([name, text]) => (name.endsWith('.py') ? [name.replace(/\.py$/, '.cpp'), 'x'] : [name, text]))) }
+  const states = []
+  for (const [i, sent] of [body, inCpp].entries()) {
+    const lldJudge = createLldSubmit({
+      instances: ['sock'], now: () => t, log: () => {}, languages: ['python', 'cpp'], compilerSocket: 'compiler',
+      runner: async (socket, request) => ({ status: 'done', attempt: request.attempt, result: { ...result({ verdict: 'Compile Error', stage: 'build' }), results: [] } }),
+      compilerRunner: async () => ({ status: 'done', result: { ok: false, errors: [{ file: 'link_server.cpp', line: 1, column: 1, message: 'unknown type name' }] } }),
+    })
+    queues.push(lldJudge.queue)
+    const { url } = await makeApp({ lldJudge })
+    const who = `good-${i}`
+    const cookie = await join(url, who)
+    await gates.recordPassed({ userId: await userOf(who), problem: SLUG, drawingHash: gates.hashDrawing(design.canvas), testsVersion: 3, passedAt: new Date() })
+    await submit(url, cookie)
+    t += 1000
+    const res = await submit(url, cookie, sent, 'lld')
+    assert.equal(res.status, 202, JSON.stringify(res.body))
+    await lldJudge.queue.idle()
+    const row = await LldSubmission.findById(res.body.submission.id).lean()
+    assert.equal(row.verdict, 'Compile Error')
+    states.push((await rows()).find((r) => r.half === 'lld' && String(r.submissionId) === String(row._id)).state)
+  }
+  assert.deepEqual(states, ['wrong', 'wrong'])
+})
+
 // Intent: the contest's poll shows only a job the contest itself sent: not one from the normal page, not one of a replaced private run
 test('the poll knows only the contest jobs', async () => {
   const { url } = await makeApp()
