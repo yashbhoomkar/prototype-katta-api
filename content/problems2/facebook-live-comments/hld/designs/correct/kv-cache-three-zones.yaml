@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: Key-value table with 110 partitions, a cache of 8 nodes, 827 servers in each of 3 zones.
+why: Key-value table with 110 partitions, a cache of 12 nodes, 827 servers in each of 3 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: writer
@@ -50,7 +50,7 @@ parts:
     name: Cache
     zone: null
     sizes:
-      nodes: 8
+      nodes: 12
   - id: store
     kind: key-value-store
     name: Key-value table
