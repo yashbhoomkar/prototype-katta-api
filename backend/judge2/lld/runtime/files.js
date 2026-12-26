@@ -281,4 +281,12 @@ const RUNTIME_FILES = [
   'katta/clients/coordination.py',
 ]
 
-module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }
+// What a design with compiled programs (C++) needs besides. Why its own list: whoever writes Python downloads none of it.
+const FOREIGN_FILES = [
+  'katta/foreign/__init__.py',
+  'katta/foreign/clients.py',
+  'katta/foreign/bridge.py',
+  'katta/foreign/loader.py',
+]
+
+module.exports = { RUNTIME_DIR, RUNTIME_FILES, FOREIGN_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

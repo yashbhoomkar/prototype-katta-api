@@ -143,11 +143,13 @@ def send_request(request_json):
     held = _SESSIONS.get(sid)
     rebuilt = req.get("reset") or held is None or held[0] != key
     if rebuilt:
-        _SESSIONS.pop(sid, None)
+        if held is not None:
+            _SESSIONS.pop(sid)[1].kept = False
         held = (key, _world(req))
+        held[1].kept = True
         _SESSIONS[sid] = held
         while len(_SESSIONS) > MAX_SESSIONS:
-            del _SESSIONS[next(iter(_SESSIONS))]
+            _SESSIONS.pop(next(iter(_SESSIONS)))[1].kept = False
     else:
         # Why moved to the end on a hit (code review of PR 167): the dict's order is then least recently used first,
         # so the cap drops a session nobody is sending to, not the panel in use that happened to open first.

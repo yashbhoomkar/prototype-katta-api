@@ -7,7 +7,7 @@
 expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
-  60 servers in two zones; two SQL databases with 2 replicas each take every map read and booking. A SQL database
+  60 servers in two zones; two SQL databases of two shards each, with 2 replicas a shard, take every map read and booking. A SQL database
   answers one busy show from any of its replicas, so the final does not need a cache here. Passes every test.
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
@@ -43,20 +43,20 @@ parts:
     zone: zone-b
     sizes: { copies: 30 }
     serves: ["GET /shows/{show_id}/seats", "POST /shows/{show_id}/bookings", "GET /bookings/{booking_id}"]
-  # Half of the shows: one primary and 2 replicas, 15,000 reads a second. With no cache it reads about 4,000 maps of
+  # Half of the shows: two shards (the writes need them), each a primary and 2 replicas, 30,000 reads a second. With no cache it reads about 4,000 maps of
   # 10 am and takes 600 writes of 1,000.
   - id: book_1
     kind: sql-database
     name: Bookings database 1
     zone: null
-    sizes: { replicas: 2 }
-  # Half of the shows: one primary and 2 replicas, 15,000 reads a second. With no cache it reads about 4,000 maps of
+    sizes: { replicas: 2, shards: 2 }
+  # Half of the shows: two shards (the writes need them), each a primary and 2 replicas, 30,000 reads a second. With no cache it reads about 4,000 maps of
   # 10 am and takes 600 writes of 1,000.
   - id: book_2
     kind: sql-database
     name: Bookings database 2
     zone: null
-    sizes: { replicas: 2 }
+    sizes: { replicas: 2, shards: 2 }
 # Why: each arrow is a call one part makes to the next; a server reaches every part its work needs.
 arrows:
   - { from: fan_map, to: lb }

@@ -89,12 +89,13 @@ parts:
     name: "Listings documents"
     zone: null
     sizes: { replicas: 1 }
-  # Holds each change until a worker has put it in the index; 2 partitions, so one lost partition leaves one.
+  # Holds each change until a worker has put it in the index; a partition takes 1 MB a second, and 3 also take the retries that
+  # pile up while the database switches over.
   - id: changes
     kind: event-stream
     name: "Changes stream"
     zone: null
-    sizes: { shards: 2 }
+    sizes: { shards: 3 }
   # Run when a change arrives, spread over zones by the provider; 40 copies handle 400 changes a second.
   - id: fn
     kind: function

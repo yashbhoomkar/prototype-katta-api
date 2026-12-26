@@ -232,6 +232,12 @@ class World:
         # Why a set (L6 part 2): the timeline runs only parts whose handler file was loaded; a function without its
         # file has nothing to run, so its pushes and messages wait.
         self._coded = set()
+        # What compiled programs add (katta/foreign; empty for a Python design): each client they declare as (part, client,
+        # name, file, line), for the arrow check, and the file and line of the call being made, which no Python frame knows.
+        self.foreign_clients = []
+        self.reader_at = None
+        # Why (entry.send_request): a world kept between sends keeps its programs running when another world starts
+        self.kept = False
         # Why (L6): who is calling right now ("link_server:2", or the caller id at main.py); a DNS zone keeps one
         # resolver cache per client, and a server copy is one client.
         self._caller = "main.py"
@@ -321,6 +327,14 @@ class World:
         if len(self._log) < self._limits.MAX_LOG_LINES:
             self._log.append(text)
 
+    # Why public: a compiled program's print comes from outside the sandbox (katta/foreign/bridge.py)
+    def log(self, text):
+        self._on_log(text[:self._limits.MAX_LOG_LINE_CHARS])
+
+    def is_foreign_file(self, file):
+        """Whether `file` is one of the reader's compiled sources. Why asked: a program may name any file."""
+        return file in self._files and not file.endswith(".py")
+
     # ---- parts --------------------------------------------------------------------------------------------------
     def _build_parts(self, specs, latency):
         """Build each part from its spec; a bad file becomes an entry in `part_errors` (never a crash)."""
@@ -387,12 +401,19 @@ class World:
             attach = _CODE_KINDS.get(spec.get("kind"))
             if part is None or attach is None:
                 continue
-            file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{name}.py"
-            module = module_name_for(file)
-            if not self.sandbox.has_module(module):
-                continue
+            if spec.get("program") is not None:
+                # Why imported here: only a design with compiled programs has this package in its runtime
+                from .foreign import loader as foreign
+                file = spec["file"]
+                attach_code = lambda: foreign.attach(self, part, spec)  # noqa: E731, B023 - called at once
+            else:
+                file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{name}.py"
+                module = module_name_for(file)
+                if not self.sandbox.has_module(module):
+                    continue
+                attach_code = lambda: attach(self, part, CodeLoader(self, name, file, module))  # noqa: E731, B023
             try:
-                attach(self, part, CodeLoader(self, name, file, module))
+                attach_code()
                 self._coded.add(name)
             except ReaderError as err:
                 rec = err.record
@@ -867,6 +888,8 @@ class World:
     # Why the nearest reader frame: L-G14 names the line of the reader's own file that made the query, even when the
     # call went through a helper of theirs.
     def _reader_line(self):
+        if self.reader_at is not None:
+            return list(self.reader_at)
         frame = sys._getframe(1)
         while frame is not None:
             if frame.f_code.co_filename in self._reader_files:

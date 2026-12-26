@@ -36,16 +36,21 @@ function openLane() {
 }
 
 // The job of one design, through Submit's own checks of the drawing and the files
-function jobOf(problem, designs, name) {
-  const { canvas, files } = designs.design(name)
+async function jobOf(problem, designs, name) {
+  const { canvas, files, language } = designs.design(name)
   const drawing = checkCanvas(canvas)
-  const upload = checkFiles(files)
+  const upload = checkFiles(files, language)
   if (drawing.error || upload.error) throw new Error(`${name} would be refused by Submit: ${drawing.error || upload.error}`)
   // Why put back: the input check drops `component` from what a reader sends, and Submit then sets it itself from the
   // drawing's kind (submit/drawing.js)
   const components = new Map(canvas.parts.map((p) => [p.id, p.component]))
   const parts = drawing.canvas.parts.map((p) => (components.get(p.id) ? { ...p, component: components.get(p.id) } : p))
-  return { kind: 'lld', data: problem.data, canvas: { ...drawing.canvas, parts }, files: upload.files }
+  const job = { kind: 'lld', data: problem.data, canvas: { ...drawing.canvas, parts }, files: upload.files }
+  if (language === 'python') return job
+  // Why required here: only a problem with C++ designs needs the compiler
+  const compiled = await require('../cpp/compile').compileCanvas(job)
+  if (!compiled.ok) throw new Error(`${name} does not compile:\n${compiled.errors.map((e) => `  ${e.file}:${e.line ?? ''} ${e.message}`).join('\n')}`)
+  return { ...job, language, programs: compiled.programs }
 }
 
 async function judgeBoth(lane, job) {
@@ -72,8 +77,8 @@ async function calibrate(slug, { root = DEFAULT_ROOT, jobs = defaultJobs(), only
     await Promise.all(lanes.map(async (lane) => {
       for (let i = next++; i < names.length; i = next++) {
         const name = names[i]
-        const out = await judgeBoth(lane, jobOf(problem, designs, name))
-        const expected = designs.expected[name]
+        const out = await judgeBoth(lane, await jobOf(problem, designs, name))
+        const expected = designs.expectedOf(name)
         const problems = compareDesign(name, expected, out.node, designs.sized(name))
         const differs = firstDifference(out.node, out.runner)
         if (differs) problems.push(`the runner's result differs from Node's at ${differs}`)

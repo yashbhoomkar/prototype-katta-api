@@ -29,7 +29,8 @@ costs:
     # Why one message: the index is brought up to date after the answer. Why or: a queue, topic or stream; a topic then fails H-S-rs-02.
     - { role: queue, op: write, count: 1, bytes: 5000, or: [topic, stream], note: hand the change to the indexer }
     - { role: worker, op: handle, count: 1, later: true, or: [function], note: take one change }
-    # Why op index: capacity.yaml has a figure only for searches, so this write is counted on the path but loads nothing.
+    # Why op index: adding a document costs the search nodes CPU too, at its own rate (documents_indexed_per_second in
+    # capacity.yaml), on the same nodes that answer the searches.
     - { role: search, op: index, or: [db], count: 1, later: true, note: update one document in the index }
   "PUT /restaurants/{restaurant_id}/open":
     - { role: server, op: handle, count: 1 }

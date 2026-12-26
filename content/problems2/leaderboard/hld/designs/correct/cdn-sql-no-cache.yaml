@@ -7,8 +7,8 @@
 expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
-  The CDN answers three reads in four; 80 servers in two zones send the rest to two SQL databases with one replica
-  each, which have room for every miss. Shows that a cache is not the only answer. Passes every test.
+  The CDN answers three reads in four; 80 servers in two zones send the rest to two SQL databases of two shards each, with one replica
+  a shard, which have room for every miss. Shows that a cache is not the only answer. Passes every test.
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # The caller of the top list.
@@ -50,20 +50,20 @@ parts:
     zone: zone-b
     sizes: { copies: 40 }
     serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
-  # Half of the games: one primary and one replica (10,000 reads a second). Without a cache it reads half of the 6,000
+  # Half of the games: two shards, each a primary and one replica (20,000 reads a second), as the writes use the same machines. Without a cache it reads half of the 6,000
   # lists the CDN misses at the busiest minute (3,000) and takes 600 writes of 1,000.
   - id: scores_1
     kind: sql-database
     name: Scores database 1
     zone: null
-    sizes: { replicas: 1 }
-  # Half of the games: one primary and one replica (10,000 reads a second). Without a cache it reads half of the 6,000
+    sizes: { replicas: 1, shards: 2 }
+  # Half of the games: two shards, each a primary and one replica (20,000 reads a second), as the writes use the same machines. Without a cache it reads half of the 6,000
   # lists the CDN misses at the busiest minute (3,000) and takes 600 writes of 1,000.
   - id: scores_2
     kind: sql-database
     name: Scores database 2
     zone: null
-    sizes: { replicas: 1 }
+    sizes: { replicas: 1, shards: 2 }
 # Why: each arrow is a call one part makes to the next; a server reaches every part its work needs.
 arrows:
   - { from: viewer, to: cdn }

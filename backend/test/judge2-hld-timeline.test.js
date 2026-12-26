@@ -194,7 +194,8 @@ test('H-G14 numbers: a SQL primary lost at 10 s fails creates for exactly 30 s, 
   const b = run(kv.input, [{ fault: 'kill', at: 10, params: { part: 'store' } }])
   assert.strictEqual(timeToRecover(b, { limit: 0.01, endpoint: POST }), 10)
   // the overall rate hides a create outage (creates are 1 % of the traffic): a check must look per endpoint
-  assert.ok(maxErrorRate(a, { endpoint: POST }).value === 1 && maxErrorRate(a, { endpoint: POST }).value > maxErrorRate(a).value)
+  // the drawing's database has 2 shards, so one dead primary stops half of the creates
+  assert.ok(near(maxErrorRate(a, { endpoint: POST }).value, 0.5) && maxErrorRate(a, { endpoint: POST }).value > maxErrorRate(a).value)
 })
 
 // Intent: H-G15. The busiest store (by the steady busy %) runs 5 x slower for 60 s: the three correct designs keep errors at zero
