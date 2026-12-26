@@ -17,7 +17,7 @@ parts:
     name: Load balancer
     zone: null
     sizes:
-      nodes: 5
+      nodes: 13
   - id: api_a
     kind: server
     name: Servers (zone a)
