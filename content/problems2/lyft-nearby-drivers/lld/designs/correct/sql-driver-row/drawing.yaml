@@ -3,4 +3,4 @@
 # Why this many database nodes: reads and writes use the same machine, and every copy replays the writes.
 lb: { nodes: 33 }
 square_server: { copies: 1764 }
-square_db: { shards: 1125, replicas: 1 }
+square_db: { shards: 1000, replicas: 1 }
