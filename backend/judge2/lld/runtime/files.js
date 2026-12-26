@@ -64,6 +64,7 @@ const RUNTIME_FILES = [
   'katta/parts/search_schema.py',
   'katta/parts/search_index.py',
   'katta/parts/search_query.py',
+  'katta/parts/search_more.py',
   'katta/parts/search.py',
   'katta/parts/queue_schema.py',
   'katta/parts/queue_store.py',

@@ -19,10 +19,12 @@ import base64
 import json
 
 from ..cloud import part_provider
-from ..errors import (ConflictError, NotFoundError, RequestError, SearchConnectionError, SearchConnectionTimeout)
+from ..errors import (ConflictError, NotFoundError, RequestError, SearchConnectionError, SearchConnectionTimeout,
+                      TransportError)
 from .base import Failable, Part, Stateful, ms_to_us
 from .registry import register
 from .search_index import MappingFailure, SearchIndex
+from .search_more import aggregate, highlight
 from .search_query import Evaluator, QueryError, filtered, parse_sort, source_filter, sort_value, top
 from .search_schema import parse_indexes
 
@@ -35,9 +37,9 @@ _SHARDS = {"total": 1, "successful": 1, "failed": 0}
 # Why fixed: the primary term only changes when a primary fails over, which the simulator never does.
 _PRIMARY_TERM = 1
 # Why only these keys: the search body of the subset (24 section 7.2); others are refused by name or as unknown.
-_BODY_KEYS = frozenset({"query", "size", "from", "sort", "_source", "track_total_hits"})
-_REFUSED_BODY = {"aggs": "aggregations", "aggregations": "aggregations", "highlight": "highlighting",
-                 "suggest": "suggesters", "search_after": "search_after", "collapse": "field collapsing",
+_BODY_KEYS = frozenset({"query", "size", "from", "sort", "_source", "track_total_hits", "aggs", "aggregations",
+                        "highlight", "search_after"})
+_REFUSED_BODY = {"suggest": "suggesters", "collapse": "field collapsing",
                  "post_filter": "post_filter", "script_fields": "script fields", "knn": "vector search",
                  "min_score": "min_score", "rescore": "rescoring"}
 
@@ -50,6 +52,14 @@ def _copy(v):
     if t is list:
         return [_copy(x) for x in v]
     return v
+
+
+def _merge(base, partial):
+    """A partial document over the stored one: objects are merged key by key, everything else is replaced."""
+    out = dict(base)
+    for k, v in partial.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 def _info(status, etype, reason, **extra):
@@ -82,12 +92,17 @@ class SearchPart(Part, Failable, Stateful):
             raise ValueError("latency refresh_ms must be a positive number of milliseconds")
         specs = parse_indexes(spec.get("config"), spec.get("lines"), int(default_refresh),
                               part_provider(spec) in (None, "azure"))
-        self.indexes = {n: SearchIndex(s) for n, s in specs.items()}
+        # Why: an OpenSearch cluster maps unknown fields by itself; an Azure or Google index does not
+        dynamic = part_provider(spec) in (None, "aws")
+        self.indexes = {n: SearchIndex(s, dynamic) for n, s in specs.items()}
         self._stats = {"requests": 0, "searches": 0, "gets": 0, "writes": 0, "refreshes": 0, "docs_matched": 0,
                        "hits_returned": 0, "conflicts": 0, "errors": 0}
         # Why built once: the request path is one dict lookup; (handler, is_write) decides the latency.
         self._ops = {"index": (self._index, True), "get": (self._get, False), "delete": (self._delete, True),
-                     "search": (self._search, False), "indices.refresh": (self._refresh, True)}
+                     "search": (self._search, False), "indices.refresh": (self._refresh, True),
+                     "count": (self._count, False), "exists": (self._exists, False), "mget": (self._mget, False),
+                     "update": (self._update, True), "bulk": (self._bulk, True),
+                     "delete_by_query": (self._delete_by_query, True)}
         # Why None until a cloud library calls: what only Azure AI Search does lives in parts/search_native.py
         self._native = None
 
@@ -127,7 +142,12 @@ class SearchPart(Part, Failable, Stateful):
         kw = request.kwargs
         now = self._clock.now_ms
         ix = None
-        if op != "indices.refresh" or kw.get("index") is not None:
+        # Why: each line of a bulk may name its own index
+        if op == "bulk":
+            for each in self.indexes.values():
+                each.catch_up(now)
+                each.now_ms = now
+        elif op != "indices.refresh" or kw.get("index") is not None:
             ix = self.indexes.get(kw["index"])
             if ix is None:
                 self._stats["errors"] += 1
@@ -136,6 +156,7 @@ class SearchPart(Part, Failable, Stateful):
                                           index=kw["index"]))
             # Why before the operation: a refresh whose tick has passed happened before this call, on the clock.
             ix.catch_up(now)
+            ix.now_ms = now
         self._stats["requests"] += 1
         try:
             return handler(ix, kw, ctx, now)
@@ -234,7 +255,8 @@ class SearchPart(Part, Failable, Stateful):
         ctx.detail = {"index": ix.name, "id": doc_id, "existed": existed}
         if existed:
             ix.note_window(now)
-        version, seq_no = ix.remove(doc_id) if existed else (ix.versions.get(doc_id, 0) + 1, ix.seq_no + 1)
+        # Why removed even when absent: OpenSearch gives that delete a version too, so the next write counts on from it
+        version, seq_no = ix.remove(doc_id)
         body = {"_index": ix.name, "_id": doc_id, "_version": version, "result": "deleted" if existed else "not_found",
                 "_shards": dict(_SHARDS), "_seq_no": seq_no, "_primary_term": _PRIMARY_TERM}
         if not existed:
@@ -288,7 +310,11 @@ class SearchPart(Part, Failable, Stateful):
         except QueryError as err:
             raise _request_error(err.etype, err.reason) from None
         track = body.get("track_total_hits", _TRACK_TOTAL_DEFAULT)
-        page = top(ix, matches, specs, start + size)[start:]
+        after = body.get("search_after")
+        if after is None:
+            page = top(ix, matches, specs, start + size)[start:]
+        else:
+            page = self._after(ix, matches, specs, after, start, size)
         scored = specs is None or any(f == "_score" for f, _ in specs)
         hits = []
         for dn, score in page:
@@ -300,8 +326,14 @@ class SearchPart(Part, Failable, Stateful):
                 # Why the sort values in each hit: OpenSearch returns them (dates as epoch ms, booleans as 0/1), and
                 # they are what search_after would take later. Why None for a missing value: OpenSearch shows a
                 # sentinel number there, which means nothing to a reader.
-                hit["sort"] = [int(v) if type(v) is bool else v
-                               for v in (sort_value(doc, dn, score, f, d) for f, d in specs)]
+                hit["sort"] = self._sort_values(ix, doc, dn, score, specs)
+            if "highlight" in body:
+                try:
+                    marked = highlight(ix, doc, body.get("query"), body["highlight"])
+                except QueryError as err:
+                    raise _request_error(err.etype, err.reason) from None
+                if marked:
+                    hit["highlight"] = marked
             hits.append(hit)
         total = len(matches)
         out_hits = {}
@@ -315,9 +347,178 @@ class SearchPart(Part, Failable, Stateful):
         self._stats["docs_matched"] += total
         self._stats["hits_returned"] += len(hits)
         ctx.detail = {"index": ix.name, "matched": total, "returned": len(hits)}
+        aggs = body.get("aggs", body.get("aggregations"))
+        try:
+            extra = {} if aggs is None else {"aggregations": aggregate(ix, matches, aggs)}
+        except QueryError as err:
+            raise _request_error(err.etype, err.reason) from None
         # Why took is the hop's own latency: a real `took` is server time; the simulated one is the typical search time.
         return {"took": ctx.latency_us // 1000, "timed_out": False,
-                "_shards": {**_SHARDS, "skipped": 0}, "hits": out_hits}
+                "_shards": {**_SHARDS, "skipped": 0}, "hits": out_hits, **extra}
+
+    # Why the large numbers: OpenSearch shows them as the sort value of a document that has no value, so that it
+    # sorts last in either direction
+    @staticmethod
+    def _sort_values(ix, doc, dn, score, specs):
+        out = []
+        for field, desc in specs:
+            v = sort_value(doc, dn, score, field, desc)
+            if v is None and field in ix.fields:
+                ftype = ix.fields[field][0]
+                if ftype in ("integer", "long", "date", "boolean"):
+                    bits = 31 if ftype == "integer" else 63
+                    v = -2**bits if desc else 2**bits - 1
+                elif ftype in ("float", "double"):
+                    v = "-Infinity" if desc else "Infinity"
+            out.append(int(v) if type(v) is bool else v)
+        return out
+
+    def _after(self, ix, matches, specs, after, start, size):
+        """The page after the sort values of the last hit. Why it filters the sorted matches: the same order rules then
+        apply to the cursor as to the hits."""
+        if specs is None:
+            raise _request_error("search_phase_execution_exception", "Sort must contain at least one field to use "
+                                 "search_after")
+        if start:
+            # Why 500: OpenSearch answers this one as a server error, not a 400
+            reason = "`from` parameter must be set to 0 when `search_after` is used"
+            raise TransportError(500, "search_phase_execution_exception",
+                                 _info(500, "search_phase_execution_exception", reason))
+        if not isinstance(after, list) or len(after) != len(specs):
+            raise _request_error("search_phase_execution_exception", "search_after has a different number of values "
+                                 "than sort")
+
+        def behind(pair):
+            dn, score = pair
+            for value, mine, (_, desc) in zip(after, self._sort_values(ix, ix.docs[dn], dn, score, specs), specs):
+                if mine == value:
+                    continue
+                if mine is None or value is None:
+                    return mine is None
+                return mine < value if desc else mine > value
+            return False
+
+        return [p for p in top(ix, matches, specs, len(matches)) if behind(p)][:size]
+
+    def _matching(self, ix, query):
+        try:
+            return Evaluator(ix).run(query if query is not None else {"match_all": {}}, False)
+        except QueryError as err:
+            raise _request_error(err.etype, err.reason) from None
+
+    def _count(self, ix, kw, ctx, now):
+        n = len(self._matching(ix, (kw.get("body") or {}).get("query")))
+        self._stats["searches"] += 1
+        ctx.detail = {"index": ix.name, "matched": n}
+        return {"count": n, "_shards": {**_SHARDS, "skipped": 0}}
+
+    def _exists(self, ix, kw, ctx, now):
+        ctx.detail = {"index": ix.name, "id": kw["id"], "found": kw["id"] in ix.live}
+        self._stats["gets"] += 1
+        return kw["id"] in ix.live
+
+    def _mget(self, ix, kw, ctx, now):
+        body = kw.get("body") or {}
+        ids = body.get("ids") if "ids" in body else [d.get("_id") for d in body.get("docs", [])]
+        if not ids:
+            raise _request_error("action_request_validation_exception", "Validation Failed: 1: no documents to get;")
+        docs = []
+        for doc_id in map(str, ids):
+            doc = ix.live.get(doc_id)
+            docs.append({"_index": ix.name, "_id": doc_id, "found": False} if doc is None else
+                        {"_index": ix.name, "_id": doc_id, "_version": doc.version, "_seq_no": doc.seq_no,
+                         "_primary_term": _PRIMARY_TERM, "found": True, "_source": _copy(doc.source)})
+        self._stats["gets"] += len(docs)
+        ctx.detail = {"index": ix.name, "ids": len(docs)}
+        return {"docs": docs}
+
+    # Why: a partial update is read, merged and written again; unchanged content writes nothing
+    def _update(self, ix, kw, ctx, now):
+        doc_id, body = kw["id"], kw["body"]
+        ctx.detail = {"index": ix.name, "id": doc_id}
+        unknown = sorted(set(body) - {"doc", "upsert", "doc_as_upsert", "detect_noop"})
+        if unknown:
+            raise _request_error("illegal_argument_exception", f"[{unknown[0]}] in an update is not available in the "
+                                 "simulated search engine; send `doc`")
+        partial = body.get("doc")
+        if not isinstance(partial, dict):
+            raise _request_error("action_request_validation_exception", "Validation Failed: 1: script or doc is missing;")
+        held = ix.live.get(doc_id)
+        if held is None:
+            source = partial if body.get("doc_as_upsert") else body.get("upsert")
+            if source is None:
+                raise NotFoundError(404, "document_missing_exception",
+                                    _info(404, "document_missing_exception", f"[{doc_id}]: document missing", index=ix.name))
+        else:
+            source = _merge(held.source, partial)
+            if source == held.source and body.get("detect_noop", True):
+                return {"_index": ix.name, "_id": doc_id, "_version": held.version, "result": "noop",
+                        "_shards": {"total": 0, "successful": 0, "failed": 0}, "_seq_no": held.seq_no,
+                        "_primary_term": _PRIMARY_TERM}
+        return self._index(ix, {"id": doc_id, "body": source, "refresh": kw.get("refresh")}, ctx, now)
+
+    def _bulk(self, ix, kw, ctx, now):
+        """Many writes in one call, each with its own result; a refused one does not stop the others."""
+        lines, default, items, errors, touched = list(kw["body"]), kw.get("index"), [], False, {}
+        while lines:
+            action = lines.pop(0)
+            if not isinstance(action, dict) or len(action) != 1 or next(iter(action)) not in ("index", "create",
+                                                                                            "update", "delete"):
+                raise _request_error("illegal_argument_exception", "Malformed action/metadata line: expected index, "
+                                     "create, update or delete")
+            op, meta = next(iter(action.items()))
+            if op != "delete" and not lines:
+                raise _request_error("illegal_argument_exception", f"the {op} action has no document line after it")
+            source = None if op == "delete" else lines.pop(0)
+            name = meta.get("_index", default)
+            target = self.indexes.get(name)
+            doc_id = meta.get("_id")
+            doc_id = None if doc_id is None else str(doc_id)
+            try:
+                if target is None:
+                    raise NotFoundError(404, "index_not_found_exception",
+                                        _info(404, "index_not_found_exception", f"no such index [{name}]"))
+                target.catch_up(now)
+                one = {"id": doc_id, "body": source, "refresh": False}
+                if op == "create":
+                    one["op_type"] = "create"
+                handler = {"index": self._index, "create": self._index, "update": self._update, "delete": self._delete}[op]
+                got = handler(target, one, ctx, now)
+                touched[name] = target
+                status = 201 if got["result"] == "created" else 200
+                items.append({op: {**got, "status": status}})
+            except (RequestError, NotFoundError, ConflictError) as err:
+                info = err.info if isinstance(err.info, dict) else {}
+                # Why: deleting a missing document is an answer in a bulk, not an error
+                if op == "delete" and info.get("result") == "not_found":
+                    touched[name] = target
+                    items.append({op: {**info, "status": 404}})
+                    continue
+                errors = True
+                items.append({op: {"_index": name, "_id": doc_id, "status": err.status_code,
+                                   "error": info.get("error", {"type": err.error})}})
+        refresh = kw.get("refresh")
+        if refresh is not False:
+            for target in touched.values():
+                self._after_write(target, refresh, ctx, now)
+        ctx.detail = {"items": len(items), "errors": errors}
+        return {"took": ctx.latency_us // 1000, "errors": errors, "items": items}
+
+    def _delete_by_query(self, ix, kw, ctx, now):
+        query = (kw.get("body") or {}).get("query")
+        if query is None:
+            raise _request_error("action_request_validation_exception", "Validation Failed: 1: query is missing;")
+        # Why sorted by docnum: the same order in every run; only searchable documents are found, as for a search
+        ids = [ix.docs[dn].id for dn in sorted(self._matching(ix, query))]
+        if ids:
+            ix.note_window(now)
+        for doc_id in ids:
+            ix.remove(doc_id)
+        self._stats["writes"] += len(ids)
+        self._after_write(ix, kw.get("refresh"), ctx, now)
+        ctx.detail = {"index": ix.name, "deleted": len(ids)}
+        return {"took": ctx.latency_us // 1000, "timed_out": False, "total": len(ids), "deleted": len(ids),
+                "version_conflicts": 0, "failures": []}
 
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):

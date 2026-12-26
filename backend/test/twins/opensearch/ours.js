@@ -71,8 +71,9 @@ async function ours(c) {
   return trace.response
 }
 
-// Why through JSON: a Python float such as 4.0 and the recorder's 4.0 must compare as the same JSON number
-const plain = (v) => JSON.parse(JSON.stringify(v ?? null))
+// Why through JSON: a Python float such as 4.0 and the recorder's 4.0 must compare as the same JSON number.
+// Why six digits: Lucene's scores are 32-bit numbers, so only that much of a score can agree.
+const plain = (v) => JSON.parse(JSON.stringify(v ?? null), (_, x) => (typeof x === 'number' && !Number.isInteger(x) ? Number(x.toPrecision(6)) : x))
 
 async function run() {
   const rows = []

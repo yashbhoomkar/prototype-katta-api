@@ -1,0 +1,8 @@
+# Where our search simulator differs from the real OpenSearch 3 (test/judge2-lld-twins.test.js). Real answers: the
+# *.recorded.json files. steps: the case's steps that differ, counted from 0.
+# Compared: ids and their order, sources, sort values (to six digits), totals, aggregations, highlights, results,
+# versions, error classes and status codes. Not compared: _score digits, `took`, shard numbers, error messages.
+opensearch:
+  - {case: wildcard-fuzzy, steps: [3], kind: bug,
+     real: "a match with fuzziness ranks by Lucene's blended statistics over the expanded terms",
+     ours: "the same four documents; two of them swap places"}
