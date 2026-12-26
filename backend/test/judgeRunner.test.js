@@ -119,6 +119,31 @@ test('a caller that half-closes after its frame (sock.end()) still gets the done
   })
 })
 
+// Why 8 MB and a slow reader: the answer is then still being sent when the server next asks whether its caller is there, which once cut it off
+test('a large answer to a slow caller arrives whole', async () => {
+  const socketPath = tmpSocket()
+  const server = createRunnerServer({ socketPath, run: async () => ({ text: 'a'.repeat(8e6) }) })
+  await server.listen()
+  try {
+    const got = await new Promise((resolve, reject) => {
+      const sock = net.createConnection({ path: socketPath, allowHalfOpen: true })
+      let size = 0
+      sock.on('connect', () => sock.end(frame({ job: {} })))
+      sock.once('data', (chunk) => {
+        size += chunk.length
+        sock.pause()
+        // longer than two of the server's checks
+        setTimeout(() => { sock.on('data', (c) => { size += c.length }); sock.resume() }, 500)
+      })
+      sock.on('error', reject)
+      sock.on('close', () => resolve(size))
+    })
+    assert.equal(got, frame({ status: 'done', attempt: null, result: { text: 'a'.repeat(8e6) } }).length)
+  } finally {
+    await server.close()
+  }
+})
+
 // Why: allowing half-close must not bring back the leak that the disconnect test above guards against
 test('a caller that half-closes and then goes away still frees the runner', async () => {
   await withRunner(async ({ socketPath, runner }) => {
