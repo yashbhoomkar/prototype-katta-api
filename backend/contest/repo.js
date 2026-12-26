@@ -19,6 +19,12 @@ const recentDraws = (limit, exceptContest) =>
 const findEntries = (contest, userId) =>
   ContestEntry.find({ contest, userId }, { name: 1, nameKey: 1, kind: 1, startedAt: 1, endsAt: 1, joinedAt: 1 }).lean()
 
+// "My contests": all runs of one reader in one query (the userId index); the name is not loaded, so it cannot be sent
+const entriesOfUser = (userId) => ContestEntry.find({ userId }, { contest: 1, kind: 1, startedAt: 1 }).lean()
+
+// the draws of several contests in one query, never one per contest; a contest without a draw is simply absent
+const findDraws = (contests) => ContestDraw.find({ _id: { $in: contests } }, { problems: 1 }).lean()
+
 // the unique indexes answer "already joined" and "name taken" with a duplicate key error
 const insertEntry = (fields) => ContestEntry.create(fields)
 
@@ -46,6 +52,9 @@ const settleMany = async (list) => {
 }
 
 const submitsOfEntry = (entryId) => ContestSubmit.find({ entry: entryId }, SUBMIT_FIELDS).lean()
+
+// the Submits of many runs in one query (the entry index), so a long history costs no more round trips than one run
+const submitsOfEntries = (entryIds) => ContestSubmit.find({ entry: { $in: entryIds } }, SUBMIT_FIELDS).lean()
 
 // whether a judge's job is this reader's Submit of this problem in this contest; submissionId is unique, so its index finds the one row at once
 const hasLldSubmit = async ({ submissionId, userId, contest, problem }) =>
@@ -80,6 +89,6 @@ const deleteForUsers = async (userIds) => {
 }
 
 module.exports = {
-  findDraw, insertDraw, recentDraws, findEntries, insertEntry, liveEntries,
+  findDraw, findDraws, insertDraw, recentDraws, findEntries, entriesOfUser, submitsOfEntries, insertEntry, liveEntries,
   insertSubmit, removeSubmit, settle, settleMany, submitsOfEntry, hasLldSubmit, liveSubmits, removeRun, deleteForUsers, onDeleted,
 }

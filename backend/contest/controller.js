@@ -72,6 +72,37 @@ function createContestController({ contests, pool, draws, ranking, now }) {
     })
   }
 
+  // every run of the reader for "My contests": three reads however many contests there are, and nothing is ever drawn here
+  const getMine = async (req, res) => {
+    const { user } = req
+    // signed out is an ordinary answer, not an error, so the tab can ask the reader to sign in
+    if (!user) return res.json({ signedIn: false, runs: [] })
+    // a contest whose file is gone has no title or page to show, so its runs are left out
+    const entries = (await repo.entriesOfUser(user._id)).filter((e) => Object.hasOwn(contests.byId, e.contest))
+    const drawn = await draws.stored([...new Set(entries.map((e) => e.contest))].map((id) => contests.byId[id]))
+    // only runs with a draw can have a result, so the others' Submits are not read
+    const scored = entries.filter((e) => drawn.has(e.contest))
+    // healed in one call, so pending Submits cost one lookup per judge and not one per run
+    const submits = scored.length ? await ranking.heal(await repo.submitsOfEntries(scored.map((e) => e._id))) : []
+    // grouped once, so no run searches all Submits
+    const byEntry = new Map(scored.map((e) => [String(e._id), []]))
+    for (const s of submits) byEntry.get(String(s.entry)).push(s)
+    // the order of the contest list (by start), live before virtual, so the tab does not reshuffle between reads
+    const order = new Map(contests.list.map((c, i) => [c.id, i]))
+    entries.sort((a, b) => order.get(a.contest) - order.get(b.contest) || a.kind.localeCompare(b.kind))
+    const runs = entries.map((e) => {
+      const contest = contests.byId[e.contest]
+      const draw = drawn.get(e.contest)
+      // not started (or never drawn): nothing to score and the size of the draw is not told
+      if (!draw) return { id: e.contest, kind: e.kind, points: 0, seconds: null, solved: 0, halves: null }
+      // a virtual run counts from its own start, as in scoreOf
+      const score = scoreEntry({ problems: draw.problems, submits: byEntry.get(String(e._id)), start: e.kind === 'virtual' ? e.startedAt : contest.start })
+      const halves = score.halves.flatMap((h) => [h.hld, h.lld])
+      return { id: e.contest, kind: e.kind, points: score.points, seconds: score.seconds, solved: halves.filter((h) => h.solvedAt !== null).length, halves: halves.length }
+    })
+    res.json({ signedIn: true, runs })
+  }
+
   const getRanking = async (req, res) => {
     const { contest, user } = req
     const raw = req.query.page === undefined ? '1' : req.query.page
@@ -161,7 +192,7 @@ function createContestController({ contests, pool, draws, ranking, now }) {
     res.status(201).json({ virtual: virtualView(contest, made, t) })
   }
 
-  return { stamp, requireContest, getList, getContest, getRanking, postJoin, postVirtual }
+  return { stamp, requireContest, getList, getMine, getContest, getRanking, postJoin, postVirtual }
 }
 
 module.exports = { createContestController }

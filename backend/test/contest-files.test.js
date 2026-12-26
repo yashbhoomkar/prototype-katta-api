@@ -54,6 +54,11 @@ test('each error names the file and field', () => {
   }
 })
 
+// Intent: a contest named like a route of its own would be unreachable, so the start stops
+test('reserved id is refused', () => {
+  assert.match(errorOf({ 'mine.json': GOOD }), /mine\.json: id .*reserved/)
+})
+
 // Intent: one failed start shows every broken file at once
 test('all errors of all files in one', () => {
   const message = errorOf({ 'Bad_Id.json': GOOD, 'broken.json': '{', 'notes.txt': 'x', 'list.json': [] })

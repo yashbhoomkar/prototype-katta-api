@@ -2,6 +2,7 @@
 // Why this file exists: which URL goes to which handler for contests (the same split as judge2/hld/submit/routes.js). Mounted by app.js under
 // /v1/contests:
 //   GET  /                 the contests: times and state, no problem names
+//   GET  /mine             the reader's own runs in all contests
 //   GET  /:id              one contest, the reader's own runs, and from the start on the problems
 //   POST /:id/join         take part, with a display name
 //   POST /:id/virtual      after the end: a private run with its own clock
@@ -20,6 +21,8 @@ function createContestRoutes({ clientOrigin, writeLimit }, requireAuth, optional
   const write = [...open, createRequireOrigin(clientOrigin), requireAuth, createWriteLimiter({ limit: writeLimit })]
   // guards are given per route, so a path that is not a route falls through to the app's JSON 404
   router.get('/', ...open, controller.getList)
+  // before /:id, which would take "mine" for a contest id; files.js refuses a contest of that name
+  router.get('/mine', ...open, optionalAuth, controller.getMine)
   // the contest is checked before optionalAuth, so an unknown id costs no session lookup
   router.get('/:id', ...open, controller.requireContest, optionalAuth, controller.getContest)
   router.get('/:id/ranking', ...open, controller.requireContest, optionalAuth, controller.getRanking)

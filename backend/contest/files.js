@@ -7,6 +7,8 @@ const { PICKS_MIN, PICKS_MAX, TITLE_MAX, MAX_LENGTH_MS, POINTS_MAX } = require('
 
 // the same shape as the judges' problem slugs: the id goes into URLs and is the draw's database _id
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/
+// taken by routes of their own (GET /contests/mine), so a contest of that id could never be opened
+const RESERVED_IDS = ['mine']
 // UTC only: a time without Z would mean a different instant on a server in another zone
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/
 // the levels the problem files use
@@ -29,6 +31,7 @@ const check = (obj, id, file, counts) => {
   const errors = []
   const fail = (message) => errors.push(`${file}: ${message}`)
   if (!ID.test(id)) fail('id (the file name) must match ^[a-z0-9][a-z0-9-]{0,63}$')
+  if (RESERVED_IDS.includes(id)) fail(`id (the file name) "${id}" is reserved by a route`)
   if (!isObject(obj)) {
     fail('must be a JSON object')
     return errors
