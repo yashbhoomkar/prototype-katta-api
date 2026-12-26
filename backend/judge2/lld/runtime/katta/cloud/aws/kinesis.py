@@ -76,9 +76,13 @@ def service(world):
         return (data.encode("utf-8"), "str") if isinstance(data, str) else (bytes(data), "bytes")
 
     def checked(entry):
+        # Why ValidationException: what the service's request model refuses, a missing field included
+        missing = [name for name in ("Data", "PartitionKey") if name not in entry]
+        if missing:
+            raise _error("ValidationException", f"{missing[0]} is required.")
         key = entry["PartitionKey"]
         if not 1 <= len(key) <= _MAX_KEY:
-            raise _error("InvalidArgumentException", f"PartitionKey must be 1 to {_MAX_KEY} characters.")
+            raise _error("ValidationException", f"PartitionKey must be 1 to {_MAX_KEY} characters.")
         return key.encode("utf-8"), encoded(entry["Data"])
 
     def shard_count(params):
@@ -105,6 +109,9 @@ def service(world):
         except _katta.MessageSizeTooLargeError as err:
             raise _error("ValidationException", str(err)) from None
         if "error" in reply:
+            # Why apart: a record over the limit is the request's mistake, not a stream that cannot be reached
+            if isinstance(reply["error"], _katta.MessageSizeTooLargeError):
+                raise _error("ValidationException", str(reply["error"]))
             raise _error("InternalFailureException", "The stream could not be reached.", 500)
         return {"ShardId": _shard(reply["partition"]), "SequenceNumber": str(reply["offset"])}
 
@@ -121,6 +128,10 @@ def service(world):
         for entry in entries:
             key, (value, codec) = checked(entry)
             records.append((placed(entry, key, count), key, value, codec))
+        # Why before the send: the service refuses the whole request for one record over 1 MiB or a body over 5 MiB
+        sizes = [len(key) + len(value) for _, key, value, _ in records]
+        if max(sizes) > 1 << 20 or sum(sizes) > 5 << 20:
+            raise _error("ValidationException", "A record may be 1 MiB and a request 5 MiB, partition keys included.")
         results = call(part, "aws.put", (), {"TopicName": name, "records": records})
         return {"FailedRecordCount": sum("ErrorCode" in r for r in results),
                 "Records": [r if "ErrorCode" in r else
@@ -165,7 +176,7 @@ def service(world):
             raise _error("InvalidArgumentException", "Invalid ShardIterator.") from None
         limit = params.get("Limit", _MAX_GET)
         if not 1 <= limit <= _MAX_GET:
-            raise _error("InvalidArgumentException", f"Limit must be from 1 to {_MAX_GET}.")
+            raise _error("ValidationException", f"Limit must be from 1 to {_MAX_GET}.")
         _, got = on({"StreamName": name}, "aws.read", {"partition": partition, "offset": offset, "n": limit,
                                                        "reader": "kinesis"})
         records = [{"SequenceNumber": str(r["offset"]), "ApproximateArrivalTimestamp": when(r["time"]),
