@@ -1,0 +1,7 @@
+# Where our gcp-pubsub client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+gcp-pubsub:
+  - case: nack
+    steps: [6]
+    kind: on_purpose
+    real: "the emulator takes an ack deadline of 601 s"
+    ours: "InvalidArgument: an ack deadline is 0 to 600 s"

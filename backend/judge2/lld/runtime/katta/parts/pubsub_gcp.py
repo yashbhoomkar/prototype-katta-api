@@ -203,9 +203,12 @@ class PubSubGcp:
                  **(m.extra.props if m.extra else {"attributes": {}, "ordering_key": "", "binary": False,
                                                    "publish_ms": self.p._clock.epoch_ms})} for m in taken]
 
-    def _held(self, sub, ack_id):
+    def _held(self, sub, ack_id, ctx):
         """The message an ack id still stands for, or None (acknowledged, or delivered again since)."""
         pieces = str(ack_id).split(":")
+        # Why refused and not ignored: the service ignores an expired id, not one it never handed out
+        if len(pieces) != 3 or not pieces[1].isdigit():
+            raise self.fail(ctx, "InvalidArgument", "You have passed an invalid ack id to the service.")
         msg = sub.store.messages.get(int(pieces[1])) if len(pieces) == 3 and pieces[1].isdigit() else None
         return msg if msg is not None and msg.handle == ack_id else None
 
@@ -215,7 +218,7 @@ class PubSubGcp:
         _, sub = self.find(params["subscription"], ctx)
         done = 0
         for ack_id in params["ack_ids"]:
-            msg = self._held(sub, ack_id)
+            msg = self._held(sub, ack_id, ctx)
             if msg is not None:
                 ctx.causes = self.p._causes.get(msg.message_id)
                 sub.store.remove(msg)
@@ -230,7 +233,7 @@ class PubSubGcp:
         if not 0 <= seconds <= _DEADLINE_MAX_S:
             raise self.fail(ctx, "InvalidArgument", f"ack_deadline_seconds must be between 0 and {_DEADLINE_MAX_S}.")
         for ack_id in params["ack_ids"]:
-            msg = self._held(sub, ack_id)
+            msg = self._held(sub, ack_id, ctx)
             if msg is None or msg.state != IN_FLIGHT:
                 continue
             ctx.causes = self.p._causes.get(msg.message_id)
