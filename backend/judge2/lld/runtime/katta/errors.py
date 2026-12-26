@@ -210,6 +210,11 @@ class InFailedSqlTransaction(InternalError):
     sqlstate = "25P02"
 
 
+# Why: psycopg's class for a write or a row lock asked of a read-only server, such as a standby (25006)
+class ReadOnlySqlTransaction(InternalError):
+    sqlstate = "25006"
+
+
 # Why: two transactions that wait for each other's rows; the retry a reader writes catches this name
 class DeadlockDetected(OperationalError):
     sqlstate = "40P01"
@@ -721,7 +726,7 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     UndefinedTable, UndefinedColumn, AmbiguousColumn, UndefinedFunction, DatatypeMismatch, _PgSyntaxError,
     DivisionByZero, StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
     QueryCanceled, AdminShutdown, ConnectionTimeout, InFailedSqlTransaction, DeadlockDetected, LockNotAvailable,
-    Rollback,
+    ReadOnlySqlTransaction, Rollback,
     SerializationFailure, GroupingError, InvalidColumnReference, CardinalityViolation, InvalidDatetimeFormat,
     DatetimeFieldOverflow, InvalidRowCountInLimitClause, InvalidRowCountInResultOffsetClause, ActiveSqlTransaction,
     NoActiveSqlTransaction, InvalidSavepointSpecification,

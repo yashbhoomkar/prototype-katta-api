@@ -8,6 +8,36 @@ binds and runs the statement. The session keeps one closure and no reference to 
 from ..errors import NoHostAvailable
 
 
+class ConsistencyLevel:
+    """cassandra.ConsistencyLevel: how many copies must answer a read or take a write, with the driver's numbers."""
+
+    ANY = 0
+    ONE = 1
+    TWO = 2
+    THREE = 3
+    QUORUM = 4
+    ALL = 5
+    LOCAL_QUORUM = 6
+    EACH_QUORUM = 7
+    SERIAL = 8
+    LOCAL_SERIAL = 9
+    LOCAL_ONE = 10
+
+
+class SimpleStatement:
+    """cassandra.query.SimpleStatement: a query with its own settings."""
+
+    __slots__ = ("query_string", "consistency_level")
+
+    # Why the other arguments are taken and dropped: they change retries, paging and routing, which the simulated
+    # cluster does not have
+    def __init__(self, query_string, retry_policy=None, consistency_level=None, routing_key=None,
+                 serial_consistency_level=None, fetch_size=None, keyspace=None, custom_payload=None,
+                 is_idempotent=False):
+        self.query_string = query_string
+        self.consistency_level = consistency_level
+
+
 class ResultSet:
     """cassandra-driver's ResultSet: iterate it, or take `.one()`, `.all()`, `.current_rows`, `.was_applied`."""
 
@@ -56,12 +86,13 @@ class ResultSet:
 class PreparedStatement:
     """cassandra-driver's PreparedStatement: the query text with `?` markers, checked once by the cluster."""
 
-    __slots__ = ("query_string", "_count")
+    __slots__ = ("query_string", "_count", "consistency_level")
 
     # Why the marker count is kept: `bind()` refuses a wrong number of values before anything is sent.
     def __init__(self, query, count):
         self.query_string = query
         self._count = count
+        self.consistency_level = None
 
     # Why: the driver's prepared.bind(values)
     def bind(self, values=None):
@@ -71,35 +102,47 @@ class PreparedStatement:
 class BoundStatement:
     """A prepared statement with its values, ready for `session.execute(bound)`."""
 
-    __slots__ = ("prepared_statement", "values")
+    __slots__ = ("prepared_statement", "values", "consistency_level")
 
     # Why a tuple copy: later changes to the reader's list must not change what was bound.
     def __init__(self, prepared, values):
         self.prepared_statement = prepared
         self.values = tuple(values) if values is not None else ()
+        # Why copied now: the driver's bound statement takes the prepared one's level when it is bound
+        self.consistency_level = prepared.consistency_level
 
 
 class Session:
     """cassandra-driver's Session on one keyspace (the part)."""
 
-    __slots__ = ("_call", "keyspace")
+    __slots__ = ("_call", "keyspace", "default_consistency_level")
 
     # Why one closure: nothing reachable from the object leads to the part or the world.
     def __init__(self, call, keyspace):
         self._call = call
         self.keyspace = keyspace
+        # Why None and not the driver's LOCAL_ONE: a design that states no level reads the newest
+        self.default_consistency_level = None
 
     def execute(self, query, parameters=None, timeout=None, trace=False):
-        """Run one statement: a CQL string with %s placeholders, a PreparedStatement or a BoundStatement."""
+        """Run one statement: a CQL string with %s placeholders, a Simple-, Prepared- or BoundStatement."""
+        level = getattr(query, "consistency_level", None) if isinstance(
+            query, (SimpleStatement, PreparedStatement, BoundStatement)) else None
         if isinstance(query, BoundStatement):
             if parameters is not None:
                 raise ValueError("a BoundStatement already carries its values")
-            return ResultSet(self._call("execute", (query.prepared_statement.query_string, query.values, True)))
-        if isinstance(query, PreparedStatement):
-            return ResultSet(self._call("execute", (query.query_string, parameters, True)))
-        if not isinstance(query, str):
-            raise TypeError("query must be a str, a PreparedStatement or a BoundStatement")
-        return ResultSet(self._call("execute", (query, parameters, False)))
+            args = (query.prepared_statement.query_string, query.values, True)
+        elif isinstance(query, PreparedStatement):
+            args = (query.query_string, parameters, True)
+        else:
+            text = query.query_string if isinstance(query, SimpleStatement) else query
+            if not isinstance(text, str):
+                raise TypeError("query must be a str, a SimpleStatement, a PreparedStatement or a BoundStatement")
+            args = (text, parameters, False)
+        if level is None:
+            level = self.default_consistency_level
+        # Why only when stated: a design that states nothing sends what it always sent
+        return ResultSet(self._call("execute", args, None if level is None else {"consistency_level": level}))
 
     def prepare(self, query):
         """Check a statement with `?` markers once; the cluster answers with how many values it takes."""
@@ -125,8 +168,8 @@ def make_cql_client(world):
                                   "on the canvas", {})
 
         # Why the name is fixed in the closure: a session can only ever reach its own part.
-        def call(op, args):
-            return world.call_part(name, op, args)
+        def call(op, args, kwargs=None):
+            return world.call_part(name, op, args, kwargs)
 
         return Session(call, name)
 

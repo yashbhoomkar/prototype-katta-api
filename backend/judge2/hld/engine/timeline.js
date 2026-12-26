@@ -271,7 +271,7 @@ function runTimeline(input, scenario, options) {
   const zones = [...new Set(partList.map((ps) => ps.part.zone).filter((z) => z !== null))].sort()
   // Why one node at a time from the shard that has lost the fewest: the same spread as `aliveByShard`, while keeping which
   // shard lost its primary, since each shard is detected and fails over on its own
-  const loseFromShards = (ps, i, count, which) => {
+  const loseFromShards = (ps, i, count, which, standby) => {
     const hit = []
     const primaries = []
     for (let k = 0; k < count; k++) {
@@ -292,13 +292,29 @@ function runTimeline(input, scenario, options) {
     if (hit.length === 0) return
     ps.dead += hit.length
     note(i, 'units_lost', ps.id, { units: hit.length, primary: primaries.length > 0 })
-    schedule(i + detectSteps, (j) => {
-      for (const s of hit) s.detected += 1
-      ps.detected += hit.length
-      routingDirty = true
-      note(j, 'units_removed', ps.id, { units: hit.length })
-    })
-    if (primaries.length > 0) {
+    const back = standby ? stepOf(standby.failoverS) : Infinity
+    // Why only before the standby takes over: a health check that would fire later finds the unit already back
+    if (detectSteps < back) {
+      schedule(i + detectSteps, (j) => {
+        for (const s of hit) s.detected += 1
+        ps.detected += hit.length
+        routingDirty = true
+        note(j, 'units_removed', ps.id, { units: hit.length })
+      })
+    }
+    if (standby) {
+      schedule(i + back, (j) => {
+        for (const s of hit) {
+          s.dead -= 1
+          if (detectSteps < back) s.detected -= 1
+        }
+        for (const s of primaries) s.primaryDown = false
+        ps.dead -= hit.length
+        if (detectSteps < back) ps.detected -= hit.length
+        routingDirty = true
+        note(j, 'failover', ps.id, { units: hit.length })
+      })
+    } else if (primaries.length > 0) {
       schedule(i + detectSteps + promoteSteps, (j) => {
         // a replica is promoted only in a shard that still has one
         const promoted = primaries.filter((s) => ps.perShard - s.dead >= 1)
@@ -333,8 +349,10 @@ function runTimeline(input, scenario, options) {
       if (!Number.isInteger(count) || count < 1) throw new RangeError(`units to lose must be a whole number from 1, got ${JSON.stringify(count)}`)
       const which = opts?.which ?? 'primary'
       if (which !== 'primary' && which !== 'replica') throw new RangeError(`which must be "primary" or "replica", got ${JSON.stringify(which)}`)
+      // Why not in a zone loss unless it spans zones: a standby kept in the lost zone is gone with the primary
+      const standby = ps.part.standby && (opts?.zoneLost !== true || ps.part.standby.spansZones) ? ps.part.standby : null
       schedule(stepOf(time(atS, 'fault time')), (i) => {
-        if (ps.shard) return loseFromShards(ps, i, count, which)
+        if (ps.shard) return loseFromShards(ps, i, count, which, standby)
         const alive = ps.U - ps.dead
         if (alive <= 0) return
         // a primary is one unit; "replica" never takes it
@@ -348,15 +366,27 @@ function runTimeline(input, scenario, options) {
           capCaches()
         }
         note(i, 'units_lost', ps.id, { units: n, primary: takesPrimary })
-        // the health check removes them from rotation after its delay
-        schedule(i + detectSteps, (j) => {
+        const back = standby ? stepOf(standby.failoverS) : Infinity
+        // Why the units simply return: the standby is the provider's, so it adds no capacity, only brings back what was lost, data too
+        if (standby) {
+          schedule(i + back, (j) => {
+            ps.dead -= n
+            if (detectSteps < back) ps.detected -= n
+            if (takesPrimary) ps.primaryDown = false
+            routingDirty = true
+            note(j, 'failover', ps.id, { units: n })
+          })
+        }
+        // the health check removes them from rotation after its delay; not for units the standby already brought back
+        if (detectSteps < back) schedule(i + detectSteps, (j) => {
           ps.detected += n
           routingDirty = true
           // Why here: now the other caches of the pool take the dead one's keys, and they cannot hold more than their memory
           if (ps.isCache) clipWarmth()
           note(j, 'units_removed', ps.id, { units: n })
         })
-        if (takesPrimary) {
+        if (takesPrimary && standby) ps.primaryDown = true
+        else if (takesPrimary) {
           ps.primaryDown = true
           // Why its own time: a quorum's members watch their leader themselves and elect in about a second
           schedule(i + (ps.electSteps || detectSteps + promoteSteps), (j) => {

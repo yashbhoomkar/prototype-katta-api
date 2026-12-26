@@ -15,22 +15,29 @@ The file is `<name>.yaml` (24 section 3.5):
         stream: NEW_AND_OLD_IMAGES                # optional: change records, read with boto3's dynamodbstreams
 """
 
+import contextlib
 import base64
 from bisect import bisect_left, bisect_right, insort
 from decimal import Decimal
 
 from ..errors import ClientError, ConditionalCheckFailedException, ReadTimeoutError
+from ..cloud import part_provider
 from .base import Failable, Part, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
 from .kv_schema import KEY_TYPES, Partition, parse_tables
 from .kv_expr import Binding, ExpressionCache, evaluate, project
 from .kv_update import apply_update
+from .lag import Lagging
 from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, validation
 from .registry import register
 
 # Why a table of what each operation may return: DynamoDB refuses any other ReturnValues with a ValidationException.
 _RETURN_VALUES = {"PutItem": {"NONE", "ALL_OLD"}, "DeleteItem": {"NONE", "ALL_OLD"},
                   "UpdateItem": {"NONE", "ALL_OLD", "UPDATED_OLD", "ALL_NEW", "UPDATED_NEW"}}
+
+# Why these: the reads that answer from a copy which may be behind, unless they ask for ConsistentRead. A batch and
+# PartiQL's batch decide item by item (parts/kv_dynamo.py); a transaction's reads are never old
+_MAY_BE_OLD = frozenset({"GetItem", "Query", "ddb.Query", "ddb.Scan"})
 
 # Why only these two fields: boto3 puts more (a random request id, headers); a random id would break "same seed, same
 # trace", and the status code and retry count are what reader code reads.
@@ -96,7 +103,7 @@ def _wire(v):
 # Why: one simulated DynamoDB endpoint holding the tables of its file; Failable (kill, restart, slow) and Stateful
 #   (flush, snapshot) are the fault and test hooks
 @register("key-value-store")
-class KvPart(Part, Failable, Stateful):
+class KvPart(Part, Failable, Stateful, Lagging):
     # Why everything is checked here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -105,6 +112,10 @@ class KvPart(Part, Failable, Stateful):
         self._read_us = ms_to_us(lat["read_ms"], "read_ms")
         self._write_us = ms_to_us(lat["write_ms"], "write_ms")
         self._timeout_ms = lat["timeout_ms"]
+        # Why get: a hand-made latency table of a test may have no number, and only the `lag` fault needs one
+        self._old_read_ms = lat.get("old_read_ms")
+        # Why: the only other key-value store is Azure Table Storage, whose reads are strong in one region
+        self._always_new = part_provider(spec) == "azure"
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
         self.tables = parse_tables(spec.get("config"), spec.get("lines"))
         self._expiry = LazyHeap()     # (table, pk, sk) -> epoch ms at which the item is gone
@@ -169,11 +180,77 @@ class KvPart(Part, Failable, Stateful):
         self._purge()
         self._stats["requests"] += 1
         self._stats["writes" if is_write else "reads"] += 1
+        # Why around the handler: the copy is the data as it was before this write
+        writer = ctx.session.host if ctx.session else None
+        old = False
         try:
-            return handler(table, params, ctx, op)
+            with self.writing(self._clock.epoch_ms, writer) if is_write else contextlib.nullcontext():
+                with self.reading(op not in _MAY_BE_OLD or params.get("ConsistentRead")) as old:
+                    reply = handler(table, params, ctx, op)
         except ClientError:
             self._stats["errors"] += 1
             raise
+        finally:
+            # Why only when true: traces of every other test stay the same, byte for byte. Why in `finally`: a read that
+            # raises was old too
+            if old and ctx.detail is not None:
+                ctx.detail["old"] = True
+        return reply
+
+    # ---- reads that may be old (parts/lag.py) -----------------------------------------------------------------
+    def reading(self, strong):
+        """Around one read: the old data unless `strong` (or the store has no old reads)."""
+        return self.old_view(strong or self._always_new, self._clock.epoch_ms)
+
+    # Why whole copies: see parts/lag.py. Why each item copied: a later write may change one in place
+    def copy_state(self):
+        state = {}
+        for t in self.tables.values():
+            if t.sk is None:
+                data = {pk: copy_out(item) for pk, item in t.data.items()}
+            else:
+                data = {}
+                for pk, held in t.data.items():
+                    part = data[pk] = Partition()
+                    part.keys = list(held.keys)
+                    part.items = {sk: copy_out(item) for sk, item in held.items.items()}
+            state[t.name] = (data, t.count)
+        return {"tables": state, "indexes": {}}
+
+    # Why the indexes go with the data: they are built from it, so an old read builds its own and the present ones,
+    # which `watch` keeps up to date, are put back untouched
+    def swap_state(self, state):
+        present = {"tables": {}, "indexes": {}}
+        for name, (data, count) in state["tables"].items():
+            t = self.tables[name]
+            present["tables"][name] = (t.data, t.count)
+            t.data, t.count = data, count
+        if self._ddb is not None:
+            present["indexes"], self._ddb.indexes = self._ddb.indexes, state["indexes"]
+        return present
+
+    # Why: DynamoDB removes an expired item everywhere, so no copy that is behind still has it
+    def drop_expired(self, state):
+        state["indexes"] = {}
+        for name, (data, count) in state["tables"].items():
+            ttl = self.tables[name].ttl
+            if ttl is None:
+                continue
+            gone = lambda item: type(item.get(ttl)) is Decimal and int(item[ttl] * 1000) <= self._clock.epoch_ms
+            for pk in list(data):
+                if self.tables[name].sk is None:
+                    if gone(data[pk]):
+                        del data[pk]
+                        count -= 1
+                    continue
+                part = data[pk]
+                for sk in [sk for sk in part.keys if gone(part.items[sk])]:
+                    del part.items[sk]
+                    part.keys.remove(sk)
+                    count -= 1
+                if not part.keys:
+                    del data[pk]
+            state["tables"][name] = (data, count)
 
     # Why counts by table too: the meter prices a hot table, and the result screen shows how full each one is.
     def stats(self):
@@ -554,6 +631,7 @@ class KvPart(Part, Failable, Stateful):
             t.data.clear()
             t.count = 0
         self._expiry.clear()
+        self.forget_copies()
         for extra in (self._native, self._ddb):
             if extra is not None:
                 extra.clear()
