@@ -17,6 +17,7 @@ No `<name>.yaml`: the settings (`timeout_seconds`, `max_concurrency`, `min_warm`
 """
 
 import copy
+import decimal
 import json
 import uuid
 from bisect import bisect_left, insort
@@ -112,6 +113,17 @@ def check_queue_timeout(function_timeout_s, visibility_timeout_s, function="func
             f"function {function!r} has timeout_seconds {function_timeout_s}, longer than the visibility timeout "
             f"of queue {queue!r} ({visibility_timeout_s} s): a message would return to the queue while a run still "
             f"holds it; set the queue's visibility timeout to at least {function_timeout_s} s")
+
+
+# Why: a synchronous invoke answers at most this much (Lambda quotas)
+_RESPONSE_MAX = 6_291_556
+
+
+# Why: the Lambda Python runtime writes a Decimal (what DynamoDB reads give) as a number, unlike plain json
+def _marshal(value):
+    if isinstance(value, decimal.Decimal):
+        return int(value) if value.as_tuple().exponent >= 0 else float(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 @register("function")
@@ -259,7 +271,7 @@ class FunctionPart(HttpPart):
                 e.initialized = True
             request_id = str(uuid.UUID(int=self._rng.getrandbits(128), version=4))
             start = clock.now_ms
-            context = LambdaContext(request_id, clock, start + self._timeout_ms)
+            context = LambdaContext(request_id, clock, start + self._timeout_ms, self.name)
             # Why the event is built outside the handler's try: a fault in building it is the simulator's bug and
             # must raise loudly, not be reported as the reader's function error.
             event = build_event(request_id)
@@ -382,13 +394,20 @@ class FunctionPart(HttpPart):
         out = self._batch_result(run, [])
         out["payload"] = "null"
         if run.kind == "ok":
+            failed = None
             try:
-                out["payload"] = json.dumps(run.value)
-            except (TypeError, ValueError):
+                # Why bytes as they are: the runtime sends them without writing JSON
+                out["payload"] = run.value.decode("utf-8", "replace") if isinstance(run.value, bytes) else \
+                    json.dumps(run.value, default=_marshal)
+            except (TypeError, ValueError) as err:
+                failed = {"errorMessage": f"Unable to marshal response: {err}", "errorType": "Runtime.MarshalError"}
+            if failed is None and len(out["payload"]) > _RESPONSE_MAX:
+                out["payload"], failed = "null", {
+                    "errorMessage": f"Response payload size exceeded maximum allowed payload size ({_RESPONSE_MAX} "
+                                    "bytes).", "errorType": "Function.ResponseSizeTooLarge"}
+            if failed is not None:
                 self._stats["errors"] += 1
-                out["outcome"], out["error"] = "error", {
-                    "errorMessage": "Unable to marshal response: it is not JSON serializable",
-                    "errorType": "Runtime.MarshalError"}
+                out["outcome"], out["error"] = "error", failed
         return out
 
     # Why only queued here: the run happens on the world's next step, as Lambda's own queue delivers it later

@@ -1,0 +1,12 @@
+# Where our aws-lambda client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+aws-lambda:
+  - case: context
+    steps: [0]
+    kind: on_purpose
+    real: "the runtime emulator says 3008 MB"
+    ours: "128 MB, Lambda's default memory"
+  - case: response-too-large
+    steps: [1]
+    kind: on_purpose
+    real: "the runtime emulator drops the call with an HTTP error"
+    ours: "FunctionError with Function.ResponseSizeTooLarge, as the service answers over 6 MB"
