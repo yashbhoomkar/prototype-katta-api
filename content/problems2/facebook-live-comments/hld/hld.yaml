@@ -2,7 +2,8 @@
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
 # Why 2: a comment costs 3 writes.
-tests_version: 2
+# Why 3: the answer and the cached value have their true sizes, apart from the comments read from the store.
+tests_version: 3
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
@@ -24,17 +25,29 @@ costs:
     - role: cache
       op: get
       count: 1
+      # Why 3,000: a full answer, see balancer_bytes below
+      bytes: 3000
     - role: db
       op: read
       count:
         factor: cache_hit_ratio
         complement: true
-      bytes: 8000
+      # Why 6,000: a miss reads 20 comments of 300 bytes each (problem.yaml record_bytes)
+      bytes: 6000
     - role: cache
       op: set
       count:
         factor: cache_hit_ratio
         complement: true
+      bytes: 3000
+
+# Why: without it the answer would be taken as the store's records, which also hold the person, the key and the show.
+# Why 20 comments: the big show gets about 4,500 comments a second (3 % of 150,000), so a viewer who asks every 2 s finds about
+# 9,000 new ones and the answer is full.
+# Why 150 bytes each: an answer holds only comment_id and text. The text is 1 to 200 characters, so 100 on average, and the id
+# and JSON names add about 40; rounded up. 20 x 150 = 3,000. An estimate.
+balancer_bytes:
+  GET /shows/{show_id}/comments: 3000
 
 # Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
 hidden:

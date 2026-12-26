@@ -24,6 +24,11 @@ const RECORD_BYTES = 1000
 
 const largest = (rows) => rows.reduce((max, r) => Math.max(max, r.bytes ?? 0), 0)
 
+// Why these two ops: they are how a problem reads a store, and a cache keeps what such a read returned
+const STORE_READS = new Set(['read', 'query'])
+// Why per side of the queue: a worker's cache keeps what the worker read, not what the answered request read
+const keptBytes = (rows, later) => largest(rows.filter((r) => r.role !== 'cache' && r.role !== 'server' && STORE_READS.has(r.op) && Boolean(r.later) === later))
+
 // Why one function: the size of one request or answer of an endpoint is asked by the network rows and by the item size rule
 // (shape/itemsFit.js). `balancer_bytes` wins because it is the problem's own figure for the whole call; else the biggest item the
 // request itself moves (later work is not in the answer). 0 when the problem states no size.
@@ -175,13 +180,22 @@ function costsForEndpoint(spec, ep, path, idx) {
     } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads, volume, item })
   }
 
+  // Why once: the balancer and the server both carry this request and answer
+  const wire = answerBytes(spec, ep.key) + HEADER_BYTES
+  // Why both sides at once: every cache row of the endpoint asks for one of these two sizes
+  const kept = { now: keptBytes(rows, false), later: keptBytes(rows, true) }
+
   // the serving part's requests that reach a store are shared over the parts it uses for the row by their units
-  const spread = (s, p) => {
+  // Why `cached`: the size of the value a cache get or set moves, a second limit of a cache node; 0 for every other row
+  const spread = (s, p, cached = 0) => {
     const share = (arrive.get(s.part) ?? 0) * rowValue(p.count, spec, rolePresentFor(s.part, p.later), fitFor(s.part, p.later))
     const units = p.ids.reduce((sum, id) => sum + byId.get(id).units, 0)
     for (const id of p.ids) {
       const calls = (share * byId.get(id).units) / units
       bump(id, p.op, 'declared', calls, p.note, p.bytes, p.later, p.reads)
+      // Why the same calls and op side: the bytes then follow the hit ratio and a hot key exactly as the gets and sets do.
+      // No per-command overhead: the protocol adds tens of bytes, too little to change a verdict
+      if (cached > 0) bump(id, 'bytes', 'path', calls, null, cached, p.later, false, true)
       // Why the row's own size and not the answer's: a partition stores the record, not the request around it
       if (byId.get(id).capKind === 'event_stream') bump(id, `${p.op}_bytes`, 'path', calls, null, p.bytes ?? RECORD_BYTES, p.later, false, true)
     }
@@ -203,10 +217,12 @@ function costsForEndpoint(spec, ep, path, idx) {
       for (const s of servingNodes) bump(s.part, op, 'declared', rowValue(count, spec, rolePresentFor(s.part)) * (arrive.get(s.part) ?? 0), note, bytes)
     } else {
       let found = false
+      // Why not `delete`: it names a key and moves no value. The row's own size wins over the store read's
+      const cached = role === 'cache' && op !== 'delete' ? (bytes ?? kept[later ? 'later' : 'now']) : 0
       // Why per serving part: each server uses what IT reaches, so one with a database and one with only an object store both count
       for (const s of servingNodes) {
         const p = work.get(s.part).placed.get(row)
-        if (p) spread(s, p)
+        if (p) spread(s, p, cached)
         found ||= p !== undefined
       }
       // Why the second test: a row no serving part needs (nothing to hand on) is not a row that is missing
@@ -223,13 +239,11 @@ function costsForEndpoint(spec, ep, path, idx) {
     if (node.as !== 'front' || declaredCdn.has(node.part)) continue
     bump(node.part, 'forward', 'path', arrive.get(node.part) ?? 0, null, null)
     // Why a row of its own and `volume`: the bytes fill a second limit of the balancer, but they are not a second call
-    const big = byId.get(node.part).capKind === 'load_balancer' && spec.hld.balancerBytes.find((b) => b.endpoint === ep.key)
-    if (big) bump(node.part, 'bytes', 'path', arrive.get(node.part) ?? 0, null, big.bytes, false, false, true)
+    if (byId.get(node.part).capKind === 'load_balancer') bump(node.part, 'bytes', 'path', arrive.get(node.part) ?? 0, null, wire, false, false, true)
   }
 
-  // 5. The bytes on the wire: a second limit of a server, which takes each request and sends each answer. The load balancer has
-  //    its own row (step 4); a cache's bytes are not judged yet; a CDN's bandwidth is not judged (engine/ops.js).
-  const wire = answerBytes(spec, ep.key) + HEADER_BYTES
+  // 5. The bytes on the wire: a second limit of a server, which takes each request and sends each answer. The load balancer's
+  //    row is in step 4 and a cache's beside its gets and sets (step 3); a CDN's bandwidth is not judged (engine/ops.js).
   for (const { part } of servingNodes) if (byId.get(part).capKind === 'server') bump(part, 'bytes', 'path', arrive.get(part) ?? 0, null, wire, false, false, true)
 
   // A worker moves what it works on: the later work's items once the answer has gone, the request's own while a server waits.

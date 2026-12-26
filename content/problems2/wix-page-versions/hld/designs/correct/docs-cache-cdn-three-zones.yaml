@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: Document database with 10 partitions and 2 read copies, a cache of 4 nodes, a CDN of 3, 185 servers in each of 3 zones.
+why: Document database with 10 partitions and 2 read copies, a cache of 11 nodes, a CDN of 3, 185 servers in each of 3 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: editor
@@ -23,7 +23,7 @@ parts:
     name: Load balancer
     zone: null
     sizes:
-      nodes: 11
+      nodes: 33
   - id: api_a
     kind: server
     name: Servers (zone a)
@@ -62,7 +62,7 @@ parts:
     name: Cache
     zone: null
     sizes:
-      nodes: 4
+      nodes: 11
   - id: store
     kind: document-database
     name: Document database

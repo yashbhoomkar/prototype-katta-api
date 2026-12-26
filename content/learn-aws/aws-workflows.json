@@ -1,0 +1,417 @@
+{
+  "section": "aws",
+  "slug": "aws-workflows",
+  "group": "connect",
+  "no": "AWS // 15",
+  "tag": "WORKFLOWS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Step Functions, Scheduler or Airflow",
+  "dek": "When a job has many steps, something must remember which step comes next. Use Step Functions for that. Use EventBridge Scheduler when the question is only \"start this at 8 o'clock\". Use Airflow (MWAA) when your data team already writes its nightly jobs in it. Two steps that belong to one service need none of them.",
+  "sources": [
+    {
+      "label": "Step Functions: Standard or Express",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/choosing-workflow-type.html"
+    },
+    {
+      "label": "Step Functions: limits",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html"
+    },
+    {
+      "label": "Step Functions: errors and retries",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html"
+    },
+    {
+      "label": "Step Functions: good practice",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/sfn-best-practices.html"
+    },
+    {
+      "label": "Step Functions: starting failed runs again",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/redrive-executions.html"
+    },
+    {
+      "label": "Step Functions: many items at once",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/state-map-distributed.html"
+    },
+    {
+      "label": "Step Functions: waiting for an answer",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/dg/connect-to-resource.html"
+    },
+    {
+      "label": "Step Functions: starting an Express run and waiting",
+      "url": "https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartSyncExecution.html"
+    },
+    {
+      "label": "AWS guide: a saga with one leader",
+      "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html"
+    },
+    {
+      "label": "AWS guide: a saga with events",
+      "url": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-choreography.html"
+    },
+    {
+      "label": "Lambda: durable functions or Step Functions",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/durable-step-functions.html"
+    },
+    {
+      "label": "Scheduler: what it is",
+      "url": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html"
+    },
+    {
+      "label": "Scheduler: types of schedule",
+      "url": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html"
+    },
+    {
+      "label": "Scheduler: limits",
+      "url": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html"
+    },
+    {
+      "label": "Scheduler: a queue for what failed",
+      "url": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/configuring-schedule-dlq.html"
+    },
+    {
+      "label": "Scheduler: deleting a schedule",
+      "url": "https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-schedule-delete.html"
+    },
+    {
+      "label": "MWAA: sizes",
+      "url": "https://docs.aws.amazon.com/mwaa/latest/userguide/environment-class.html"
+    },
+    {
+      "label": "Step Functions: prices",
+      "url": "https://aws.amazon.com/step-functions/pricing/"
+    },
+    {
+      "label": "EventBridge: prices",
+      "url": "https://aws.amazon.com/eventbridge/pricing/"
+    },
+    {
+      "label": "MWAA: prices",
+      "url": "https://aws.amazon.com/managed-workflows-for-apache-airflow/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The order that stopped in the middle"
+    },
+    {
+      "t": "p",
+      "x": "Arjun orders dinner. The Orders service does four things, one after the other: take the money, tell the restaurant, find a rider, send the receipt."
+    },
+    {
+      "t": "p",
+      "x": "At 20:04 the team ships a new version. The old servers stop, and Arjun's order is between step one and step two. His money is taken. The restaurant knows nothing."
+    },
+    {
+      "t": "p",
+      "x": "How often does this happen? FoodApp gets 20 orders a second at dinner. One order needs about 3 seconds for the four steps. So at any moment 20 × 3 = 60 orders are somewhere in the middle. Each release can break 60 dinners."
+    },
+    {
+      "t": "p",
+      "x": "Nobody made a mistake in the steps. The problem is that only the memory of one server knew where each order was. When the server stopped, that knowledge was gone."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Step Functions, Standard",
+          "Remembers each step of a job, for up to a year",
+          "Money, orders, sign-ups: a few steps that must all end well. Start here.",
+          "Thousands of tiny jobs a second. It charges for each step."
+        ],
+        [
+          "Step Functions, Express",
+          "The fast, cheap type. It runs for at most 5 minutes.",
+          "Short jobs, very many of them, that are safe to run twice",
+          "A step takes money, or waits for a person"
+        ],
+        [
+          "EventBridge Scheduler",
+          "An alarm clock. It starts something at a time you give.",
+          "\"Every night at 2\", or \"remind Arjun in 30 minutes\"",
+          "You need to know if step three worked"
+        ],
+        [
+          "MWAA",
+          "Apache Airflow, run by AWS. Jobs are written in Python.",
+          "A data team with many nightly jobs that wait for each other",
+          "You serve users. It is made for reports, not for orders."
+        ],
+        [
+          "Lambda durable functions",
+          "Steps written as normal code inside one Lambda function",
+          "Everything is Lambda, and your team prefers code to a drawing",
+          "Many services take part, and you want to see the steps"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "There is a second choice behind this one. Either one place tells everyone what to do, or each service listens for events and knows its own part. The second works well for two or three services. With six, nobody can say where an order is stuck."
+    },
+    {
+      "t": "h2",
+      "x": "Start with Step Functions"
+    },
+    {
+      "t": "fig",
+      "id": "aws-order-steps",
+      "cap": "An order moves through four steps: take the money, tell the restaurant, find a rider, send the receipt. When no rider is found, the workflow goes back: cancel at the restaurant, return the money."
+    },
+    {
+      "t": "p",
+      "x": "You draw the steps once. This drawing is called a state machine. For each order, Step Functions starts one run of it and writes down every step."
+    },
+    {
+      "t": "p",
+      "x": "A server may now stop at any time. The run is not on the server. It continues with the next step on another one."
+    },
+    {
+      "t": "p",
+      "x": "It also knows the way back. If no rider is found, it cancels at the restaurant and returns the money. People call this a saga: every step has a step that undoes it."
+    },
+    {
+      "t": "p",
+      "x": "Change this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "There is only one step, at a set time",
+          "EventBridge Scheduler"
+        ],
+        [
+          "Two steps, both in your own service and database",
+          "A normal transaction in your database"
+        ],
+        [
+          "\"Send three emails after the order\", and nobody waits for the result",
+          "A queue or SNS"
+        ],
+        [
+          "200 nightly data jobs, already written in Airflow",
+          "MWAA"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One hour with a broken restaurant service"
+    },
+    {
+      "t": "p",
+      "x": "It is 20:00. The Restaurant service is down for 10 minutes. The team changed nothing in the settings."
+    },
+    {
+      "t": "list",
+      "items": [
+        "20 orders a second come in. The money is taken for each one.",
+        "The step \"tell the restaurant\" fails. No retry was set, so the whole run fails at once.",
+        "In 10 minutes, 20 × 600 = 12,000 orders are paid and lost."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Now the same evening with two settings."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The step tries again: after 2 seconds, then 4, 8, 16, and so on up to 60 seconds between tries, for at most 15 minutes. When the service is back, almost all 12,000 orders go on by themselves.",
+        "If it still fails, the run goes to the way back: return the money, tell Arjun."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "One detail. If all 12,000 try again in the same second, they push the service down again. Turn on jitter, which adds a random wait to each try."
+    },
+    {
+      "t": "p",
+      "x": "And one more. A retry can do a step twice. The payment service got the first call, but its answer was lost. So give each payment the order's number. The payment service sees the number a second time and doesn't take the money again."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Standard: one run lasts up to 1 year",
+          "It can wait days for a person to approve something"
+        ],
+        [
+          "Express: 5 minutes",
+          "Fixed. Longer work needs Standard."
+        ],
+        [
+          "25,000 events in the history of one run",
+          "A loop over 10,000 items hits it. Start a separate run for each part."
+        ],
+        [
+          "256 KB between two steps",
+          "Pass the name of a file in S3, not the file"
+        ],
+        [
+          "Standard: 300 new runs a second, 1,300 at once for a moment",
+          "150 in smaller Regions. AWS can raise it."
+        ],
+        [
+          "Scheduler: 10 million schedules in one Region",
+          "One reminder for each order is fine. Delete it after it ran."
+        ],
+        [
+          "Scheduler is exact to one minute",
+          "Don't build a countdown of 10 seconds with it"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One step fails, and the whole run stops. That is the default. Set retries for errors that pass, and a way back for errors that stay.",
+        "A run waits for ever. The step waits for an answer that never comes. There is no time limit by default. Set one on each step.",
+        "Express runs a job twice. AWS promises at least once, not exactly once. Use it only for work that is safe to repeat.",
+        "The answer says 200, but the job failed. When you start an Express run and wait for it, the status is inside the answer. Read it.",
+        "A reminder disappears. The scheduler tried, your service was down, and it gave up. Give the schedule a queue for reminders that failed.",
+        "A reminder comes twice. The scheduler also promises at least once. Check \"already sent?\" before you send.",
+        "You fixed the bug, but 300 runs have failed. Standard can start them again from the step that failed, for 14 days. The steps that worked are not done again."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Step Functions Standard: $0.025 for 1,000 moves from one step to the next. A retry counts as a move.",
+        "Step Functions Express: $1.00 for a million runs, plus the time and memory they use.",
+        "EventBridge Scheduler: 14 million starts a month are free. Then $1.00 for a million.",
+        "MWAA: a small environment is $0.49 an hour, all day, even when no job runs."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has 500,000 orders a day. That is 15 million a month. With 6 moves for each order, it is 90 million moves. 90 million ÷ 1,000 × $0.025 = $2,250 a month."
+    },
+    {
+      "t": "p",
+      "x": "That is real money, but it is also 0.015 cents for each order that can't get lost. Now imagine the same for rider locations: 2,000 a second, 3 moves each. That is about 15,500 million moves, or almost $390,000 a month. So Standard is for things that matter one by one."
+    },
+    {
+      "t": "p",
+      "x": "The jump in the bill comes from loops. A run that goes over 1,000 items, one by one, pays for each of them. Let one step take 100 items at once."
+    },
+    {
+      "t": "p",
+      "x": "A small MWAA environment costs about $0.49 × 720 = $353 for 30 days. That is a lot for one nightly job. The scheduler does it for free."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Both steps are in one database. Put them in one transaction.",
+        "One step, and it may fail. A queue already tries again for you.",
+        "One nightly job. The scheduler and one container are enough.",
+        "You have two services. Let one send an event and the other listen."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"An order takes money, tells the restaurant and finds a rider. I keep the state in Step Functions, not on a server. Each step can be repeated safely, and each has a step that undoes it.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "What if the server dies in the middle?",
+          "The run is stored outside. The next step starts on another server."
+        ],
+        [
+          "Why not one transaction?",
+          "The money, the restaurant and the riders are in different services. No single database holds them all."
+        ],
+        [
+          "Isn't this one place that can fail?",
+          "It runs in several zones. If it slows down, orders wait, but none is lost."
+        ],
+        [
+          "Can the money be taken twice?",
+          "A step can run twice, so the payment has the order's number. The second one does nothing."
+        ],
+        [
+          "How do you cancel an order that nobody accepts in 10 minutes?",
+          "The run waits for the restaurant's answer with a limit of 10 minutes. Then it takes the way back."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Drawing the steps without saying what happens when step three fails.",
+        "Keeping \"which step are we at\" only in the memory of a server.",
+        "Using Airflow for orders of users.",
+        "Putting Step Functions around two lines of code."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Many steps that must all end well: Step Functions.",
+        "Start something at a time: Scheduler.",
+        "Every step needs three answers: when to try again, when to give up, and how to undo it."
+      ]
+    }
+  ]
+}

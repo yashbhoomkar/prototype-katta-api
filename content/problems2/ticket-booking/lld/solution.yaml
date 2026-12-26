@@ -19,7 +19,7 @@ how:
     A seat map reads the sold seats of one show in `seat_id` order, using the index that the unique rule in
     `bookings_db.sql` creates.
   - >-
-    The database is split into 2 shards with 2 replicas each, and the replicas share the reads. A lookup by
+    The database is split into 3 shards with 2 replicas each, and the replicas share the reads. A lookup by
     booking id reads one row by its number.
 why:
   - >-

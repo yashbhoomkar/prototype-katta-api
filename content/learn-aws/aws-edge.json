@@ -1,0 +1,406 @@
+{
+  "section": "aws",
+  "slug": "aws-edge",
+  "group": "users",
+  "no": "AWS // 04",
+  "tag": "EDGE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "From the user to your Region",
+  "dek": "Route 53 answers \"where is this website?\". CloudFront keeps copies of your files close to the user and carries the rest of the traffic to your servers. Most sites need just these two. Add Global Accelerator when you need fixed addresses, or when your traffic isn't web traffic. None of them copies your database to another Region, so plan that first.",
+  "sources": [
+    {
+      "label": "Amazon Route 53: how it works",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/route-53-concepts.html"
+    },
+    {
+      "label": "Amazon Route 53: ways to choose an answer",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy.html"
+    },
+    {
+      "label": "Amazon Route 53: answers by country",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy-geo.html"
+    },
+    {
+      "label": "Amazon Route 53: when is a server healthy",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-determining-health-of-endpoints.html"
+    },
+    {
+      "label": "Amazon Route 53: health check settings",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-creating-values.html"
+    },
+    {
+      "label": "Amazon Route 53: which record is chosen",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/health-checks-how-route-53-chooses-records.html"
+    },
+    {
+      "label": "Amazon Route 53: alias records",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html"
+    },
+    {
+      "label": "Amazon Route 53: good habits",
+      "url": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/best-practices-dns.html"
+    },
+    {
+      "label": "Amazon CloudFront: limits",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html"
+    },
+    {
+      "label": "Amazon CloudFront: how long copies live",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html"
+    },
+    {
+      "label": "Amazon CloudFront: a second source",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/high_availability_origin_failover.html"
+    },
+    {
+      "label": "Amazon CloudFront: settings for your server",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesOrigin.html"
+    },
+    {
+      "label": "Amazon CloudFront: private files",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PrivateContent.html"
+    },
+    {
+      "label": "Amazon CloudFront: fixed addresses",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/request-static-ips.html"
+    },
+    {
+      "label": "Amazon CloudFront: plans with a fixed price",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html"
+    },
+    {
+      "label": "AWS Global Accelerator: what it is",
+      "url": "https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html"
+    },
+    {
+      "label": "AWS Global Accelerator: how it works",
+      "url": "https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-how-it-works.html"
+    },
+    {
+      "label": "AWS: which services depend on one Region",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/global-services.html"
+    },
+    {
+      "label": "AWS: planning for a broken Region",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html"
+    },
+    {
+      "label": "AWS SDK for Java: how long an address is kept",
+      "url": "https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/jvm-ttl-dns.html"
+    },
+    {
+      "label": "Amazon Route 53 prices",
+      "url": "https://aws.amazon.com/route53/pricing/"
+    },
+    {
+      "label": "Amazon CloudFront prices",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/"
+    },
+    {
+      "label": "AWS Global Accelerator prices",
+      "url": "https://aws.amazon.com/global-accelerator/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The second Region was ready, and nobody reached it"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp runs in Mumbai, with a spare copy in Singapore. One evening the Mumbai Region has trouble. The team changes the website's address so that it points to Singapore. It takes them two minutes."
+    },
+    {
+      "t": "p",
+      "x": "Half an hour later, many users still see an error. Why?"
+    },
+    {
+      "t": "p",
+      "x": "The address of a website is looked up in DNS, the phone book of the internet. Phones and networks keep the answer for a while, so that they don't have to ask again. FoodApp's answer said \"keep me for 1 hour\". So a phone that asked at 7:59 kept the Mumbai address until 8:59."
+    },
+    {
+      "t": "p",
+      "x": "At 40 orders a second, one lost hour is 40 × 3,600 = 144,000 orders. The spare Region was healthy the whole time."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "p",
+      "x": "These three do different jobs. You often use more than one."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it does",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Route 53",
+          "It turns a name such as foodapp.com into an address. It can check your servers and stop giving out a broken one.",
+          "Always. Every site needs a name.",
+          "You expect it to carry traffic or keep copies. It only answers the question \"where?\""
+        ],
+        [
+          "CloudFront",
+          "It has servers in many cities. They keep copies of your files and pass other requests on to your servers.",
+          "Web pages, photos, videos, and the API too",
+          "Your traffic isn't web traffic"
+        ],
+        [
+          "Global Accelerator",
+          "It gives you two fixed addresses that never change, and carries traffic over AWS's own network",
+          "Games, voice calls, or a partner who allows only fixed addresses",
+          "You want copies near the user. It has no cache."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Start with Route 53 and CloudFront"
+    },
+    {
+      "t": "fig",
+      "id": "aws-edge-path",
+      "cap": "The phone asks Route 53 for the address, then talks to the nearest CloudFront server. Photos are answered there. Orders go on to the load balancer in Mumbai."
+    },
+    {
+      "t": "p",
+      "x": "Here is Arjun in Delhi, opening FoodApp:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "His phone asks Route 53 for foodapp.com. It gets the address of a CloudFront server near him.",
+        "The phone asks that server for the menu photos. It has copies, so it answers at once. Mumbai hears nothing.",
+        "Arjun places an order. An order can't be answered from a copy, so CloudFront passes it on to the load balancer in Mumbai."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "If 9 of 10 photo requests are answered from copies, your servers and your storage see only 1 of 10. For most sites, that is the biggest gain from anything in this article."
+    },
+    {
+      "t": "p",
+      "x": "Move away from this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "A game or a voice call, not web traffic",
+          "Global Accelerator in front of a Network Load Balancer"
+        ],
+        [
+          "A bank or partner must list your addresses, and they must never change",
+          "Global Accelerator. CloudFront can give fixed addresses too, but you must ask AWS support for them."
+        ],
+        [
+          "You serve from two Regions, and each user should get the faster one",
+          "Route 53 with latency routing"
+        ],
+        [
+          "The law says that users in one country must be served from one place",
+          "Route 53 with geolocation routing. Add a default record, or everyone else gets no answer."
+        ],
+        [
+          "A small tool inside your office",
+          "Route 53 alone"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The same bad hour, planned"
+    },
+    {
+      "t": "p",
+      "x": "Now FoodApp prepares for a broken Region."
+    },
+    {
+      "t": "p",
+      "x": "It creates two records in Route 53 for the API: Mumbai is the first, Singapore is the second. Route 53 checks Mumbai every 10 seconds. After 3 failed checks in a row, it gives out Singapore instead. The answer may be kept for 60 seconds."
+    },
+    {
+      "t": "p",
+      "x": "So the slowest normal phone needs about 3 × 10 + 60 = 90 seconds. That is 90 × 40 = 3,600 orders at risk, not 144,000. This is our own sum. AWS doesn't promise a total."
+    },
+    {
+      "t": "p",
+      "x": "Two things can still make it longer:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Open connections stay where they are. A phone that is already connected to Mumbai doesn't ask for the address again. Lower the keep-alive time on the load balancer. It is 1 hour by default, and 5 minutes is a good start.",
+        "Some programs keep the answer longer than they should. Some Java programs keep it until they restart."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "With Global Accelerator the address never changes, so there is no old answer to wait for. New connections go to the healthy Region as soon as the broken one is noticed. Open ones stay until they go quiet."
+    },
+    {
+      "t": "p",
+      "x": "And the data? Neither service copies your orders to Singapore. If the database there is empty, the users arrive quickly at a site that knows nothing. The relational and DynamoDB articles cover copies in another Region."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Route 53 checks every 30 or 10 seconds, and fails after 3 bad checks by default",
+          "About 90 or 30 seconds before it reacts. Choose at the start: you can't change the 30 or 10 later."
+        ],
+        [
+          "CloudFront: 250,000 requests a second for one site",
+          "Enough for almost everyone. AWS can raise it."
+        ],
+        [
+          "CloudFront waits 30 seconds for your server's answer",
+          "Work that takes longer belongs in a queue. You can raise it to 120."
+        ],
+        [
+          "CloudFront keeps a file for 24 hours if you say nothing",
+          "Say how long. A menu with yesterday's prices is a bug."
+        ],
+        [
+          "CloudFront can try a second source only for reads",
+          "A failed order isn't sent to the spare for you. The app must send it again."
+        ],
+        [
+          "Global Accelerator closes a quiet connection after 340 seconds",
+          "You can't change it. Send a small message now and then."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The switch is made by hand. Changing a Route 53 record goes through one Region, in Virginia. When that Region has trouble, you may not be able to change anything. Checks that you set up earlier keep working. So set up the switch before the bad day.",
+        "The check says \"healthy\" and the site is broken. A check of the front page can pass while orders fail. Check a page that also asks the database a small question.",
+        "Both Regions look broken. Then Route 53 gives out the first one anyway. So a check that is too strict on both sides sends everyone back to Mumbai.",
+        "Your server is down, but the copies are fine. Set `stale-if-error`. CloudFront then keeps showing the old copy instead of an error.",
+        "A new photo doesn't appear. The old copy is still valid. Put a version in the file name, such as `pizza-v2.jpg`. The new name has no old copy.",
+        "A private file is open to all. Bills and paid videos need a signed link with an end time."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices for users in the US, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Route 53: $0.50 a month for a domain, and $0.40 for a million normal questions. Questions that lead to CloudFront or a load balancer through an \"alias\" record are free.",
+        "CloudFront: the first 1 TB and 10 million requests each month are free. After that, $0.085 for a GB and $0.01 for 10,000 requests. There are also plans with a fixed price, from $0 to $1,000 a month.",
+        "Global Accelerator: $0.025 an hour, about $18 a month, even when nobody uses it. On top of that you pay for each GB."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump is large files. A 5 MB photo opened a million times is 5 TB. The first 1 TB is free, so you pay about 4,000 × $0.085 = $340. The same photo at 200 KB is 200 GB, and that is free."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "All your users are in one city, close to the Region. Copies save little time. CloudFront can still take load off your servers.",
+        "An internal tool. A name in Route 53 and a load balancer are enough.",
+        "Can the business wait an hour for a broken Region? Then don't build a second one. Two zones in one Region already cover the common failures."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Route 53 gives the name, CloudFront serves photos from close by and passes orders on to the load balancer. If the Region fails, a health check moves the name to the second Region in about 90 seconds, and the data must already be there.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not only Route 53?",
+          "It says where to go. It doesn't carry traffic or keep copies."
+        ],
+        [
+          "Why does DNS failover take time?",
+          "The check has to fail a few times, and then old answers have to run out."
+        ],
+        [
+          "CloudFront or Global Accelerator?",
+          "CloudFront for web traffic and copies. Global Accelerator for fixed addresses and other traffic."
+        ],
+        [
+          "Does CloudFront help an API?",
+          "Yes. It passes the requests on, even when nothing can be copied."
+        ],
+        [
+          "A user is in the wrong Region. What about their data?",
+          "That is a database question. Moving users is the easy half."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Saying \"we fail over to another Region\" without a word about the data.",
+        "Saying that DNS failover is instant.",
+        "Using CloudFront only for photos, and leaving the API without it.",
+        "Keeping copies of a page that is different for each user."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Route 53 says where. CloudFront carries and keeps copies. Global Accelerator gives fixed addresses.",
+        "Failover time = failed checks + the time old answers live.",
+        "Users can move in seconds. Data moves only if you copied it before."
+      ]
+    }
+  ]
+}

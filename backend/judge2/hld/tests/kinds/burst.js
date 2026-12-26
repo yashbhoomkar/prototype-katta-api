@@ -28,7 +28,8 @@ module.exports = {
     const endsAt = p.start_s + forS
     // Why this length: the run must last past the burst by the time errors and queues are given to settle, and at least the usual 60 s
     const durationS = Math.max(60, Math.ceil(endsAt + Math.max(p.recover_within_s, p.queue_drain_within_s ?? 0) + 10))
-    const report = ctx.timeline({ burst: { at: p.start_s, forS, multiplier: p.multiplier, endpoint: p.endpoint ?? null } }, { durationS })
+    // Why lastsS: this load ends after forS, so a part may use its burst value if that is short enough
+    const report = ctx.timeline({ lastsS: forS, burst: { at: p.start_s, forS, multiplier: p.multiplier, endpoint: p.endpoint ?? null } }, { durationS })
     const list = [{ id: 'recovers_within', params: { max_error_rate: maxErrorRate, within_s: p.recover_within_s, from_s: p.start_s } }]
     if (p.queue_drain_within_s !== undefined) list.push({ id: 'drains_within', params: { within_s: p.queue_drain_within_s, from_s: endsAt } })
     const bad = runChecks(report, list)

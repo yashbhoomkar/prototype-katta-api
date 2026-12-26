@@ -1,0 +1,503 @@
+{
+  "section": "aws",
+  "slug": "aws-compute",
+  "group": "run",
+  "no": "AWS // 02",
+  "tag": "COMPUTE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Lambda, containers or servers: where your code runs on AWS",
+  "dek": "Put a service that is busy all day in containers on Fargate. Put short work that starts when something happens, like a new photo, in Lambda. Rent a server on EC2 only when you need something the other two don't have, like a GPU. Use Batch for big jobs that nobody is waiting for.",
+  "sources": [
+    {
+      "label": "AWS Lambda quotas",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"
+    },
+    {
+      "label": "Lambda: function timeout",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-timeout.html"
+    },
+    {
+      "label": "Lambda: how functions scale",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/scaling-behavior.html"
+    },
+    {
+      "label": "Lambda: the life of an environment, and cold starts",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html"
+    },
+    {
+      "label": "Lambda: errors in asynchronous calls",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html"
+    },
+    {
+      "label": "Lambda: errors with an SQS queue",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html"
+    },
+    {
+      "label": "Lambda: provisioned concurrency",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/provisioned-concurrency.html"
+    },
+    {
+      "label": "Lambda MicroVMs",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-microvms-guide.html"
+    },
+    {
+      "label": "Fargate: tasks and sizes",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html"
+    },
+    {
+      "label": "Fargate: Spot",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html"
+    },
+    {
+      "label": "Fargate: task maintenance",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-maintenance.html"
+    },
+    {
+      "label": "Amazon ECS quotas",
+      "url": "https://docs.aws.amazon.com/general/latest/gr/ecs-service.html"
+    },
+    {
+      "label": "Amazon EC2: instance types",
+      "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-types.html"
+    },
+    {
+      "label": "Amazon EC2: instance quotas",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-quotas.html"
+    },
+    {
+      "label": "AWS Batch: what it is",
+      "url": "https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html"
+    },
+    {
+      "label": "AWS Batch: when to use it",
+      "url": "https://docs.aws.amazon.com/batch/latest/userguide/bestpractice1.html"
+    },
+    {
+      "label": "AWS Batch: job timeouts",
+      "url": "https://docs.aws.amazon.com/batch/latest/userguide/job_timeouts.html"
+    },
+    {
+      "label": "AWS Batch: retries",
+      "url": "https://docs.aws.amazon.com/batch/latest/userguide/job_retries.html"
+    },
+    {
+      "label": "AWS Batch: Fargate or EC2",
+      "url": "https://docs.aws.amazon.com/batch/latest/userguide/when-to-use-fargate.html"
+    },
+    {
+      "label": "Elastic Beanstalk: what it is",
+      "url": "https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/Welcome.html"
+    },
+    {
+      "label": "Elastic Beanstalk: ways to release",
+      "url": "https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.rolling-version-deploy.html"
+    },
+    {
+      "label": "AWS Lambda pricing",
+      "url": "https://aws.amazon.com/lambda/pricing/"
+    },
+    {
+      "label": "AWS Fargate pricing",
+      "url": "https://aws.amazon.com/fargate/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "Arjun's order waits for a photo of a sandwich"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has one server with 2 processors. Orders runs on it. So does a small piece of code that makes menu photos smaller."
+    },
+    {
+      "t": "p",
+      "x": "At 8 in the evening a restaurant chain uploads 200 new photos. Each one needs 3 seconds of a processor. That is 600 seconds of work. With 2 processors it takes 5 minutes, and in those 5 minutes Orders gets almost nothing."
+    },
+    {
+      "t": "p",
+      "x": "Arjun taps \"Order\" and waits, because of a sandwich."
+    },
+    {
+      "t": "p",
+      "x": "These are two different kinds of work. Orders is needed all day, and somebody waits for each answer. Photos come in bursts, and nobody waits. On AWS they belong in two different places."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Lambda",
+          "You give AWS a function. AWS runs it when something happens.",
+          "The work is short and comes in bursts: a new file, a message, a timer",
+          "A run takes longer than 30 minutes, or the service is busy all day"
+        ],
+        [
+          "ECS on Fargate",
+          "You give AWS a container and a size. It keeps running, and you never see the server.",
+          "A web service or a worker that is busy most of the day",
+          "You need a GPU or more than 32 vCPUs in one copy"
+        ],
+        [
+          "EC2",
+          "You rent a server and look after it.",
+          "You need a GPU, a very large machine or your own operating system image",
+          "You only want your code to run"
+        ],
+        [
+          "Batch",
+          "A waiting line for big jobs. It starts machines, runs the jobs and stops the machines.",
+          "Thousands of jobs that take minutes or hours",
+          "A job takes a few seconds, or somebody waits for the answer"
+        ],
+        [
+          "Elastic Beanstalk",
+          "You upload code. It sets up the servers and the load balancer for you.",
+          "One ordinary web app and nobody who knows AWS",
+          "You will soon want to change the parts yourself"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A container is your program packed together with everything it needs, so it runs the same everywhere."
+    },
+    {
+      "t": "h2",
+      "x": "Start with Fargate, add Lambda for events"
+    },
+    {
+      "t": "p",
+      "x": "For most systems this is enough: every service that answers users runs on Fargate, and the small jobs around it run on Lambda."
+    },
+    {
+      "t": "fig",
+      "id": "aws-compute-two-kinds",
+      "cap": "Arjun → Orders on Fargate, 3 copies, always on. A new photo → Lambda, 200 copies for 3 seconds, then none."
+    },
+    {
+      "t": "p",
+      "x": "Why not Lambda for everything? One copy of a function handles one request at a time. A container handles many at once. So count the copies you need at the same moment:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Work",
+        "At the same moment",
+        "Copies"
+      ],
+      "rows": [
+        [
+          "200 photos arrive together, 3 seconds each",
+          "200",
+          "200 functions for 3 seconds, then none"
+        ],
+        [
+          "500 requests a second to Orders, 0.1 seconds each",
+          "500 × 0.1 = 50",
+          "50 functions, or 3 containers"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Fifty functions also open fifty connections to your database. Three containers can share a few each. That is a common reason to keep a busy service out of Lambda."
+    },
+    {
+      "t": "p",
+      "x": "When is something else better?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "One run takes longer than 30 minutes",
+          "A task on Fargate, or Batch"
+        ],
+        [
+          "Your code needs a GPU",
+          "EC2, or Batch on EC2"
+        ],
+        [
+          "One copy needs more than 32 vCPUs or 244 GB of memory",
+          "EC2"
+        ],
+        [
+          "The work can stop at any time and start again later",
+          "Fargate Spot: up to 70% cheaper, but AWS can take it back with two minutes' warning"
+        ],
+        [
+          "You run code that strangers wrote",
+          "Lambda MicroVMs: a small, closed machine for each user, for up to 8 hours"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The hour when photos eat everything"
+    },
+    {
+      "t": "p",
+      "x": "The photos now go to Lambda. It works so well that a partner sends 50,000 photos at once."
+    },
+    {
+      "t": "p",
+      "x": "Your account can run 1,000 functions at the same time in one Region. That number is for all your functions together. The photos take all 1,000. For the next few minutes, the function that hears from the bank \"this payment is done\" gets an error: 429, too many requests."
+    },
+    {
+      "t": "list",
+      "items": [
+        "All 1,000 for photos: 50,000 × 3 seconds ÷ 1,000 = 150 seconds. The photos are quick, and payments fail.",
+        "At most 100 for photos: 50,000 × 3 ÷ 100 = 1,500 seconds. The photos take 25 minutes, and payments never notice."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The setting is called reserved concurrency. It is free. Give a limit to every function that can be flooded. The photos that must wait are not lost: Lambda keeps trying them for up to 6 hours."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "A Lambda run stops after 30 minutes at most",
+          "Cut long work into steps, or use Fargate"
+        ],
+        [
+          "Lambda takes 6 MB in and gives 6 MB back",
+          "Put files in S3 and send only their name"
+        ],
+        [
+          "1,000 functions at once in a Region, less in a new account",
+          "Ask for more before launch"
+        ],
+        [
+          "Up to 1,000 new copies of a function every 10 seconds",
+          "Very sudden crowds get errors at first"
+        ],
+        [
+          "A new copy of a function needs from 0.1 to over 1 second to start",
+          "Fine for photos. A few users notice it on a web page."
+        ],
+        [
+          "A Fargate copy has 0.25 to 32 vCPUs and up to 244 GB",
+          "Enough for almost every service"
+        ],
+        [
+          "A new account gets 6 vCPUs of Fargate in a Region",
+          "Six copies of 1 vCPU. Ask early."
+        ],
+        [
+          "A new account gets 5 vCPUs of normal EC2 servers",
+          "Two small servers"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A failed photo disappears. Lambda tries an event two more times and then throws it away. Set an on-failure destination, for example a queue, so that you can see what failed.",
+        "The same photo comes twice. This can happen even when nothing fails. Write the result under the same name each time, so that a second run changes nothing.",
+        "A batch from a queue fails, and the good messages come back too. Turn on `ReportBatchItemFailures`, so that only the bad ones return.",
+        "A container is stopped in the middle of an order. When AWS or a new version stops a copy, it gets 30 seconds to finish. Make your code finish its open requests when it is told to stop. You can raise the time to 120 seconds.",
+        "AWS replaces the machine under Fargate. You get 7 days' notice by default. A service starts a new copy by itself. A single task that you started by hand does not.",
+        "An EC2 server dies. One server is one server. Use a group of them in two zones that replaces a lost one.",
+        "A Batch job hangs for ever. There is no time limit until you set one, and a failed job isn't tried again until you ask for it. Set both.",
+        "Beanstalk goes dark for a moment at each release. By default it updates all servers at once. Choose \"rolling with additional batch\"."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "You pay for",
+        "When nobody uses it"
+      ],
+      "rows": [
+        [
+          "Lambda",
+          "Each call, and the time it runs times its memory",
+          "Nothing"
+        ],
+        [
+          "Fargate",
+          "vCPUs and memory, for each second a copy runs",
+          "The full price"
+        ],
+        [
+          "EC2",
+          "The server, for each second until you stop it",
+          "The full price"
+        ],
+        [
+          "Batch, Beanstalk",
+          "Nothing extra. You pay for the machines below.",
+          "Batch: nothing. Beanstalk: the full price."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Now with numbers. An Orders call takes 0.1 seconds and 0.5 GB of memory."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Lambda: $0.20 for a million calls, plus 50,000 GB-seconds × $0.0000166667 = $0.83. Together $1.03 for a million calls.",
+        "Fargate: one copy with 1 vCPU and 2 GB, all month, is about $36. Three copies are about $108."
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Calls in a month",
+        "Lambda",
+        "Fargate, 3 copies"
+      ],
+      "rows": [
+        [
+          "1 million",
+          "$1",
+          "$108"
+        ],
+        [
+          "30 million",
+          "$31",
+          "$108"
+        ],
+        [
+          "105 million, about 40 every second",
+          "$108",
+          "$108"
+        ],
+        [
+          "300 million",
+          "$310",
+          "$108, and more copies at dinner"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "So for a small service Lambda is cheaper, by a lot. People pay for Fargate because it has no slow starts, because it needs few database connections, and because the bill is the same each month."
+    },
+    {
+      "t": "p",
+      "x": "And the 200 photos? 600 seconds with 1.8 GB of memory cost about 2 cents."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump: functions that you keep warm all day (provisioned concurrency), and test containers that nobody switched off."
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, Linux on x86, without the free amount and without the load balancer. Read on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "A side project with a few users can be one function, or one small server with a backup. Don't build a group of containers for ten visitors a day."
+    },
+    {
+      "t": "p",
+      "x": "If your site is only files, it needs no compute at all. Put the files in S3 behind CloudFront."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Orders runs in containers on Fargate, three copies in three zones, because it is busy all day and somebody waits. The photos go to Lambda, because they come in bursts and nobody waits. I don't need my own servers, because nothing here needs a GPU.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not Lambda for Orders?",
+          "It would work. At 500 requests a second it is 50 copies and 50 database connections, and some users get a slow start."
+        ],
+        [
+          "Why not EC2? It's cheaper per hour.",
+          "Then somebody must update and replace the servers. I would do it for a GPU or a large, steady load."
+        ],
+        [
+          "What if 50,000 photos come at once?",
+          "I give the photo function a limit of 100, so that it can't take the share of the payment function."
+        ],
+        [
+          "What if a function fails?",
+          "Two more tries, then it goes to a queue where I can see it."
+        ],
+        [
+          "How do you make a video in two hours?",
+          "Not in Lambda, which stops after 30 minutes. A Batch job with a time limit and three tries."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "\"Serverless scales without limit.\" The account has a limit, and all functions share it.",
+        "Lambda for work that runs for hours.",
+        "EC2 for everything, with no reason.",
+        "No word about what happens to an event that fails."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Busy all day and somebody waits: Fargate. Short, in bursts, nobody waits: Lambda.",
+        "Copies you need = requests in a second × seconds for each.",
+        "EC2 needs a reason. \"GPU\" is one. \"Control\" is not."
+      ]
+    }
+  ]
+}

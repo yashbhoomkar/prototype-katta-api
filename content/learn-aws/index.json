@@ -1,3 +1,17 @@
 {
-  "articles": ["aws-messaging"]
+  "articles": [
+    "aws-how-to-choose",
+    "aws-compute",
+    "aws-containers",
+    "aws-edge",
+    "aws-load-balancers",
+    "aws-api-entry",
+    "aws-storage",
+    "aws-relational",
+    "aws-dynamodb",
+    "aws-cache",
+    "aws-messaging",
+    "aws-streams",
+    "aws-workflows"
+  ]
 }

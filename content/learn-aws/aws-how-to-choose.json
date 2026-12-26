@@ -1,0 +1,503 @@
+{
+  "section": "aws",
+  "slug": "aws-how-to-choose",
+  "group": "start",
+  "no": "AWS // 01",
+  "tag": "HOW TO CHOOSE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "How to choose on AWS: four questions before any service",
+  "dek": "Ask four things before you pick any service. How long may it be down? Who fixes it at night? What limit will I hit? What does it cost when nobody uses it? Then take the most managed service that does the job, and run it in at least two zones.",
+  "sources": [
+    {
+      "label": "AWS Regions and Availability Zones",
+      "url": "https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-availability-zones.html"
+    },
+    {
+      "label": "Zones: how far apart, and what fails together",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html"
+    },
+    {
+      "label": "Resources that live in one zone",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/zonal-services.html"
+    },
+    {
+      "label": "Services that span a Region",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/regional-services.html"
+    },
+    {
+      "label": "Regions are kept apart",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/regions.html"
+    },
+    {
+      "label": "Static stability: spare capacity before the failure",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/static-stability.html"
+    },
+    {
+      "label": "Creating things and running things fail separately",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/control-planes-and-data-planes.html"
+    },
+    {
+      "label": "Well-Architected: deploy to several zones",
+      "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_fault_isolation_multiaz_region_system.html"
+    },
+    {
+      "label": "Well-Architected: availability and downtime",
+      "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/availability.html"
+    },
+    {
+      "label": "Well-Architected: limit retries",
+      "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_mitigate_interaction_failure_limit_retries.html"
+    },
+    {
+      "label": "Well-Architected: who is responsible for what",
+      "url": "https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/shared-responsibility.html"
+    },
+    {
+      "label": "Disaster recovery options in the cloud",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html"
+    },
+    {
+      "label": "Amazon RDS: Multi-AZ failover",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html"
+    },
+    {
+      "label": "Amazon EC2: instance quotas",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-quotas.html"
+    },
+    {
+      "label": "Amazon EC2: launch problems",
+      "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/troubleshooting-launch.html"
+    },
+    {
+      "label": "AWS Lambda quotas",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"
+    },
+    {
+      "label": "Amazon VPC quotas",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/amazon-vpc-limits.html"
+    },
+    {
+      "label": "Requesting a quota increase",
+      "url": "https://docs.aws.amazon.com/servicequotas/latest/userguide/request-quota-increase.html"
+    },
+    {
+      "label": "How data transfer is charged",
+      "url": "https://docs.aws.amazon.com/cur/latest/userguide/cur-data-transfers-charges.html"
+    },
+    {
+      "label": "Amazon VPC pricing",
+      "url": "https://aws.amazon.com/vpc/pricing/"
+    },
+    {
+      "label": "Amazon EC2 pricing",
+      "url": "https://aws.amazon.com/ec2/pricing/on-demand/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "One building goes dark at dinner time"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp runs on two servers in Mumbai. One runs Orders. The other runs the database. Both are in the same building."
+    },
+    {
+      "t": "p",
+      "x": "At 8 in the evening that building loses power. It comes back an hour later. FoodApp takes about 10,000 orders in that hour, so 10,000 people don't get dinner."
+    },
+    {
+      "t": "p",
+      "x": "Nobody chose a bad service. Nobody asked \"what if this building is gone?\""
+    },
+    {
+      "t": "p",
+      "x": "AWS has a very long list of services. You don't need to know them all. You need a few questions that you ask every time, before you pick one."
+    },
+    {
+      "t": "h2",
+      "x": "The four questions"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Ask",
+        "A weak answer",
+        "A good answer"
+      ],
+      "rows": [
+        [
+          "How long may it be down?",
+          "\"Never\"",
+          "\"Orders: two minutes. The sales report: a day.\""
+        ],
+        [
+          "Who fixes it at night?",
+          "\"We'll see\"",
+          "\"AWS replaces it. Nobody wakes up.\""
+        ],
+        [
+          "What limit will I hit first?",
+          "\"AWS scales\"",
+          "\"This account can run 1,000 Lambda calls at once. Dinner needs 400.\""
+        ],
+        [
+          "What does it cost when nobody uses it?",
+          "\"It's cheap\"",
+          "\"About $33 a month, even with no traffic.\""
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The first question tells you where to run it. The second tells you how much AWS should do for you. The other two save you from a surprise."
+    },
+    {
+      "t": "h2",
+      "x": "Where: one zone, two zones, or another Region"
+    },
+    {
+      "t": "p",
+      "x": "A Region is a place, like Mumbai or N. Virginia. Inside it are at least three Availability Zones. A zone is one or more buildings with their own power and network. Zones in a Region are up to 100 km apart. That is far enough that one flood or power cut doesn't take two of them. It is near enough that a message between them takes a few milliseconds."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Run it in",
+        "It survives",
+        "Choose it when",
+        "What you give up"
+      ],
+      "rows": [
+        [
+          "One zone",
+          "A broken machine, if you have a second one",
+          "It may be down for hours: a test system, a nightly report",
+          "Everything, while that zone is down"
+        ],
+        [
+          "Two or more zones",
+          "A whole zone going down",
+          "Users wait for it. This is the default.",
+          "A little money for data that moves between zones"
+        ],
+        [
+          "A second Region",
+          "A whole Region going down",
+          "Minutes of downtime cost more than a second copy of everything",
+          "Money, work, and data that is always a little behind"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Start with two or more zones. AWS's own advice is the same: every production system runs in at least two."
+    },
+    {
+      "t": "p",
+      "x": "Some services do this for you. S3 and DynamoDB keep your data in several zones from the first minute. Servers and containers don't. You choose their zones, and if you choose one, you get one."
+    },
+    {
+      "t": "fig",
+      "id": "aws-how-to-choose-zones",
+      "cap": "Users → load balancer → Orders in three zones, three copies in each. Zone B is down. The six copies in A and C carry dinner."
+    },
+    {
+      "t": "h2",
+      "x": "Have the spare copies running before you need them"
+    },
+    {
+      "t": "p",
+      "x": "Dinner needs six copies of Orders. How many do you run?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Zones",
+        "Copies in each zone",
+        "You pay for",
+        "One zone goes down"
+      ],
+      "rows": [
+        [
+          "One",
+          "6",
+          "6",
+          "0 left. No dinner."
+        ],
+        [
+          "Two",
+          "6",
+          "12",
+          "6 left. Dinner goes on."
+        ],
+        [
+          "Three",
+          "3",
+          "9",
+          "6 left. Dinner goes on."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Three zones need fewer spare copies than two. That is why most drawings have three."
+    },
+    {
+      "t": "p",
+      "x": "You could run six copies and start new ones when a zone fails. Don't plan on it. At that moment everybody else in that zone does the same, and AWS doesn't promise that there is room. Copies that already run need nobody's permission."
+    },
+    {
+      "t": "h2",
+      "x": "The hour again, with two zones"
+    },
+    {
+      "t": "p",
+      "x": "Now Orders runs in three zones, and the database has a standby copy in a second zone. The same building goes dark."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Time",
+        "What happens"
+      ],
+      "rows": [
+        [
+          "8:00:00",
+          "The zone goes down. A third of the Orders copies and the main database are gone."
+        ],
+        [
+          "Within seconds",
+          "The load balancer sees that those copies don't answer. It sends new requests to the other two zones."
+        ],
+        [
+          "8:01 to 8:02",
+          "The database's standby takes over. RDS needs 60 to 120 seconds for this."
+        ],
+        [
+          "After that",
+          "Orders connects to the new database. Orders work again."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "10,000 orders an hour is about 3 a second. Two minutes is about 340 orders that must try again. Before, it was 10,000 that were lost."
+    },
+    {
+      "t": "h2",
+      "x": "Who does the work at night"
+    },
+    {
+      "t": "p",
+      "x": "Every service puts a line somewhere: above it is your work, below it is AWS's work."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Who does it?",
+        "You run it on EC2",
+        "AWS runs it on a machine for you (RDS)",
+        "You never see a machine (DynamoDB, S3)"
+      ],
+      "rows": [
+        [
+          "Replace a broken machine",
+          "You",
+          "AWS",
+          "AWS"
+        ],
+        [
+          "Install security updates",
+          "You",
+          "AWS, in the hours you choose",
+          "AWS"
+        ],
+        [
+          "Switch to a healthy zone",
+          "You build it",
+          "AWS, if you turn on Multi-AZ",
+          "AWS"
+        ],
+        [
+          "Decide who may read the data",
+          "You",
+          "You",
+          "You"
+        ],
+        [
+          "Choose the size",
+          "You",
+          "You",
+          "You mostly don't"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Start on the right and move left only when you have a reason. A good reason is a feature that the managed service doesn't have, or a bill that is large and steady. \"We like control\" is not one. Control means that you are the one who gets called."
+    },
+    {
+      "t": "p",
+      "x": "The row that never moves is the data. Who may read it is always your decision."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Fact",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "99.9% is 8 hours 45 minutes down in a year. 99.99% is 52 minutes.",
+          "Ask which one you need before you pay for it"
+        ],
+        [
+          "Three parts of 99.99% that all must work give 99.97%",
+          "Each part that everybody waits for makes the whole weaker"
+        ],
+        [
+          "Two separate copies of 99.9% give 99.9999% on paper",
+          "A second copy helps more than a better single one"
+        ],
+        [
+          "A new account gets 5 vCPUs of normal EC2 servers in a Region",
+          "That is two small servers. Ask for more before launch."
+        ],
+        [
+          "1,000 Lambda calls at once in a Region, for the whole account",
+          "One busy function can starve the others"
+        ],
+        [
+          "5 networks (VPCs) in a Region",
+          "Plan them. You can ask for more."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Most limits belong to one Region and can be raised. A raise can take days, so ask in the week before the sale and not on the evening of it."
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The limit says no. A launch fails with `InstanceLimitExceeded`. You hit your account's limit. Ask for more early, and keep room for the copies you need when a zone fails.",
+        "AWS has no room. A launch fails with `InsufficientInstanceCapacity`. This is not your limit. Try another size or another zone. For copies that you must have, keep them running.",
+        "The app holds on to the old address. After a database switches zones, its name points to a new machine. An app that remembers the old one keeps failing. Remember a name for 60 seconds at most.",
+        "Everybody tries again at once. The app tries 3 times, the service behind it 3 times, the one behind that 3 times. That is 27 calls for one click. Try again in one layer only, and wait a little longer each time.",
+        "The rescue plan needs to create things. Starting servers and changing settings can fail when a Region is in trouble, while things that already run go on. A plan that only moves traffic is safer than a plan that builds.",
+        "You thought there was a copy in another Region. There isn't. AWS copies nothing to another Region until you turn it on."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Three things surprise people, and none of them is the server."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Things that wait. A NAT gateway, which lets private servers reach the internet, costs $0.045 an hour. That is about $33 a month before the first byte. One in each of three zones is about $99.",
+        "Data that moves. Coming in from the internet is free. Going out costs about $0.09 for each GB, after the first 100 GB in a month. Between zones, AWS's example is $0.01 for each GB on each side. Between Regions it is $0.02 from N. Virginia.",
+        "Things you forgot. A server is billed until you stop it, busy or not."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(NAT gateway and internet prices are AWS's examples for Ohio. All were read on 26 December 2026.)"
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump: a service that talks to a copy in another zone for every small thing. At 10 TB a month between zones, that is 10,000 GB × $0.02 = $200. It is still far cheaper than losing dinner. It is a reason to send less data, and not a reason to go back to one zone."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "A tool that five people use in the office can live in one zone, with a backup every night. If it is down for a morning, someone makes tea."
+    },
+    {
+      "t": "p",
+      "x": "And almost nobody needs a second Region on the first day. Write down what it would cost and how long you can be down. Then decide."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Users wait for orders, so I run in three zones with enough copies that I can lose one. I use managed services, so AWS replaces broken machines. I stay in one Region, with backups copied to a second one, because a few hours down once in many years is fine here.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why three zones and not two?",
+          "I need fewer spare copies: 9 and not 12, when dinner needs 6."
+        ],
+        [
+          "Why not two Regions?",
+          "It doubles the cost, and the second copy is always a little behind. I would do it if an hour of downtime cost more than that."
+        ],
+        [
+          "What happens in the minute when a zone dies?",
+          "Some requests fail. The load balancer stops using that zone, and the database switches in one to two minutes."
+        ],
+        [
+          "Why managed? It costs more.",
+          "The price of a server doesn't include the person who fixes it at night."
+        ],
+        [
+          "What do you check before a big sale?",
+          "The account's limits, and that the spare copies already run."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Drawing two servers and not saying which zones they are in.",
+        "\"It scales automatically\", with no word about the limit.",
+        "A second Region with no reason for it.",
+        "Counting on new servers to start in the middle of a failure."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Down for how long, fixed by whom, limited by what, paid for when idle.",
+        "Two zones or more, with the spare copies already running.",
+        "The most managed service that does the job. Move away from it only with a reason."
+      ]
+    }
+  ]
+}

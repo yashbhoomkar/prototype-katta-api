@@ -2,7 +2,8 @@
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
 # Why 2: a list of 10 people costs 10 read units.
-tests_version: 2
+# Why 3: the answer and the cached value have their true sizes, so the network of a balancer, server and cache is judged on them.
+tests_version: 3
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured
@@ -23,6 +24,8 @@ costs:
     - role: cache
       op: get
       count: 1
+      # Why 500: usually 10 people's entries of 50 bytes each; the store's 40,960 counts read units, not bytes moved
+      bytes: 500
     - role: db
       op: read
       count:
@@ -35,6 +38,12 @@ costs:
       count:
         factor: cache_hit_ratio
         complement: true
+      # Why 500: the same entries the get asks for
+      bytes: 500
+
+# Why: without it the answer would be taken as the store's read units. About 10 ids in and 10 small entries back.
+balancer_bytes:
+  POST /people/online: 1000
 
 # Why hidden: the reader sees the work in words only; these decide how hard the stores are hit.
 hidden:

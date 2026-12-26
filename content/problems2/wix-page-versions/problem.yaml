@@ -261,7 +261,8 @@ targets:
 caps:
   copies: 1338
   replicas: 5
-  nodes: 22
+  # Why 66: twice the most nodes a correct drawing needs, the load balancer of a site with 20,000 byte pages
+  nodes: 66
   shards: 110
   parts: 30
 
