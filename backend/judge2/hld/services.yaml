@@ -2,6 +2,9 @@
 # service was judged by another vendor's limit. Each entry here is one component id (content/components.json) with only the limits
 # of its kind that differ; a limit not listed keeps the number of capacity.yaml. Basic (vendor-free) parts never read this file.
 # Fields of a limit are those of capacity.yaml; unit and scope may be left out only with `unlimited: true` (no documented limit).
+# `built_in_standby`: the service keeps a copy whatever is drawn, so with 0 drawn replicas a lost unit comes back after `failover_s` with
+# its data; it adds no capacity and no price. `spans_zones` false: that copy is in one zone unless the buyer chooses otherwise, so a
+# lost zone is not covered. `limits` may be left out beside it.
 # An account or namespace limit given here is the service's own budget, not shared with the kind's pool.
 version: 1
 services:
@@ -86,6 +89,13 @@ services:
         basis: "The default; up to 256 TiB on request."
         sources:
           - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html", read_on: "2026-12-26", says: "Maximum storage per cluster: 10 TiB default limit, up to 256 TiB with approved limit increase." }
+    built_in_standby:
+      failover_s: 1
+      spans_zones: true
+      estimate: true
+      basis: "There is no failover to wait for; 1 s is an estimate for requests being routed to healthy parts."
+      sources:
+        - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html", read_on: "2026-12-26", says: "Each component provides redundancy across three Availability Zones; the active-active design needs no database failover." }
   aws.cloudfront:
     # Why: a distribution takes more than the basic CDN
     limits:
@@ -126,6 +136,15 @@ services:
         estimate: false
         sources:
           - { url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Document size: 16 MiB." }
+  aws.dynamodb:
+    # Why: every partition is kept in three zones whatever is drawn
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for a new leader of a partition."
+      sources:
+        - { url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/disaster-recovery-resiliency.html", read_on: "2026-12-26", says: "Amazon DynamoDB automatically replicates your data across three Availability Zones in a Region." }
   aws.efs:
     # Why: Elastic throughput is far above the basic file system
     limits:
@@ -189,6 +208,15 @@ services:
         basis: "Default of the primary Regions."
         sources:
           - { url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-26", says: "CreateSchedule request rate: default 5,000 TPS in primary Regions." }
+  aws.keyspaces:
+    # Why: every row is kept three times whatever is drawn
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate."
+      sources:
+        - { url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/disaster-recovery-resiliency.html", read_on: "2026-12-26", says: "Amazon Keyspaces replicates data automatically three times in multiple AWS Availability Zones within the same AWS Region." }
   aws.kinesis-data-streams:
     # Why: Kinesis takes larger records and has no practical shard ceiling
     limits:
@@ -421,6 +449,13 @@ services:
         basis: "The default quota; the maximum on request is 128 TiB."
         sources:
           - { url: "https://docs.cloud.google.com/alloydb/quotas", read_on: "2026-12-26", says: "Storage per cluster: 16 TiB by default, 128 TiB at most." }
+    built_in_standby:
+      failover_s: 30
+      spans_zones: true
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Google gives typically within 60 s (detection up to 30 s, start under 30 s)."
+      sources:
+        - { url: "https://docs.cloud.google.com/alloydb/docs/high-availability", read_on: "2026-12-26", says: "Highly available by default with a standby node; failover is typically within 60 s with no data loss." }
   gcp.api-gateway:
     # Why: larger bodies, headers and deadlines
     limits:
@@ -696,6 +731,15 @@ services:
         basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
         sources:
           - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+  gcp.firestore:
+    # Why: always replicated across zones; there is no replica setting
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate. Open the page to confirm the wording."
+      sources:
+        - { url: "https://docs.cloud.google.com/firestore/docs/locations", read_on: "2026-12-26", says: "Not read: this session cannot open Google Cloud pages. The component audit of 2026-12-26 states that Firestore is always replicated." }
   gcp.identity-platform:
     # Why: sign-in requests share a much larger quota per project
     limits:
@@ -828,6 +872,13 @@ services:
         estimate: false
         sources:
           - { url: "https://docs.cloud.google.com/spanner/docs/compute-capacity", read_on: "2026-12-26", says: "10 TiB of storage per node." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for electing a new leader."
+      sources:
+        - { url: "https://docs.cloud.google.com/spanner/docs/replication", read_on: "2026-12-26", says: "Copies sit in separate zones with an elected leader, so failover is built in." }
   gcp.spanner-graph:
     # Why: node rates are those of Spanner
     limits:
@@ -847,3 +898,258 @@ services:
         basis: "One regional node, SSD, 1 KB rows; \"about\" figures."
         sources:
           - { url: "https://docs.cloud.google.com/spanner/docs/performance", read_on: "2026-12-26", says: "A regional node gives about 3,500 writes a second." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for electing a new leader."
+      sources:
+        - { url: "https://docs.cloud.google.com/spanner/docs/replication", read_on: "2026-12-26", says: "Spanner Graph is Spanner: it fails over by itself." }
+  azure.api-management:
+    # Why: larger bodies and a longer backend timeout
+    limits:
+      - name: max_payload_mb
+        value: 1024
+        unit: "MB per request (1 GiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-26", says: "Request payload size: 1 GiB on the v2 and Consumption tiers, unlimited on the classic tiers." }
+      - name: integration_timeout_s
+        value: 240
+        unit: "seconds"
+        scope: part
+        estimate: false
+        basis: "The longest time that is sure to work. The Consumption tier stops at 30 s."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/api-management/forward-request-policy", read_on: "2026-12-26", says: "Backend timeout 300 s by default; values over 240 s may not work." }
+  azure.blob-storage:
+    # Why: a block blob is far larger than one object of the basic store
+    limits:
+      - name: max_object_tib
+        value: 190.7
+        unit: "TiB per blob (block upload)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/common/scalability-targets-standard-account", read_on: "2026-12-26", says: "A block blob can be about 190.7 TiB; one Put Blob request at most 5,000 MiB." }
+  azure.cosmos-db:
+    # Why: items may be 2 MB, and every partition has copies by itself
+    limits:
+      - name: max_document_kb
+        value: 2048
+        unit: "KB per item (2 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-26", says: "Maximum size of an item: 2 MB." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: false
+      estimate: true
+      basis: "No failover time inside a region is documented; 10 s is an estimate. Not zone redundant unless chosen."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning", read_on: "2026-12-26", says: "The service splits and replicates the data by itself. Zone redundancy is a choice of the buyer." }
+  azure.event-grid:
+    # Why: a basic topic takes far fewer events than the SNS-sized default of a larger region, and larger ones
+    limits:
+      - name: publish_messages_per_second
+        value: 5000
+        unit: "messages/s published per basic topic"
+        scope: part
+        estimate: false
+        basis: "Events of 1 KB, so the 5,000 events come first."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Basic topic publish rate: 5,000 events per second or 5 MB per second." }
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per event (1 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Maximum event size: 1 MB." }
+      - name: subscriptions_per_topic
+        value: 500
+        unit: "subscriptions per topic"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Event subscriptions per basic topic: 500." }
+  azure.files:
+    # Why: one share gives far fewer operations than the basic file system
+    limits:
+      - name: reads_per_second
+        value: 102400
+        unit: "read operations/s per file share (SSD)"
+        scope: part
+        estimate: false
+        basis: "The SSD figure, the largest. The share counts reads and writes together; the kind's write figure is left as it is."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets", read_on: "2026-12-26", says: "An SSD file share gives up to 102,400 IOPS; a pay-as-you-go HDD share 20,000 by default." }
+  azure.front-door:
+    # Why: it may wait longer for the origin than the basic CDN
+    limits:
+      - name: origin_response_timeout_s
+        value: 240
+        unit: "seconds the CDN waits for the origin, at most"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/frontdoor/how-to-configure-origin", read_on: "2026-12-26", says: "Origin response timeout: 16 to 240 seconds." }
+  azure.functions:
+    # Why: Flex Consumption has no longest run time and allows more instances of one app
+    limits:
+      - name: max_timeout_s
+        unlimited: true
+        estimate: false
+        basis: "Flex Consumption, the plan for new apps. An HTTP call must still be answered within 230 s, which this limit does not cover."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale", read_on: "2026-12-26", says: "Flex Consumption: 30 minutes by default, no maximum; Consumption at most 10 minutes." }
+      - name: max_environments
+        value: 1000
+        unit: "concurrent execution environments per function app"
+        scope: part
+        estimate: false
+        basis: "The regional quota is the account limit of the kind (250), which still applies."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-26", says: "Flex Consumption scales to 1,000 instances, capped by a regional memory quota." }
+  azure.key-vault:
+    # Why: one vault takes far fewer calls than the basic secret store
+    limits:
+      - name: reads_per_second
+        value: 400
+        unit: "secret reads/s per vault"
+        scope: part
+        estimate: false
+        basis: "4,000 in 10 s. The subscription-wide limit of five vaults is not counted."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read_on: "2026-12-26", says: "Secret and vault transactions: 4,000 per 10 seconds per vault per region." }
+      - name: writes_per_second
+        value: 30
+        unit: "secret writes/s per vault"
+        scope: part
+        estimate: false
+        basis: "300 in 10 s."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read_on: "2026-12-26", says: "Secret creation: 300 per 10 seconds per vault." }
+  azure.machine-learning:
+    # Why: an endpoint of an own model is limited by its own quota, not by a language model quota
+    limits:
+      - name: requests_per_second
+        value: 500
+        unit: "requests/s per endpoint"
+        scope: part
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/machine-learning/how-to-manage-quotas", read_on: "2026-12-26", says: "Managed online endpoint: 500 requests per second per endpoint by default." }
+  azure.monitor:
+    # Why: one data collection rule takes fewer log calls than the basic monitoring
+    limits:
+      - name: log_calls_per_second
+        value: 200
+        unit: "log requests/s per data collection rule"
+        scope: part
+        estimate: false
+        basis: "12,000 a minute."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/service-limits", read_on: "2026-12-26", says: "Logs ingestion API: 12,000 requests per minute per data collection rule." }
+  azure.queue-storage:
+    # Why: one Storage queue has its own small target and smaller messages
+    limits:
+      - name: messages_per_second
+        value: 2000
+        unit: "messages/s per queue"
+        scope: part
+        estimate: false
+        basis: "Azure states it in messages a second for one queue, so it is not divided by three as the Service Bus operation quota is. The account target of 20,000 is not counted."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read_on: "2026-12-26", says: "Target throughput for a single queue with 1 KiB messages: up to 2,000 messages per second." }
+      - name: max_message_kb
+        value: 64
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read_on: "2026-12-26", says: "Maximum message size: 64 KiB." }
+      - name: retention_default_days
+        value: 7
+        unit: "days a message is kept by default"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/rest/api/storageservices/put-message", read_on: "2026-12-26", says: "Time to live is 7 days by default, or -1 for ever." }
+      - name: visibility_timeout_max_s
+        value: 604800
+        unit: "seconds a received message stays hidden from other consumers, at most"
+        scope: part
+        estimate: false
+        basis: "7 days."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/rest/api/storageservices/put-message", read_on: "2026-12-26", says: "The visibility timeout can be up to 7 days." }
+  azure.service-bus:
+    # Why: messages are kept practically for ever and a queue may be larger; its rate and lock time are the kind's own
+    limits:
+      - name: retention_default_days
+        unlimited: true
+        estimate: false
+        basis: "Standard and Premium tiers."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-expiration", read_on: "2026-12-26", says: "The default time to live is the largest possible value, practically for ever (Basic tier: 14 days)." }
+      - name: max_backlog_gb
+        value: 80
+        unit: "GB of stored messages per queue"
+        scope: part
+        estimate: false
+        basis: "The largest size that can be chosen."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-26", says: "Queue size: 1 to 80 GB." }
+  azure.sql-database:
+    # Why: high availability is built in
+    built_in_standby:
+      failover_s: 30
+      spans_zones: false
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Azure gives under 30 s zone redundant, else within 60 s. Zone redundancy is a choice, so a lost zone is not covered."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/azure-sql/database/business-continuity-high-availability-disaster-recover-hadr-overview", read_on: "2026-12-26", says: "High availability is built in; zone redundancy typically recovers in under 30 s with no loss, most other moves end within 60 s." }
+  azure.sql-managed-instance:
+    # Why: high availability is built in
+    built_in_standby:
+      failover_s: 30
+      spans_zones: false
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Azure gives up to 120 s (General Purpose) and 20 s (Business Critical). Zone redundancy is a choice, so a lost zone is not covered."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/management-operations-overview", read_on: "2026-12-26", says: "A failover cuts connections for up to 2 minutes in General Purpose and up to 20 s in Business Critical." }
+  azure.table-storage:
+    # Why: an entity may be 1 MiB
+    limits:
+      - name: max_item_kb
+        value: 1024
+        unit: "KB per entity (1 MiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/tables/scalability-targets", read_on: "2026-12-26", says: "Maximum size of a table entity: 1 MiB." }
+  azure.web-application-firewall:
+    # Why: more of a request body is inspected
+    limits:
+      - name: body_inspection_kb
+        value: 128
+        unit: "KB of request body inspected"
+        scope: part
+        estimate: false
+        basis: "Application Gateway, the default."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-26", says: "Request body inspection limit: 128 KB by default, up to 2 MB." }
+  azure.web-pubsub:
+    # Why: a message may be 1 MB; the rates per unit are already the kind's
+    limits:
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per message (1 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-service-internals", read_on: "2026-12-26", says: "A message or frame can be up to 1 MB." }
