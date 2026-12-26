@@ -34,6 +34,10 @@ struct HttpError : std::exception {
   const char* what() const noexcept override { return "HttpError"; }
 };
 
+// What a new file's handlers do: the page calls such an endpoint "not written yet". Why an answer and not a mistake: a
+// request to it must not look like a crash of the reader's program.
+[[noreturn]] inline void not_written() { throw HttpError(501, {{"error", "not_written"}}); }
+
 // The request as it came in. Header names are lower case.
 struct Request {
   std::string method;

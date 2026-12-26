@@ -11,6 +11,7 @@ import functools
 import re
 import uuid
 
+from ..clients.docs import Database
 from ..errors import ClientError, ProgrammingError, TransportError
 from ..parts.docs_bson import ObjectIdBase
 
@@ -171,7 +172,11 @@ def call_method(world, client, name, op, args):
     given, named = args
     if not isinstance(given, list) or not isinstance(named, dict):
         raise TypeError("a call sends a list of values and an object of named ones")
-    does = getattr(world.sandbox.facade_attr("katta", client)(name), op)
+    opened = world.sandbox.facade_attr("katta", client)(name)
+    if isinstance(opened, Database):
+        # Why its collection of the same name: Docs is always one collection, and this name is also the part's
+        opened = opened[name]
+    does = getattr(opened, op)
     if client == "kv":
         return _changed(does(*given, **_changed(named, _kv_in)), _kv_out)
     if client == "docs":

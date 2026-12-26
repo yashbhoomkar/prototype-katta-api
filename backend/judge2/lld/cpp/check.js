@@ -2,6 +2,7 @@
 // Why this file exists: what a C++ file may not write, told in a sentence before the compiler runs. It is for clear
 // messages only. The wall against reading files is the compile unit's empty file system: a macro can hide any of these
 // from a text check, and then the compiler simply finds nothing there.
+const { codeOnly } = require('./text')
 
 // The standard headers a design may include. Why a list of what is allowed: a new header of a new compiler is then refused
 // until somebody has looked at it.
@@ -32,12 +33,6 @@ const WORDS = [
 
 // Why so strict: a name goes to the compiler as an argument, where "-o..." is an option and "@..." a file of options
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/
-
-// The text with comments, strings and character constants blanked, line for line. Why: "fork (" in a comment is no call.
-function codeOnly(text) {
-  const blank = (found) => found.replace(/[^\n]/g, ' ')
-  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'/g, blank)
-}
 
 // files: { path: text } of one design's .cpp and .h. -> [{ file, line, column, message }]
 function checkSources(files) {
