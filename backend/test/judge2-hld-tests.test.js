@@ -551,17 +551,19 @@ test('later rows in the timeline: a spike is absorbed with no errors, and the st
   assert.strictEqual(Math.max(...series(report, 'db').groups.find((g) => g.limit === 'writes_per_second').demand), 200)
 })
 
-// Intent: too few workers never catch up; no worker alive loses nothing; a slow store holds the workers back; none is an error
+// Intent: too few workers never catch up; no worker alive loses nothing; a slow store holds the workers back. The workers' side
+// is never an error. The slow store is one the servers also read in the request, so there its waits fill the servers
 test('later rows in the timeline: too few workers, dead workers and a slow store leave a backlog and no errors', async () => {
   const cases = [
     (await contextOf(laterDrawing({ workers: 1 }))).timeline({ multiplier: 1.5 }),
     (await contextOf(laterDrawing())).timeline({ faults: [{ fault: 'kill', at: 10, params: { part: 'w', units: 'all' } }] }),
     (await contextOf(laterDrawing())).timeline({ faults: [{ fault: 'slow', at: 10, params: { part: 'db', factor: 50 } }] }),
   ]
-  for (const report of cases) {
-    assert.strictEqual(sumOf(posts(report).dropped), 0)
-    assert.ok(lastOf(series(report, 'w').queue) > 100)
-  }
+  for (const report of cases) assert.ok(lastOf(series(report, 'w').queue) > 100)
+  for (const report of cases.slice(0, 2)) assert.strictEqual(sumOf(posts(report).dropped), 0)
+  // the creates never read the database, and fail because the reads waiting for it hold every place
+  assert.ok(sumOf(posts(cases[2]).dropped) > 0)
+  assert.deepStrictEqual([series(cases[2], 's1').held.full, series(cases[2], 's1').held.waitingFor], [true, 'db'])
 })
 
 // Intent: a message the queue itself cannot take was never accepted, so that one is an error

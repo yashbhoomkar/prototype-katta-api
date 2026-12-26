@@ -162,6 +162,7 @@ test('under_busy says a lost part has nothing left to do its work, with no perce
   const { inputOf, tinySpec } = require('./judge2-hld-kit')
   const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('s', 8), part('db', 'sql-database')], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'db']))
   const got = CHECKS.under_busy.check(runSteady(inputOf(tinySpec(), d), { removed: { db: 1 } }))
-  assert.strictEqual(got.reason, 'Nothing is left to do the work of db.')
+  // Why the servers too: every request waits out its timeout on the dead database and holds its place while it does
+  assert.strictEqual(got.reason, 'Nothing is left to do the work of db; s is 1876 % busy (requests in progress); the limit is 100 %.')
   assert.strictEqual(got.safe, 'Nothing is left to do the work of db')
 })

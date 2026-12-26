@@ -37,4 +37,12 @@ function p99WaitMs(c, mu, busy) {
   return (Math.log(chance / TAIL) / (c * mu * (1 - rho))) * 1000
 }
 
-module.exports = { TAIL, MAX_RHO, erlangC, p99WaitMs }
+// Why the mean beside the p99: places held in a server follow Little's law (calls in progress = rate x MEAN time held). With the
+// p99 wait every call would be counted as the slowest one. Mean M/M/c wait = C / (c x mu x (1 - rho))
+function meanWaitMs(c, mu, busy) {
+  if (!(busy > 0) || c <= 0 || mu <= 0) return 0
+  const rho = Math.min(busy, MAX_RHO)
+  return (erlangC(c, rho * c) / (c * mu * (1 - rho))) * 1000
+}
+
+module.exports = { TAIL, MAX_RHO, erlangC, p99WaitMs, meanWaitMs }

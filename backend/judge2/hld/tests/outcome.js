@@ -18,6 +18,23 @@ const NO_ZONES = 'Not checked: the drawing has no zones.'
 const skip = (why) => ({ status: 'skip', safe: why, text: why })
 const fail = (safe, text, data) => ({ status: 'fail', safe, text: text ?? safe, data })
 
+// Why one sentence for every test kind: a full server looks like a server problem, and the fix is in what it waits for.
+// No numbers, so a hidden test may show it
+function fillText(server, waitingFor) {
+  const what = waitingFor ?? 'the parts they call'
+  return `Requests waiting for ${what} fill the servers (${server}), so requests that never use ${what} fail too. Wait for less in each request, move that work behind a queue, or add more copies.`
+}
+// Why grouped by what is waited for: server groups side by side fill for the same reason, which is said once. Why two shapes:
+// a steady report has one figure, a timeline report says whether full places ever turned requests away
+function filled(report) {
+  const servers = new Map()
+  for (const p of report.parts ?? []) {
+    if (!p.held || !(p.held.full ?? p.held.busy > 1)) continue
+    servers.set(p.held.waitingFor, [...(servers.get(p.held.waitingFor) ?? []), p.id])
+  }
+  return [...servers].map(([waitingFor, ids]) => fillText(ids.join(', '), waitingFor))
+}
+
 // Why one function: most kinds run several checks on one report and fail if any does; the reasons are joined so the reader
 // sees every problem, not only the first
 function runChecks(report, list) {
@@ -27,9 +44,11 @@ function runChecks(report, list) {
     if (!r.pass) failed.push({ check: id, ...r })
   }
   if (failed.length === 0) return null
+  const full = filled(report)
   return {
-    safe: failed.map((f) => f.safe).join('; '),
-    text: failed.map((f) => f.reason).join(' '),
+    // Why apart from the reasons: the safe reasons have no full stop of their own
+    safe: full.length === 0 ? failed.map((f) => f.safe).join('; ') : `${failed.map((f) => f.safe).join('; ')}. ${full.join(' ')}`,
+    text: [failed.map((f) => f.reason).join(' '), ...full].join(' '),
     failed,
   }
 }
@@ -59,4 +78,4 @@ function drainAfter(spec, fromS) {
   return { checks: [{ id: 'drains_within', params: { within_s: within, from_s: fromS } }], options: { durationS: Math.max(60, Math.ceil(fromS + within + 10)) } }
 }
 
-module.exports = { NO_ZONES, pass, skip, fail, runChecks, steadyView, limitsOf, drainAfter }
+module.exports = { fillText, NO_ZONES, pass, skip, fail, runChecks, steadyView, limitsOf, drainAfter }

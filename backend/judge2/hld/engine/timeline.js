@@ -37,17 +37,25 @@
 //    cannot do now waits, one backlog per endpoint shared by its readers, never dropped by the 2 s rule. Only accepted requests
 //    enter it. Parts they pass work to (and a shared account limit) serve requests first; what is left limits how fast the readers go (a slow or dead store holds them back). Work passed on
 //    follows what the readers DO in a step. A dead reader loses nothing (redelivery). A cache never holds a reader back.
-//  * Not modelled (the notes of the report say so): requests lost at an early stage still load the parts after it (demand is not
-//    thinned, which is the cautious side); a slow store does not hold server threads; clients behind a partitioned zone do not
-//    re-route; a hot key (H-G10 is steady only).
+//  * A server copy holds a fixed number of requests at once (capacity.yaml). Each is held while it waits for what it calls, so
+//    a slow part can fill them and turn away requests that never use it (engine/held.js), with the held time of the step
+//    before. A request that fails at once on a dead unit is not held.
+//  * A refused request (rate limit, full places, dead unit, cut) never reaches what is behind: each part is asked only for
+//    the calls of requests that got through the stages before it, as of the step before (engine/thin.js).
+//  * Not modelled (the notes of the report say so): a failed call does not stop the calls a server makes beside it (no order
+//    among them is known); workers and functions are not filled by slow parts; clients behind a partitioned zone do not
+//    re-route; a hot key (H-G10 is steady only). A caller gives up on a soft cache read after held.js SOFT_WAIT_MS, but
+//    only the lookups the cache drops or cannot answer go to the store, not those that merely ran out of that time.
 const { deepFreeze } = require('../load/freeze')
 const { HIT_RATIO_RE, hiddenValue, hasLaterWork, r12 } = require('../load/problemSpec')
 const { computePaths } = require('../route')
 const { computeCosts, warmthCaps } = require('../costs')
 const { analyseLoad, normalizeScenario, slowestRouteMs, slicesFor, HOP_MS, BUSY_CAP, DOWN_WAIT_MS, keptShare } = require('./steady')
 const { opFor, sharesNode, EXTERNAL_MS } = require('./ops')
-const { TAIL, p99WaitMs } = require('./queueing')
+const { TAIL, p99WaitMs, meanWaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
+const { placesOf, heldPairs, callMs, heldMs, biggestWait } = require('./held')
+const { thinPlan, throughShares, rowShare } = require('./thin')
 const { shardsOf } = require('../load/capacity')
 
 // Why one frozen table: every tunable of the model in one place, so the owner changes a number here (or passes it in `options`)
@@ -64,7 +72,8 @@ const TIMELINE_DEFAULTS = Object.freeze({
   failover: Object.freeze({ promoteS: 20 }),
   // Why 2 retries, 1 s apart: the usual client default is 2 to 3 attempts; a fixed gap is used because jitter needs randomness
   retry: Object.freeze({ max: 2, delayS: 1 }),
-  // Why 2 s: a client's call to a store or a cache gives up after about 1 to 5 s by default; a request that would wait longer is lost
+  // Why 2 s: a client's call to a store or a cache gives up after about 1 to 5 s by default; a request that would wait longer is lost.
+  // A cache read the caller can do without is given up sooner, in both engines (held.js SOFT_WAIT_MS)
   queueWaitS: 2,
 })
 
@@ -177,6 +186,10 @@ function runTimeline(input, scenario, options) {
       // null for a part in one piece, so a database with 1 shard runs exactly as before shards counted
       shard: null, perShard: part.units,
     }
+    // Why on the part: null for a kind with no places. `perRequestS` is how long one request was held in the step before,
+    // `by` the places each awaited part takes, `filled` whether full places ever turned a request away
+    ps.places = placesOf(capacity, part)
+    if (ps.places) Object.assign(ps, { perRequestS: 0, used: 0, by: new Map(), filled: false, peak: 0, waitingFor: null, heldBusy: [] })
     const shards = shardsOf(capacity, part.capKind, part.sizes)
     if (shards > 1) {
       ps.perShard = part.units / shards
@@ -193,6 +206,7 @@ function runTimeline(input, scenario, options) {
       for (const o of g.ops) groupOfRow.set(part.id + SEP + o.op, { gi: gs.index, ms: opFor(part.capKind, o.op).ms, stage: `${part.capKind}:${o.op}` })
       ps.groups.push(gs)
       G.push(gs)
+      if (ps.places?.requestLimit === g.limit) ps.requests = gs
     }
     P.set(part.id, ps)
     partList.push(ps)
@@ -445,6 +459,8 @@ function runTimeline(input, scenario, options) {
       rate: [], errorRate: [], dropped: [], p99Ms: [],
       // later work: messages accepted and not yet done
       backlog: 0,
+      // Why empty at first: step 0 has no step before it, so everything reaches every part (engine/thin.js)
+      into: new Map(), out: new Map(),
     }
   })
   // Why in steps: a retry of the failed attempts of step i arrives at step i + gap
@@ -464,7 +480,7 @@ function runTimeline(input, scenario, options) {
     const perEp = new Map()
     for (const { endpoint, rows } of lo) {
       const m = new Map()
-      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
+      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, softRead: r.softRead === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
       perEp.set(endpoint, m)
     }
     for (const { endpoint, rows } of hi) {
@@ -472,11 +488,13 @@ function runTimeline(input, scenario, options) {
       for (const r of rows) {
         const k = rowKey(r)
         if (m.has(k)) Object.assign(m.get(k), { c1: r.count, w1: r.work })
-        else m.set(k, { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
+        else m.set(k, { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, volume: r.volume === true, softRead: r.softRead === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
       }
     }
     // with no cache ratio at all there is only one run: its counts do not move
     const out = new Map()
+    const pairs = new Map()
+    const plans = new Map()
     for (const [endpoint, m] of perEp) {
       const rows = [...m.values()].map((r) => {
         const hit = groupOfRow.get(r.part + SEP + r.op) ?? null
@@ -491,9 +509,14 @@ function runTimeline(input, scenario, options) {
       for (const r of rows) if (r.soft && !r.later && !r.volume && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
       for (const r of rows) r.lookup = byPart.get(r.part) === r
       out.set(endpoint, rows)
+      // Why here: once per routing, so a step only multiplies (engine/held.js)
+      const { holders } = lo.find((c) => c.endpoint === endpoint)
+      pairs.set(endpoint, heldPairs(rows, holders).filter((p) => P.get(p.server)?.requests))
+      plans.set(endpoint, thinPlan(paths2.find((p) => p.endpoint === endpoint), holders, rows, (id) => routed.get(id) ?? 1))
     }
-    routingCache.set(key, out)
-    return out
+    const routing = { rows: out, pairs, plans }
+    routingCache.set(key, routing)
+    return routing
   }
 
   // Why top fraction x the records now: the hot set is the share of the keys that takes most requests (key_skew), and a cache refills
@@ -748,6 +771,33 @@ function runTimeline(input, scenario, options) {
     })
   }
 
+  // ---------- places in the servers ----------
+  const holding = partList.filter((ps) => ps.requests)
+  // Why one function: step 0 asks it for the calm value (no queue, nothing slow) and every step for its own. It sets on each
+  // server the places used now, how long one request is held and which waits take them
+  const holdPlaces = (calm) => {
+    for (const ps of holding) {
+      ps.used = 0
+      ps.by.clear()
+    }
+    for (const e of eps) {
+      for (const { row, server, weight, own } of e.pairs) {
+        // Why: only requests that got as far as this server ask it for a place. Not less its own refusals, or `perRequestS`
+        // (per arriving request) would shrink with them and let in more the next step
+        const reach = e.into.get(server) ?? 1
+        // Why: a call with no limit in the model takes no time here, unless it is to an outside service
+        if (row.gi < 0 && !row.outside) continue
+        const ps = P.get(server)
+        const ms = row.gi < 0 ? EXTERNAL_MS : row.ms * (calm ? 1 : P.get(row.part).slow)
+        const wait = calm || own || row.gi < 0 ? 0 : meanOf[row.gi]
+        const used = (e.attempts * reach * row.count * weight * heldMs(own, row.softRead, ms, wait, HOP_MS)) / 1000
+        ps.used += used
+        if (!own) ps.by.set(row.part, (ps.by.get(row.part) ?? 0) + used)
+      }
+    }
+    for (const ps of holding) ps.perRequestS = D[ps.requests.index] > 0 ? ps.used / D[ps.requests.index] : 0
+  }
+
   // ---------- the loop ----------
   let rowsNow = null
   const D = new Array(G.length)
@@ -756,12 +806,23 @@ function runTimeline(input, scenario, options) {
   const Dlive = new Array(G.length)
   const fOf = new Array(G.length)
   const waitOf = new Array(G.length)
+  // the mean wait beside the p99: the one the places are held for (queueing.js)
+  const meanOf = new Array(G.length)
+  // Why served and not just not-dropped: a call behind a stage is made only once the stage takes the request, so one waiting
+  // in a full server's queue has not reached the store yet. Above 1 while a queue drains. Why the least, not a product: a
+  // part's limits are one visit
+  const passOf = new Array(G.length)
+  const keepOf = (rows) => rows.reduce((least, r) => Math.min(least, passOf[r.gi]), rows.length > 0 ? Infinity : 1)
   for (let i = 0; i < N; i++) {
     const todo = byStep.get(i)
     if (todo) for (const fn of todo) fn(i)
     if (routingDirty || rowsNow === null) {
       rowsNow = rowsFor(new Map(partList.map((ps) => [ps.id, ps.U - ps.detected])))
-      for (const e of eps) e.rows = rowsNow.get(e.ep.key)
+      for (const e of eps) {
+        e.rows = rowsNow.rows.get(e.ep.key)
+        e.pairs = rowsNow.pairs.get(e.ep.key)
+        e.plan = rowsNow.plans.get(e.ep.key)
+      }
       routingDirty = false
     }
     const t = i * dt
@@ -802,14 +863,19 @@ function runTimeline(input, scenario, options) {
       e.h = cacheRatio === null ? 0 : cacheRatio * (wSum > 0 ? hSum / wSum : 1)
       for (const r of e.rows) {
         r.count = r.c0 + (r.c1 - r.c0) * e.h
+        // the attempts whose call of this row is made: those not refused before it, in the step before
+        const made = attempts * rowShare(e.plan, r.part, e.into, e.out)
         // Why later rows are not demand here: they wait for a reader (planReaders), and are never dropped
         if (r.gi >= 0 && !r.later) {
-          D[r.gi] += attempts * (r.w0 + (r.w1 - r.w0) * e.h)
-          calls[r.gi] += attempts * r.count
+          D[r.gi] += made * (r.w0 + (r.w1 - r.w0) * e.h)
+          calls[r.gi] += made * r.count
         }
-        if (r.lookup) P.get(r.part).lookups += attempts * r.c0
+        if (r.lookup) P.get(r.part).lookups += made * r.c0
       }
     }
+
+    // Why only step 0: there is no step before it to take the held time from
+    if (i === 0) holdPlaces(true)
 
     // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand, requests before later work.
     const pool = new Map()
@@ -859,7 +925,12 @@ function runTimeline(input, scenario, options) {
       let cap = capacityNow(g)
       if (g.shareKey !== null) cap = sharedCap(g, cap)
       // on a shared node this kind of work gets its part of the machine; `cap` stays the full limit, for the report
-      const rate = ps.shared ? rates[g.index] : cap
+      let rate = ps.shared ? rates[g.index] : cap
+      // Why the held time of the step before: it depends on this step's queues. A server takes at most places x live copies /
+      // held time a second; over that is queued and dropped like over its rate limit
+      const placeRate = g === ps.requests && ps.perRequestS > 0 ? (ps.places.perUnit * (ps.U - ps.dead)) / ps.perRequestS : Infinity
+      const placeBound = placeRate < rate
+      if (placeBound) rate = placeRate
       const arrivals = Dlive[g.index] * dt
       const avail = g.q + arrivals
       const served = Math.min(avail, rate * dt)
@@ -871,6 +942,8 @@ function runTimeline(input, scenario, options) {
         qn = qMax
       }
       const dropFrac = arrivals > 0 ? Math.min(1, lost / arrivals) : lost > 0 ? 1 : 0
+      // Why remembered: the message blames the waits only when the places are what turned requests away
+      if (placeBound && lost > 0) ps.filled = true
       g.q = qn
       ps.nextLag = Math.max(ps.nextLag, dropFrac)
       return { cap, rate, served, qn, dropFrac }
@@ -900,6 +973,9 @@ function runTimeline(input, scenario, options) {
       // the share of this step's requests that fail here; with shards it is summed shard by shard
       const failed = shards && D[g.index] > 0 ? 1 - ok / (D[g.index] * dt) : 1 - g.reach * (1 - dropFrac)
       fOf[g.index] = ps.isCache ? 0 : failed
+      // a cache refuses nothing: what it cannot answer is a miss
+      const { served } = stepOfGroup[g.index]
+      passOf[g.index] = ps.isCache || !(D[g.index] > 0) ? 1 : served / (D[g.index] * dt)
       // Why `done` and not what arrived: a reader working off a backlog is busy with it, and one that is held back is not
       const load = Dlive[g.index] + done[g.index]
       // the busy share of shard k (or of the whole part): the node's sum where the machine is shared
@@ -911,16 +987,31 @@ function runTimeline(input, scenario, options) {
       // Why times the units a call spends: the same reason as steady.js waitMs, and the same figure
       const unitsPerCall = calls[g.index] > 0 ? D[g.index] / calls[g.index] : 1
       // Why `drain` apart from `can`: on a shared node the queue empties at this work's part of the machine
-      const waitFor = (servers, can, full, queued, drain = can) => Math.max(p99WaitMs(servers, can / servers, full) * unitsPerCall, queued > 0 ? (queued / drain) * 1000 : 0)
+      const waitFor = (wait, servers, can, full, queued, drain = can) => Math.max(wait(servers, can / servers, full) * unitsPerCall, queued > 0 ? (queued / drain) * 1000 : 0)
       const nothing = ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
       // with shards the slowest shard that can still answer sets the wait
-      waitOf[g.index] = cap <= 0 ? nothing : g.grows ? 0 : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(s.servers, s.cap, busyAt(k), s.qn, s.rate) : 0))) : waitFor(c, cap, busy, qn, rate)
+      const slowest = (wait) => (cap <= 0 ? nothing : g.grows ? 0 : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(wait, s.servers, s.cap, busyAt(k), s.qn, s.rate) : 0))) : waitFor(wait, c, cap, busy, qn, rate))
+      waitOf[g.index] = slowest(p99WaitMs)
+      // a backlog's wait (queued / rate) is a mean already, so only the queue formula changes
+      meanOf[g.index] = slowest(meanWaitMs)
       g.demand.push(r12(D[g.index] + offered[g.index]))
       g.capacity.push(r12(g.grows && cap > 0 ? slicesFor(load, g.perUnit) * g.perUnit : cap))
       g.busy.push(r12(busy))
       // Why the backlog shows here: the queue series of a reader is what `drains_within` reads
       g.queue.push(r12(qn + waiting[g.index]))
       g.dropped.push(r12(D[g.index] * fOf[g.index]))
+    }
+
+    holdPlaces(false)
+    for (const ps of holding) {
+      const total = ps.places.perUnit * (ps.U - ps.dead)
+      // Why 0 with no copy left: that failure is the lost copies', already counted
+      const busy = total > 0 ? Math.min(BUSY_CAP, ps.used / total) : 0
+      ps.heldBusy.push(r12(busy))
+      if (busy > ps.peak) {
+        ps.peak = busy
+        ps.waitingFor = biggestWait(ps.by)
+      }
     }
 
     // 3. caches refill: a hot lookup that missed stores its key
@@ -934,6 +1025,9 @@ function runTimeline(input, scenario, options) {
       ps.routed.push(ps.U - ps.detected)
       ps.warmth.push(r12(ps.warm))
     }
+
+    // after the places, which must be of the same requests as this step's demand
+    for (const e of eps) throughShares(e.plan, keepOf, e.into, e.out)
 
     // 4. endpoints: error rate (losses of every stage), p99 along the path, and the failed attempts that come back as retries
     for (const e of eps) {
@@ -953,7 +1047,7 @@ function runTimeline(input, scenario, options) {
         losses.set(r.stage, (losses.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
         // Why not `volume`: as steady.js, the balancer's time is already counted by its call
         if (r.count >= TAIL && !r.volume) {
-          const ms = (HOP_MS + r.ms * P.get(r.part).slow + waitOf[r.gi]) * Math.max(1, Math.ceil(r.count - 1e-9))
+          const ms = callMs(r.softRead, r.ms * P.get(r.part).slow, waitOf[r.gi], HOP_MS) * Math.max(1, Math.ceil(r.count - 1e-9))
           own.set(r.part, (own.get(r.part) ?? 0) + ms)
         }
       }
@@ -975,7 +1069,9 @@ function runTimeline(input, scenario, options) {
       id: ps.id, kind: ps.part.kind, role: ps.part.role, units: ps.U,
       ...(ps.reader && { reader: true }),
       aliveUnits: ps.alive, routedUnits: ps.routed, warmth: ps.isCache ? ps.warmth : null,
-      busy: max('busy', (v) => Math.max(0, ...v)), queue: max('queue', (v) => r12(v.reduce((a, b) => a + b, 0))), dropped: max('dropped', (v) => r12(v.reduce((a, b) => a + b, 0))),
+      // Why in the busy share too: the places are one more limit of the part
+      ...(ps.requests && { held: { busy: ps.heldBusy, full: ps.filled, waitingFor: ps.waitingFor } }),
+      busy: max('busy', (v) => Math.max(0, ...v)).map((b, i) => (ps.requests ? Math.max(b, ps.heldBusy[i]) : b)), queue: max('queue', (v) => r12(v.reduce((a, b) => a + b, 0))), dropped: max('dropped', (v) => r12(v.reduce((a, b) => a + b, 0))),
       groups,
     }
   })
@@ -993,10 +1089,11 @@ function runTimeline(input, scenario, options) {
     events: log.sort((a, b) => a.atS - b.atS),
     unmodelled: structure.unmodelled,
     notes: [
-      'a request lost at an early stage still loads the parts after it (demand is not thinned): the cautious side',
-      'a slow store does not hold server threads, so servers are not slowed by it',
+      'a request refused at one stage does not load the parts behind it; a failed call does not stop the calls made beside it',
+      'a server holds a request while it waits, so a slow part can fill the servers; workers and functions are not judged on this',
       'a partition cuts only arrows between two named zones; parts with zone null stay reachable, and nobody re-routes',
       'a cache lookup that cannot be answered is a miss that goes to the store, never an error',
+      'a caller stops waiting for a slow cache read it can do without, but only lookups the cache drops add load to the store',
       'the hot set a cache refills is top_fraction x the records at the start (the peak being judged), not the records after growth',
       ...(laterWork ? ['work done later waits for its readers and is never dropped; parts they pass it to serve requests first'] : []),
     ],

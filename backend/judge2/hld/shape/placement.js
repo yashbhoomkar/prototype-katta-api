@@ -129,7 +129,10 @@ function placeWork(spec, endpointKey, idx, serving, calls, pathParts) {
   }
 
   const after = reading ? [...split.behind, ...split.read, ...split.readers] : []
-  return { placed, extras, lacking, missing: [...lacking.values()].filter((m) => !OPTIONAL_ROLES.has(m.role)), split, now: waited ? [...split.direct, ...waitPool] : split.direct, after }
+  // Why: a server that waits for a reader's answer waits on the reader and on what the reader calls, and a reader that is a
+  // server holds a place of its own for the same calls (engine/held.js)
+  const answered = waited ? { readers: kept.readers, waits: [...kept.readers, ...kept.behind, ...kept.read] } : null
+  return { placed, extras, answered, lacking, missing: [...lacking.values()].filter((m) => !OPTIONAL_ROLES.has(m.role)), split, now: waited ? [...split.direct, ...waitPool] : split.direct, after }
 }
 
 module.exports = { placeWork }

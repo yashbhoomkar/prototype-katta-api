@@ -258,10 +258,27 @@ function costsForEndpoint(spec, ep, path, idx) {
   }
   for (const r of messages.values()) bump(r.part, 'bytes', 'path', r.count, null, r.later ? laterWire : wire, r.later, false, true)
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }), ...(r.volume && { volume: true }), ...(r.item > 0 && { item: r.item }) }))
+  // Why here: who waits on what is a fact of the drawing, so it is settled once with the costs and no engine step repeats it.
+  // `share`: the part of the endpoint's requests this one takes; `level`: rows are split only between servers side by side
+  const holders = []
+  for (const s of servingNodes) {
+    const { now, answered } = work.get(s.part)
+    const share = r12(arrive.get(s.part) ?? 0)
+    holders.push({ part: s.part, share, level: 'serving', waits: [s.part, ...now, ...(answered?.readers ?? [])] })
+    const units = (answered?.readers ?? []).reduce((sum, id) => sum + byId.get(id).units, 0)
+    for (const id of answered?.readers ?? []) holders.push({ part: id, share: r12((share * byId.get(id).units) / units), level: 'reader', waits: [id, ...answered.waits] })
+  }
+
+  // Why per side: a cache read is soft only if a miss has a store to go to in every server that reads; a cache that alone
+  // holds the data is waited for (engine/held.js SOFT_WAIT_MS)
+  const softSide = (later) => rows.some((row) => row.role !== 'cache' && !row.later === !later && row.count.complement && row.count.factor === 'cache_hit_ratio' && servingNodes.every((s) => work.get(s.part).placed.has(row)))
+  const soft = { now: softSide(false), later: softSide(true) }
+  const isSoftRead = (r) => r.role === 'cache' && r.op === 'get' && !r.volume && soft[r.later ? 'later' : 'now']
+
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }), ...(r.volume && { volume: true }), ...(r.item > 0 && { item: r.item }), ...(isSoftRead(r) && { softRead: true }) }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
-  return { endpoint: ep.key, rows: out, originShare, missing, skipped }
+  return { endpoint: ep.key, rows: out, originShare, missing, skipped, holders }
 }
 
 // Why: DeclaredCosts for every endpoint, in the problem's order. `paths` is the output of route/computePaths for the same spec
