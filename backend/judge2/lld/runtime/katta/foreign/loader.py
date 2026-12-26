@@ -46,10 +46,8 @@ class ForeignLoader(CodeLoader):
 
     def _import(self, holder):
         program = ForeignProgram(self._world, self.part, self.file, self._program)
+        # Why a restarted copy's old program is not closed here: a race may still put this restart back
         next(programs for w, programs in _OPEN if w is self._world).append(program)
-        previous = holder.memory.get(INSTANCE_KEY)
-        if previous is not None:
-            previous.module.close()  # Why: the restarted copy's old process is over, and its memory is wanted
         program.ready()
         got = ModuleInstance(holder.generation, {"katta.program": program}, program)
         holder.memory[INSTANCE_KEY] = got
