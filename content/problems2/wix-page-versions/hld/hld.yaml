@@ -1,7 +1,8 @@
 # The HLD judge's own file for wix-page-versions: the work of one request as counts. The reader never sees it, the LLD judge never reads it.
 
 # Why these versions: raise tests_version on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: more nodes may be used by one part (problem.yaml caps), as 20,000 byte pages fill a node's network.
+tests_version: 2
 problem_version: 1
 
 # Why by role: the reader names parts freely, so the judge maps a role to whichever part can do it. Estimates, never measured

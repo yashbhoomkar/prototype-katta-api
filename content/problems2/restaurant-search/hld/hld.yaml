@@ -4,7 +4,8 @@
 # Claude's choice, owner to confirm: every count and hidden number below.
 
 # Why 2: the searches and the index may now be done by a database, not only by a search engine; raise it on every change to a test, a count or a hidden number.
-tests_version: 2
+# Why 3: a kept answer has a size, so the network of a cache, server and balancer is judged on it.
+tests_version: 3
 # Why: the problem.yaml version these counts were written against.
 # Why 2: version 2 of problem.yaml only says three matching and menu rules in full; no count here changes.
 problem_version: 2
@@ -15,12 +16,13 @@ costs:
   "GET /restaurants/search":
     - { role: server, op: handle, count: 1 }
     # Why: popular words in an area may be kept for up to a minute; optional, as every cache is.
-    - { role: cache, op: get, count: 1 }
+    # Why 2000: a kept answer is about 2 KB (cache_hot_set_gb below), and no store row states a size to take it from
+    - { role: cache, op: get, count: 1, bytes: 2000 }
     # Why x(1 - hit ratio): only a miss reaches the search engine.
     # Why or db: a SQL or document database may answer word searches from its own index, at its own searches a second
     # (capacity.yaml); the requirement is that searches are answered in time, not that a search engine exists.
     - { role: search, op: query, or: [db], count: { factor: cache_hit_ratio, complement: true }, note: one search on a miss }
-    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the answer }
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the answer, bytes: 2000 }
   "PUT /restaurants/{restaurant_id}":
     - { role: server, op: handle, count: 1 }
     - { role: db, op: write, count: 1, bytes: 5000, note: keep the listing }

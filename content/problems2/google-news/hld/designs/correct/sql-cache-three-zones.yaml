@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: SQL database with 4 partitions and 1 read copies, a cache of 3 nodes, 112 servers in each of 3 zones.
+why: SQL database with 4 partitions and 1 read copies, a cache of 4 nodes, 112 servers in each of 3 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: paper
@@ -50,7 +50,7 @@ parts:
     name: Cache
     zone: null
     sizes:
-      nodes: 3
+      nodes: 4
   - id: store
     kind: sql-database
     name: SQL database

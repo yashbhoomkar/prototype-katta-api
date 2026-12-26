@@ -50,7 +50,11 @@ function normalizeScenario(scenario, spec, design) {
     if (!Number.isInteger(n) || n < 0) throw new RangeError(`scenario.removed.${id} must be a whole number from 0, got ${JSON.stringify(n)}`)
     if (n > 0) removed[id] = n
   }
-  return { multiplier, hotKey, removed }
+  // Why: how long a spike lasts decides whether a part may use its burst value (load/capacity.js). Left out of the echo when
+  // the load is steady, so those reports are as before
+  const { lastsS } = s
+  if (lastsS !== undefined && !(Number.isFinite(lastsS) && lastsS > 0)) throw new RangeError(`scenario.lastsS must be a number above 0, got ${JSON.stringify(lastsS)}`)
+  return { multiplier, hotKey, removed, ...(lastsS !== undefined && { lastsS }) }
 }
 
 // Why a copy with every hit ratio at 1: a hot key is, by definition, the key everyone asks for, so after its first request a
@@ -171,7 +175,7 @@ function analyseLoad(input, scenario) {
       let g = entry === null ? undefined : groups.get(entry.limit)
       if (!g) {
         // capacity.yaml is read once per (part, limit), not once per op
-        const cap = entry === null ? null : capacityOf(capacity, part.capKind, entry.limit, part.sizes)
+        const cap = entry === null ? null : capacityOf(capacity, part.capKind, entry.limit, part.sizes, { lastsS: sc.lastsS })
         if (cap === null) {
           unmodelled.push({ part: part.id, op: s.op })
           continue

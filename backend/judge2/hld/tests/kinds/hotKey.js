@@ -2,8 +2,8 @@
 // Test kind `hot_key` (H-G10 and traffic-shape rows such as H-S-us-01). Why: one popular key lands on one cache node or one table
 // partition, however many there are, so a design can have plenty of units in total and still melt at the one that holds the key.
 // The load is the steady engine's hot key: `share` of one endpoint's requests go to one key, at `multiplier` x the peak.
-// `minutes` is how long the spike lasts; the steady engine has no time, so it is documented here and not used (a long spike is
-// judged as a steady load, which is the cautious reading).
+// `minutes` is how long the spike lasts; the steady engine has no time, but a part with a burst value may use it for a spike
+// short enough (load/capacity.js). Without `minutes` the spike is judged as a steady load, the cautious reading.
 const { pass, fail, runChecks, steadyView } = require('../outcome')
 const { rowValue } = require('../../costs')
 const { costRowsFor } = require('../../load/problemSpec')
@@ -45,7 +45,8 @@ module.exports = {
     const biggest = ctx.spec.endpoints.reduce((best, e) => (e.trafficShare > best.trafficShare ? e : best), ctx.spec.endpoints[0])
     const endpoint = p.endpoint ?? biggest.key
     const { share, most } = shareFor(ctx, endpoint, p.share, p.multiplier)
-    const report = ctx.steady({ multiplier: p.multiplier, hotKey: { endpoint, share } })
+    // Why only when stated: a spike with no length may not use any burst value
+    const report = ctx.steady({ multiplier: p.multiplier, hotKey: { endpoint, share }, ...(p.minutes !== undefined && { lastsS: p.minutes * 60 }) })
     const bad = runChecks(report, [
       { id: 'under_busy', params: { max_busy: p.max_busy } },
       { id: 'within_target', params: { p99: p.p99_within_target, max_error_rate: p.max_error_rate } },

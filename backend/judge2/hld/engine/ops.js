@@ -39,7 +39,8 @@ const KIND_OPS = Object.freeze({
   server: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 }, bytes: NET } },
   worker: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 }, bytes: NET } },
   // a cache's gets and sets share one operations budget per node
-  cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 } } },
+  // Why `bytes`: a node's network is full long before its operations are when the values are big
+  cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 }, bytes: NET } },
   sql_database: {
     keyed: false,
     sharedNodeBudget: true,

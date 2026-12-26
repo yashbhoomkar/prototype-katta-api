@@ -1314,6 +1314,15 @@ kinds:
         sources:
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html", read_on: "2026-12-20", says: "cache.m7g.large baseline bandwidth 0.937 Gbps, burst bandwidth 12.5 Gbps." }
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/overview", read_on: "2026-12-20", says: "Larger size instances have more bandwidth because of the underlying VM; no figure given." }
+        # Why: a spike of a few minutes runs on the node's network credits, which a steady load would spend and not get back
+        burst:
+          value: 5
+          for_at_most_s: 300
+          basis: "AWS cache.m7g.large bursts to 12.5 Gbps and Google Memorystore M2 (5-10 GiB) states a 10 Gbps minimum. Half of the lower one is used, because burst is best effort and the single command thread also spends time on large values. An estimate."
+          sources:
+            - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html", read_on: "2026-12-26", says: "Instance types with burstable network performance use a network I/O credit mechanism to burst beyond their baseline bandwidth on a best-effort basis" }
+            - { cloud: aws, url: "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-network-bandwidth.html", read_on: "2026-12-26", says: "Instances can use burst bandwidth for a limited time, typically from 5 to 60 minutes, depending on the instance size." }
+            - { cloud: gcp, url: "https://cloud.google.com/memorystore/docs/redis/pricing", read_on: "2026-12-26", says: "Minimum network performance of 10 Gbps for M2, Basic and Standard" }
       - name: max_value_kb
         # Why: a value above this is rejected, and long before it the value blocks the single command thread and the
         # network for every other client, so a design that caches big objects (pages, reports) should store a
