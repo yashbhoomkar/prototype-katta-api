@@ -1,0 +1,42 @@
+# Where our azure-table client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-table:
+  - case: create-duplicate
+    steps: [1]
+    kind: on_purpose
+    real: "Azurite sends 409 without an error code"
+    ours: "409 EntityAlreadyExists, the documented code"
+  - case: missing
+    steps: [5]
+    kind: on_purpose
+    real: "Azurite sends 404 without an error code"
+    ours: "404 TableNotFound, the documented code"
+  - case: bad-values
+    steps: [4]
+    kind: on_purpose
+    real: "Azurite answers 500 to an int PartitionKey"
+    ours: "TypeError: keys are strings"
+  - case: bad-keys
+    steps: [0, 1, 2, 3, 5]
+    kind: on_purpose
+    real: "400 without an error code (Azurite)"
+    ours: "400 OutOfRangeInput, the documented code"
+  - case: size-limits
+    steps: [0, 1, 2]
+    kind: on_purpose
+    real: "Azurite takes 255 properties and an entity over 1 MB"
+    ours: "refused: at most 252 properties of its own and 1 MiB an entity (Understanding the Table service data model)"
+  - case: query-bad
+    steps: [4]
+    kind: on_purpose
+    real: "Azurite answers an empty list to an unreplaced @name"
+    ours: "400 InvalidInput: the service cannot parse it"
+  - case: transaction-limits
+    steps: [2, 3]
+    kind: on_purpose
+    real: "Azurite drops the connection at 101 operations and answers 500 to none"
+    ours: "400 InvalidInput in both"
+  - case: create-table
+    steps: [1]
+    kind: on_purpose
+    real: "create_table is a call of the program; 409 TableAlreadyExists"
+    ours: "a management call: refused, saying where tables are declared (create_table_if_not_exists succeeds for a declared table)"

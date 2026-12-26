@@ -860,7 +860,7 @@ class BlobClient(_Client):
         self._call("update", Tier=getattr(tier, "value", tier), Cond=_params(lease=_lease_id(lease)))
 
     # Why a run-time call: archiving code moves single blobs, and an archived one cannot be read until rehydrated
-    @options(f"{_COND} version_id rehydrate_priority")
+    @options("lease if_tags_match_condition version_id rehydrate_priority")
     def set_standard_blob_tier(self, standard_blob_tier, **kw):
         self._tier(standard_blob_tier, kw.get("lease"))
 
