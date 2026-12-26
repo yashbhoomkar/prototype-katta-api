@@ -5,8 +5,8 @@ messages what `send_batch` does (50 to a request). A topic message is kept under
 not simulated. A token the service cannot reach is UnregisteredError.
 
 Auth is over the identity parts (Firebase Authentication and Identity Platform share this library). A user's uid is the
-pool's username. The ID token a handler verifies is the AccessToken the pool gave at sign in, and verifying it is the
-request `identity("name").get_user` makes. As at Google, revoking refresh tokens does not stop an ID token until it
+pool's username. The ID token a handler verifies is the AccessToken the pool gave at sign in. Verifying it is a local
+check with no request (`identity("name").verify_token`); with `check_revoked` it asks the pool. As at Google, revoking refresh tokens does not stop an ID token until it
 expires unless `check_revoked=True`. Signatures follow the installed SDK.
 """
 
@@ -437,7 +437,8 @@ def build(world):
         if not isinstance(id_token, (str, bytes)) or not id_token:
             raise ValueError(f"Illegal ID token provided: {id_token!r}. ID token must be a non-empty string.")
         token = id_token.decode() if isinstance(id_token, bytes) else id_token
-        reply = ask("get_user", token, bool(check_revoked))
+        # Why two roads: the SDK checks the signature itself; only check_revoked asks the service for the user
+        reply = ask("get_user", token, True) if check_revoked else ask("verify_token", token)
         user = record(reply)
         claims = {"uid": user.uid, "sub": user.uid, "user_id": user.uid, "iat": reply["Issued"], "exp": reply["Expires"],
                   "auth_time": reply["Issued"], "aud": common.PROJECT,

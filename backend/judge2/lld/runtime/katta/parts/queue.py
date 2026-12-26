@@ -437,6 +437,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         self._stats["messages_received"] += len(taken)
         if not taken:
             self._stats["empty_receives"] += 1
+        # Why: the queue's rate is in messages, not calls; an empty receive is still one request
+        ctx.units = max(1, len(taken))
         ctx.causes = tuple(c for m in taken for c in self.cause_of(m.message_id))
         ctx.detail = {"queue": s.name, "returned": len(taken), "waited_ms": at - now,
                       "message_ids": [m.message_id for m in taken]}

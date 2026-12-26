@@ -38,7 +38,8 @@ function scenario(design) {
     loseZone(zone, at) {
       for (const part of design.parts.values()) {
         const lost = zoneLoss(part, zone)
-        if (lost.some(Boolean)) events.push({ type: 'lose', part: part.name, lost, at })
+        // Why marked: a built-in standby covers a lost zone only when its copies are in other zones
+        if (lost.some(Boolean)) events.push({ type: 'lose', part: part.name, lost, at, zone: true })
       }
     },
     slow(name, factor, at) {
@@ -66,12 +67,19 @@ function stateAt(design, events, t, { replace = true } = {}) {
       const part = design.parts.get(e.part)
       const since = t - e.at
       if (replace && part.replaceS !== null && since >= part.failoverS + part.replaceS) continue
+      const standby = part.standby && (!e.zone || part.standby.spansZones) ? part.standby : null
       state.groups.forEach((group, g) => {
         const lost = Math.min(group.units, e.lost[g])
         if (!lost) return
+        // Why only a shard with no unit left: a drawn replica takes over as ever (below)
+        const covered = standby && lost === group.units
+        // Why one unit and no more: the standby holds the data and takes over; it adds no read or write capacity
+        if (covered && since >= standby.failoverS) { group.units = 1; return }
         group.units -= lost
+        // Why the sooner of the two on a partial loss: a drawn replica never makes the service slower than its own standby
+        const wait = covered ? standby.failoverS : standby ? Math.min(standby.failoverS, part.failoverS) : part.failoverS
         // Why still sent to the dead: nothing has noticed yet
-        if (since < part.failoverS) { group.dead += lost; group.primary = false }
+        if (since < wait) { group.dead += lost; group.primary = false }
         // Why a primary again only if a unit is left: a replica is promoted, and there must be one
         else group.primary = group.units > 0
       })
