@@ -11,8 +11,9 @@ from . import managed
 _MACHINE = f"arn:aws:states:{managed.ACCOUNT}:stateMachine:"
 _DEFINED = ("a state machine is a workflow part's file (.yaml); the simulated service creates and changes none while "
             "the design runs")
-# Why: the longest name an execution may have (StartExecution)
+# Why: the longest name an execution may have, and the characters it may not (StartExecution)
 _NAME_MAX = 80
+_NAME_BAD = frozenset('<>{}[]?*"#%\\^|~`$&,;:/')
 
 
 def _page(params, rows, default):
@@ -24,9 +25,12 @@ def _page(params, rows, default):
 def _history_event(event):
     """One event of the part's history in the service's shape: the facts sit under `<type>EventDetails`."""
     kind = event["type"]
-    out = {"id": event["id"], "previousEventId": event["id"] - 1, "type": kind, "timestamp": event["timestamp"]}
+    # Why 0 for the second too: the service gives the first state's event no predecessor
+    out = {"id": event["id"], "previousEventId": event["id"] - 1 if event["id"] > 2 else 0, "type": kind, "timestamp": event["timestamp"]}
     if kind.endswith("StateEntered"):
         out["stateEnteredEventDetails"] = {"name": event["state"]}
+    elif kind.endswith("StateExited"):
+        out["stateExitedEventDetails"] = {"name": event["state"]}
     elif kind == "ExecutionStarted":
         out["executionStartedEventDetails"] = {"input": event["input"]}
     elif kind == "TaskFailed":
@@ -53,7 +57,8 @@ def service(world):
 
     def start_execution(client, params):
         part, name = machine(params, "StartExecution"), params.get("name")
-        if name is not None and (len(name) > _NAME_MAX or ":" in name or any(c.isspace() for c in name)):
+        if name is not None and (len(name) > _NAME_MAX or any(c in _NAME_BAD or c.isspace() or not c.isprintable()
+                                                             for c in name)):
             raise managed.error("InvalidName", f"Invalid Name: '{name}'", "StartExecution")
         return call(part, "start_execution", (name, params.get("input") or "{}"))
 

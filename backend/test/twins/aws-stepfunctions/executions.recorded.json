@@ -1,0 +1,13 @@
+{"recorded_with": "AWS Step Functions Local (amazon/aws-stepfunctions-local) with boto3", "cases": {
+  "run": [[true, true], ["SUCCEEDED", {"k": 2, "added": {"x": 1}}, null, null, {"k": 2}, true], ["ExecutionStarted", "PassStateEntered", "PassStateExited", "SucceedStateEntered", "SucceedStateExited", "ExecutionSucceeded"]],
+  "same-name-finished": [[true, true], ["SUCCEEDED", {"k": 2, "added": {"x": 1}}, null, null, {"k": 2}, true], {"error": "ExecutionAlreadyExists", "code": "ExecutionAlreadyExists"}, {"error": "ExecutionAlreadyExists", "code": "ExecutionAlreadyExists"}],
+  "same-name-running": [[true, true], [true, true], {"error": "ExecutionAlreadyExists", "code": "ExecutionAlreadyExists"}],
+  "bad-input": [{"error": "InvalidExecutionInput", "code": "InvalidExecutionInput"}, [true, true], ["FAILED", null, null, null, [1], true], [true, true], ["FAILED", null, null, null, 5, true], [true, true], ["SUCCEEDED", {"added": {"x": 1}}, null, null, {}, true]],
+  "bad-names": [{"error": "InvalidName", "code": "InvalidName"}, {"error": "InvalidName", "code": "InvalidName"}, {"error": "InvalidName", "code": "InvalidName"}, {"error": "InvalidName", "code": "InvalidName"}, {"error": "InvalidName", "code": "InvalidName"}, {"error": "ParamValidationError"}, [true, true]],
+  "missing": [{"error": "StateMachineDoesNotExist", "code": "StateMachineDoesNotExist"}, {"error": "ExecutionDoesNotExist", "code": "ExecutionDoesNotExist"}, {"error": "ExecutionDoesNotExist", "code": "ExecutionDoesNotExist"}, {"error": "ExecutionDoesNotExist", "code": "ExecutionDoesNotExist"}, {"error": "StateMachineDoesNotExist", "code": "StateMachineDoesNotExist"}],
+  "stop": [[true, true], ["ResponseMetadata", "stopDate"], ["ABORTED", null, null, null, {}, true], ["ExecutionStarted", "WaitStateEntered", "ExecutionAborted"], ["stopDate"]],
+  "fail-state": [[true, true], ["FAILED", null, null, null, {}, true], ["ExecutionStarted", "FailStateEntered", "ExecutionFailed"]],
+  "list": [[true, true], [true, true], [["a", "RUNNING"], ["b", "RUNNING"]], ["b", "a"], [], 1, true],
+  "result-paths": [[true, true], ["FAILED", null, null, null, {"k": 2}, true], ["ExecutionStarted", "PassStateEntered", "PassStateExited", "PassStateEntered", "ExecutionFailed"]],
+  "history-paging": [[true, true], ["SUCCEEDED", {"added": {"x": 1}}, null, null, {}, true], ["ExecutionSucceeded", "SucceedStateExited", "SucceedStateEntered", "PassStateExited", "PassStateEntered", "ExecutionStarted"], 2, [1, 2, 3, 4, 5, 6], [0, 0, 2, 3, 4, 5], ["stateEnteredEventDetails"]]
+}}

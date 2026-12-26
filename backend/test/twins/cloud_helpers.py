@@ -34,4 +34,10 @@ def failure(e):
             out["code"] = plain(e.error_code)
     except AttributeError:
         pass
+    # Why: boto3 says which error it is in the reply, not in the class
+    try:
+        if isinstance(e.response, dict):
+            out["code"] = e.response["Error"]["Code"]
+    except AttributeError:
+        pass
     return out
