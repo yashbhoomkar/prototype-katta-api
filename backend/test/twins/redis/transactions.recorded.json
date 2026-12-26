@@ -1,0 +1,12 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "pipeline-errors": [true,"queued","queued",{"error":"ResponseError","message":"Command # 1 (INCRBY s 1) of pipeline caused error: value is not an integer or out of range"},"1","queued","queued",{"error":"ResponseError","message":"Command # 1 (LPUSH s 1) of pipeline caused error: WRONGTYPE Operation against a key holding the wrong kind of value"},"1"],
+    "pipeline-no-transaction": ["queued","queued","queued",[true,2,"2"]],
+    "watch-unchanged": [true,true,"5",null,"queued",[true],"6"],
+    "watch-changed": [true,true,"5",true,null,"queued",{"error":"WatchError","message":"Watched variable changed."},"9","queued",[true],"7"],
+    "watch-deleted-and-created": [true,true,1,null,"queued",{"error":"WatchError","message":"Watched variable changed."},true,1,null,"queued",{"error":"WatchError","message":"Watched variable changed."}],
+    "watch-other-commands": [1,true,0,null,"queued",[1],true,1,null,"queued",{"error":"WatchError","message":"Watched variable changed."},1,true,0,null,"queued",{"error":"WatchError","message":"Watched variable changed."},true,true,null,"queued",{"error":"WatchError","message":"Watched variable changed."}],
+    "watch-expired": [true,true,null,"queued",{"error":"WatchError","message":"Watched variable changed."},0]
+  }
+}

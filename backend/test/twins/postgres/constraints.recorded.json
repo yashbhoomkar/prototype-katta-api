@@ -1,0 +1,15 @@
+{
+  "version": "PostgreSQL 16.16",
+  "cases": {
+    "unique": [{"error":"23505"},{"columns":["c"],"rows":[[1]],"rowcount":1}],
+    "serial-gap": [{"error":"23505"},{"columns":["id"],"rows":[[3]],"rowcount":1}],
+    "serial-explicit-id": [{"columns":null,"rows":null,"rowcount":1},{"error":"23505"}],
+    "not-null": [{"error":"23502"},{"error":"23502"}],
+    "check": [{"error":"23514"},{"columns":["age"],"rows":[[30]],"rowcount":1}],
+    "varchar-length": [{"error":"22001"},{"columns":null,"rows":null,"rowcount":1}],
+    "foreign-key": [{"error":"23503"},{"columns":null,"rows":null,"rowcount":1},{"error":"23503"},{"columns":null,"rows":null,"rowcount":1}],
+    "composite-key": [{"columns":null,"rows":null,"rowcount":1},{"error":"23505"},{"columns":null,"rows":null,"rowcount":1}],
+    "multi-row-atomic": [{"error":"23505"},{"columns":["email"],"rows":[["a@x"]],"rowcount":1}],
+    "unknown-names": [{"error":"42P01"},{"error":"42703"},{"error":"42601"},{"error":"42883"}]
+  }
+}

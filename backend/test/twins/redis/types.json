@@ -1,0 +1,15 @@
+[
+  {"name": "wrong-type", "why": "one key used for two things",
+   "steps": [
+     {"call":["set","s","v"]},
+     {"call":["hget","s","f"]},
+     {"call":["lpush","s","a"]},
+     {"call":["zadd","s",{"a":1}]},
+     {"call":["zrange","s",0,-1]},
+     {"call":["rpush","l","a"]},
+     {"call":["get","l"]},
+     {"call":["set","l","v"],"kw":{"get":true}},
+     {"call":["set","l","now a string"]},
+     {"call":["get","l"]}
+   ]}
+]

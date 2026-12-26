@@ -1,0 +1,16 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "pipeline": [[true,2],"2"],
+    "lua": [true,1],
+    "scan-keys": [true,["a:1"],["a:1"]],
+    "getdel": [true,"v",null],
+    "append-strlen": [2,2],
+    "mset": [true,["1","2"]],
+    "type-rename": [true,"string",true,"v"],
+    "publish": [0],
+    "streams": ["1-1"],
+    "geo": [1,[[{"float":"13.35999995470047"},{"float":"38.11000028671503"}]]],
+    "hyperloglog-bitmap": [1,1,0,1]
+  }
+}

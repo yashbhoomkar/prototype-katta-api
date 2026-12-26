@@ -1,0 +1,110 @@
+[
+  {"name": "zset-basic", "why": "a leaderboard",
+   "steps": [
+     {"call":["zadd","z",{"a":1,"b":2}]},
+     {"call":["zadd","z",{"a":5,"c":3}]},
+     {"call":["zscore","z","a"]},
+     {"call":["zcard","z"]},
+     {"call":["zrange","z",0,-1]},
+     {"call":["zrange","z",0,-1],"kw":{"withscores":true}}
+   ]},
+  {"name": "zset-ties", "why": "equal scores order by member",
+   "steps": [
+     {"call":["zadd","z",{"9":1,"10":1,"b":1,"a":1,"c":1,"B":1}]},
+     {"call":["zrange","z",0,-1]},
+     {"call":["zrevrange","z",0,-1]},
+     {"call":["zrank","z","a"]},
+     {"call":["zrevrank","z","a"]}
+   ]},
+  {"name": "zset-ties-unicode", "why": "ties compare bytes, not letters",
+   "steps": [
+     {"call":["zadd","z",{"é":1,"z":1,"😀":1,"￿":1}]},
+     {"call":["zrange","z",0,-1]}
+   ]},
+  {"name": "zset-rank-ranges", "why": "ranges by rank, negative ranks",
+   "steps": [
+     {"call":["zadd","z",{"a":1,"b":2,"c":3,"d":4}]},
+     {"call":["zrange","z",-2,-1]},
+     {"call":["zrange","z",1,-2]},
+     {"call":["zrange","z",3,1]},
+     {"call":["zrange","z",-100,0]},
+     {"call":["zrange","z",10,20]},
+     {"call":["zrange","z",0,1],"kw":{"desc":true}},
+     {"call":["zrevrange","z",0,1],"kw":{"withscores":true}}
+   ]},
+  {"name": "zset-missing", "why": "members and keys that are not there",
+   "steps": [
+     {"call":["zscore","no","a"]},
+     {"call":["zrank","no","a"]},
+     {"call":["zrange","no",0,-1]},
+     {"call":["zcard","no"]},
+     {"call":["zrem","no","a"]},
+     {"call":["zadd","z",{"a":1}]},
+     {"call":["zrank","z","x"]},
+     {"call":["zrevrank","z","x"]}
+   ]},
+  {"name": "zadd-flags", "why": "only new, only existing, only higher",
+   "steps": [
+     {"call":["zadd","z",{"a":5}]},
+     {"call":["zadd","z",{"a":9}],"kw":{"nx":true}},
+     {"call":["zadd","z",{"b":1}],"kw":{"xx":true}},
+     {"call":["zadd","z",{"a":3}],"kw":{"gt":true}},
+     {"call":["zadd","z",{"a":7,"c":1}],"kw":{"gt":true,"ch":true}},
+     {"call":["zadd","z",{"a":2}],"kw":{"lt":true,"ch":true}},
+     {"call":["zadd","z",{"a":1}],"kw":{"nx":true,"xx":true}},
+     {"call":["zrange","z",0,-1],"kw":{"withscores":true}}
+   ]},
+  {"name": "zadd-xx-on-missing-key", "why": "XX must not create the key",
+   "steps": [
+     {"call":["zadd","z",{"a":1}],"kw":{"xx":true}},
+     {"call":["exists","z"]}
+   ]},
+  {"name": "zincrby", "why": "add to a score",
+   "steps": [
+     {"call":["zincrby","z",5,"a"]},
+     {"call":["zincrby","z",-2.5,"a"]},
+     {"call":["zscore","z","a"]}
+   ]},
+  {"name": "score-formats", "why": "floats, big numbers, infinity",
+   "steps": [
+     {"call":["zadd","z",{"a":0.1,"b":"1e3","c":"inf","d":"-inf","e":9007199254740992}]},
+     {"call":["zincrby","z",0.2,"a"]},
+     {"call":["zrange","z",0,-1],"kw":{"withscores":true}},
+     {"call":["zincrby","z","-inf","c"]},
+     {"call":["zadd","z",{"f":"nan"}]},
+     {"call":["zadd","z",{"g":"abc"}]}
+   ]},
+  {"name": "zcount-bounds", "why": "count in a score window",
+   "steps": [
+     {"call":["zadd","z",{"a":1,"b":2,"c":3}]},
+     {"call":["zcount","z",1,3]},
+     {"call":["zcount","z","(1",3]},
+     {"call":["zcount","z","-inf","+inf"]},
+     {"call":["zcount","z",3,1]},
+     {"call":["zcount","z","x",1]}
+   ]},
+  {"name": "zremrangebyscore", "why": "the sliding-window rate limiter",
+   "steps": [
+     {"call":["zadd","z",{"a":100,"b":200,"c":300}]},
+     {"call":["zremrangebyscore","z",0,200]},
+     {"call":["zrange","z",0,-1]},
+     {"call":["zremrangebyscore","z","-inf","+inf"]},
+     {"call":["exists","z"]}
+   ]},
+  {"name": "zrem-empties", "why": "the key goes with its last member",
+   "steps": [
+     {"call":["zadd","z",{"a":1}]},
+     {"call":["zrem","z","a","b"]},
+     {"call":["exists","z"]}
+   ]},
+  {"name": "zrangebyscore", "why": "refused by us: a score range (due jobs, a time window)",
+   "steps": [
+     {"call":["zadd","z",{"a":1,"b":2}]},
+     {"call":["zrangebyscore","z",0,1]}
+   ]},
+  {"name": "zpopmin", "why": "refused by us: take the next due item",
+   "steps": [
+     {"call":["zadd","z",{"a":1,"b":2}]},
+     {"call":["zpopmin","z"]}
+   ]}
+]

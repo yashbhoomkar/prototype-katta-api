@@ -215,7 +215,7 @@ def handle():
 
 // Why: the commands outside the subset (24-FORMATS.md 2.2) must say so by name; AttributeError would read as a typo and
 // a silent no-op would hide that the reader's design needs a feature the judge does not offer yet.
-test('refused commands: pipeline, keys, eval, flushall, scan, config name what is not available', async () => {
+test('refused commands: pub/sub, streams, blocking pops, flushall, config name what is not available', async () => {
   const r = await respond(`
 def attempt(fn):
     try:
@@ -224,24 +224,76 @@ def attempt(fn):
     except ResponseError as e:
         return str(e)
 def handle():
-    out = [attempt(lambda: r.pipeline()), attempt(lambda: r.keys("*")), attempt(lambda: r.eval("return 1", 0)),
-           attempt(lambda: r.flushall()), attempt(lambda: r.scan_iter()), attempt(lambda: r.config_get("maxmemory")),
-           attempt(lambda: r.publish("c", "m")), attempt(lambda: r.watch("k"))]
+    out = [attempt(lambda: r.publish("c", "m")), attempt(lambda: r.xadd("s", {"a": "1"})), attempt(lambda: r.blpop("l")),
+           attempt(lambda: r.flushall()), attempt(lambda: r.config_get("maxmemory")),
+           attempt(lambda: r.eval("return cjson.encode({})", 0)), attempt(lambda: r.eval("redis.call('set','a','1') return string.gsub('a','a','b')", 0)),
+           r.exists("a")]
     try:
         r.frobnicate()
     except AttributeError as e:
         out.append(str(e))
     return out
 `)
-  assert.match(r[0], /pipeline\(\) is not available in the simulated cache; its command subset has no pipelines/)
-  assert.match(r[1], /keys\(\) is not available.*no KEYS/)
-  assert.match(r[2], /eval\(\) is not available.*no Lua scripts/)
+  assert.match(r[0], /publish\(\) is not available.*no pub\/sub/)
+  assert.match(r[1], /xadd\(\) is not available.*no streams/)
+  assert.match(r[2], /blpop\(\) is not available.*no blocking commands/)
   assert.match(r[3], /flushall\(\) is not available/)
-  assert.match(r[4], /scan_iter\(\) is not available/)
-  assert.match(r[5], /config_get\(\) is not available/)
-  assert.match(r[6], /publish\(\) is not available.*no pub\/sub/)
-  assert.match(r[7], /watch\(\) is not available.*no transactions/)
+  assert.match(r[4], /config_get\(\) is not available/)
+  assert.match(r[5], /cjson is not available in the simulated cache's Lua/)
+  // Why the key must not exist: a script outside the subset is refused while it is read, before it writes anything
+  assert.match(r[6], /string\.gsub is not available/)
+  assert.strictEqual(r[7], 0)
   assert.match(r[8], /the simulated cache has no method 'frobnicate'/)
+})
+
+// Why: a counter raced three ways. The race runner may switch between WATCH and EXEC and between two plain commands,
+// never inside EXEC or a script.
+async function counterRace(body) {
+  const runtime = await getPythonRuntime()
+  const code = `from katta import redis, WatchError\nr = redis("link_cache")\ndef add():\n${body}\n    return "ok"\n`
+  const request = { module: 'app', function: 'add', args: [] }
+  const result = runtime.runRace({ seed: 7, files: { 'app.py': code }, parts: [cachePart('link_cache')], latency: loadLatencyTable(), setup: [], requests: [request, request] })
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(result.schedules.every((s) => s.diverged === null))
+  return result.schedules.map((s) => s.snapshots.link_cache.keys.n.value)
+}
+
+test('a race: GET then SET loses a count; WATCH / MULTI / EXEC and a Lua script never do', async () => {
+  const unsafe = await counterRace('    r.set("n", int(r.get("n") or 0) + 1)')
+  assert.ok(unsafe.includes('1'), 'some schedule loses one of the two counts')
+  const watched = await counterRace(`    with r.pipeline() as p:
+        while True:
+            try:
+                p.watch("n")
+                n = int(p.get("n") or 0)
+                p.multi()
+                p.set("n", n + 1)
+                p.execute()
+                break
+            except WatchError:
+                pass`)
+  const script = await counterRace('    r.eval("local n = tonumber(redis.call(\'get\', KEYS[1]) or \'0\') return redis.call(\'set\', KEYS[1], n + 1)", 1, "n")')
+  assert.deepStrictEqual([...new Set([...watched, ...script])], ['2'])
+  assert.ok(watched.length > 2, 'the runner switched inside the watched section')
+})
+
+// Why: a pipeline is one trip and costs the server by what it does, not as one GET
+test('a pipeline is one hop; a large range costs more time than a GET', async () => {
+  const { trace } = await runWorld({ code: prelude + `
+def handle():
+    with r.pipeline(transaction=False) as p:
+        for i in range(3000):
+            p.rpush("l", i)
+        p.execute()
+    r.lrange("l", 0, -1)
+    r.get("x")
+`, parts: [cache()] })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const hops = trace.hops.filter((h) => h.part === 'link_cache')
+  assert.deepStrictEqual(hops.map((h) => h.operation), ['PIPELINE', 'LRANGE', 'GET'])
+  // Why 3 ms: one for the command and about one microsecond for each of the 3,000 items
+  const took = (h) => h.end_ms - h.start_ms
+  assert.ok(took(hops[1]) >= 3 && took(hops[2]) <= 1, JSON.stringify(hops.map(took)))
 })
 
 // ---- time to live ---------------------------------------------------------------------------------------------------
@@ -456,7 +508,7 @@ def handle():
 // Why: no maxmemory means no limit at all (Redis' default); a cache with the setting left out must never evict or refuse.
 test('eviction: without maxmemory nothing is ever evicted or refused', async () => {
   const { result } = await runWorld({
-    code: prelude + `def handle():\n    for i in range(300):\n        r.set("key%d" % i, "x" * 200)\n    return r.exists("key0")\n`,
+    code: prelude + `def handle():\n    for i in range(3000):\n        r.set("key%d" % i, "x" * 200)\n    return r.exists("key0")\n`,
     parts: [cache({})],
   })
   assert.strictEqual(result.traces[0].response, 1)

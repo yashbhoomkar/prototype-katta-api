@@ -1,0 +1,18 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "ttl-answers": [-2,true,-1,true,100,false],
+    "expires": [true,"v",null,0,-2],
+    "ttl-rounding": [true,99],
+    "set-clears-ttl": [true,true,-1],
+    "keepttl": [true,true,100],
+    "expire-nx-xx": [true,false,true,false,true,200],
+    "expire-gt-lt": [true,false,true,false,true,true,100,{"error":"ResponseError","message":"GT and LT options at the same time are not compatible"},{"error":"ResponseError","message":"NX and XX, GT or LT options at the same time are not compatible"}],
+    "expire-in-the-past": [true,true,0,true,true,null],
+    "expire-not-a-number": [true,{"error":"ResponseError","message":"value is not an integer or out of range"},{"error":"ResponseError","message":"value is not an integer or out of range"},-1],
+    "expire-whole-collection": [1,true,1,{}],
+    "expireat": [true,true],
+    "pttl-persist": [true,true,-1,-1],
+    "setex": [true,100]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "incr-decr": [1,11,10,-10,"-10",3,-2],
+    "incr-not-a-number": [true,{"error":"ResponseError","message":"value is not an integer or out of range"},"abc"],
+    "number-formats": [true,{"error":"ResponseError","message":"value is not an integer or out of range"},true,{"error":"ResponseError","message":"value is not an integer or out of range"},true,{"error":"ResponseError","message":"value is not an integer or out of range"},true,{"error":"ResponseError","message":"value is not an integer or out of range"},true,{"error":"ResponseError","message":"value is not an integer or out of range"},{"error":"ResponseError","message":"value is not an integer or out of range"}],
+    "incr-overflow": [true,{"error":"ResponseError","message":"increment or decrement would overflow"},true,{"error":"ResponseError","message":"increment or decrement would overflow"}],
+    "incr-keeps-ttl": [1,true,2,100],
+    "incr-wrong-type": [1,{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"}],
+    "incrbyfloat": [{"float":"1.5"}]
+  }
+}

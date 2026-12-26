@@ -1,0 +1,711 @@
+[
+ {
+  "name": "cast-shorthand",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT '7'::int AS a, 2.5::int AS b, -2.5::int AS c, CAST(2.7 AS integer) AS d, 5::text AS e, 't'::boolean AS f"
+   },
+   {
+    "sql": "SELECT '2020-03-01T12:00:00+05:30'::timestamptz AS at, now()::date - day AS d FROM m WHERE id = 0"
+   },
+   {
+    "sql": "SELECT 'x'::int"
+   },
+   {
+    "sql": "SELECT total::text AS t, total::float8 AS f FROM m ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "numeric-compare",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT SUM(total) = 0.3 AS same, SUM(total) AS s FROM m"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE total + 0.2 = 0.3"
+   },
+   {
+    "sql": "UPDATE m SET total = total + %s WHERE id = 1 RETURNING total",
+    "params": [
+     "0.205"
+    ]
+   },
+   {
+    "sql": "SELECT total * total AS sq, total - 1 AS less, total * n AS times FROM m WHERE id = 1"
+   }
+  ]
+ },
+ {
+  "name": "bigint-sum",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT SUM(big) AS s, SUM(n) AS t, COUNT(*), MAX(total), AVG(total) AS a FROM m"
+   },
+   {
+    "sql": "SELECT SUM(amount) / COUNT(*) AS mean, SUM(amount) OVER () AS w FROM o GROUP BY amount ORDER BY amount LIMIT 1"
+   },
+   {
+    "sql": "SELECT id, big / SUM(big) OVER () AS part FROM m ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "column-names",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT count(*), max(n), lower(name), coalesce(n, 0), now() IS NULL, 1, id AS \"Id\", n FROM m GROUP BY id ORDER BY id LIMIT 1"
+   },
+   {
+    "sql": "SELECT * FROM o WHERE id = 1"
+   },
+   {
+    "sql": "SELECT Name, CASE WHEN n > 1 THEN 1 END FROM m ORDER BY ID LIMIT 1"
+   }
+  ]
+ },
+ {
+  "name": "assign-types",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "INSERT INTO m (name, ok) VALUES ('c', %s)",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "INSERT INTO m (name, at) VALUES ('c', %s)",
+    "params": [
+     5
+    ]
+   },
+   {
+    "sql": "INSERT INTO m (name, n) VALUES ('c', %s) RETURNING n",
+    "params": [
+     "12"
+    ]
+   },
+   {
+    "sql": "INSERT INTO m (name, n) VALUES ('d', 2.6) RETURNING n",
+    "params": []
+   },
+   {
+    "sql": "UPDATE m SET ok = %s WHERE id = 1 RETURNING ok",
+    "params": [
+     "off"
+    ]
+   },
+   {
+    "sql": "UPDATE m SET at = 1"
+   },
+   {
+    "sql": "UPDATE m SET n = name"
+   }
+  ]
+ },
+ {
+  "name": "serial-upsert",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "INSERT INTO m (name) VALUES ('a') ON CONFLICT (name) DO NOTHING"
+   },
+   {
+    "sql": "INSERT INTO m (name) VALUES ('c'), ('d') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO m (name) SELECT 'e' RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO m (name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET n = coalesce(m.n, 0) + 1 RETURNING id, n",
+    "params": [
+     "a"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ilike-not",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT id FROM m WHERE name NOT ILIKE 'b%' ORDER BY id"
+   },
+   {
+    "sql": "SELECT 'A_c' ILIKE 'a\\_C' AS x, 'abc' NOT LIKE 'a%' AS y"
+   }
+  ]
+ },
+ {
+  "name": "interval-months",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT at + INTERVAL '1 month' AS a, at - INTERVAL '1 year 2 days' AS b, at + make_interval(months => 1, days => 2) AS c FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT now() - at > INTERVAL '1 day' AS old, INTERVAL '2 hours' * 3 > INTERVAL '5 hours' AS more FROM m WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE at < now() - %s * INTERVAL '1 day' ORDER BY id",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "SELECT at + %s * INTERVAL '1 minute' AS x FROM m WHERE id = 1",
+    "params": [
+     5
+    ]
+   },
+   {
+    "sql": "SELECT now() - interval (%s)",
+    "params": [
+     1
+    ]
+   }
+  ]
+ },
+ {
+  "name": "time-functions",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT date_trunc('week', at) AS w, date_trunc('month', at) AS m, date_trunc('hour', at) AS h FROM m WHERE id = 1"
+   },
+   {
+    "sql": "SELECT EXTRACT(dow FROM at) AS d, EXTRACT(year FROM day) AS y, EXTRACT(hour FROM at) AS h FROM m WHERE id = 1"
+   },
+   {
+    "sql": "SELECT day - INTERVAL '1 day' AS d, day + 7 AS w, day > at AS later, DATE '2020-03-15' = day AS same FROM m WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE day = %s",
+    "params": [
+     "2020-03-15"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM m WHERE at >= %s AND at < %s ORDER BY id",
+    "params": [
+     "2020-03-01",
+     "2020-04-01"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "jsonb-more",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT id FROM m WHERE doc @> '{\"tags\": [\"y\"]}'"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE doc->'k' ? 'z'"
+   },
+   {
+    "sql": "SELECT doc->'k'->>'z' AS z, doc->'tags'->>1 AS t, doc->'nope' AS none FROM m WHERE id = %s",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "SELECT id FROM m WHERE doc->>'k' = 1"
+   },
+   {
+    "sql": "UPDATE m SET doc = %s WHERE id = 2 RETURNING doc",
+    "params": [
+     "nope"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "any-all",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT id FROM m WHERE id <> ALL(%s) ORDER BY id",
+    "params": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "sql": "SELECT id FROM m WHERE NOT (id = ANY(%s)) ORDER BY id",
+    "params": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "sql": "UPDATE m SET n = 9 WHERE name = ANY(%s) RETURNING id",
+    "params": [
+     [
+      "a",
+      "zz"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "distinct-on-limit",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT DISTINCT ON (m_id) m_id, amount FROM o ORDER BY m_id, amount DESC LIMIT %s OFFSET %s",
+    "params": [
+     1,
+     1
+    ]
+   },
+   {
+    "sql": "SELECT DISTINCT ON (m_id) * FROM o ORDER BY m_id, amount"
+   }
+  ]
+ },
+ {
+  "name": "string-agg-desc",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT string_agg(name, '; ' ORDER BY id DESC) AS s, string_agg(name, '') IS NULL AS n FROM m"
+   },
+   {
+    "sql": "SELECT m_id, bool_or(amount > 6) AS big, bool_and(amount > 1) AS all_big FROM o GROUP BY m_id ORDER BY m_id"
+   }
+  ]
+ },
+ {
+  "name": "group-by-key",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT m.id, m.name, SUM(o.amount) AS s FROM m JOIN o ON o.m_id = m.id GROUP BY m.id ORDER BY s DESC"
+   },
+   {
+    "sql": "SELECT lower(name) AS l, COUNT(*) FROM m GROUP BY lower(name) ORDER BY l"
+   },
+   {
+    "sql": "SELECT name, COUNT(*) FROM m"
+   },
+   {
+    "sql": "SELECT m_id FROM o GROUP BY m_id HAVING SUM(amount) > 3 ORDER BY amount"
+   }
+  ]
+ },
+ {
+  "name": "mismatch-errors",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT 1 WHERE 'a' = 1"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE name > 3"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE at = day AND n = ok"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE n"
+   },
+   {
+    "sql": "SELECT name + 1 FROM m"
+   },
+   {
+    "sql": "SELECT SUM(name) FROM m"
+   }
+  ]
+ },
+ {
+  "name": "update-from-join",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "sql": "UPDATE m SET big = m.big + o.amount FROM o WHERE o.m_id = m.id AND o.id = 3 RETURNING m.id, m.big"
+   },
+   {
+    "sql": "WITH s AS (SELECT m_id, SUM(amount) AS t FROM o GROUP BY m_id) UPDATE m SET total = s.t FROM s WHERE s.m_id = m.id"
+   },
+   {
+    "sql": "SELECT total FROM m ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "savepoint-keeps",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "sql": "SAVEPOINT s"
+   },
+   {
+    "sql": "UPDATE m SET n = 5 WHERE id = 1"
+   },
+   {
+    "sql": "ROLLBACK TO s"
+   },
+   {
+    "sql": "UPDATE m SET n = 6 WHERE id = 1"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "SELECT n FROM m WHERE id = 1"
+   },
+   {
+    "sql": "SELECT 1/0"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT s"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT s"
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   },
+   {
+    "sql": "SAVEPOINT q"
+   }
+  ]
+ },
+ {
+  "name": "isolation-late",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "sql": "SELECT 1"
+   },
+   {
+    "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+   },
+   {
+    "s": "a",
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "repeatable-read-phantom",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "sql": "BEGIN ISOLATION LEVEL REPEATABLE READ"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT COUNT(*) FROM o"
+   },
+   {
+    "s": "b",
+    "sql": "INSERT INTO o VALUES (4, 2, 3)"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT COUNT(*) FROM o"
+   },
+   {
+    "s": "a",
+    "sql": "INSERT INTO o VALUES (4, 2, 3)"
+   },
+   {
+    "s": "a",
+    "sql": "ROLLBACK"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT COUNT(*) FROM o"
+   }
+  ]
+ },
+ {
+  "name": "serializable-apart",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "s": "b",
+    "tx": "begin"
+   },
+   {
+    "s": "a",
+    "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+   },
+   {
+    "s": "b",
+    "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT n FROM m WHERE id = 1"
+   },
+   {
+    "s": "b",
+    "sql": "SELECT n FROM m WHERE id = 2"
+   },
+   {
+    "s": "a",
+    "sql": "UPDATE m SET n = n + 1 WHERE id = 1"
+   },
+   {
+    "s": "b",
+    "sql": "UPDATE m SET n = n + 1 WHERE id = 2"
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   },
+   {
+    "s": "b",
+    "tx": "commit"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT n FROM m ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "repeatable-read-lock",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "b",
+    "tx": "begin"
+   },
+   {
+    "s": "b",
+    "sql": "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+   },
+   {
+    "s": "b",
+    "sql": "SELECT n FROM m WHERE id = 1"
+   },
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "s": "a",
+    "sql": "UPDATE m SET n = 50 WHERE id = 1"
+   },
+   {
+    "s": "b",
+    "sql": "SELECT n FROM m WHERE id = 1 FOR UPDATE"
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   },
+   {
+    "s": "b",
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "advisory-try",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "s": "b",
+    "tx": "begin"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT pg_advisory_xact_lock(%s)",
+    "params": [
+     7
+    ]
+   },
+   {
+    "s": "b",
+    "sql": "SELECT pg_try_advisory_xact_lock(%s) AS got",
+    "params": [
+     7
+    ]
+   },
+   {
+    "s": "b",
+    "sql": "SELECT pg_advisory_xact_lock(%s)",
+    "params": [
+     7
+    ]
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   },
+   {
+    "s": "b",
+    "tx": "commit"
+   }
+  ]
+ },
+ {
+  "name": "share-and-update",
+  "schema": "CREATE TABLE m (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE, total NUMERIC(12,2) NOT NULL DEFAULT 0, n INTEGER, big BIGINT, ok BOOLEAN, at TIMESTAMPTZ, day DATE, doc JSONB);\nCREATE TABLE o (id INTEGER PRIMARY KEY, m_id BIGINT, amount BIGINT NOT NULL);",
+  "setup": [
+   "INSERT INTO m (name, total, n, big, ok, at, day, doc) VALUES ('a', 0.10, 1, 10, TRUE, '2020-03-15T10:20:30+00:00', '2020-03-15', '{\"tags\": [\"x\", \"y\"], \"k\": {\"z\": 1}}'), ('B', 0.20, 2, 4, FALSE, '2020-01-31T23:00:00+00:00', '2020-01-31', '{}')",
+   "INSERT INTO o VALUES (1, 1, 5), (2, 1, 7), (3, 2, 1)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "s": "b",
+    "tx": "begin"
+   },
+   {
+    "s": "a",
+    "sql": "SELECT id FROM m WHERE id = 1 FOR SHARE"
+   },
+   {
+    "s": "b",
+    "sql": "SELECT id FROM m WHERE id = 1 FOR UPDATE NOWAIT"
+   },
+   {
+    "s": "b",
+    "tx": "rollback"
+   },
+   {
+    "s": "b",
+    "tx": "begin"
+   },
+   {
+    "s": "b",
+    "sql": "SELECT id FROM m WHERE id = 1 FOR UPDATE"
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   },
+   {
+    "s": "b",
+    "tx": "commit"
+   }
+  ]
+ }
+]

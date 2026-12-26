@@ -1,0 +1,100 @@
+[
+  {"name": "ttl-answers", "why": "-2 missing, -1 no expiry",
+   "steps": [
+     {"call":["ttl","none"]},
+     {"call":["set","k","v"]},
+     {"call":["ttl","k"]},
+     {"call":["expire","k",100]},
+     {"call":["ttl","k"]},
+     {"call":["expire","none",100]}
+   ]},
+  {"name": "expires", "why": "a cached entry goes away",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"px":200}},
+     {"call":["get","k"]},
+     {"wait":400},
+     {"call":["get","k"]},
+     {"call":["exists","k"]},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "ttl-rounding", "why": "seconds are rounded",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"ex":100}},
+     {"wait":1100},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "set-clears-ttl", "why": "the usual mistake: SET drops the expiry",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"ex":100}},
+     {"call":["set","k","w"]},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "keepttl", "why": "update a value and keep its expiry",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"ex":100}},
+     {"call":["set","k","w"],"kw":{"keepttl":true}},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "expire-nx-xx", "why": "set an expiry only once",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["expire","k",100],"kw":{"xx":true}},
+     {"call":["expire","k",100],"kw":{"nx":true}},
+     {"call":["expire","k",200],"kw":{"nx":true}},
+     {"call":["expire","k",200],"kw":{"xx":true}},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "expire-gt-lt", "why": "extend or shorten only",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["expire","k",100],"kw":{"gt":true}},
+     {"call":["expire","k",100],"kw":{"lt":true}},
+     {"call":["expire","k",50],"kw":{"gt":true}},
+     {"call":["expire","k",200],"kw":{"gt":true}},
+     {"call":["expire","k",100],"kw":{"lt":true}},
+     {"call":["ttl","k"]},
+     {"call":["expire","k",1],"kw":{"gt":true,"lt":true}},
+     {"call":["expire","k",1],"kw":{"nx":true,"gt":true}}
+   ]},
+  {"name": "expire-in-the-past", "why": "zero or negative deletes",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["expire","k",0]},
+     {"call":["exists","k"]},
+     {"call":["set","k","v"]},
+     {"call":["expire","k",-5]},
+     {"call":["get","k"]}
+   ]},
+  {"name": "expire-not-a-number", "why": "a wrong argument",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["expire","k","soon"]},
+     {"call":["expire","k",1.5]},
+     {"call":["ttl","k"]}
+   ]},
+  {"name": "expire-whole-collection", "why": "expiry is per key, not per field",
+   "steps": [
+     {"call":["hset","h","f","v"]},
+     {"call":["expire","h",1],"kw":{}},
+     {"call":["hset","h","g","w"]},
+     {"wait":1300},
+     {"call":["hgetall","h"]}
+   ]},
+  {"name": "expireat", "why": "refused by us: absolute expiry",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["expireat","k",4102444800]}
+   ]},
+  {"name": "pttl-persist", "why": "refused by us: milliseconds left, and removing an expiry",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"ex":100}},
+     {"call":["persist","k"]},
+     {"call":["ttl","k"]},
+     {"call":["pttl","k"]}
+   ]},
+  {"name": "setex", "why": "refused by us: the old spelling of SET EX",
+   "steps": [
+     {"call":["setex","k",100,"v"]},
+     {"call":["ttl","k"]}
+   ]}
+]

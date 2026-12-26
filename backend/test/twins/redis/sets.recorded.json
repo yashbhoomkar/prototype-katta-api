@@ -1,0 +1,6 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "set-members": [2,true,["a","b"],2,1]
+  }
+}

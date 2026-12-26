@@ -1,0 +1,10 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "hash-basic": [1,1,"2",null,{"a":"2","b":"3"},1,{"b":"3"}],
+    "hash-missing": [null,{},0],
+    "hash-incr": [1,6,-4,1,{"error":"ResponseError","message":"hash value is not an integer"}],
+    "hash-empties": [1,1,0,-2],
+    "hash-more": [1,1,true,["1",null],["a"],false]
+  }
+}

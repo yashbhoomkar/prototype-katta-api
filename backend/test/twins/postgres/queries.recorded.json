@@ -1,0 +1,15 @@
+{
+  "version": "PostgreSQL 16.16",
+  "cases": {
+    "group-by": [{"columns":["game","c","total","best"],"rows":[["g",3,70,30],["h",2,55,50]],"rowcount":2},{"columns":["game"],"rows":[["g"]],"rowcount":1}],
+    "group-by-missing-column": [{"error":"42803"}],
+    "window-rank": [{"columns":["player","r","d","n"],"rows":[["e",1,1,1],["b",2,2,2],["c",2,2,3],["a",4,3,4],["d",5,4,5]],"rowcount":5}],
+    "window-partition": [{"columns":["player","game","running","c"],"rows":[["a","g",10,3],["b","g",40,3],["c","g",70,3],["d","h",5,2],["e","h",55,2]],"rowcount":5}],
+    "cte": [{"columns":["c"],"rows":[[3]],"rowcount":1}],
+    "distinct": [{"columns":["score"],"rows":[[5],[10],[30],[50]],"rowcount":4},{"columns":["game","player"],"rows":[["g","b"],["h","e"]],"rowcount":2}],
+    "subquery": [{"columns":["rank"],"rows":[[4]],"rowcount":1},{"columns":["player"],"rows":[["a"],["d"]],"rowcount":2}],
+    "join": [{"columns":["player","rival"],"rows":[["b","c"]],"rowcount":1},{"columns":["player","up"],"rows":[["a",null],["b",null],["c",null],["d","e"],["e","e"]],"rowcount":5}],
+    "string-agg": [{"columns":["game","who"],"rows":[["g","a,b,c"],["h","d,e"]],"rowcount":2}],
+    "count-filter": [{"columns":["high"],"rows":[[3]],"rowcount":1}]
+  }
+}

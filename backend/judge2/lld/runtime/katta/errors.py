@@ -153,6 +153,53 @@ class AdminShutdown(OperationalError):
     sqlstate = "57P01"
 
 
+# Why the classes below: each is the psycopg name of a SQLSTATE a reader's `except` can ask for
+class SerializationFailure(OperationalError):
+    """REPEATABLE READ or SERIALIZABLE met another transaction's change (Spanner: ABORTED)."""
+
+    sqlstate = "40001"
+
+
+class GroupingError(ProgrammingError):
+    sqlstate = "42803"
+
+
+class InvalidColumnReference(ProgrammingError):
+    sqlstate = "42P10"
+
+
+class CardinalityViolation(ProgrammingError):
+    sqlstate = "21000"
+
+
+class InvalidDatetimeFormat(DataError):
+    sqlstate = "22007"
+
+
+class DatetimeFieldOverflow(DataError):
+    sqlstate = "22008"
+
+
+class InvalidRowCountInLimitClause(DataError):
+    sqlstate = "2201W"
+
+
+class InvalidRowCountInResultOffsetClause(DataError):
+    sqlstate = "2201X"
+
+
+class ActiveSqlTransaction(InternalError):
+    sqlstate = "25001"
+
+
+class NoActiveSqlTransaction(InternalError):
+    sqlstate = "25P01"
+
+
+class InvalidSavepointSpecification(InternalError):
+    sqlstate = "3B001"
+
+
 # Why: a connection attempt that gave up waiting; a subclass of OperationalError like psycopg's
 class ConnectionTimeout(OperationalError):
     pass
@@ -203,6 +250,15 @@ class ResponseError(RedisError):
 
 # Why a ResponseError subclass: the server's OOM reply is an error reply; redis-py gives it its own class.
 class OutOfMemoryError(ResponseError):
+    pass
+
+
+# Why redis-py's names: a reader catches `WatchError` to retry, and `NoScriptError` to load a script again
+class WatchError(RedisError):
+    """A watched key changed, so EXEC did nothing."""
+
+
+class NoScriptError(ResponseError):
     pass
 
 
@@ -680,7 +736,10 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     DivisionByZero, StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
     QueryCanceled, AdminShutdown, ConnectionTimeout, InFailedSqlTransaction, DeadlockDetected, LockNotAvailable,
     ReadOnlySqlTransaction, Rollback,
-    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError,
+    SerializationFailure, GroupingError, InvalidColumnReference, CardinalityViolation, InvalidDatetimeFormat,
+    DatetimeFieldOverflow, InvalidRowCountInLimitClause, InvalidRowCountInResultOffsetClause, ActiveSqlTransaction,
+    NoActiveSqlTransaction, InvalidSavepointSpecification,
+    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError, WatchError, NoScriptError,
     BotoCoreError, ReadTimeoutError, ParamValidationError, ClientError, ConditionalCheckFailedException, ResourceNotFoundException,
     PyMongoError, ConnectionFailure, AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError, ConfigurationError,
     InvalidOperation, OperationFailure, WriteError, DuplicateKeyError, BulkWriteError, ExecutionTimeout, BSONError,

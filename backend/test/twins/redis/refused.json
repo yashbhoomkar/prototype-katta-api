@@ -1,0 +1,61 @@
+[
+  {"name": "pipeline", "why": "refused by us: batched writes, a transaction by default",
+   "steps": [
+     {"call":["pipeline",[["set","a","1"],["incr","a"]]]},
+     {"call":["get","a"]}
+   ]},
+  {"name": "lua", "why": "refused by us: compare-and-delete to release a lock",
+   "steps": [
+     {"call":["set","lock","me"]},
+     {"call":["eval","if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end return 0",1,"lock","me"]}
+   ]},
+  {"name": "scan-keys", "why": "refused by us: find keys by pattern",
+   "steps": [
+     {"call":["set","a:1","x"]},
+     {"call":["scan_iter"]},
+     {"call":["keys","a:*"]}
+   ]},
+  {"name": "getdel", "why": "refused by us: take a one-time token",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["getdel","k"]},
+     {"call":["get","k"]}
+   ]},
+  {"name": "append-strlen", "why": "refused by us: grow a string",
+   "steps": [
+     {"call":["append","k","ab"]},
+     {"call":["strlen","k"]}
+   ]},
+  {"name": "mset", "why": "refused by us: write many keys",
+   "steps": [
+     {"call":["mset",{"a":"1","b":"2"}]},
+     {"call":["mget",["a","b"]]}
+   ]},
+  {"name": "type-rename", "why": "refused by us: look at and move a key",
+   "steps": [
+     {"call":["set","k","v"]},
+     {"call":["type","k"]},
+     {"call":["rename","k","j"]},
+     {"call":["get","j"]}
+   ]},
+  {"name": "publish", "why": "refused by us: fan out to listeners",
+   "steps": [
+     {"call":["publish","ch","hi"]}
+   ]},
+  {"name": "streams", "why": "refused by us: an event log",
+   "steps": [
+     {"call":["xadd","x",{"a":"1"}]}
+   ]},
+  {"name": "geo", "why": "refused by us: nearby drivers",
+   "steps": [
+     {"call":["geoadd","g",[13.36,38.11,"a"]]},
+     {"call":["geopos","g","a"]}
+   ]},
+  {"name": "hyperloglog-bitmap", "why": "refused by us: unique counts and day flags",
+   "steps": [
+     {"call":["pfadd","p","a"]},
+     {"call":["pfcount","p"]},
+     {"call":["setbit","b",7,1]},
+     {"call":["bitcount","b"]}
+   ]}
+]

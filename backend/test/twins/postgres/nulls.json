@@ -1,0 +1,35 @@
+[
+  {"name": "null-equals", "why": "NULL is not equal to NULL", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE n = %s","params":[null]},
+     {"sql":"SELECT id FROM t WHERE n != 10 ORDER BY id"},
+     {"sql":"SELECT id FROM t WHERE n IS NULL"},
+     {"sql":"SELECT NULL = NULL AS e, NULL IS NULL AS i"}
+   ]},
+  {"name": "null-not-in", "why": "NOT IN with a NULL matches nothing", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE id NOT IN (SELECT n FROM t) ORDER BY id"}
+   ]},
+  {"name": "null-arithmetic", "why": "NULL spreads; COALESCE stops it", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT n + 1 AS a, COALESCE(n, 0) + 1 AS b, NULLIF(n, 10) AS c FROM t ORDER BY id"}
+   ]},
+  {"name": "null-aggregates", "why": "aggregates of nothing", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT SUM(n) AS s, COUNT(*) AS c, MAX(n) AS m, COALESCE(SUM(n), 0) AS z FROM t WHERE id > 100"}
+   ]},
+  {"name": "is-distinct", "why": "NULL-safe comparison", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE n IS DISTINCT FROM 10 ORDER BY id"}
+   ]},
+  {"name": "any-array", "why": "a list parameter", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE id = ANY(%s) ORDER BY id","params":[[1,3,99]]},
+     {"sql":"SELECT id FROM t WHERE name = ANY(%s) ORDER BY id","params":[["a","b"]]},
+     {"sql":"SELECT id FROM t WHERE id = ANY(%s)","params":[[]]}
+   ]},
+  {"name": "in-empty-tuple", "why": "the usual mistake: IN with a list parameter", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE id IN %s ORDER BY id","params":[[1,2]]}
+   ]}
+]
