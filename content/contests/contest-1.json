@@ -1,0 +1,10 @@
+{
+  "title": "Contest 1",
+  "start": "2026-12-26T14:30:00Z",
+  "end": "2026-12-26T16:30:00Z",
+  "pick": [
+    { "difficulty": "easy", "hld": 100, "lld": 200 },
+    { "difficulty": "medium", "hld": 200, "lld": 300 },
+    { "difficulty": "medium", "hld": 200, "lld": 300 }
+  ]
+}
