@@ -8,7 +8,7 @@ expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
   Both callers reach one load balancer; 168 servers in three zones; a three-node cache answers 97.5 % of the list
-  reads; two SQL databases, each a primary and a replica, hold half of the games each. Passes every test.
+  reads; two SQL databases, each a primary and two replicas, hold half of the games each. Passes every test.
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # The caller of the top list.
@@ -59,20 +59,20 @@ parts:
     name: Top-list cache
     zone: null
     sizes: { nodes: 3 }
-  # Half of the games, chosen by game: one primary and one replica. It takes half of the 1,200 submits of the busiest
+  # Half of the games, chosen by game: one primary and two replicas (the writes use each of the three machines too). It takes half of the 1,200 submits of the busiest
   # minute (600 of 1,000 writes a second), and with a cache node lost half of 8,000 missed reads (4,000 of 10,000).
   - id: scores_1
     kind: sql-database
     name: Scores database 1
     zone: null
-    sizes: { replicas: 1 }
-  # Half of the games, chosen by game: one primary and one replica. It takes half of the 1,200 submits of the busiest
+    sizes: { replicas: 2 }
+  # Half of the games, chosen by game: one primary and two replicas (the writes use each of the three machines too). It takes half of the 1,200 submits of the busiest
   # minute (600 of 1,000 writes a second), and with a cache node lost half of 8,000 missed reads (4,000 of 10,000).
   - id: scores_2
     kind: sql-database
     name: Scores database 2
     zone: null
-    sizes: { replicas: 1 }
+    sizes: { replicas: 2 }
 # Why: each arrow is a call one part makes to the next; a server reaches every part its work needs.
 arrows:
   - { from: viewer, to: lb }

@@ -76,10 +76,11 @@ test('walk-through: demand, capacity and busy % of every part, and the drops of 
   // cache: 900 gets + 180 sets = 1,080 operations over 1 node x 80,000 = 1.35 %
   const cache = groupOf(r, 'cache', 'ops_per_second')
   assert.ok(near(cache.demand, 1080) && near(cache.busy, 1080 / 80000))
-  // database, 1 primary + 1 replica: 180 reads over 2 x 5,000 = 1.8 %; 100 writes over the primary's 1,000 = 10 %
-  assert.ok(near(groupOf(r, 'db', 'reads_per_second').busy, 0.018))
-  assert.ok(near(groupOf(r, 'db', 'writes_per_second').busy, 0.1))
-  assert.ok(near(partOf(r, 'db').busy, 0.1))
+  // database, 1 primary + 1 replica, one machine for both: 180 reads over 2 x 5,000 = 1.8 % of each node, and 100 writes over
+  // 1,000 = 10 % of each (the primary does them, the replica replays them), so each node is 11.8 % busy
+  assert.ok(near(groupOf(r, 'db', 'reads_per_second').nodeShare, 0.018))
+  assert.ok(near(groupOf(r, 'db', 'writes_per_second').nodeShare, 0.1))
+  assert.ok(near(partOf(r, 'db').busy, 0.118))
   // the busiest part is the server group
   assert.deepStrictEqual([r.busiest.part, r.busiest.over], ['srv', true])
   // both endpoints go through the servers, which drop 400 of 1,000, so each loses 40 %; nothing else drops
@@ -98,9 +99,11 @@ test('with 6 servers (1,200 a second) the group is 83.3 % busy, nothing drops, a
   // cache's 1.35 % adds about 0.004 ms a call, so the comparison allows 0.05 ms.
   const serverWait = p99WaitMs(6, 200, 1000 / 1200)
   assert.ok(serverWait > 0)
-  assert.ok(near(endpointOf(r, GET).p99Ms, 2 + 11 + 2 + 9 + 2 + serverWait, 0.05))
-  // write: balancer 2; server 11 + wait; database write 1 + 15 + the wait of one primary at 10 % busy
-  assert.ok(near(endpointOf(r, POST).p99Ms, 2 + 11 + serverWait + 16 + p99WaitMs(1, 1000, 0.1), 0.05))
+  // the database nodes are 11.8 % busy (writes and reads together), just enough for a few reads to wait
+  assert.ok(near(endpointOf(r, GET).p99Ms, 2 + 11 + 2 + 9 + 2 + serverWait + p99WaitMs(2, 5000, 0.118), 0.05))
+  // write: balancer 2; server 11 + wait; database write 1 + 15 + the wait of one primary at 11.8 % busy
+  // (10 % writes + 1.8 % reads on the same machine)
+  assert.ok(near(endpointOf(r, POST).p99Ms, 2 + 11 + serverWait + 16 + p99WaitMs(1, 1000, 0.118), 0.05))
   assert.strictEqual(endpointOf(r, GET).withinTarget, true)
 })
 
@@ -113,7 +116,8 @@ test('server groups behind one balancer are side by side: p99 counts one of them
   const r = steady(tinySpec(), d)
   // each group takes 500 a second over 3 x 200 = 600: 83.3 % busy, the same as 6 servers in one group, with c = 3
   assert.ok(near(partOf(r, 's1').busy, 500 / 600))
-  assert.ok(near(endpointOf(r, GET).p99Ms, 2 + 11 + 2 + 9 + 2 + p99WaitMs(3, 200, 500 / 600), 0.05))
+  // the database is 11.8 % busy here too
+  assert.ok(near(endpointOf(r, GET).p99Ms, 2 + 11 + 2 + 9 + 2 + p99WaitMs(3, 200, 500 / 600) + p99WaitMs(2, 5000, 0.118), 0.05))
   // losses add across the groups: a request is in one of them
 })
 

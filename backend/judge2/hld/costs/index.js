@@ -17,6 +17,21 @@ const { placeWork } = require('../shape/placement')
 const { OPTIONAL_ROLES } = require('../shape/optionalRoles')
 const { unitsFor } = require('../engine/ops')
 
+// Why added to every request: method, address, cookies and response headers cross the network too. ESTIMATE, a round 1 KB.
+const HEADER_BYTES = 1000
+// Why: a stream record with no size stated still takes room on its partition. ESTIMATE, the same round 1 KB.
+const RECORD_BYTES = 1000
+
+const largest = (rows) => rows.reduce((max, r) => Math.max(max, r.bytes ?? 0), 0)
+
+// Why one function: the size of one request or answer of an endpoint is asked by the network rows and by the item size rule
+// (shape/itemsFit.js). `balancer_bytes` wins because it is the problem's own figure for the whole call; else the biggest item the
+// request itself moves (later work is not in the answer). 0 when the problem states no size.
+function answerBytes(spec, endpointKey) {
+  const stated = spec.hld.balancerBytes.find((b) => b.endpoint === endpointKey)
+  return stated ? stated.bytes : largest(costRowsFor(spec, endpointKey).filter((r) => !r.later))
+}
+
 // Why a function: the value of a row depends on the drawing. A fixed number is itself. A scaled row is times x the hidden
 // number, or times x (1 - the number) when `complement`. If the number is a role's hit ratio and the drawing has no part of
 // that role where it matters, the thing that would have absorbed requests is absent, so its ratio is 0. `fit` is the share of the
@@ -149,19 +164,27 @@ function costsForEndpoint(spec, ep, path, idx) {
     if (value === 0) return
     const { role, capKind } = byId.get(part)
     const size = value * unitsFor(capKind, op, bytes)
+    // Why the largest is kept: two rows share a (part, op), and the part must take the bigger item (shape/itemsFit.js)
+    const item = volume ? 0 : (bytes ?? 0)
     const key = `${part}\u0000${op}${later ? '\u0000later' : ''}`
     const prev = total.get(key)
     if (prev) {
       prev.count += value
       prev.work += size
-    } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads, volume })
+      prev.item = Math.max(prev.item, item)
+    } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads, volume, item })
   }
 
   // the serving part's requests that reach a store are shared over the parts it uses for the row by their units
   const spread = (s, p) => {
     const share = (arrive.get(s.part) ?? 0) * rowValue(p.count, spec, rolePresentFor(s.part, p.later), fitFor(s.part, p.later))
     const units = p.ids.reduce((sum, id) => sum + byId.get(id).units, 0)
-    for (const id of p.ids) bump(id, p.op, 'declared', (share * byId.get(id).units) / units, p.note, p.bytes, p.later, p.reads)
+    for (const id of p.ids) {
+      const calls = (share * byId.get(id).units) / units
+      bump(id, p.op, 'declared', calls, p.note, p.bytes, p.later, p.reads)
+      // Why the row's own size and not the answer's: a partition stores the record, not the request around it
+      if (byId.get(id).capKind === 'event_stream') bump(id, `${p.op}_bytes`, 'path', calls, null, p.bytes ?? RECORD_BYTES, p.later, false, true)
+    }
   }
   for (const row of rows) {
     const { role, op, count, note, bytes, later } = row
@@ -204,7 +227,24 @@ function costsForEndpoint(spec, ep, path, idx) {
     if (big) bump(node.part, 'bytes', 'path', arrive.get(node.part) ?? 0, null, big.bytes, false, false, true)
   }
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }), ...(r.volume && { volume: true }) }))
+  // 5. The bytes on the wire: a second limit of a server, which takes each request and sends each answer. The load balancer has
+  //    its own row (step 4); a cache's bytes are not judged yet; a CDN's bandwidth is not judged (engine/ops.js).
+  const wire = answerBytes(spec, ep.key) + HEADER_BYTES
+  for (const { part } of servingNodes) if (byId.get(part).capKind === 'server') bump(part, 'bytes', 'path', arrive.get(part) ?? 0, null, wire, false, false, true)
+
+  // A worker moves what it works on: the later work's items once the answer has gone, the request's own while a server waits.
+  // Why the most calls of its rows: they are steps of one message, not more messages. Why `reads` false: in the timeline the
+  // bytes follow the messages the worker takes and are not messages themselves.
+  const laterWire = largest(rows.filter((r) => r.later)) + HEADER_BYTES
+  const messages = new Map()
+  for (const r of total.values()) {
+    if (byId.get(r.part).capKind !== 'worker') continue
+    const key = `${r.part}\u0000${r.later}`
+    if (r.count > (messages.get(key)?.count ?? 0)) messages.set(key, r)
+  }
+  for (const r of messages.values()) bump(r.part, 'bytes', 'path', r.count, null, r.later ? laterWire : wire, r.later, false, true)
+
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }), ...(r.volume && { volume: true }), ...(r.item > 0 && { item: r.item }) }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
   return { endpoint: ep.key, rows: out, originShare, missing, skipped }
@@ -224,4 +264,4 @@ function costsFor(costs, endpointKey) {
   return costs.find((c) => c.endpoint === endpointKey) ?? null
 }
 
-module.exports = { computeCosts, costsFor, cacheShortfall, withoutLostMemory, warmthCaps, OPTIONAL_ROLES, rowValue }
+module.exports = { answerBytes, computeCosts, costsFor, cacheShortfall, withoutLostMemory, warmthCaps, OPTIONAL_ROLES, rowValue }

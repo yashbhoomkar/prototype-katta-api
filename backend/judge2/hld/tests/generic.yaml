@@ -1,6 +1,6 @@
 # Why this file exists: the generic tests H-G06 to H-G17 of the HLD judge (22-HLD-JUDGE-PLAN.md section 6.1) as data. Each row picks a
 # test kind (one file in kinds/) and gives it the default numbers every problem starts with, so a new generic test is one kind file
-# and one row here, and no judge code changes (section 7). H-G01 to H-G05 are shape rules, in shape/, and are not rows here.
+# and one row here, and no judge code changes (section 7). H-G01 to H-G05 and H-G18 are shape rules, in shape/, and are not rows here.
 # A problem may retune a row or skip it in its own hld.yaml (`generic: { H-G08: { why, settings: { multiplier: 5 } } }`), each with
 # its reason. Settings use the parameter names written below.
 # Row fields: id (never changes, never reused), title, kind, shown (visible goes to the browser, hidden stays on the server),

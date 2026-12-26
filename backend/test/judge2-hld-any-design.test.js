@@ -40,7 +40,7 @@ const behindServer = (parts, wires) => design(
 )
 const db = (sizes = { replicas: 1 }, zone = null) => part('db', 'sql-database', sizes, zone)
 const push = () => part('ext', 'external-service')
-const writeRows = (spec, d) => costsFor(computeCosts(spec, d, computePaths(spec, d)), POST).rows.filter((r) => r.part !== 'lb').map((r) => [r.part, r.op, r.later ?? false])
+const writeRows = (spec, d) => costsFor(computeCosts(spec, d, computePaths(spec, d)), POST).rows.filter((r) => r.part !== 'lb' && !r.volume).map((r) => [r.part, r.op, r.later ?? false])
 
 // Why: a queue and a worker are one way to do later work, not a requirement; doing it at once meets the same promise
 test('later work may be done by the server before it answers, and then counts in the request', () => {
@@ -245,15 +245,19 @@ test('splitting a database into shards adds no word searches a second', () => {
   })
   const d = behindServer([db({ replicas: 2, shards: 3 })], [['s', 'db']])
   const ofDb = (report) => report.parts.find((p) => p.id === 'db').groups.find((g) => g.limit === 'search_queries_per_second')
-  // weak: 900 searches a second on shards that each carry 300 are three times too many
+  // weak: 900 searches a second on shards that each carry 300 are three times too many. The same nodes take each shard's third of
+  // the 100 writes (100 / 3 / 1,000 = 3.33 %), so they are 303.33 % busy and lose 1 - 1 / 3.0333 of the searches
   const steady = ofDb(runSteady(inputOf(searching(1000), d), { multiplier: 1 }))
-  assert.deepStrictEqual([steady.demand, steady.capacity, steady.dropped], [900, 300, 600])
+  assert.deepStrictEqual([steady.demand, steady.capacity], [900, 300])
+  assert.ok(Math.abs(steady.dropped - 900 * (1 - 1 / (3 + 1 / 30))) < 1e-6)
   const timed = runTimeline(inputOf(searching(1000), d), {}, { durationS: 3 })
   assert.deepStrictEqual([ofDb(timed).capacity.at(-1), ofDb(timed).busy.at(-1) > 1], [300, true])
   assert.ok(timed.endpoints.find((e) => e.key === GET).errorRate.at(-1) > 0.5)
   // honest: 180 searches a second fit on every shard
   const calm = runTimeline(inputOf(searching(200), d), {}, { durationS: 3 })
-  assert.deepStrictEqual([ofDb(calm).busy.at(-1), calm.endpoints.find((e) => e.key === GET).errorRate.at(-1)], [0.6, 0])
+  // 180 / 300 = 60 % searches + 20 / 3 / 1,000 = 0.67 % writes
+  assert.ok(Math.abs(ofDb(calm).busy.at(-1) - (0.6 + 1 / 150)) < 1e-9)
+  assert.strictEqual(calm.endpoints.find((e) => e.key === GET).errorRate.at(-1), 0)
 })
 
 // Why: a server that waits for the reader still leaves the rest of the work for later, and that work has to load its parts
