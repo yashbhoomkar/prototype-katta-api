@@ -1,0 +1,93 @@
+# Installed and removed by .github/workflows/deploy-syscode.yml (ops/DEPLOY.md, "syscode C++ compiler").
+# Why this file exists: compiling a stranger's C++ is a danger of its own: `#include "/etc/passwd"` prints that file in the error
+# messages, and a compiler is a large program that reads foreign text. So it runs alone, and there is nothing to read.
+# compiler/wallCheck.js attacks a running unit; CI runs it against a real systemd, and every deploy against the server.
+[Unit]
+Description=syscode C++ compiler (compiles reader code in a sandbox)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/prototype-syscode/backend/compiler/main.js
+Restart=on-failure
+RestartSec=2
+
+# Why no EnvironmentFile: these are places, not secrets, and it needs nothing else.
+Environment=COMPILER_SOCKET=/run/syscode-judge-compiler/sock
+Environment=COMPILER_CACHE=/var/cache/syscode-judge-compiler
+Environment=KATTA_CPP_ROOT=/var/lib/prototype-syscode/cpp
+
+# Why a user of its own, but the runner's group: it owns nothing, and only the syscode API is in that group, so only that API
+# reaches the socket (mode 0660). The runner's own socket is in the same group and is not in this unit's file system.
+User=syscode-judge-compiler
+Group=syscode-judge-socket
+UMask=0007
+
+# Why an empty file system with single holes: this is the wall against `#include` of anything. The check of the text
+# (judge2/lld/cpp/check.js) is only for clear messages: a macro or a split line gets past it.
+# /usr and /lib* are the system's own programs and libraries, which Node and the compiler need.
+TemporaryFileSystem=/:ro
+BindReadOnlyPaths=/usr
+BindReadOnlyPaths=-/lib
+BindReadOnlyPaths=-/lib64
+BindReadOnlyPaths=/var/lib/prototype-syscode/cpp
+BindReadOnlyPaths=/opt/prototype-syscode/backend/compiler
+BindReadOnlyPaths=/opt/prototype-syscode/backend/judge2/lld/cpp
+BindReadOnlyPaths=/opt/prototype-syscode/backend/judge/runner
+# The two places it may write: its socket and its cache. The cache holds programs under a hash of their source and no name of a
+# reader, so to ask for another reader's program one must already have its source.
+RuntimeDirectory=syscode-judge-compiler
+RuntimeDirectoryMode=0750
+CacheDirectory=syscode-judge-compiler
+CacheDirectoryMode=0700
+BindPaths=/run/syscode-judge-compiler
+BindPaths=/var/cache/syscode-judge-compiler
+# Why in memory and small: a compile's own files go here, and one that writes without end must not fill the server's disk.
+TemporaryFileSystem=/tmp:rw,size=64M,mode=1777
+# Why: the largest file a compile really writes is some 20 MB (the prepared header).
+LimitFSIZE=64M
+
+# Why: no network at all, and only Unix sockets.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+
+# The same as in the runner's unit, for the same reasons.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# MemoryDenyWriteExecute is not set: Node needs writable-and-executable memory.
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @privileged @raw-io
+SystemCallArchitectures=native
+
+# Why 400 MB: Node takes about 50, a compile 130, the files in /tmp some. Why no swap and few tasks: a compile that runs away
+# must end here and not push the server's APIs into swap.
+MemoryMax=400M
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=32
+# Why continue: only the compiler that ran out of memory dies; the service answers and takes the next request.
+OOMPolicy=continue
+LimitCORE=0
+Slice=system.slice
+CPUWeight=20
+
+[Install]
+WantedBy=multi-user.target

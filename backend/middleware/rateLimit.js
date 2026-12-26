@@ -30,7 +30,7 @@ const createFixedWindow = ({ limit, windowMs, now = Date.now }) => {
 // WHY a separate counter from createFixedWindow: Submit's limits count only a submission that was really inserted (JUDGE.md 6.1, 13), so a retried, pending or
 // refused request must not use up the quota; that needs to look (check) without counting and to count (record) later, in the handler, which a middleware
 // that counts on entry cannot do. Same fixed window and the same in-memory choice as above.
-// check(key) -> 0 when another may be counted, else the whole seconds to wait; record(key) counts one
+// check(key) -> 0 when another may be counted, else the whole seconds to wait; record(key) counts one; forget(key) takes one back
 const createQuota = ({ limit, windowMs, now = Date.now }) => {
   const windows = new Map()
   let nextSweep = now() + windowMs
@@ -54,6 +54,11 @@ const createQuota = ({ limit, windowMs, now = Date.now }) => {
       const w = live(key, t)
       if (w) w.count += 1
       else windows.set(key, { count: 1, resetAt: t + windowMs })
+    },
+    // takes one back: what was counted in advance turned out to cost nothing
+    forget: (key) => {
+      const w = live(key, now())
+      if (w && w.count > 0) w.count -= 1
     },
   }
 }

@@ -48,4 +48,13 @@ module.exports = Object.freeze({
   // Why: a busy runner answers at once, so asking again straight away would spin; a failed one is left alone a moment
   BUSY_RETRY_MS: 3000,
   FAILED_RETRY_MS: 2000,
+  // C++ (38 section 9.3). Why 10 a minute: a reader who fixes one error after another; a compile takes about a second
+  COMPILES_PER_MINUTE: 10,
+  COMPILES_PER_HOUR: 60,
+  HOUR_MS: 60 * 60 * 1000,
+  MAX_COMPILES_WAITING: 10,
+  COMPILER_RETRY_AFTER: 5,
+  // Why 30 s: a compile ends itself after 20 s (cpp/compile.js); this is for a service that says nothing. Two of them (one that is
+  // running, then a Submit's own) fit well inside a lease
+  COMPILER_TIMEOUT_MS: 30 * 1000,
 })

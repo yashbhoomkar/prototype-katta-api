@@ -48,7 +48,7 @@ async function jobOf(problem, designs, name) {
   const job = { kind: 'lld', data: problem.data, canvas: { ...drawing.canvas, parts }, files: upload.files }
   if (language === 'python') return job
   // Why required here: only a problem with C++ designs needs the compiler
-  const compiled = await require('../cpp/compile').compileCanvas(job)
+  const compiled = await require('../cpp/design').compileCanvas(job)
   if (!compiled.ok) throw new Error(`${name} does not compile:\n${compiled.errors.map((e) => `  ${e.file}:${e.line ?? ''} ${e.message}`).join('\n')}`)
   return { ...job, language, programs: compiled.programs }
 }
