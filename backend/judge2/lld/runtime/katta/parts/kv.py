@@ -28,7 +28,7 @@ from .kv_schema import KEY_TYPES, Partition, parse_tables
 from .kv_expr import Binding, ExpressionCache, evaluate, get_path, project, resolve_path
 from .kv_update import apply_update
 from .lag import Lagging
-from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, validation
+from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, units, validation
 from .registry import register
 
 # Why a table of what each operation may return: DynamoDB refuses any other ReturnValues with a ValidationException.
@@ -403,6 +403,8 @@ class KvPart(Part, Failable, Stateful, Lagging):
         if item is None:
             return _measured(params, _ok())
         self._stats["items_returned"] += 1
+        # Why only above one unit: a small item's trace stays as it was
+        self._charge(ctx, 4096, item)
         return _measured(params, _ok({"Item": project(item, paths, b) if paths is not None else copy_out(item)}), item)
 
     # Why: PutItem: replace the whole item, after the key checks and the condition
@@ -421,6 +423,7 @@ class KvPart(Part, Failable, Stateful, Lagging):
         self._check_condition(params, old, b, op)
         b.check_unused()
         self._store(table, pk, sk, item, op)
+        self._charge(ctx, 1024, old, item)
         return _measured(params, _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None),
                          old, item)
 
@@ -440,6 +443,7 @@ class KvPart(Part, Failable, Stateful, Lagging):
         touched = apply_update(update, new, b, keys)
         b.check_unused()
         self._store(table, pk, sk, new, op)
+        self._charge(ctx, 1024, old, new)
         if rv == "NONE":
             attrs = None
         elif rv == "ALL_OLD":
@@ -454,6 +458,13 @@ class KvPart(Part, Failable, Stateful, Lagging):
                      if not any(type(s) is int for s in p) or get_path(src, p) is not MISSING}
             attrs = {n: copy_out(src[n]) for n in dict.fromkeys(touched) if n in src and n in found} or None
         return _measured(params, _ok({"Attributes": attrs} if attrs is not None else None), old, new)
+
+    # Why: capacity is by the item's size, so a big item loads the table more than a small one
+    @staticmethod
+    def _charge(ctx, unit, *items):
+        cost = units(max((item_size(i) for i in items if i is not None), default=0), unit)
+        if cost > 1:
+            ctx.units = cost
 
     # Why: DeleteItem: deleting a missing item is not an error in DynamoDB, so only the condition can fail
     def _delete_item(self, table, params, ctx, op):
@@ -599,6 +610,9 @@ class KvPart(Part, Failable, Stateful, Lagging):
         out, last, more, size = self._page((get(keys[i]) for i in order), b, filt, paths, limit, select,
                                            params.get("PageBytes"), "Measure" in params)
         b.check_unused()
+        # Why by the bytes read: a Query is charged for what it reads, whatever the filter keeps
+        if units(size, 4096) > 1:
+            ctx.units = units(size, 4096)
         if more:
             # Why present whenever the limit stopped the read: DynamoDB does not look ahead to see if more remain.
             lek = {table.pk: last[table.pk]}

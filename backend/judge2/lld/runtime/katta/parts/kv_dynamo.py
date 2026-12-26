@@ -17,7 +17,7 @@ from ..errors import ClientError
 from .kv_expr import Binding, project
 from .kv_schema import KEY_TYPES
 from .kv_update import apply_update
-from .kv_values import MAX_ITEM_BYTES, check_no_empty_sets, copy_out, item_size, same, validation
+from .kv_values import MAX_ITEM_BYTES, check_no_empty_sets, copy_out, item_size, same, units, validation
 
 # Why: a BatchGetItem reply holds at most 16 MB; the keys past it come back as UnprocessedKeys (BatchGetItem)
 _BATCH_GET_BYTES = 16 * 1024 * 1024
@@ -189,6 +189,9 @@ class KvDynamo:
         out, last, more, size = self.p._page(rows, b, filt, paths, limit, params.get("Select", "ALL_ATTRIBUTES"),
                                              params["PageBytes"], "Measure" in params)
         b.check_unused()
+        # Why by the bytes read: a Scan of a big table costs as much as all it reads
+        if units(size, 4096) > 1:
+            ctx.units = units(size, 4096)
         if more:
             out["LastEvaluatedKey"] = {n: copy_out(last[n]) for n in self._key_names(table, index)}
         if "Measure" in params:
