@@ -41,9 +41,13 @@ test('a SERIAL column that is not the key is numbered', async () => {
   assert.deepStrictEqual(trace.response.body.out, [['a', 1], ['b', 2]], JSON.stringify(trace.error))
 })
 
-test('months are refused by name', async () => {
-  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, at TIMESTAMPTZ)'], ['out = db.execute("SELECT id FROM t WHERE at > now() - interval \'1 month\'").fetchall()'])
-  assert.match(trace.error.message, /months, years/)
+// Why: a month's length depends on the date, so it is added by the calendar, as PostgreSQL does
+test('months are added by the calendar', async () => {
+  const trace = await run(['CREATE TABLE t (id TEXT PRIMARY KEY, at TIMESTAMPTZ)'], [
+    'db.execute("INSERT INTO t VALUES (\'a\', \'2026-01-31T10:00:00Z\')")',
+    'out = [str(db.execute("SELECT at + interval \'1 month\' FROM t").fetchone()[0])]',
+  ])
+  assert.deepStrictEqual(trace.response.body.out, ['2026-02-28 10:00:00+00:00'], JSON.stringify(trace.error))
 })
 
 // Item E: SQLite could not walk an index in an order with NULLS LAST, so this was called a full read

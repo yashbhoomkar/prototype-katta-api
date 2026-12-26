@@ -52,7 +52,7 @@ class WarehousePart(ManagedPart):
         sql_env = env.__class__(env.clock, env.rand, {"read_ms": lat["query_ms"], "write_ms": lat["load_ms"],
                                                       "timeout_ms": _TIMEOUT_US // 1000, "refused_ms": 1},
                                 env.datetime_cls, env.date_cls)
-        self._sql = SqlPart(name, spec, sql_env)
+        self._sql = SqlPart(name, {**spec, "typed": False}, sql_env)
         self._columns = {t: [r[1] for r in self._sql._db.execute(f'PRAGMA table_info("{t}")')]
                          for t in self._sql._tables}
         self._bytes = {t: dict.fromkeys(cols, 0) for t, cols in self._columns.items()}

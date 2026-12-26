@@ -27,7 +27,7 @@ class ConsistencyLevel:
 class SimpleStatement:
     """cassandra.query.SimpleStatement: a query with its own settings."""
 
-    __slots__ = ("query_string", "consistency_level")
+    __slots__ = ("query_string", "consistency_level", "fetch_size")
 
     # Why the other arguments are taken and dropped: they change retries, paging and routing, which the simulated
     # cluster does not have
@@ -36,19 +36,84 @@ class SimpleStatement:
                  is_idempotent=False):
         self.query_string = query_string
         self.consistency_level = consistency_level
+        self.fetch_size = fetch_size
+
+
+class BatchType:
+    """cassandra.query.BatchType. Why all alike here: one keyspace, and every batch is applied whole."""
+
+    LOGGED = 0
+    UNLOGGED = 1
+    COUNTER = 2
+
+
+class BatchStatement:
+    """cassandra.query.BatchStatement: writes sent together and applied all or none."""
+
+    __slots__ = ("_items", "consistency_level", "batch_type")
+
+    def __init__(self, batch_type=BatchType.LOGGED, retry_policy=None, consistency_level=None,
+                 serial_consistency_level=None, session=None, custom_payload=None):
+        self._items = []
+        self.batch_type = batch_type
+        self.consistency_level = consistency_level
+
+    # Why the values are copied now: the driver binds a statement when it is added
+    def add(self, statement, parameters=None):
+        if isinstance(statement, BoundStatement):
+            item = (statement.prepared_statement.query_string, statement.values, True)
+        elif isinstance(statement, PreparedStatement):
+            item = (statement.query_string, tuple(parameters or ()), True)
+        else:
+            text = statement.query_string if isinstance(statement, SimpleStatement) else statement
+            if not isinstance(text, str):
+                raise TypeError("a batch takes str, SimpleStatement, PreparedStatement or BoundStatement")
+            if isinstance(parameters, dict):
+                parameters = dict(parameters)
+            elif parameters is not None:
+                parameters = tuple(parameters)
+            item = (text, parameters, False)
+        self._items.append(item)
+        return self
+
+    def add_all(self, statements, parameters):
+        for statement, values in zip(statements, parameters):
+            self.add(statement, values)
+
+    def clear(self):
+        self._items = []
+
+    def __len__(self):
+        return len(self._items)
 
 
 class ResultSet:
     """cassandra-driver's ResultSet: iterate it, or take `.one()`, `.all()`, `.current_rows`, `.was_applied`."""
 
-    __slots__ = ("_rows", "_pos", "column_names", "_applied")
+    __slots__ = ("_rows", "column_names", "_applied", "paging_state", "_more")
 
-    # Why the rows are already named tuples: the part made them with the driver's named_tuple_factory rules.
-    def __init__(self, reply):
+    # Why the rows are already named tuples: the part made them with the driver's named_tuple_factory rules. `more`
+    # reads the page after a state.
+    def __init__(self, reply, more=None):
         self._rows = reply["rows"]
-        self._pos = 0
         self.column_names = reply["columns"]
         self._applied = reply["applied"]
+        self.paging_state = reply.get("paging_state")
+        self._more = more
+
+    # Why: the driver's has_more_pages
+    @property
+    def has_more_pages(self):
+        return self.paging_state is not None
+
+    # Why: iterating the driver's result fetches the following pages; `current_rows` stays the first
+    def _pages(self):
+        yield from self._rows
+        state = self.paging_state
+        while state is not None:
+            reply = self._more(state)
+            yield from reply["rows"]
+            state = reply.get("paging_state")
 
     # Why None for no row: the driver's `.one()` returns None on an empty result.
     def one(self):
@@ -56,7 +121,7 @@ class ResultSet:
 
     # Why a new list: the reader may change it without changing the result set.
     def all(self):
-        return list(self._rows)
+        return list(self._pages())
 
     # Why: the driver's current page; one page holds every row here
     @property
@@ -72,11 +137,11 @@ class ResultSet:
 
     # Why both protocols: `for row in rows` and `rows[0]` are both used with the driver's result.
     def __iter__(self):
-        return iter(self._rows)
+        return self._pages()
 
     # Why: rows[0] works on the driver's result
     def __getitem__(self, i):
-        return self._rows[i]
+        return list(self._pages())[i] if self.paging_state is not None else self._rows[i]
 
     # Why: `if rows:` tests for an empty result, as with the driver's ResultSet
     def __bool__(self):
@@ -107,7 +172,11 @@ class BoundStatement:
     # Why a tuple copy: later changes to the reader's list must not change what was bound.
     def __init__(self, prepared, values):
         self.prepared_statement = prepared
-        self.values = tuple(values) if values is not None else ()
+        # Why a dict stays one: `bind({"user_id": 1})` binds `:user_id` markers by name
+        self.values = dict(values) if isinstance(values, dict) else tuple(values) if values is not None else ()
+        # Why here: the driver refuses too many values when they are bound, before anything is sent
+        if values is not None and not isinstance(values, dict) and len(self.values) > prepared._count:
+            raise ValueError(f"Too many arguments provided to bind() (got {len(self.values)}, expected {prepared._count})")
         # Why copied now: the driver's bound statement takes the prepared one's level when it is bound
         self.consistency_level = prepared.consistency_level
 
@@ -124,10 +193,23 @@ class Session:
         # Why None and not the driver's LOCAL_ONE: a design that states no level reads the newest
         self.default_consistency_level = None
 
-    def execute(self, query, parameters=None, timeout=None, trace=False):
+    def execute(self, query, parameters=None, timeout=None, trace=False, paging_state=None):
         """Run one statement: a CQL string with %s placeholders, a Simple-, Prepared- or BoundStatement."""
         level = getattr(query, "consistency_level", None) if isinstance(
-            query, (SimpleStatement, PreparedStatement, BoundStatement)) else None
+            query, (SimpleStatement, PreparedStatement, BoundStatement, BatchStatement)) else None
+        if level is None:
+            level = self.default_consistency_level
+        # Why only when stated: a design that states nothing sends what it always sent
+        options = {} if level is None else {"consistency_level": level}
+        if isinstance(query, BatchStatement):
+            if parameters is not None:
+                raise ValueError("parameters are added with each statement of a batch")
+            return ResultSet(self._call("batch", (tuple(query._items),), options or None))
+        fetch = getattr(query, "fetch_size", None) if isinstance(query, SimpleStatement) else None
+        if fetch is not None:
+            options["fetch_size"] = fetch
+        if paging_state is not None:
+            options["paging_state"] = paging_state
         if isinstance(query, BoundStatement):
             if parameters is not None:
                 raise ValueError("a BoundStatement already carries its values")
@@ -139,10 +221,10 @@ class Session:
             if not isinstance(text, str):
                 raise TypeError("query must be a str, a SimpleStatement, a PreparedStatement or a BoundStatement")
             args = (text, parameters, False)
-        if level is None:
-            level = self.default_consistency_level
-        # Why only when stated: a design that states nothing sends what it always sent
-        return ResultSet(self._call("execute", args, None if level is None else {"consistency_level": level}))
+        def more(state):
+            return self._call("execute", args, {**options, "paging_state": state})
+
+        return ResultSet(self._call("execute", args, options or None), more)
 
     def prepare(self, query):
         """Check a statement with `?` markers once; the cluster answers with how many values it takes."""

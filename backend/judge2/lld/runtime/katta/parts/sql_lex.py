@@ -19,7 +19,8 @@ _TOKEN_RE = re.compile(r"""
   | (?P<pesc>%%)
   | (?P<pbad>%)
   | (?P<cast>::)
-  | (?P<op><=|>=|<>|!=|\|\||->>|->|<<|>>|=>)
+  | (?P<op><=|>=|<>|!=|\|\||->>|->|<<|>>|=>|@>|<@|&&)
+  | (?P<jop>\?[|&])
   | (?P<dollar>\$\d+)
   | (?P<qmark>\?)
   | (?P<number>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)
@@ -110,7 +111,11 @@ _DATE_FUNC_MESSAGE = ("{name}() is not available: SQLite's date and time functio
 _BEFORE_TABLE_NAME = frozenset({"INTO", "REFERENCES"})
 
 
-def refuse_subset(sig, allow_casts=False):
+# Why: these the typed translator (sql_typing.py) answers as PostgreSQL does, so only an untyped statement refuses them
+_TYPED_WORDS = frozenset({"ILIKE", "NUMERIC", "DECIMAL"})
+
+
+def refuse_subset(sig, allow_casts=False, typed=False):
     """Raise `Refused` for the first construct of `sig` outside the subset (24-FORMATS.md section 1.2).
 
     `allow_casts`: the schema translator strips `::type` first, so it never passes casts here.
@@ -122,17 +127,17 @@ def refuse_subset(sig, allow_casts=False):
             up = t.up
             nxt = sig[i + 1] if i + 1 < n else None
             nxt_up = nxt.up if nxt is not None and nxt.kind == "word" else None
-            if up in _REFUSED_WORDS:
+            if up in _REFUSED_WORDS and not (typed and up in _TYPED_WORDS):
                 raise Refused(_REFUSED_WORDS[up])
             # Why here: the statement translator has already taken out the FOR UPDATE clauses it accepts; what is left
             # is a shared or key lock (or FOR UPDATE in a schema), which this database does not have.
             if up == "FOR" and nxt_up in ("UPDATE", "SHARE", "NO", "KEY"):
                 raise Refused(f"FOR {nxt_up} is not available; to lock rows write SELECT ... FOR UPDATE")
-            if up == "DISTINCT" and nxt_up == "ON":
+            if up == "DISTINCT" and nxt_up == "ON" and not typed:
                 raise Refused("DISTINCT ON is not available")
             if up == "CONSTRAINT" and i >= 2 and sig[i - 1].up == "ON" and sig[i - 2].up == "CONFLICT":
                 raise Refused("ON CONFLICT ON CONSTRAINT is not available; name the columns: ON CONFLICT (col)")
-            if up in ("ANY", "SOME") and nxt is not None and nxt.text == "(":
+            if up in ("ANY", "SOME") and nxt is not None and nxt.text == "(" and not typed:
                 raise Refused("arrays are not available; write IN (%s, %s) instead of ANY(...)")
             if up == "ARRAY" and nxt is not None and nxt.text in ("[", "("):
                 raise Refused("arrays are not available")
@@ -150,11 +155,13 @@ def refuse_subset(sig, allow_casts=False):
             # Why refused: SQLite reads `date`() and [date]() as names too, a second way around the refusal above;
             # PostgreSQL has neither spelling (names are quoted with double quotes).
             raise Refused("backtick and [bracket] names are not PostgreSQL; quote a name with double quotes")
-        elif k == "cast" and not allow_casts:
+        elif k == "cast" and not allow_casts and not typed:
             raise Refused("`::` casts are not available; write CAST(x AS type)")
         elif k == "dollar":
             raise Refused(f"{t.text} placeholders are not available; use %s or %(name)s")
-        elif k == "qmark":
+        # Why after a value only: there `?` is JSONB's "has this key"; after `=` it is another library's placeholder
+        elif k == "qmark" and not (typed and i and (sig[i - 1].kind in ("word", "qident", "string") or sig[i - 1].text == ")")
+                               and sig[i - 1].up not in ("SELECT", "WHERE", "AND", "OR", "NOT", "VALUES", "LIMIT", "OFFSET")):
             raise Refused("`?` placeholders are not available; use %s or %(name)s")
     return None
 

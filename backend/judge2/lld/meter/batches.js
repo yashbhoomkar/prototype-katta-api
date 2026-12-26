@@ -98,9 +98,11 @@ function workOf(deliveries, reader, ids, kinds) {
 
 // The row keys that differ between two lists of per-message rows, among those `of` picks.
 function differing(a, b, of) {
-  const counts = (rows) => new Map(rows.map((r) => [keyOf(r.part, r.operation), r.count * (r.units ?? 1)]))
+  // Why the calls and the units both: a receive of ten messages is a tenth of a call a message, and still one unit each
+  const counts = (rows) => new Map(rows.map((r) => [keyOf(r.part, r.operation), [r.count, r.count * (r.units ?? 1)]]))
   const [left, right] = [counts(a), counts(b)]
-  return [...new Set([...left.keys(), ...right.keys()])].filter((key) => of(key) && Math.abs((left.get(key) || 0) - (right.get(key) || 0)) > 1e-9)
+  const same = (key) => [0, 1].every((i) => Math.abs((left.get(key)?.[i] || 0) - (right.get(key)?.[i] || 0)) <= 1e-9)
+  return [...new Set([...left.keys(), ...right.keys()])].filter((key) => of(key) && !same(key))
 }
 
 // The specs of a batch run. Why one partition: a batch comes from one partition, and the burst is the size of one

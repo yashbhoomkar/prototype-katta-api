@@ -4,17 +4,11 @@
 // Why apart from the meter: it is the only step that must look at a trace's hops together, as one transaction.
 'use strict'
 
-const { num } = require('../engine/numbers')
+const { MODELS } = require('../engine/models')
 
 const SQL = 'sql-database'
-// Why this sum: CPU is what more rows cost in one statement (one round trip and one commit stay). Why one index: the
-// write rate it is compared with is for a row with one secondary index (capacity.yaml, point_write_per_s)
-const ROW_CPU_MS = num(SQL, 'insert_cpu_ms') + num(SQL, 'insert_cpu_ms_per_index')
-// One more changed row, as a share of one committed one-row write: its CPU time across the unit's cores, against the
-// time one write takes of the unit
-const ROW_UNITS = (ROW_CPU_MS / num(SQL, 'vcpu')) * (num(SQL, 'point_write_per_s') / 1000)
-// Why: a read that only the primary can serve takes this share of a write there
-const PRIMARY_READ_UNITS = num(SQL, 'point_write_per_s') / num(SQL, 'point_read_per_s')
+// The prices of a database with no cloud service of its own (engine/models.js sqlPrices)
+const { rowUnits: ROW_UNITS, primaryReadUnits: PRIMARY_READ_UNITS } = MODELS[SQL]
 
 // Why strings and comments first: "for update" inside them locks nothing
 const NOT_CODE = /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g
@@ -59,15 +53,17 @@ function close(open, end, changer = null) {
 }
 
 // The extra units of one statement that changes rows. Why at least one row: a write that changed nothing was still sent.
-function writeUnits(rows, inTransaction) {
+function writeUnits(rows, inTransaction, rowUnits) {
   const changed = Math.max(1, rows || 0)
   // Why no 1 for the first row in a transaction: that 1 is the commit, which the COMMIT pays once for all of them
-  return inTransaction ? changed * ROW_UNITS : 1 + (changed - 1) * ROW_UNITS
+  return inTransaction ? changed * rowUnits : 1 + (changed - 1) * rowUnits
 }
 
 // Writes units, holds, heldMs and primary onto the meter facts of every SQL hop. Why in place: a queue reader's hop is
 // billed to several requests as copies that share these facts (meter.js billed).
-function priceSql(traces, kinds) {
+// `prices`: part -> its service's model (rowUnits, primaryReadUnits); a part not in it has the kind's
+function priceSql(traces, kinds, prices = {}) {
+  const priceOf = (part) => prices[part] || MODELS[SQL]
   for (const trace of traces) {
     // Why by part: a request has one transaction on each database
     const open = new Map()
@@ -77,14 +73,16 @@ function priceSql(traces, kinds) {
       if (detail.kind === 'begin') open.set(hop.part, { statements: [] })
       else if (ENDS.has(detail.kind)) {
         // Why: a Spanner commit carries its own writes (mutations); the rows count on it, after the one flush it pays
-        if (detail.mutated) detail.meter.units = 1 + detail.mutated * ROW_UNITS
+        if (detail.mutated) detail.meter.units = 1 + detail.mutated * priceOf(hop.part).rowUnits
         if (open.has(hop.part)) close(open.get(hop.part), hop.end_ms, detail.mutated && detail.updates ? hop : null)
         open.delete(hop.part)
       } else if (typeof detail.sql === 'string') {
         const statement = statementOf(hop)
-        if (statement.write) detail.meter.units = writeUnits(statement.rows, Boolean(detail.tx))
+        const { rowUnits, primaryReadUnits } = priceOf(hop.part)
+        if (statement.write) detail.meter.units = writeUnits(statement.rows, Boolean(detail.tx), rowUnits)
         // Why alone too: FOR UPDATE can only run on the primary, inside a transaction or not
-        if (statement.forUpdate) Object.assign(detail.meter, { forUpdate: true, units: PRIMARY_READ_UNITS })
+        // Why not where writes are unlimited: it would then be counted against no limit at all
+        if (statement.forUpdate && primaryReadUnits !== null) Object.assign(detail.meter, { forUpdate: true, units: primaryReadUnits })
         // Why opened here too: Spanner sends no BEGIN; its transaction begins with its first statement
         if (detail.tx && !open.has(hop.part)) open.set(hop.part, { statements: [] })
         if (detail.tx) open.get(hop.part).statements.push({ hop, statement })
@@ -94,7 +92,11 @@ function priceSql(traces, kinds) {
   // Why after every trace: whether a read needs the primary is known only when its transaction has ended
   for (const hop of traces.flatMap((t) => t.hops)) {
     const meter = hop.detail && hop.detail.meter
-    if (meter && meter.primary && !WRITES.has(hop.detail.kind)) meter.units = PRIMARY_READ_UNITS
+    if (!meter || !meter.primary || WRITES.has(hop.detail.kind)) continue
+    const { primaryReadUnits } = priceOf(hop.part)
+    // Why no longer marked: its row is then a plain read, in the read pool (sqlOperation)
+    if (primaryReadUnits === null) meter.primary = false
+    else meter.units = primaryReadUnits
   }
 }
 

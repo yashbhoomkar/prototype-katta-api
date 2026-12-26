@@ -157,10 +157,10 @@ def _clause_end(tail, j):
     return j
 
 
-def _column_type(tokens, table, column_text):
+def _column_type(tokens, table, column_text, numeric=True):
     """(sqlite type, serial?, tag, [check expressions], column kind label) for the type tokens of one column."""
     words = []
-    arg = None
+    arg = second = None
     i = 0
     while i < len(tokens):
         t = tokens[i]
@@ -168,6 +168,7 @@ def _column_type(tokens, table, column_text):
             end = _matching(tokens, i)
             inner = [x.text for x in tokens[i + 1:end]]
             arg = inner[0] if inner else None
+            second = inner[2] if len(inner) > 2 else None
             i = end + 1
             continue
         if t.text == "[" or (t.kind == "word" and t.up == "ARRAY"):
@@ -196,7 +197,15 @@ def _column_type(tokens, table, column_text):
     if base in _REAL:
         return "REAL", False, None, []
     if base in _NUMERIC:
-        raise Refused(_NUMERIC_MESSAGE)
+        if not numeric:
+            raise Refused(_NUMERIC_MESSAGE)
+        # Why a precision is required: a bare NUMERIC keeps each value's own number of digits, which a double loses
+        if arg is None or not arg.isdigit():
+            raise Refused("NUMERIC needs a precision and scale here, e.g. NUMERIC(12,2)")
+        # Why REAL: every value is rounded to the column's scale on the way in (sql_typing.py), so equal numbers are
+        # equal doubles up to 15 digits, and the column stays indexable
+        scale = int(second) if second is not None else 0
+        return "REAL", False, ("numeric", int(arg), scale), []
     if base in _TSTZ:
         return "TEXT", False, "tstz", []
     if base in _TS:
@@ -215,12 +224,27 @@ def _column_type(tokens, table, column_text):
                   + "; available: integers, TEXT/VARCHAR, BOOLEAN, REAL/DOUBLE PRECISION, TIMESTAMPTZ/TIMESTAMP/DATE, UUID, JSON/JSONB, BYTEA")
 
 
+# Why apart from the tag: the typed translator needs every column's PostgreSQL type, not only the converted ones
+def _type_of(col, tokens):
+    if isinstance(col.tag, tuple):
+        kind, col.tag = col.tag, None  # NUMERIC has no tag: the typed translator converts it by this type
+        return kind
+    if col.tag is not None:
+        return col.tag
+    base = next((t.up for t in tokens if t.kind == "word"), "")
+    if base in _SERIAL:
+        return "bigint" if base in ("BIGSERIAL", "SERIAL8") else "int"
+    if base in _INT_BITS:
+        return "bigint" if _INT_BITS[base] == 64 else "int"
+    return {"TEXT": "text", "REAL": "float", "BLOB": "bytes"}[col.sqlite_type]
+
+
 # Why __slots__: a plain record for one parsed column, nothing else may be attached.
 class _Column:
-    __slots__ = ("name", "text", "sqlite_type", "serial", "tag", "checks", "rest", "pk", "notnull")
+    __slots__ = ("name", "text", "sqlite_type", "serial", "tag", "checks", "rest", "pk", "notnull", "type")
 
 
-def _parse_column(item, table):
+def _parse_column(item, table, numeric=True):
     """One column definition -> a `_Column` with its translated pieces."""
     col = _Column()
     name_tok = item[0]
@@ -236,7 +260,8 @@ def _parse_column(item, table):
             break
     if cut == 0:
         raise Refused(f"column {col.name} has no type")
-    col.sqlite_type, col.serial, col.tag, col.checks = _column_type(rest[:cut], table, col.text)
+    col.sqlite_type, col.serial, col.tag, col.checks = _column_type(rest[:cut], table, col.text, numeric)
+    col.type = _type_of(col, rest[:cut])
     tail = rest[cut:]
     # Why a manual walk: IDENTITY clauses must be dropped, PRIMARY KEY and NOT NULL noted, DEFAULT wrapped in
     # parentheses, and every other token kept as written.
@@ -319,7 +344,7 @@ def _render_tokens(sig):
     return " ".join(parts)
 
 
-def translate_create_table(sig, file_name):
+def translate_create_table(sig, file_name, numeric=True, types=None):
     """(ddl text, {column: tag or None}, the columns that are never NULL) for one CREATE TABLE statement given as
     significant tokens."""
     i = 2
@@ -347,7 +372,7 @@ def translate_create_table(sig, file_name):
                 raise Refused(f"{first} is not available in CREATE TABLE")
             constraints.append(item)
         else:
-            columns.append(_parse_column(item, table))
+            columns.append(_parse_column(item, table, numeric))
     by_name = {c.name: c for c in columns}
     if len(by_name) != len(columns):
         raise Refused(f"table {table} names a column twice")
@@ -377,6 +402,10 @@ def translate_create_table(sig, file_name):
     if len(pk) > 1 and any(by_name[n].pk for n in pk):
         raise Refused(f"table {table} has more than one PRIMARY KEY")
 
+    if types is not None:
+        # Why the serial key too: the typed INSERT numbers it itself, as a sequence that never goes back
+        types[table] = {"columns": {c.name: c.type for c in columns}, "pk": tuple(pk),
+                        "serial": next((c.name for c in columns if c.serial and pk == [c.name]), None)}
     pieces = []
     tags = {}
     for c in columns:
@@ -465,14 +494,14 @@ _REFUSED_OBJECTS = {
 }
 
 
-def translate_schema(statements, file_name):
+def translate_schema(statements, file_name, numeric=True):
     """Translate every statement of the file. Returns ({ddl: [(text, line)], tags: {column: tag}, columns: every column name}).
 
     `statements` is [{text, line}] from the loader's splitter (judge2/lld/load/sqlStatements.js). A column name that
     appears in two tables with different tags is dropped from `tags` (a result column is converted by name, so an
     ambiguous name is left as stored rather than converted wrongly).
     """
-    ddl, seen, dates = [], {}, {}
+    ddl, seen, dates, types = [], {}, {}, {}
     never_null, can_be_null = set(), set()
     for st in statements:
         line = st["line"]
@@ -487,7 +516,7 @@ def translate_schema(statements, file_name):
                 raise Refused(f"{first} is not allowed in {file_name}: write CREATE TABLE and CREATE INDEX only")
             kind = sig[1].up if len(sig) > 1 and sig[1].kind == "word" else ""
             if kind == "TABLE":
-                text, table_tags, filled, dated = translate_create_table(sig, file_name)
+                text, table_tags, filled, dated = translate_create_table(sig, file_name, numeric, types)
                 dates.update(dated)
                 never_null.update(filled)
                 can_be_null.update(set(table_tags) - filled)
@@ -508,4 +537,4 @@ def translate_schema(statements, file_name):
     # `SqlPart` types those by the value's format; a plain column keeps the type it was declared with.
     # Why only names that are NOT NULL in every table: a statement's ORDER BY is read by the column's name alone
     return {"ddl": ddl, "tags": tags, "columns": frozenset(seen), "not_null": frozenset(never_null - can_be_null),
-            "dates": dates}
+            "dates": dates, "types": types}

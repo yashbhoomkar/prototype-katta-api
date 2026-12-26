@@ -140,8 +140,8 @@ PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"timeseries"}
 PUBLIC_HELPERS = PUBLIC_HELPERS | {"Point"}
 # Why (S33 F1): pymongo's ReadPreference and cassandra-driver's ConsistencyLevel and SimpleStatement, how a design asks
 # for a copy that may be behind or for more copies
-PUBLIC_HELPERS = PUBLIC_HELPERS | {"ReadPreference", "ConsistencyLevel", "SimpleStatement"}
-PUBLIC_NAMES = PUBLIC_NAMES | {"ReadPreference", "ConsistencyLevel", "SimpleStatement"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"ReadPreference", "ConsistencyLevel", "SimpleStatement", "BatchStatement", "BatchType"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"ReadPreference", "ConsistencyLevel", "SimpleStatement", "BatchStatement", "BatchType"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"timeseries", "Point"}
 PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"graph"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"graph"}

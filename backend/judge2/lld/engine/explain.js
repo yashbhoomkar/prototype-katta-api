@@ -89,19 +89,20 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   const operations = new Set(rows.filter(mine).map((r) => r.operation.toUpperCase()))
   const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations, e.name)}`
   const ran = statements(design, costs, pool, operations, e.name)
-  if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine))}${ran}`
+  if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine), design.parts.get(pool.part).model.rowUnits)}${ran}`
   const cache = costs.caches.find((c) => c.part === e.cache)
-  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine))}${ran}`
+  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine), design.parts.get(pool.part).model.rowUnits)}${ran}`
 }
 
 // Why said: the calls alone do not show why one statement that changes many rows fills a database
-function manyRows(rows) {
+function manyRows(rows, rowUnits = ROW_UNITS) {
   // Why 2: a statement that changes a row or two is priced close to one, and needs no words
-  const big = rows.filter((r) => r.units >= 2)
+  // Why not a queue's: there a call's units are the messages it carries
+  const big = rows.filter((r) => r.units >= 2 && r.kind !== 'queue')
   if (!big.length) return ''
   const units = Math.max(...big.map((r) => r.units))
   // Why the two forms: alone, the first row comes with the commit (1); in a transaction the COMMIT is counted apart
-  const changed = big.some((r) => r.units === units && r.operation.endsWith('in transaction')) ? units / ROW_UNITS : 1 + (units - 1) / ROW_UNITS
+  const changed = big.some((r) => r.units === units && r.operation.endsWith('in transaction')) ? units / rowUnits : 1 + (units - 1) / rowUnits
   return ` A statement there changes about ${fmt(Math.round(changed))} rows, and each row costs the database work, not only the statement.`
 }
 

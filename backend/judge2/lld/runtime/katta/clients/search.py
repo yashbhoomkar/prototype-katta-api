@@ -16,10 +16,8 @@ from ..errors import ImproperlyConfigured, RequestError, SerializationError
 # Why named refusals: real client methods outside the first subset (24 section 7.2 "Refused first"); AttributeError
 # would read as a typo.
 _REFUSED_METHODS = {
-    "bulk": "_bulk (index one document at a time)", "update": "partial updates (index the whole document)",
-    "count": "count (read hits.total from search)", "msearch": "multi-search", "scroll": "scroll",
-    "clear_scroll": "scroll", "delete_by_query": "delete_by_query", "update_by_query": "update_by_query",
-    "mget": "multi-get", "exists": "exists (use get and catch NotFoundError)", "reindex": "reindex",
+    "msearch": "multi-search", "scroll": "scroll",
+    "clear_scroll": "scroll", "update_by_query": "update_by_query", "reindex": "reindex",
     "termvectors": "term vectors", "explain": "explain", "sql": "the SQL plugin",
 }
 _REFUSED_INDICES = {"create": "creating indexes (declare them in the .yaml file)", "delete": "deleting indexes",
@@ -105,7 +103,7 @@ def _refresh(value):
 
 def _required(name, value):
     # Why ValueError: opensearch-py checks required arguments before sending with exactly this message.
-    if value in (None, "", b""):
+    if value in (None, "", b"", [], ()):
         raise ValueError(f"Empty value passed for a required argument '{name}'.")
 
 
@@ -189,9 +187,52 @@ class OpenSearch:
         _required("id", id)
         return self._send("delete", {"index": index, "id": str(id), "refresh": _refresh(params.get("refresh"))})
 
+    def count(self, body=None, index=None, **params):
+        _params("count", params, ())
+        index = index if index is not None else self._default
+        _required("index", index)
+        return self._send("count", {"index": index, "body": _body(body, "count") if body is not None else {}})
+
+    def exists(self, index, id, **params):
+        _params("exists", params, ())
+        _required("index", index)
+        _required("id", id)
+        return self._send("exists", {"index": index, "id": str(id)})
+
+    def mget(self, body, index=None, **params):
+        _params("mget", params, ())
+        _required("body", body)
+        return self._send("mget", {"index": index if index is not None else self._default, "body": _body(body, "mget")})
+
+    def update(self, index, id, body, **params):
+        _params("update", params, ("refresh",))
+        _required("index", index)
+        _required("id", id)
+        _required("body", body)
+        return self._send("update", {"index": index, "id": str(id), "body": _body(body, "update"),
+                                     "refresh": _refresh(params.get("refresh"))})
+
+    # Why both forms: opensearch-py takes a list of action and document dicts, or the newline-delimited text
+    def bulk(self, body, index=None, **params):
+        _params("bulk", params, ("refresh",))
+        _required("body", body)
+        if isinstance(body, str):
+            body = [_body(line, "bulk") for line in body.splitlines() if line.strip()]
+        else:
+            body = [_body(line, "bulk") for line in body]
+        return self._send("bulk", {"index": index if index is not None else self._default, "body": body,
+                                   "refresh": _refresh(params.get("refresh"))})
+
+    def delete_by_query(self, index, body, **params):
+        _params("delete_by_query", params, ("refresh",))
+        _required("index", index)
+        _required("body", body)
+        return self._send("delete_by_query", {"index": index, "body": _body(body, "delete_by_query"),
+                                              "refresh": _refresh(params.get("refresh"))})
+
     # Why: opensearch-py's search(body=None, index=None); size and from_ may also come as parameters
     def search(self, body=None, index=None, **params):
-        _params("search", params, ("size", "from_"))
+        _params("search", params, ("size", "from_", "_source"))
         body = _body(body, "search") if body is not None else {}
         # Why the parameters win: opensearch-py sends them in the URL, and OpenSearch reads the URL's size and from
         # over the body's.
@@ -199,6 +240,8 @@ class OpenSearch:
             body["size"] = params["size"]
         if "from_" in params:
             body["from"] = params["from_"]
+        if "_source" in params:
+            body["_source"] = params["_source"]
         index = index if index is not None else self._default
         if not isinstance(index, str):
             raise _refused("searching several indexes at once (name one index)" if index is not None else

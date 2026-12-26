@@ -76,8 +76,10 @@ function stateAt(design, events, t, { replace = true } = {}) {
         // Why one unit and no more: the standby holds the data and takes over; it adds no read or write capacity
         if (covered && since >= standby.failoverS) { group.units = 1; return }
         group.units -= lost
+        // Why the sooner of the two on a partial loss: a drawn replica never makes the service slower than its own standby
+        const wait = covered ? standby.failoverS : standby ? Math.min(standby.failoverS, part.failoverS) : part.failoverS
         // Why still sent to the dead: nothing has noticed yet
-        if (since < (covered ? standby.failoverS : part.failoverS)) { group.dead += lost; group.primary = false }
+        if (since < wait) { group.dead += lost; group.primary = false }
         // Why a primary again only if a unit is left: a replica is promoted, and there must be one
         else group.primary = group.units > 0
       })

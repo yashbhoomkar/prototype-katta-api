@@ -118,6 +118,8 @@ class QueueTasks:
         for task in made:
             self.tasks[task.name] = task
             self._push(task)
+        # Why here and below: the queue's rate is in tasks, not calls
+        ctx.units = max(1, len(made))
         ctx.detail = {"queue": state.s.name, "tasks": len(made)}
         return [self.facts(task) for task in made]
 
@@ -143,6 +145,7 @@ class QueueTasks:
             self._named(ctx, name)
         for name in params["names"]:
             self._remove(name)
+        ctx.units = max(1, len(params["names"]))
         ctx.detail = {"deleted": len(params["names"])}
 
     # Why: the name stays taken after the task leaves
@@ -204,6 +207,7 @@ class QueueTasks:
         for entry in held:
             heapq.heappush(self.due, entry)
         ctx.causes = tuple(c for t in taken for c in t["causes"]) or None
+        ctx.units = max(1, len(taken))
         ctx.detail = {"dispatched": len(taken)}
         return taken
 
