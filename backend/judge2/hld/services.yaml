@@ -399,25 +399,9 @@ services:
         basis: "Refill rate of the largest Regions (bucket 1,300); elsewhere 150."
         sources:
           - { url: "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html", read_on: "2026-12-26", says: "StartExecution refill rate per second: 300 in US East, US West (Oregon) and Europe (Ireland)." }
-  gcp.agent-search:
-    # Why: Agent Search has small default quotas per project
-    limits:
-      - name: queries_per_second
-        value: 5
-        unit: "search queries/s per project and location"
-        scope: account
-        estimate: false
-        basis: "300 searches a minute by default; more needs a bought subscription."
-        sources:
-          - { url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-26", says: "Search requests: 300 per minute per project per location." }
-      - name: documents_indexed_per_second
-        value: 200
-        unit: "documents indexed/s per project and location"
-        scope: account
-        estimate: false
-        basis: "12,000 document writes a minute."
-        sources:
-          - { url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-26", says: "Document write requests: 12,000 per minute." }
+  # Why gcp.agent-search has no entry: its default quotas (300 searches and 12,000 document writes a minute per project) are raised
+  # by a paid subscription or a quota request, which the canvas cannot express, and with them every correct drawing with real
+  # traffic would fail. It keeps the limits of a search engine.
   gcp.alloydb:
     # Why: AlloyDB read pools are larger, its default storage quota lower
     limits:
