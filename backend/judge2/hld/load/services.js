@@ -27,8 +27,22 @@ function asRow(l, base) {
   return { name: l.name, value: UNLIMITED, unit: l.unit ?? base.unit, scope: l.scope ?? base.scope, estimate: l.estimate }
 }
 
+// Why checked like a limit: it decides whether a lost store comes back, so it needs a time, a public page and an honest `estimate`.
+// `spans_zones` is separate from the standby itself: some providers keep the copy in the same zone unless the buyer chooses otherwise.
+function readStandby(s, where, problems) {
+  if (!isObject(s)) {
+    problems.add(where, 'expected { failover_s, spans_zones, estimate, basis, sources }')
+    return null
+  }
+  if (typeof s.failover_s !== 'number' || !Number.isFinite(s.failover_s) || s.failover_s <= 0) problems.add(`${where}.failover_s`, 'expected a positive number')
+  if (typeof s.spans_zones !== 'boolean') problems.add(`${where}.spans_zones`, 'expected true or false')
+  checkSources(s, where, problems)
+  return { failoverS: s.failover_s, spansZones: s.spans_zones === true }
+}
+
 // Why `blocks` (component id -> generic block, from components.json): a mistyped id would otherwise be a row nobody ever reads.
-// Returns the capacity table with `services`: id -> { kind, limits }, the kind's limits with the service's own laid over them.
+// Returns the capacity table with `services`: id -> { kind, limits, standby? }, the kind's limits with the service's own laid over
+// them, and the standby copy the service keeps whatever is drawn.
 function withServices(capacity, doc, blocks) {
   const problems = problemList('invalid_services')
   if (!isObject(doc) || !isObject(doc.services)) {
@@ -45,13 +59,16 @@ function withServices(capacity, doc, blocks) {
       problems.add(where, 'is not a component with capacity numbers')
       continue
     }
-    if (!isObject(raw) || !Array.isArray(raw.limits) || raw.limits.length === 0) {
+    // Why `limits` may be left out beside a standby: DynamoDB's numbers are the kind's own, only its copies are a fact of the service
+    const given = isObject(raw) && raw.limits === undefined && raw.built_in_standby !== undefined ? [] : raw?.limits
+    if (!Array.isArray(given) || (given.length === 0 && raw.built_in_standby === undefined)) {
       problems.add(`${where}.limits`, 'expected a non-empty list')
       continue
     }
+    const standby = raw.built_in_standby === undefined ? null : readStandby(raw.built_in_standby, `${where}.built_in_standby`, problems)
     const kindLimits = capacity.kinds[kindId].limits
     const own = {}
-    for (const [i, l] of raw.limits.entries()) {
+    for (const [i, l] of given.entries()) {
       const lw = `${where}.limits[${i}]`
       const base = isObject(l) && Object.hasOwn(kindLimits, l.name) ? kindLimits[l.name] : null
       if (base === null) {
@@ -69,7 +86,7 @@ function withServices(capacity, doc, blocks) {
       if (Object.hasOwn(capacity.pools, limit.sharedPool)) problems.add(`${lw}.shared_pool`, `"${limit.sharedPool}" is a pool of capacity.yaml`)
       else joinPool(poolMembers, limit, { kind: kindId, service: id })
     }
-    services[id] = { kind: kindId, limits: { ...kindLimits, ...own } }
+    services[id] = { kind: kindId, limits: { ...kindLimits, ...own }, ...(standby && { standby }) }
   }
   const pools = settlePools(poolMembers, problems)
   problems.throwIfAny()
