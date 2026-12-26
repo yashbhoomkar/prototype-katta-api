@@ -18,8 +18,6 @@ const NO_ZONES = 'Not checked: the drawing has no zones.'
 const skip = (why) => ({ status: 'skip', safe: why, text: why })
 const fail = (safe, text, data) => ({ status: 'fail', safe, text: text ?? safe, data })
 
-// Why one function: most kinds run several checks on one report and fail if any does; the reasons are joined so the reader
-// sees every problem, not only the first
 // Why one sentence for every test kind: a full server looks like a server problem, and the fix is in what it waits for.
 // No numbers, so a hidden test may show it
 function fillText(server, waitingFor) {
@@ -37,6 +35,8 @@ function filled(report) {
   return [...servers].map(([waitingFor, ids]) => fillText(ids.join(', '), waitingFor))
 }
 
+// Why one function: most kinds run several checks on one report and fail if any does; the reasons are joined so the reader
+// sees every problem, not only the first
 function runChecks(report, list) {
   const failed = []
   for (const { id, params } of list) {
