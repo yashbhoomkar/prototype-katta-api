@@ -39,6 +39,18 @@ test('redis: every command with its options', { skip }, async () => {
   assert.deepStrictEqual(out[9], [null, '1', 60])
 })
 
+// Why its own test: the commands added with the fuller cache go through the same bridge, sets and pairs included
+test('redis: sets, scored pops, geo, bits and a Lua script', { skip }, async () => {
+  const out = await run('Redis r("cache1");', [
+    'r.sadd("a", "y"); r.sadd("a", "x"); r.sadd("b", "x"); return Json::array({Json(r.smembers("a")), Json(r.sinter({"a", "b"})), r.sismember("a", "x"), r.scard("a"), r.srem("a", "x"), Json(r.spop("b"))});',
+    'r.zadd("z", {{"ann", 5}, {"bob", 7}}); const auto low = r.zpopmin("z"); return Json::array({low[0].first, low[0].second, Json(r.zrangebyscore("z", "-inf", "+inf"))});',
+    'r.setex("k", 60, "v"); r.mset({{"m", 1}}); return Json::array({r.type("k"), r.strlen("k"), r.persist("k"), Json(r.getdel("m")), r.exists("m"), r.incrbyfloat("f", 1.5)});',
+    'r.geoadd("g", 13.361389, 38.115556, "p"); r.pfadd("u", "a"); r.setbit("d", 3, 1); return Json::array({Json(r.geosearch("g", 13.4, 38.1, 50)), r.pfcount("u"), r.getbit("d", 3), r.bitcount("d")});',
+    'r.set("lock", "me"); return r.eval("if redis.call(\'get\',KEYS[1])==ARGV[1] then return redis.call(\'del\',KEYS[1]) end return 0", {"lock"}, {"me"});',
+  ], [cachePart('cache1')])
+  assert.deepStrictEqual(out, [[['x', 'y'], ['x'], true, 2, 1, 'x'], ['ann', 5, ['bob']], ['string', 1, true, '1', false, 1.5], [['p'], 1, 1, 1], 1])
+})
+
 const LINKS = `tables:
   links:
     partition_key: {name: owner, type: S}

@@ -253,6 +253,15 @@ class OutOfMemoryError(ResponseError):
     pass
 
 
+# Why redis-py's names: a reader catches `WatchError` to retry, and `NoScriptError` to load a script again
+class WatchError(RedisError):
+    """A watched key changed, so EXEC did nothing."""
+
+
+class NoScriptError(ResponseError):
+    pass
+
+
 # Why they subclass the builtins too: redis-py's own classes do not, but a reader that writes plain
 # `except ConnectionError:` or `except TimeoutError:` (the builtins) expects to catch a cache outage; being a
 # subclass makes both spellings work.
@@ -730,7 +739,7 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     SerializationFailure, GroupingError, InvalidColumnReference, CardinalityViolation, InvalidDatetimeFormat,
     DatetimeFieldOverflow, InvalidRowCountInLimitClause, InvalidRowCountInResultOffsetClause, ActiveSqlTransaction,
     NoActiveSqlTransaction, InvalidSavepointSpecification,
-    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError,
+    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError, WatchError, NoScriptError,
     BotoCoreError, ReadTimeoutError, ParamValidationError, ClientError, ConditionalCheckFailedException, ResourceNotFoundException,
     PyMongoError, ConnectionFailure, AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError, ConfigurationError,
     InvalidOperation, OperationFailure, WriteError, DuplicateKeyError, BulkWriteError, ExecutionTimeout, BSONError,

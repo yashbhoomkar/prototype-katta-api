@@ -105,6 +105,24 @@ const scored = (v) => Array.from({ length: v.length / 2 }, (_, i) => [v[2 * i], 
 const flags = (kw, names) => names.filter((n) => kw[n]).map((n) => n.toUpperCase())
 const valued = (kw, names) => names.filter((n) => kw[n] !== undefined).flatMap((n) => [n.toUpperCase(), kw[n]])
 
+const sorted = (v) => [...v].sort()
+const floats = (v) => (Array.isArray(v) ? v.map(float) : float(v))
+const points = (v) => v.map((p) => p && p.map(float))
+// Why: redis-py's method options that become command words
+const scoreArgs = (name, k, a, b, kw) => [name, k, a, b, ...flags(kw, ['withscores']), ...(kw.start === undefined ? [] : ['LIMIT', kw.start, kw.num])]
+const scanArgs = (kw) => valued(kw, ['match', 'count'])
+const geoFlags = (kw) => flags(kw, ['withcoord', 'withdist', 'withhash'])
+// Why redis-py's shape of a search reply: [name, distance, hash, (lon, lat)], only the parts asked for, or names alone
+const found = (kw) => (r) => (!(kw.withdist || kw.withcoord || kw.withhash) ? r : r.map((row) => {
+  let at = 1
+  return [row[0], ...(kw.withdist ? [float(row[at++])] : []), ...(kw.withhash ? [row[at++]] : []), ...(kw.withcoord ? [row[at].map(float)] : [])]
+}))
+const zstore = (name) => ([dest, keys], kw) => {
+  const names = Array.isArray(keys) ? keys : Object.keys(keys)
+  return [[name, dest, names.length, ...names, ...(Array.isArray(keys) ? [] : ['WEIGHTS', ...Object.values(keys)]), ...valued(kw, ['aggregate'])]]
+}
+const onKeys = (name, shape) => ([a, ...rest]) => [[name, ...(Array.isArray(a) ? a : [a]), ...rest.flat()], shape]
+
 // Why one entry per redis-py method a case uses: [the command redis-py sends, how it turns the reply into Python].
 const COMMANDS = {
   set: ([k, v], kw) => [['SET', k, v, ...valued(kw, ['ex', 'px', 'exat', 'pxat']), ...flags(kw, ['nx', 'xx', 'keepttl', 'get'])],
@@ -124,9 +142,15 @@ const COMMANDS = {
     return [argv, kw.incr ? float : (r) => r]
   },
   zincrby: (a) => [['ZINCRBY', ...a], float],
-  zrange: ([k, a, b], kw) => [['ZRANGE', k, a, b, ...(kw.desc ? ['REV'] : []), ...flags(kw, ['withscores'])], kw.withscores ? scored : (r) => r],
+  zrange: ([k, a, b], kw) => [['ZRANGE', k, a, b, ...(kw.byscore ? ['BYSCORE'] : []), ...(kw.desc ? ['REV'] : []), ...(kw.offset === undefined ? [] : ['LIMIT', kw.offset, kw.num]), ...flags(kw, ['withscores'])], kw.withscores ? scored : (r) => r],
   zrevrange: ([k, a, b], kw) => [['ZREVRANGE', k, a, b, ...flags(kw, ['withscores'])], kw.withscores ? scored : (r) => r],
-  zrangebyscore: ([k, a, b], kw) => [['ZRANGEBYSCORE', k, a, b, ...flags(kw, ['withscores'])], kw.withscores ? scored : (r) => r],
+  zrangebyscore: ([k, a, b], kw) => [scoreArgs('ZRANGEBYSCORE', k, a, b, kw), kw.withscores ? scored : (r) => r],
+  zrevrangebyscore: ([k, a, b], kw) => [scoreArgs('ZREVRANGEBYSCORE', k, a, b, kw), kw.withscores ? scored : (r) => r],
+  zpopmin: (a) => [['ZPOPMIN', ...a], scored],
+  zpopmax: (a) => [['ZPOPMAX', ...a], scored],
+  zmscore: ([k, m]) => [['ZMSCORE', k, ...m], floats],
+  zunionstore: zstore('ZUNIONSTORE'),
+  zinterstore: zstore('ZINTERSTORE'),
   zscore: (a) => [['ZSCORE', ...a], float],
   ltrim: (a) => [['LTRIM', ...a], okTrue],
   lpop: ([k], kw) => [['LPOP', k, ...(kw.count === undefined ? [] : [kw.count])]],
@@ -144,36 +168,130 @@ const COMMANDS = {
   mset: ([mapping]) => [['MSET', ...Object.entries(mapping).flat()], okTrue],
   eval: ([script, n, ...rest]) => [['EVAL', script, n, ...rest]],
   publish: (a) => [['PUBLISH', ...a]],
-  keys: ([pattern = '*']) => [['KEYS', pattern], (r) => [...r].sort()],
+  keys: ([pattern = '*']) => [['KEYS', pattern], sorted],
+  psetex: (a) => [['PSETEX', ...a], okTrue],
+  getex: ([k], kw) => [['GETEX', k, ...valued(kw, ['ex', 'px']), ...flags(kw, ['persist'])]],
+  msetnx: ([mapping]) => [['MSETNX', ...Object.entries(mapping).flat()], bool],
+  hincrbyfloat: (a) => [['HINCRBYFLOAT', ...a], float],
+  hmget: onKeys('HMGET'),
+  hmset: ([k, mapping]) => [['HMSET', k, ...Object.entries(mapping).flat()], okTrue],
+  pexpire: ([k, t], kw) => [['PEXPIRE', k, t, ...flags(kw, ['nx', 'xx', 'gt', 'lt'])], bool],
+  pexpireat: (a) => [['PEXPIREAT', ...a], bool],
+  renamenx: (a) => [['RENAMENX', ...a], bool],
+  smove: (a) => [['SMOVE', ...a], bool],
+  smismember: onKeys('SMISMEMBER'),
+  sinter: onKeys('SINTER', sorted),
+  sunion: onKeys('SUNION', sorted),
+  sdiff: onKeys('SDIFF', sorted),
+  sinterstore: onKeys('SINTERSTORE'),
+  sunionstore: onKeys('SUNIONSTORE'),
+  sdiffstore: onKeys('SDIFFSTORE'),
+  pfmerge: (a) => [['PFMERGE', ...a], okTrue],
+  bitop: ([op, dest, ...keys]) => [['BITOP', op, dest, ...keys]],
+  scan: ([cursor = 0], kw) => [['SCAN', cursor, ...scanArgs(kw)], (r) => [Number(r[0]), sorted(r[1])]],
+  hscan: ([k, cursor = 0], kw) => [['HSCAN', k, cursor, ...scanArgs(kw)], (r) => [Number(r[0]), pairsToDict(r[1])]],
+  sscan: ([k, cursor = 0], kw) => [['SSCAN', k, cursor, ...scanArgs(kw)], (r) => [Number(r[0]), sorted(r[1])]],
+  zscan: ([k, cursor = 0], kw) => [['ZSCAN', k, cursor, ...scanArgs(kw)], (r) => [Number(r[0]), scored(r[1])]],
+  lmove: (a) => [['LMOVE', ...a]],
+  geopos: (a) => [['GEOPOS', ...a], points],
+  geodist: ([k, a, b, unit]) => [['GEODIST', k, a, b, ...(unit ? [unit] : [])], float],
+  geosearch: ([k], kw) => [['GEOSEARCH', k,
+    ...(kw.member === undefined ? ['FROMLONLAT', kw.longitude, kw.latitude] : ['FROMMEMBER', kw.member]),
+    ...(kw.radius === undefined ? ['BYBOX', kw.width, kw.height, kw.unit || 'm'] : ['BYRADIUS', kw.radius, kw.unit || 'm']),
+    ...(kw.sort ? [kw.sort] : []), ...(kw.count === undefined ? [] : ['COUNT', kw.count]), ...geoFlags(kw)], found(kw)],
+  script_load: (a) => [['SCRIPT', 'LOAD', ...a]],
+  script_exists: (a) => [['SCRIPT', 'EXISTS', ...a], (r) => r.map(Boolean)],
   xadd: ([k, fields]) => [['XADD', k, '1-1', ...Object.entries(fields).flat()]],
-  geoadd: ([k, values]) => [['GEOADD', k, ...values]],
+  geoadd: ([k, values], kw) => [['GEOADD', k, ...flags(kw, ['nx', 'xx', 'ch']), ...values]],
   pfadd: (a) => [['PFADD', ...a]],
   setbit: (a) => [['SETBIT', ...a]],
 }
 
 // Why a fallback: most commands are the method name in capitals with the reply unchanged.
-async function redisStep(client, step) {
+const commandOf = (method, args, kw) => {
+  const [argv, shape = (r) => r] = COMMANDS[method] ? COMMANDS[method](args, kw) : [[method.toUpperCase(), ...args]]
+  return { argv, shape: (reply) => (reply === null ? null : shape(reply)) }
+}
+
+async function call(client, argv) {
+  const reply = await client.send(...argv)
+  if (reply && reply.redisError) throw new RedisError(reply.redisError)
+  return reply
+}
+
+// Why like redis-py: it names the failing command of a pipeline, and keeps the class of the error
+function annotated(reply, number, argv) {
+  const err = new RedisError(reply.redisError)
+  err.message = `Command # ${number + 1} (${argv.join(' ')}) of pipeline caused error: ${err.message}`
+  return err
+}
+
+// Why redis-py's pipeline.execute(): MULTI ... EXEC unless transaction=False, a nil EXEC is WatchError, and the
+// first failed command is raised
+async function runPipeline(pipe) {
+  const { client, queue, watching } = pipe
+  const transaction = pipe.transaction || pipe.explicit
+  Object.assign(pipe, { queue: [], watching: false, explicit: false })
+  if (!queue.length && !watching) return []
+  let replies = []
+  if (transaction) {
+    await call(client, ['MULTI'])
+    for (const [i, c] of queue.entries()) {
+      const reply = await client.send(...c.argv)
+      if (reply && reply.redisError) {
+        await client.send('DISCARD')
+        throw annotated(reply, i, c.argv)
+      }
+    }
+    replies = await call(client, ['EXEC'])
+    if (replies === null) throw Object.assign(new RedisError('ERR Watched variable changed.'), { kind: 'WatchError' })
+  } else {
+    for (const c of queue) replies.push(await client.send(...c.argv))
+  }
+  return replies.map((reply, i) => {
+    if (reply && reply.redisError) throw annotated(reply, i, queue[i].argv)
+    return queue[i].shape(reply)
+  })
+}
+
+// Why after watch() and before multi() a command runs at once: redis-py's rule, so the reader can read what it watches
+async function pipeStep(pipe, name, args, kw) {
+  if (name === 'execute') return runPipeline(pipe)
+  if (name === 'watch') {
+    await call(pipe.client, ['WATCH', ...args])
+    pipe.watching = true
+    return true
+  }
+  if (name === 'multi') {
+    pipe.explicit = true
+    return null
+  }
+  const c = commandOf(name, args, kw)
+  if (pipe.watching && !pipe.explicit) return c.shape(await call(pipe.client, c.argv))
+  pipe.queue.push(c)
+  return 'queued'
+}
+
+async function redisStep(client, step, pipeFor) {
   const [name, ...args] = step.call
   const kw = step.kw || {}
-  const call = async (argv, shape = (r) => r) => {
-    const reply = await client.send(...argv)
-    if (reply && reply.redisError) throw new RedisError(reply.redisError)
-    return reply === null ? null : shape(reply)
-  }
-  // Why MULTI/EXEC: redis-py's pipeline() wraps its commands in a transaction by default.
+  // Why a connection of its own per pipeline: WATCH and MULTI belong to the connection
+  if (step.p) return pipeStep(await pipeFor(step.p, step.transaction), name, args, kw)
   if (name === 'pipeline') {
-    await call(['MULTI'])
-    for (const [method, ...a] of args[0]) await call(COMMANDS[method] ? COMMANDS[method](a, {})[0] : [method.toUpperCase(), ...a])
-    return call(['EXEC'])
+    return runPipeline({ client, transaction: true, watching: false, explicit: false, queue: args[0].map(([method, ...a]) => commandOf(method, a, {})) })
   }
-  if (name === 'scan_iter') return call(['SCAN', 0, 'COUNT', 1000], (r) => [...r[1]].sort())
-  return call(...(COMMANDS[name] ? COMMANDS[name](args, kw) : [[name.toUpperCase(), ...args]]))
+  if (name === 'scan_iter') {
+    const c = commandOf('scan', [0], { ...kw, count: kw.count || 1000 })
+    return c.shape(await call(client, c.argv))[1]
+  }
+  const c = commandOf(name, args, kw)
+  return c.shape(await call(client, c.argv))
 }
 
 // Why {"repeat": [text, n]}: a big value is written in a case without writing a megabyte.
 const expand = (v) => (v && typeof v === 'object' && v.repeat ? v.repeat[0].repeat(v.repeat[1]) : v)
 
-async function redisCase(client, c) {
+async function redisCase(client, c, port) {
   const ok = async (...argv) => {
     const reply = await client.send(...argv)
     if (reply && reply.redisError) throw new Error(`${argv.join(' ')}: ${reply.redisError}`)
@@ -188,18 +306,21 @@ async function redisCase(client, c) {
     await ok('CONFIG', 'SET', 'maxmemory', String(used + c.maxmemory))
   }
   const results = []
+  const pipes = {}
+  const pipeFor = async (name, transaction = true) => (pipes[name] ||= { client: await redisClient(port), transaction, watching: false, explicit: false, queue: [] })
   for (const step of c.steps) {
     if (step.wait) {
       await sleep(step.wait)
       continue
     }
     try {
-      results.push(shorten(await redisStep(client, { ...step, call: step.call.map(expand) })))
+      results.push(shorten(await redisStep(client, { ...step, call: step.call.map(expand) }, pipeFor)))
     } catch (err) {
       if (!(err instanceof RedisError)) throw err
       results.push({ error: err.kind, message: err.message })
     }
   }
+  for (const pipe of Object.values(pipes)) pipe.client.close()
   return results
 }
 
@@ -213,7 +334,7 @@ async function recordRedis(dir) {
     await client.send('CONFIG', 'SET', 'maxmemory-samples', '64')
     await client.send('CONFIG', 'SET', 'lfu-log-factor', '0')
     const version = `Redis ${/redis_version:(\S+)/.exec(await client.send('INFO', 'server'))[1]}`
-    await writeAll('redis', version, (c) => redisCase(client, c))
+    await writeAll('redis', version, (c) => redisCase(client, c, port))
     client.close()
   } finally {
     await stop(child, 'SIGTERM')

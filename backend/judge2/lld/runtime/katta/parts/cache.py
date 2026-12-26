@@ -16,27 +16,28 @@ from itertools import islice
 
 from ..errors import ConnectionError, OutOfMemoryError, ResponseError, TimeoutError
 from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
+from .cache_commands import (HASH_BASE, HASH_FIELD, LIST_BASE, LIST_ITEM, MAX_STRING_BYTES, KeyCommands,
+                             string_bytes)
 from .cache_eviction import LazyHeap, POLICIES, make_policy
+from .cache_geo import GeoCommands
+from .cache_sets import SetCommands
+from .cache_tx import BatchCommands
+from .cache_values import (INT64_MAX as _INT64_MAX, INT64_MIN as _INT64_MIN, WRONGTYPE, blen as _blen,
+                           index_range as _bounds, score_bound as _score_bound, to_bytes, to_float as _float,
+                           to_int as _int)
 from .registry import register
 
 # ---- approximate memory model (see the module note) -------------------------------------------------------------
 KEY_OVERHEAD = 64        # Why 64: a hash-table slot plus the object header of one Redis key, rounded.
 TTL_OVERHEAD = 16        # Why 16: the expiry record kept for a key that has a time to live.
-STRING_OVERHEAD = 16     # Why 16: the string header in front of its bytes.
-HASH_BASE, HASH_FIELD = 48, 32      # Why: a small hash container, then two pointers and two headers per field.
-LIST_BASE, LIST_ITEM = 48, 16       # Why: a list container, then one node header per item.
 ZSET_BASE, ZSET_MEMBER = 64, 48     # Why: skiplist plus dict, then a skiplist node and a dict slot per member.
+# Why 100: up to this many items a command costs one command's time and capacity; beyond it, by what it touches
+FREE_ITEMS = 100
+BIG_ARGUMENT = 16 * 1024   # Why 16 KB: the size of the buffer a Redis connection reads commands into
 
-MAX_STRING_BYTES = 512 * 1024 * 1024   # capacity.yaml cache limits.value_max_mb: a bigger string is refused
-
-_INT64_MIN, _INT64_MAX = -(2 ** 63), 2 ** 63 - 1
-_INT_TEXT = re.compile(r"^(0|-?[1-9][0-9]*)$")  # Why: Redis accepts no spaces, no '+', no leading zeros as integers
 _MEMORY = re.compile(r"^(\d+)\s*([a-zA-Z]*)$")
 _UNITS = {"": 1, "b": 1, "k": 1000, "kb": 1024, "m": 1000 ** 2, "mb": 1024 ** 2, "g": 1000 ** 3, "gb": 1024 ** 3}
 
-WRONGTYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"
-_NOT_INT = "value is not an integer or out of range"
-_NOT_FLOAT = "value is not a valid float"
 _MAXCHAR = chr(0x10FFFF)   # Why: sorts after any member text, to bound "every member with this score"
 
 # Why a table: the redis-py client lets a reader call `lpush("k")` or `delete()` with nothing to push or delete, and a
@@ -46,17 +47,11 @@ _MIN_ARGS = {"DEL": 1, "EXISTS": 1, "HDEL": 2, "ZREM": 2, "LPUSH": 2, "RPUSH": 2
 
 # Commands the reader may meet in real Redis code and that are deliberately off (24-FORMATS.md section 2.2).
 REFUSED = {
-    "EVAL": "Lua scripts", "EVALSHA": "Lua scripts", "SCRIPT": "Lua scripts", "MULTI": "transactions",
-    "EXEC": "transactions", "DISCARD": "transactions", "WATCH": "transactions", "UNWATCH": "transactions",
-    "PIPELINE": "pipelines", "SUBSCRIBE": "pub/sub", "PUBLISH": "pub/sub", "PSUBSCRIBE": "pub/sub",
-    "XADD": "streams", "XREAD": "streams", "XRANGE": "streams", "SCAN": "SCAN", "KEYS": "KEYS",
-    "CONFIG": "CONFIG", "FLUSHALL": "FLUSHALL", "FLUSHDB": "FLUSHDB",
+    "SUBSCRIBE": "pub/sub", "PUBLISH": "pub/sub", "PSUBSCRIBE": "pub/sub", "XADD": "streams", "XREAD": "streams",
+    "XRANGE": "streams", "XGROUP": "streams", "XACK": "streams", "CONFIG": "CONFIG", "FLUSHALL": "FLUSHALL",
+    "FLUSHDB": "FLUSHDB", "BLPOP": "blocking commands", "BRPOP": "blocking commands", "BZPOPMIN": "blocking commands",
+    "BLMOVE": "blocking commands",
 }
-
-
-def _blen(text):
-    """Bytes of a string; ASCII (the common case) needs no encoding."""
-    return len(text) if text.isascii() else len(text.encode("utf-8"))
 
 
 def parse_memory(value):
@@ -74,12 +69,14 @@ def parse_memory(value):
 
 # Why one entry type for every value kind: expiry, size and the eviction bookkeeping are the same for a string, a hash, a list and a sorted set.
 class _Entry:
-    __slots__ = ("kind", "value", "expire_at", "size")
+    __slots__ = ("kind", "value", "expire_at", "size", "key", "seq")
 
     # Why the size is stored: memory is updated by deltas on every write, so a key's size is never recomputed from its value.
-    def __init__(self, kind, value, size):
+    def __init__(self, kind, value, size, key, seq):
+        self.key = key            # Why: a change in place must tell WATCH which key changed
+        self.seq = seq            # Why: the creation number SCAN's cursor walks
         self.kind = kind
-        self.value = value        # str | dict (hash) | deque (list) | _ZSet
+        self.value = value        # str | dict (hash, set, hll) | deque (list) | _ZSet
         self.expire_at = None     # simulated ms when it is gone, or None
         self.size = size
 
@@ -113,45 +110,11 @@ class _ZSet:
         return a, max(a, b)
 
 
-# Why Redis' own integer rule: ' 5', '+5' and '05' are errors in Redis, and a reader's string-built numbers must fail the same way.
-def _int(text):
-    if not isinstance(text, str) or not _INT_TEXT.match(text) or not (_INT64_MIN <= int(text) <= _INT64_MAX):
-        raise ResponseError(_NOT_INT)
-    return int(text)
-
-
-# Why NaN refused: Redis does, and a NaN score would break the sorted order.
-def _float(text):
-    try:
-        value = float(text)
-    except (TypeError, ValueError):
-        raise ResponseError(_NOT_FLOAT) from None
-    if value != value:  # NaN
-        raise ResponseError(_NOT_FLOAT)
-    return value
-
-
-def _score_bound(text):
-    """`1.5`, `(1.5` (exclusive), `-inf`, `+inf` -> (number, is_open)."""
-    text = str(text)
-    open_ = text.startswith("(")
-    return _float(text[1:] if open_ else text), open_
-
-
-def _bounds(n, start, stop):
-    """Redis index range (negatives count from the end, stop inclusive) as [a, b) or None when empty."""
-    if start < 0:
-        start = max(n + start, 0)
-    if stop < 0:
-        stop = n + stop
-    if start > stop or start >= n or stop < 0:
-        return None
-    return start, min(stop, n - 1) + 1
-
-
 # Why: one simulated Redis server; it owns the keyspace, the expiry heap, memory accounting and the eviction policy
 @register("cache")
-class CachePart(Part, Failable, Stateful):
+class CachePart(KeyCommands, SetCommands, GeoCommands, BatchCommands, Part, Failable, Stateful):
+    ZSET_MEMBER = ZSET_MEMBER   # Why on the class: the sorted-set commands of cache_sets count the same memory
+
     # Why the commands table is built once: the request path is then one dict lookup, with no per-call if-chain on the command name.
     def __init__(self, name, spec, env):
         self.name = name
@@ -170,7 +133,14 @@ class CachePart(Part, Failable, Stateful):
         self.policy_name = policy
         self._expiry = LazyHeap()
         self._policy = make_policy(policy, self._expiry, env.rand.stream(f"cache:{name}"))
+        self._stream = env.rand.stream(f"cache:{name}:draw")   # Why apart from eviction's: neither disturbs the other
         self._data = {}
+        self._order = []        # (creation number, key), for SCAN
+        self._seq = 0
+        self._versions = {}     # watched key -> how often it changed
+        self._scripts = {}      # sha1 -> parsed script
+        self._touched = 0       # items the running call walked, beyond what its reply shows
+        self._script_keys, self._script_ops, self._script_wrote = [], 0, False
         self.used = 0
         self._now = 0
         self._stats = {"commands": 0, "keyspace_hits": 0, "keyspace_misses": 0, "evicted_keys": 0,
@@ -191,6 +161,7 @@ class CachePart(Part, Failable, Stateful):
             "ZREMRANGEBYSCORE": (self._cmd_zremrangebyscore, False), "ZCOUNT": (self._cmd_zcount, False),
             "LPUSH": (self._cmd_lpush, True), "RPUSH": (self._cmd_rpush, True), "LPOP": (self._cmd_lpop, False),
             "RPOP": (self._cmd_rpop, False), "LRANGE": (self._cmd_lrange, False), "LTRIM": (self._cmd_ltrim, False),
+            **self.key_commands(), **self.set_commands(), **self.geo_commands(), **self.batch_commands(),
         }
 
     # ---- the Part contract ------------------------------------------------------------------------------------
@@ -207,34 +178,99 @@ class CachePart(Part, Failable, Stateful):
             ctx.latency_us = self._timeout_ms * 1000
             raise TimeoutError("Timeout reading from socket")
         ctx.latency_us = total_us
-        found = self._commands.get(op)
-        if found is None:
+        if op not in self._commands:
             why = REFUSED.get(op)
             raise ResponseError(f"unknown or unsupported command '{op}'" + (f": {why} are not available in the simulated cache" if why else ""))
-        handler, is_write = found
-        args = request.args
-        if len(args) < _MIN_ARGS.get(op, 0) or (op == "MGET" and not args[0]):
-            # Why before anything runs: Redis refuses a command with too few arguments before looking at any key, so
-            # `lpush("L")` must not create an empty list and no time-based work may happen.
-            raise ResponseError(f"wrong number of arguments for '{op.lower()}' command")
         self._now = self._clock.now_ms
         self._purge()
-        if self.maxmemory:
-            self._make_room(is_write)
-        self._stats["commands"] += 1
-        if not ctx.meter:
-            return handler(*args, **request.kwargs)
+        self._touched = 0
+        self._script_keys, self._script_ops, self._script_wrote = [], 0, False
         hits, misses = self._stats["keyspace_hits"], self._stats["keyspace_misses"]
-        reply = handler(*args, **request.kwargs)
-        ctx.cache = self._facts(args, is_write, self._stats["keyspace_hits"] - hits, self._stats["keyspace_misses"] - misses)
+        args, reply = request.args, None
+        try:
+            reply = self._execute(op, args, request.kwargs)
+        finally:
+            # Why here: a failed command (a script that hit an error) still took the server's time
+            self._charge(ctx, op, args, reply)
+        if ctx.meter:
+            keys, is_write = self._touched_keys(op, args)
+            ctx.cache = self._facts(keys, is_write, self._stats["keyspace_hits"] - hits, self._stats["keyspace_misses"] - misses)
         return reply
 
-    def _facts(self, args, is_write, hits, misses):
+    def _queue_error(self, op, args):
+        """The error Redis gives before looking at any key, or None."""
+        if len(args) < _MIN_ARGS.get(op, 0) or (op == "MGET" and not args[0]):
+            return f"wrong number of arguments for '{op.lower()}' command"
+        return None
+
+    def _is_write(self, op):
+        """Whether Redis refuses `op` when memory is full."""
+        found = self._commands.get(op)
+        return found is not None and found[1]
+
+    def _incoming(self, args):
+        """The bytes of a command's big arguments. Why counted against maxmemory: Redis holds them in memory of their
+        own while it decides, so a value that would not fit is refused, not stored over the limit. Why only big ones:
+        small commands sit in the connection's buffer, which is there before they arrive."""
+        total = 0
+        for a in args:
+            if type(a) is str:
+                if len(a) >= BIG_ARGUMENT:
+                    total += _blen(a)
+            elif type(a) in (list, tuple):
+                total += self._incoming(a)
+        return total
+
+    def _execute(self, op, args, kwargs, check_memory=True):
+        """One command, as the server runs it. Why one path: a direct call, a pipeline, EXEC and a script's
+        redis.call must check arguments and memory and count the command the same way."""
+        found = self._commands.get(op)
+        if found is None:
+            raise ResponseError(f"unknown or unsupported command '{op}'")
+        handler, is_write = found
+        # Why before anything runs: Redis refuses a command with too few arguments before looking at any key, so
+        # `lpush("L")` must not create an empty list.
+        problem = self._queue_error(op, args)
+        if problem is not None:
+            raise ResponseError(problem)
+        if check_memory and self.maxmemory:
+            self._make_room(is_write, self._incoming(args) if is_write else 0)
+        self._stats["commands"] += 1
+        return handler(*args, **kwargs)
+
+    def _charge(self, ctx, op, args, reply):
+        """Time and capacity by what the call touched. Why: Redis runs one command at a time, so a ZRANGE of 1,000
+        members or a pipeline of 50 commands keeps it busy far longer than one GET."""
+        commands = self._script_ops if op.startswith("EVAL") else len(args[0]) if op in ("EXEC", "PIPELINE") else 1
+        touched = self._touched
+        replies = reply["replies"] if op == "EXEC" and type(reply) is dict else reply
+        if type(replies) in (list, set, dict):
+            touched += len(replies)
+        if op in ("EXEC", "PIPELINE") and type(replies) is list:
+            touched += sum(len(r) for r in replies if type(r) in (list, set, dict))
+        extra = max(0, touched - FREE_ITEMS)
+        # Why 1 and 2 microseconds: about what an item read and a further command of a batch cost a real server
+        ctx.latency_us += extra + 2 * max(0, commands - 1)
+        units = max(1, commands) + extra // FREE_ITEMS
+        if units > 1:
+            ctx.units = units
+
+    def _touched_keys(self, op, args):
+        """(the keys a call names, whether it can fill the cache), for the hit-ratio model."""
+        if op in ("EXEC", "PIPELINE"):
+            return ([k for _, a, _ in args[0] for k in a[:1] if isinstance(k, str)],
+                    any(self._is_write(c[0]) for c in args[0]))
+        if op.startswith("EVAL"):
+            return [k for k in self._script_keys if isinstance(k, str)], self._script_wrote
+        # Why the list: MGET and SINTER send their keys as one argument
+        keys = [] if not args else list(args[0]) if isinstance(args[0], (list, tuple)) else [args[0]]
+        return keys, self._is_write(op)
+
+    def _facts(self, keys, is_write, hits, misses):
         """What the hit-ratio model needs from one command (meter/hitRatio.js): was it a read and a hit, did it store
         an entry, and that entry's size and time to live. Why from the part: only it knows its memory model."""
-        entry = self._data.get(args[0]) if args and isinstance(args[0], str) else None
+        entry = next((self._data[k] for k in keys if isinstance(k, str) and k in self._data), None)
         # Why the keys: the meter counts a write as a fill only for the key its request missed on (MGET sends a list)
-        keys = [] if not args else list(args[0]) if isinstance(args[0], (list, tuple)) else [args[0]]
         # Why an entry is needed: a write that stored nothing (SET NX on a live key, a time already past) fills nothing
         return {"read": hits + misses > 0, "hit": hits > 0 and misses == 0, "fill": is_write and entry is not None,
                 "keys": keys,
@@ -257,15 +293,15 @@ class CachePart(Part, Failable, Stateful):
             self._delete(key)
             self._stats["expired_keys"] += 1
 
-    def _make_room(self, is_write):
+    def _make_room(self, is_write, incoming=0):
         """Evict until under maxmemory; refuse a write with OOM when nothing more may go (as Redis does)."""
-        while self.used > self.maxmemory:
+        while self.used + incoming > self.maxmemory:
             victim = self._policy.pick()
             if victim is None:
                 break
             self._delete(victim)
             self._stats["evicted_keys"] += 1
-        if is_write and self.used > self.maxmemory:
+        if is_write and self.used + incoming > self.maxmemory:
             self._stats["oom_errors"] += 1
             raise OutOfMemoryError("command not allowed when used memory > 'maxmemory'.")
 
@@ -278,16 +314,34 @@ class CachePart(Part, Failable, Stateful):
         if entry is None:
             return None
         if entry.kind != kind:
+            if entry.kind == "hll" and kind == "string":
+                raise ResponseError("reading the raw bytes of a HyperLogLog is not available in the simulated cache")
             raise ResponseError(WRONGTYPE)
         return entry
 
     # Why track on creation: the eviction policy must know every key from its first moment (LRU order starts here).
     def _add(self, key, kind, value, payload):
-        entry = _Entry(kind, value, KEY_OVERHEAD + _blen(key) + payload)
+        self._seq += 1
+        entry = _Entry(kind, value, self._key_bytes(key, None) + payload, key, self._seq)
         self._data[key] = entry
         self.used += entry.size
         self._policy.track(key, entry)
+        # Why compacted past twice the keys: deleted keys leave lines that would otherwise grow without end
+        if len(self._order) > 2 * len(self._data) + 64:
+            self._order = sorted((e.seq, k) for k, e in self._data.items())
+        else:
+            self._order.append((entry.seq, key))
+        self._signal(key)
         return entry
+
+    # Why a function of the key: RENAME must take the old name's bytes out and put the new name's in
+    def _key_bytes(self, key, expire_at):
+        return KEY_OVERHEAD + _blen(key) + (0 if expire_at is None else TTL_OVERHEAD)
+
+    # Why only watched keys: WATCH is the one reader of the counter
+    def _signal(self, key):
+        if key in self._versions:
+            self._versions[key] += 1
 
     # Why one delete path: eviction, expiry, DEL and emptied aggregates all fix memory, the expiry heap and the policy in one place.
     def _delete(self, key):
@@ -296,11 +350,13 @@ class CachePart(Part, Failable, Stateful):
         if entry.expire_at is not None:
             self._expiry.remove(key)
         self._policy.forget(key)
+        self._signal(key)
 
     # Why deltas: recomputing a big hash's size per write would be repeated work (CLAUDE.md rule 1).
     def _grow(self, entry, delta):
         entry.size += delta
         self.used += delta
+        self._signal(entry.key)
 
     def _set_ttl(self, key, entry, at):
         """Give `key` the expiry time `at` (simulated ms), or clear it with None."""
@@ -315,6 +371,7 @@ class CachePart(Part, Failable, Stateful):
             if not had:
                 self._grow(entry, TTL_OVERHEAD)
         self._policy.track(key, entry)
+        self._signal(key)
 
     # Why: Redis removes a hash, list or sorted set the moment it becomes empty, so EXISTS and TTL see no key.
     def _drop_if_empty(self, key, entry, empty):
@@ -366,7 +423,7 @@ class CachePart(Part, Failable, Stateful):
         keep = old.expire_at if (keepttl and old is not None) else None
         if old is not None:
             self._delete(key)
-        entry = self._add(key, "string", value, STRING_OVERHEAD + _blen(value))
+        entry = self._add(key, "string", value, string_bytes(value))
         if keep is not None:
             at = keep
         if at is not None:
@@ -386,6 +443,9 @@ class CachePart(Part, Failable, Stateful):
         if entry is None:
             return None
         self._touch(key)
+        # Why decoded here: bytes that are not text fail for the reader as redis-py's decoding does
+        if not entry.value.isascii():
+            to_bytes(entry.value).decode("utf-8")
         return entry.value
 
     # Why nil for a wrong-type key: MGET never fails on type in Redis.
@@ -424,7 +484,7 @@ class CachePart(Part, Failable, Stateful):
             raise ResponseError("increment or decrement would overflow")
         text = str(new)
         if entry is None:
-            self._add(key, "string", text, STRING_OVERHEAD + len(text))
+            self._add(key, "string", text, string_bytes(text))
         else:
             self._grow(entry, len(text) - len(entry.value))  # in place: the key keeps its time to live
             entry.value = text
@@ -572,6 +632,7 @@ class CachePart(Part, Failable, Stateful):
             elif old != score and not nx and not (gt and score <= old) and not (lt and score >= old):
                 changed += 1
                 z.put(member, score)
+                self._grow(entry, 0)
         if created and not z.scores:
             self._delete(key)
         else:
@@ -589,14 +650,17 @@ class CachePart(Part, Failable, Stateful):
         new = (0.0 if old is None else old) + incr
         if new != new:
             raise ResponseError("resulting score is not a number (NaN)")
-        if old is None:
-            self._grow(entry, ZSET_MEMBER + _blen(member))
+        self._grow(entry, ZSET_MEMBER + _blen(member) if old is None else 0)
         z.put(member, new)
         self._touch(key)
         return new
 
     # Why REV mirrors the slice: indexes then count from the highest score without sorting again.
-    def _cmd_zrange(self, key, start, stop, desc=False, withscores=False):
+    def _cmd_zrange(self, key, start, stop, desc=False, withscores=False, byscore=False, offset=None, num=None):
+        if byscore:
+            # Why the ends swap under REV: Redis then takes the higher score first
+            low, high = (stop, start) if desc else (start, stop)
+            return self._by_score(key, low, high, desc, withscores, offset, num)
         a, b = _int(start), _int(stop)
         entry = self._entry(key, "zset", read=True)
         if entry is None:
@@ -713,6 +777,13 @@ class CachePart(Part, Failable, Stateful):
 
     # Why count None vs a number: without count the reply is one item, with count a list.
     def _pop(self, key, count, left):
+        if count is not None:
+            try:
+                negative = _int(count) < 0
+            except ResponseError:
+                negative = True
+            if negative:
+                raise ResponseError("value is out of range, must be positive")
         entry = self._entry(key, "list")
         if entry is None:
             return None
@@ -764,6 +835,10 @@ class CachePart(Part, Failable, Stateful):
     # ---- Failable / Stateful ----------------------------------------------------------------------------------
     def flush(self):
         """Forget every key (the `flush` fault: the cache emptied at the peak); settings and counters stay."""
+        for key in self._data:
+            self._signal(key)
+        self._order.clear()
+        self._scripts.clear()   # a server that was emptied or restarted has forgotten its scripts
         self._data.clear()
         self._expiry.clear()
         self._policy.clear()
@@ -779,8 +854,14 @@ class CachePart(Part, Failable, Stateful):
                 value = list(e.value)
             elif e.kind == "hash":
                 value = dict(e.value)
-            else:
+            elif e.kind == "set":
+                value = sorted(e.value)
+            elif e.kind == "hll":
+                value = len(e.value)
+            elif e.value.isascii():
                 value = e.value
+            else:
+                value = to_bytes(e.value).decode("utf-8", "replace")
             keys[key] = {"type": e.kind, "value": value,
                          "ttl_ms": None if e.expire_at is None else e.expire_at - self._clock.now_ms}
         return {"used_memory": self.used, "keys": keys}

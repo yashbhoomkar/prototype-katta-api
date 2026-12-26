@@ -1,79 +1,13 @@
 # Where our simulator differs from the real product (test/judge2-lld-twins.test.js). Real answers: the *.recorded.json files.
 # steps: the case's steps that differ, counted from 0 without the waits. kind: bug | missing | on_purpose (time and randomness only).
 redis:
-  - {case: incrbyfloat, steps: [0], kind: missing,
-     real: "INCRBYFLOAT answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: evict-volatile-ttl, steps: [10], kind: bug,
-     real: "OOM once the keys with a TTL are gone and the new value does not fit",
-     ours: "accepts the write and goes over maxmemory"}
-  - {case: evict-noeviction, steps: [8], kind: bug,
-     real: "a value that would pass maxmemory is refused (OOM)",
-     ours: "accepts it: memory is checked before the write, without the new value"}
-  - {case: evict-volatile-lru-nothing-to-evict, steps: [8, 9], kind: bug,
-     real: "the large write is refused, the small one after it works",
-     ours: "the large write works, the small one after it is refused"}
-  - {case: expireat, steps: [1], kind: missing,
-     real: "EXPIREAT answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: pttl-persist, steps: [1, 2, 3], kind: missing,
-     real: "PERSIST / PTTL answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: setex, steps: [0, 1], kind: missing,
-     real: "SETEX answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: hash-more, steps: [1, 2, 3, 4, 5], kind: missing,
-     real: "HLEN, HEXISTS, HMGET, HKEYS, HSETNX answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: list-pop-bad-count, steps: [2], kind: bug,
-     real: "LPOP with a negative count is an error",
-     ours: "returns []"}
-  - {case: list-more, steps: [1, 2, 3, 4], kind: missing,
-     real: "LLEN, LINDEX, LREM, LSET answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: pipeline, steps: [0, 1], kind: missing,
-     real: "pipelines and MULTI work",
-     ours: "refused: \"not available in the simulated cache\""}
-  - {case: lua, steps: [1], kind: missing,
-     real: "Lua scripts (EVAL) work",
-     ours: "refused: \"not available in the simulated cache\""}
-  - {case: scan-keys, steps: [1, 2], kind: missing,
-     real: "SCAN and KEYS work",
-     ours: "refused: \"not available in the simulated cache\""}
-  - {case: getdel, steps: [1, 2], kind: missing,
-     real: "GETDEL answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: append-strlen, steps: [0, 1], kind: missing,
-     real: "APPEND / STRLEN answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: mset, steps: [0, 1], kind: missing,
-     real: "MSET answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: type-rename, steps: [1, 2, 3], kind: missing,
-     real: "TYPE / RENAME answers",
-     ours: "AttributeError: the client has no such method"}
+  - {case: evict-noeviction, steps: [9], kind: on_purpose,
+     real: "right after a refused 500 KB value a small write is refused too, while the connection still holds that buffer (timing)",
+     ours: "the small write is accepted once it fits"}
   - {case: publish, steps: [0], kind: missing,
-     real: "PUBLISH work",
+     real: "PUBLISH works",
      ours: "refused: \"not available in the simulated cache\""}
   - {case: streams, steps: [0], kind: missing,
      real: "streams (XADD) work",
      ours: "refused: \"not available in the simulated cache\""}
-  - {case: geo, steps: [0, 1], kind: missing,
-     real: "GEOADD / GEOPOS answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: hyperloglog-bitmap, steps: [0, 1, 2, 3], kind: missing,
-     real: "PFADD / PFCOUNT / SETBIT / BITCOUNT answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: set-members, steps: [0, 1, 2, 3, 4], kind: missing,
-     real: "every set command (SADD, SISMEMBER, SMEMBERS, SCARD, SREM) answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: zcount-bounds, steps: [5], kind: bug,
-     real: "\"min or max is not a float\"",
-     ours: "\"value is not a valid float\""}
-  - {case: zrangebyscore, steps: [1], kind: missing,
-     real: "ZRANGEBYSCORE answers",
-     ours: "AttributeError: the client has no such method"}
-  - {case: zpopmin, steps: [1], kind: missing,
-     real: "ZPOPMIN answers",
-     ours: "AttributeError: the client has no such method"}
 postgres: []

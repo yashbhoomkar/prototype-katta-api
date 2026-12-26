@@ -36,9 +36,13 @@ def plain(v):
     return [plain(x) for x in v]
 `
 
+// Why sorted: the order of keys and of set members is not promised by Redis, so both sides sort them
+const UNORDERED = new Set(['keys', 'scan_iter'])
+
 // Why one try per step: a real client carries on after a command error, so the later steps must run.
 function redisProgram(c) {
   const lines = ['def handle():', '    out = []']
+  const pipes = new Set()
   for (const step of c.steps) {
     if (step.wait) {
       lines.push(`    time.sleep(${step.wait / 1000})`)
@@ -46,7 +50,23 @@ function redisProgram(c) {
     }
     const [name, ...args] = step.call
     const all = [...args.map(py), ...Object.entries(step.kw || {}).map(([k, v]) => `${k}=${py(v)}`)]
-    lines.push('    try:', `        out.append(plain(r.${name}(${all.join(', ')})))`,
+    let body
+    if (name === 'pipeline') {
+      body = ['        p = r.pipeline()', ...args[0].map(([method, ...a]) => `        p.${method}(${a.map(py).join(', ')})`), '        out.append(plain(p.execute()))']
+    } else if (step.p) {
+      if (!pipes.has(step.p)) lines.push(`    ${step.p} = r.pipeline(transaction=${py(step.transaction !== false)})`)
+      pipes.add(step.p)
+      // Why the marker: a queued command answers with the pipeline itself, which has no value to compare
+      body = [`        got = ${step.p}.${name}(${all.join(', ')})`, `        out.append("queued" if got is ${step.p} else plain(got))`]
+    } else if (name === 'scan') {
+      body = [`        got = r.scan(${all.join(', ')})`, '        out.append([got[0], sorted(got[1])])']
+    } else if (name === 'sscan') {
+      body = [`        got = r.sscan(${all.join(', ')})`, '        out.append([got[0], sorted(got[1])])']
+    } else {
+      const call = `r.${name}(${all.join(', ')})`
+      body = [`        out.append(plain(${UNORDERED.has(name) ? `sorted(${call})` : call}))`]
+    }
+    lines.push('    try:', ...body,
       '    except Exception as e:', '        out.append({"error": type(e).__name__, "message": str(e)})')
   }
   return `${REDIS_HEAD}\n${lines.join('\n')}\n    return out\n`

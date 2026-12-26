@@ -14,6 +14,6 @@
     "zremrangebyscore": [3,2,["c"],1,0],
     "zrem-empties": [1,1,0],
     "zrangebyscore": [2,["a"]],
-    "zpopmin": [2,["a","1"]]
+    "zpopmin": [2,[["a",{"float":"1"}]]]
   }
 }
