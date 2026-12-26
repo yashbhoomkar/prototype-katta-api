@@ -89,6 +89,14 @@ class Result:
     def values(self):
         return [r.values() for r in self]
 
+    def value(self, key=0, default=None):
+        """One column of every record."""
+        return [r.get(key, default) if isinstance(key, str) else r.values()[key] for r in self]
+
+    def peek(self):
+        """The next record without taking it, or None."""
+        return self._records[self._at] if self._at < len(self._records) else None
+
     def single(self, strict=False):
         """The one record, or None when there is none."""
         left = list(self)

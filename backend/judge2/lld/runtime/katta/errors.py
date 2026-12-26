@@ -814,11 +814,24 @@ class Neo4jError(Exception):
         self.message = message
 
 
-class CypherSyntaxError(Neo4jError):
+# Why the driver's tree: reader code catches its ClientError for every mistake of its own. Why this class name: botocore
+# has a ClientError too, so reader code imports this one as Neo4jClientError; its name still reads ClientError.
+class Neo4jClientError(Neo4jError):
     pass
 
 
-class ConstraintError(Neo4jError):
+Neo4jClientError.__name__ = "ClientError"
+
+
+class CypherSyntaxError(Neo4jClientError):
+    pass
+
+
+class CypherTypeError(Neo4jClientError):
+    pass
+
+
+class ConstraintError(Neo4jClientError):
     pass
 
 
@@ -826,7 +839,9 @@ class ServiceUnavailable(Exception):
     pass
 
 
-PUBLIC_ERRORS.update({c.__name__: c for c in (Neo4jError, CypherSyntaxError, ConstraintError, ServiceUnavailable)})
+PUBLIC_ERRORS.update({c.__name__: c for c in (Neo4jError, CypherSyntaxError, CypherTypeError,
+                                             ConstraintError, ServiceUnavailable)})
+PUBLIC_ERRORS["Neo4jClientError"] = Neo4jClientError
 
 
 # ---- coordination service: the python-etcd3 client's names (L16b) ------------------------------------------------

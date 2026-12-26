@@ -11,9 +11,11 @@ pattern or creates it. Not modelled: transactions of several statements, indexes
 query's time does not grow with what it walks.
 """
 
-from ..errors import ConstraintError, Neo4jError, ServiceUnavailable
+import math
+
+from ..errors import ConstraintError, CypherTypeError, Neo4jClientError, Neo4jError, ServiceUnavailable
 from .base import PartConfigError, config_line
-from .graph_cypher import fail, parse
+from .graph_cypher import HOPS_MAX, fail, parse
 from .managed import ManagedPart, settings
 from .registry import register
 
@@ -71,7 +73,8 @@ class _N:
     __slots__ = ("id", "labels", "props", "out", "in_")
 
     def __init__(self, id, labels):
-        self.id, self.labels, self.props, self.out, self.in_ = id, set(labels), {}, {}, {}
+        # Why a dict: labels(n) lists them in the order they were added
+        self.id, self.labels, self.props, self.out, self.in_ = id, dict.fromkeys(labels), {}, {}, {}
 
 
 class _R:
@@ -79,6 +82,22 @@ class _R:
 
     def __init__(self, id, kind, start, end):
         self.id, self.type, self.start, self.end, self.props = id, kind, start, end, {}
+
+
+class _P:
+    """A path bound by `p = ...`."""
+    __slots__ = ("nodes", "rels")
+
+    def __init__(self, nodes, rels):
+        self.nodes, self.rels = nodes, rels
+
+
+def _client(code, message):
+    return Neo4jClientError(f"Neo.ClientError.Statement.{code}", message)
+
+
+def _wrong_type(message):
+    return CypherTypeError("Neo.ClientError.Statement.TypeError", message)
 
 
 def _constraint(message):
@@ -118,7 +137,7 @@ class GraphPart(ManagedPart):
         # this part's own parse, the one that runs it, so nothing written another way slips through
         query, params, *read_only = request.args
         clauses = parse(query)
-        writes = [c[0] for c in clauses if c[0] in ("create", "merge", "set", "delete")]
+        writes = [c[0] for c in clauses if c[0] in ("create", "merge", "set", "remove", "delete")]
         if writes and read_only and read_only[0]:
             raise fail(f"{writes[0].upper()} writes, and this query may only read")
         ctx.operation = writes[0].upper() if writes else clauses[0][0].upper()
@@ -133,20 +152,33 @@ class GraphPart(ManagedPart):
         rows, keys, records = [{}], [], []
         try:
             for clause in clauses:
-                if clause[0] == "match":
-                    rows = [r for row in rows for r in self._match(clause[1], row)
-                            if clause[2] is None or self._eval(clause[2], r) is True]
-                elif clause[0] == "create":
+                kind = clause[0]
+                if kind == "match":
+                    rows = self._matching(clause[1], clause[2], clause[3], rows)
+                elif kind == "create":
                     rows = [self._create(clause[1], row) for row in rows]
-                elif clause[0] == "merge":
+                elif kind == "merge":
                     rows = [r for row in rows for r in self._merge(*clause[1:], row)]
-                elif clause[0] == "set":
+                elif kind == "set":
                     for row in rows:
                         self._set(clause[1], row)
-                elif clause[0] == "delete":
+                elif kind == "remove":
+                    for row in rows:
+                        self._remove(clause[1], row)
+                elif kind == "delete":
                     self._delete(clause[1], clause[2], rows)
+                elif kind == "unwind":
+                    rows = [{**row, clause[2]: item} for row in rows for item in _listed(self._eval(clause[1], row))]
+                elif kind == "with":
+                    keys, out = self._project(clause[1], rows)
+                    rows = [dict(zip(keys, values)) for values in out]
+                    if clause[2] is not None:
+                        rows = [r for r in rows if self._eval(clause[2], r) is True]
+                    keys = []
                 else:
-                    keys, records = self._return(clause, rows)
+                    keys, out = self._project(clause[1], rows)
+                    seen = {}
+                    records = [[self._outward(v, seen) for v in values] for values in out]
         except BaseException:
             for undo in reversed(self._undo):
                 undo()
@@ -157,6 +189,21 @@ class GraphPart(ManagedPart):
         return keys, records, self._counts
 
     # ---- matching ---------------------------------------------------------------------------------------------
+    def _matching(self, patterns, where, optional, rows):
+        out = []
+        for row in rows:
+            hits = [r for r in self._match(patterns, row) if where is None or self._eval(where, r) is True]
+            if not hits and optional:
+                # Why nulls and one row: OPTIONAL MATCH keeps the row and leaves what it did not find empty
+                missing = dict(row)
+                for nodes, rels, path, _ in patterns:
+                    for var in [n[0] for n in nodes] + [r[0] for r in rels] + [path]:
+                        if var is not None:
+                            missing.setdefault(var, None)
+                hits = [missing]
+            out += hits
+        return out
+
     def _match(self, patterns, row):
         """Every way the patterns fit, each relationship used once."""
         found = [(row, frozenset())]
@@ -192,8 +239,53 @@ class GraphPart(ManagedPart):
     def _same(self, have, wanted, row):
         return all(_equal(have.get(k), self._eval(e, row)) is True for k, e in wanted)
 
+    def _sides(self, node, direction):
+        return ([(rel, "end") for rel in node.out.values()] if direction != "in" else []) + \
+               ([(rel, "start") for rel in node.in_.values()] if direction != "out" else [])
+
+    def _count_walk(self):
+        self._walked += 1
+        if self._walked > _WALK_MAX:
+            raise Neo4jError("Neo.TransientError.General.OutOfMemoryError",
+                             f"the query walks more than {_WALK_MAX} relationships; narrow the pattern")
+
+    def _shortest(self, pattern, row, used):
+        """One shortest path per pair of ends, found breadth first."""
+        (first, last), (rel_part,), path_name, _ = pattern
+        var, types, props, hops, direction = rel_part
+        low, high = hops or (1, 1)
+        out = []
+        for start in self._starts(first, row):
+            if not self._fits(first, start, row):
+                continue
+            frontier, seen = [(start, [], [start])], {start.id}
+            for depth in range(1, (high or HOPS_MAX) + 1):
+                ahead = []
+                for here, path, visited in frontier:
+                    for rel, far in self._sides(here, direction):
+                        self._count_walk()
+                        node = getattr(rel, far)
+                        if node.id in seen or (types and rel.type not in types) or not self._same(rel.props, props, row):
+                            continue
+                        seen.add(node.id)
+                        step = (node, path + [rel], visited + [node])
+                        ahead.append(step)
+                        if depth >= low and self._fits(last, node, row):
+                            bound = dict(row)
+                            for name, value in ((first[0], start), (last[0], node), (var, step[1]),
+                                                (path_name, _P(step[2], step[1]))):
+                                if name is not None:
+                                    bound[name] = value
+                            out.append((bound, used))
+                frontier = ahead
+                if not frontier:
+                    break
+        return out
+
     def _walk(self, pattern, row, used):
-        nodes, rels = pattern
+        nodes, rels, path_name, shortest = pattern
+        if shortest:
+            return self._shortest(pattern, row, used)
         # Why from the end when only it is known: the walk then starts at one node, not at every node of a label
         if rels and not self._anchored(nodes[0], row) and self._anchored(nodes[-1], row):
             flip = {"in": "out", "out": "in", "both": "both"}
@@ -204,8 +296,15 @@ class GraphPart(ManagedPart):
             backwards = False
         out = []
 
-        def step(i, at, row, used):
+        def step(i, at, row, used, walked):
             if i == len(rels):
+                if path_name is not None:
+                    # Why turned round: the path reads in the order the pattern was written
+                    seq = walked[::-1] if backwards else walked
+                    visited = [at if backwards else first_node[0]]
+                    for rel in seq:
+                        visited.append(rel.end if rel.start is visited[-1] else rel.start)
+                    row = {**row, path_name: _P(visited, seq)}
                 out.append((row, used))
                 return
             var, types, props, hops, direction = rels[i]
@@ -221,26 +320,26 @@ class GraphPart(ManagedPart):
                         if var in bound and bound[var] != value:
                             return
                         bound[var] = value
-                    step(i + 1, here, bound, used)
+                    step(i + 1, here, bound, used, walked + path)
                 if len(path) == high:
                     return
-                sides = ([(at_rel, "end") for at_rel in here.out.values()] if direction != "in" else []) + \
-                        ([(at_rel, "start") for at_rel in here.in_.values()] if direction != "out" else [])
-                for rel, far in sides:
-                    self._walked += 1
-                    if self._walked > _WALK_MAX:
-                        raise Neo4jError("Neo.TransientError.General.OutOfMemoryError",
-                                         f"the query walks more than {_WALK_MAX} relationships; narrow the pattern")
+                for rel, far in self._sides(here, direction):
+                    self._count_walk()
+                    # Why refused and not cut: a `*` with no bound would otherwise answer with too little, silently
+                    if len(path) == HOPS_MAX and rel.id not in used:
+                        raise Neo4jError("Katta.NotAvailable", f"the path is longer than {HOPS_MAX} hops; give a bound")
                     if rel.id in used or (types and rel.type not in types) or not self._same(rel.props, props, row):
                         continue
                     extend(getattr(rel, far), path + [rel], used | {rel.id})
 
             extend(at, [], used)
 
+        first_node = [None]
         for start in self._starts(nodes[0], row):
             self._walked += 1
             if self._fits(nodes[0], start, row):
-                step(0, start, row if nodes[0][0] is None else {**row, nodes[0][0]: start}, used)
+                first_node[0] = start
+                step(0, start, row if nodes[0][0] is None else {**row, nodes[0][0]: start}, used, [])
         return out
 
     # ---- writing ----------------------------------------------------------------------------------------------
@@ -250,7 +349,9 @@ class GraphPart(ManagedPart):
 
     def _create(self, patterns, row):
         row = dict(row)
-        for nodes, rels in patterns:
+        for nodes, rels, path_name, shortest in patterns:
+            if shortest:
+                raise fail("shortestPath only finds, it cannot create")
             made = []
             for var, labels, props in nodes:
                 if var is not None and var in row:
@@ -271,6 +372,8 @@ class GraphPart(ManagedPart):
                     self._put(rel, k, self._eval(e, row))
                 if var is not None:
                     row[var] = rel
+            if path_name is not None:
+                raise fail("a path cannot be named while it is created")
         return row
 
     def _add_node(self, labels, props):
@@ -282,7 +385,9 @@ class GraphPart(ManagedPart):
         self._counts["nodes_created"] += 1
         self._counts["labels_added"] += len(node.labels)
         for key, value in props.items():
-            self._put(node, key, value)
+            # Why null is skipped: a property given as null is not stored and not counted
+            if value is not None:
+                self._put(node, key, value)
         return node
 
     def _unlink_node(self, node):
@@ -311,8 +416,10 @@ class GraphPart(ManagedPart):
         """Set or (with null) remove one property, keeping the constraints true."""
         if value is not None and not (type(value) in _SCALARS or
                                       (isinstance(value, list) and all(type(v) in _SCALARS for v in value))):
-            raise Neo4jError("Neo.ClientError.Statement.TypeError", f"a property cannot hold {type(value).__name__}")
+            raise _wrong_type(f"a property cannot hold {type(value).__name__}")
         had = item.props.get(key)
+        if had is None and value is None:
+            return
         if isinstance(item, _N):
             for label in item.labels:
                 index = self._unique.get((label, key))
@@ -345,6 +452,13 @@ class GraphPart(ManagedPart):
         for item in items:
             kind, var = item[0], item[1]
             target = row.get(var)
+            # Why nothing: SET on what OPTIONAL MATCH did not find does nothing
+            if target is None and var in row:
+                continue
+            if kind == "label" and isinstance(target, _N):
+                for label in item[2]:
+                    self._label(target, label)
+                continue
             if not isinstance(target, (_N, _R)):
                 raise fail(f"SET needs a node or a relationship, and {var} is not one")
             if kind == "prop":
@@ -359,12 +473,53 @@ class GraphPart(ManagedPart):
             for key, value in values.items():
                 self._put(target, key, value)
 
+    def _label(self, node, label, remove=False):
+        """Add or remove one label, keeping the label list and the constraints true."""
+        if (label in node.labels) != remove:
+            return
+        keys = [(key, index) for (at, key), index in self._unique.items() if at == label and key in node.props]
+        for key, index in keys:
+            value = node.props[key]
+            if not remove and index.get(value, node) is not node:
+                raise _constraint(f"a node with label {label} and property {key} = {value!r} already exists")
+
+        def put(on):
+            if on:
+                node.labels[label] = None
+                self._labels.setdefault(label, {})[node.id] = node
+            else:
+                del node.labels[label]
+                del self._labels[label][node.id]
+            for key, index in keys:
+                self._index(index, node, None if on else node.props[key], node.props[key] if on else None)
+
+        put(not remove)
+        self._undo.append(lambda: put(remove))
+        self._counts["labels_removed" if remove else "labels_added"] = \
+            self._counts.get("labels_removed" if remove else "labels_added", 0) + 1
+
+    def _remove(self, items, row):
+        for kind, var, name in items:
+            target = row.get(var)
+            if target is None and var in row:
+                continue
+            if not isinstance(target, (_N, _R)) or (kind == "label" and not isinstance(target, _N)):
+                raise fail(f"REMOVE needs a node or a relationship, and {var} is not one")
+            if kind == "prop":
+                self._put(target, name, None)
+            else:
+                self._label(target, name, remove=True)
+
     def _merge(self, pattern, on_create, on_match, row):
+        # Why refused: MERGE cannot match on null, so it would create a new node on every run
+        if any(self._eval(e, row) is None for part in (*pattern[0], *pattern[1]) for _, e in part[2]):
+            raise _client("SemanticError", "Cannot merge using a null property value")
         found = self._match([pattern], row)
         if not found:
             # Why a direction is chosen: MERGE may name none, and then creates left to right
-            nodes, rels = pattern
-            made = self._create([(nodes, [(*r[:4], "out") if r[4] == "both" else r for r in rels])], row)
+            nodes, rels, path_name, _ = pattern
+            made = self._create([(nodes, [(*r[:4], "out") if r[4] == "both" else r for r in rels], path_name, False)],
+                                row)
             self._set(on_create, made)
             return [made]
         for hit in found:
@@ -416,7 +571,7 @@ class GraphPart(ManagedPart):
             return expr[1]
         if kind == "param":
             if expr[1] not in self._params:
-                raise Neo4jError("Neo.ClientError.Statement.ParameterMissing", f"Expected parameter(s): {expr[1]}")
+                raise _client("ParameterMissing", f"Expected parameter(s): {expr[1]}")
             return self._params[expr[1]]
         if kind == "var":
             if expr[1] not in row:
@@ -444,51 +599,112 @@ class GraphPart(ManagedPart):
             if stop in both:
                 return stop
             return None if None in both else not stop
-        if kind == "type":
-            target = self._eval(expr[1], row)
-            return target.type if isinstance(target, _R) else None
-        if kind == "labels":
-            target = self._eval(expr[1], row)
-            return sorted(target.labels) if isinstance(target, _N) else None
-        raise fail("count() is only available in RETURN")
+        if kind == "xor":
+            a, b = self._eval(expr[1], row), self._eval(expr[2], row)
+            return None if a is None or b is None else (a is True) != (b is True)
+        if kind == "math":
+            return _math(expr[1], self._eval(expr[2], row), self._eval(expr[3], row))
+        if kind == "pattern":
+            return bool(self._match([(*expr[1], None, False)], row))
+        if kind == "call":
+            return self._function(expr[1], [self._eval(e, row) for e in expr[2]])
+        if kind == "agg":
+            return self._aggregate(expr, row)
+        raise fail(f"{kind} is not available")
 
-    def _return(self, clause, rows):
-        _, items, order, limit = clause
+    def _function(self, name, args):
+        value = args[0]
+        if name == "coalesce":
+            return next((a for a in args if a is not None), None)
+        if name == "exists":
+            return value not in (None, False)
+        if value is None:
+            return None
+        if name == "type" and isinstance(value, _R):
+            return value.type
+        if name == "labels" and isinstance(value, _N):
+            return list(value.labels)
+        if name == "size" and isinstance(value, (list, str)):
+            return len(value)
+        if name == "length" and isinstance(value, _P):
+            return len(value.rels)
+        if name in ("nodes", "relationships") and isinstance(value, _P):
+            return list(value.nodes if name == "nodes" else value.rels)
+        if name in ("toupper", "tolower") and isinstance(value, str):
+            return value.upper() if name == "toupper" else value.lower()
+        if name == "tostring" and isinstance(value, _SCALARS):
+            return ("true" if value else "false") if isinstance(value, bool) else str(value)
+        if name == "tointeger" and isinstance(value, _SCALARS):
+            try:
+                return int(float(value)) if isinstance(value, str) else int(value)
+            except ValueError:
+                return None
+        raise _wrong_type(f"{name}() does not take a {type(value).__name__}")
+
+    def _aggregate(self, expr, row):
+        _, name, inner, distinct = expr
+        # Why from the row: _project puts the rows of one group there; anywhere else an aggregate has no meaning
+        if _GROUP not in row:
+            raise fail(f"{name}() is only available in RETURN and WITH")
+        group = row[_GROUP]
+        if inner is None:
+            return len(group)
+        values = [v for v in (self._eval(inner, r) for r in group) if v is not None]
+        if distinct:
+            values = list({_key(v): v for v in values}.values())
+        if name == "count":
+            return len(values)
+        if name == "collect":
+            return values
+        if name in ("min", "max"):
+            return (min if name == "min" else max)(values, key=_key, default=None)
+        if not all(type(v) in (int, float) for v in values):
+            raise _wrong_type(f"{name}() takes numbers")
+        if name == "sum":
+            return sum(values)
+        return sum(values) / len(values) if values else None
+
+    def _project(self, projection, rows):
+        """RETURN and WITH: (column names, the values of each row), grouped when a column aggregates."""
+        distinct, items, order, skip, limit = projection
         keys = [name for name, _ in items]
-        counting = [i for i, (_, e) in enumerate(items) if e[0] == "count"]
-        if counting:
+        if len(set(keys)) != len(keys):
+            raise fail("two columns have the same name")
+        grouped = [_aggregates(e) for _, e in items]
+        if any(grouped):
             groups = {}
             for row in rows:
-                values = [None if e[0] == "count" else self._eval(e, row) for _, e in items]
-                group = groups.setdefault(tuple(map(_key, values)), (values, [0] * len(items)))
-                for i in counting:
-                    inner = items[i][1][1]
-                    group[1][i] += inner is None or self._eval(inner, row) is not None
-            if not groups and len(counting) == len(items):
-                groups[()] = ([None] * len(items), [0] * len(items))
-            out = [([n[i] if i in counting else v[i] for i in range(len(items))], {}) for v, n in groups.values()]
+                values = [None if agg else self._eval(e, row) for (_, e), agg in zip(items, grouped)]
+                groups.setdefault(tuple(map(_key, values)), []).append(row)
+            # Why one group from nothing: count() of no rows is 0, when no other column names a group
+            if not groups and all(grouped):
+                groups[()] = []
+            out = []
+            for group in groups.values():
+                scope = {**(group[0] if group else {}), _GROUP: group}
+                out.append(([self._eval(e, scope) for _, e in items], {}))
         else:
             out = [([self._eval(e, row) for _, e in items], row) for row in rows]
+        if distinct:
+            out = list({tuple(map(_key, values)): (values, row) for values, row in out}.values())
         # Why from the last key to the first: the sort is stable, so the first key decides
-        for text, expr, down in reversed(order):
-            def ordered(pair, text=text, expr=expr):
+        for expr, down in reversed(order):
+            def ordered(pair, expr=expr):
                 values, row = pair
-                if text in keys:
-                    return _key(values[keys.index(text)])
-                # Why the returned column: after grouping there is no single row to count or read the key from
-                if counting:
-                    for i, (_, returned) in enumerate(items):
-                        if returned == expr:
-                            return _key(values[i])
+                # Why the returned column first: after grouping there is no single row to read the key from
+                for i, (_, returned) in enumerate(items):
+                    if returned == expr:
+                        return _key(values[i])
                 return _key(self._eval(expr, {**row, **dict(zip(keys, values))}))
             out.sort(key=ordered, reverse=down)
-        if limit is not None:
-            most = self._eval(limit, {})
-            if type(most) is not int or most < 0:
-                raise fail("LIMIT takes a whole number")
-            out = out[:most]
-        seen = {}
-        return keys, [[self._outward(v, seen) for v in values] for values, _ in out]
+        for bound, what in ((skip, "SKIP"), (limit, "LIMIT")):
+            if bound is None:
+                continue
+            count = self._eval(bound, {})
+            if type(count) is not int or count < 0:
+                raise fail(f"{what} takes a whole number")
+            out = out[count:] if what == "SKIP" else out[:count]
+        return keys, [values for values, _ in out]
 
     def _outward(self, value, seen):
         """A copy for the reader: stored nodes and relationships become result objects."""
@@ -499,6 +715,8 @@ class GraphPart(ManagedPart):
         if isinstance(value, _R):
             return Relationship(value.id, value.type, {k: _copy(v) for k, v in value.props.items()},
                                 self._outward(value.start, seen), self._outward(value.end, seen))
+        if isinstance(value, _P):
+            raise fail("returning a whole path is not available; return nodes(p), relationships(p) or length(p)")
         if isinstance(value, list):
             return [self._outward(v, seen) for v in value]
         if isinstance(value, dict):
@@ -533,6 +751,8 @@ def _key(value):
         return (9, 0)
     if isinstance(value, (_N, _R)):
         return (0, int(value.id))
+    if isinstance(value, _P):
+        return (6, tuple(int(r.id) for r in value.rels))
     if isinstance(value, str):
         return (1, value)
     if isinstance(value, bool):
@@ -542,6 +762,48 @@ def _key(value):
     if isinstance(value, list):
         return (4, tuple(map(_key, value)))
     return (5, tuple(sorted((k, _key(v)) for k, v in value.items())))
+
+
+# Why a key no query can write: the rows of one group travel with it to the aggregate functions
+_GROUP = "\0group"
+
+
+def _aggregates(expr):
+    """Whether an expression holds count(), sum() and the like."""
+    if isinstance(expr, tuple):
+        return expr[:1] == ("agg",) or any(_aggregates(e) for e in expr[1:])
+    return isinstance(expr, list) and any(_aggregates(e) for e in expr)
+
+
+def _listed(value):
+    """UNWIND: null gives no rows, a single value gives one."""
+    return [] if value is None else value if isinstance(value, list) else [value]
+
+
+def _math(op, a, b):
+    """Arithmetic as the real database does it: null stays null, whole numbers divide towards zero."""
+    if a is None or b is None:
+        return None
+    if op == "+":
+        if isinstance(a, list) or isinstance(b, list):
+            return (a if isinstance(a, list) else [a]) + (b if isinstance(b, list) else [b])
+        if (isinstance(a, str) and type(b) in (str, int, float)) or (isinstance(b, str) and type(a) in (int, float)):
+            return str(a) + str(b)
+    if type(a) not in (int, float) or type(b) not in (int, float):
+        raise _wrong_type(f"cannot apply {op} to {type(a).__name__} and {type(b).__name__}")
+    whole = type(a) is int and type(b) is int
+    if op in ("/", "%"):
+        if b == 0:
+            if whole:
+                raise _client("ArithmeticError", "/ by zero")
+            return float("nan") if a == 0 or op == "%" else math.copysign(float("inf"), a)
+        if op == "%":
+            return int(math.fmod(a, b)) if whole else math.fmod(a, b)
+        if not whole:
+            return a / b
+        out = abs(a) // abs(b)
+        return out if (a < 0) == (b < 0) else -out
+    return a + b if op == "+" else a - b if op == "-" else a * b
 
 
 def _equal(a, b):

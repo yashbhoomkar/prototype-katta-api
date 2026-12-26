@@ -32,7 +32,7 @@ test('match paths, filter, order, limit and count', async () => {
 // Why: one statement is one transaction, so a broken constraint or a refused delete leaves no half of it
 test('constraints, SET, DELETE and what is not modelled', async () => {
   const out = await run([SEED, 'codes = []',
-    'for bad in ("CREATE (:U {id: 9}), (:U {id: 1})", "MATCH (n:U {id: 1}) DELETE n", "MATCH (n:U {id: 2}) SET n.name = \'b\', n.id = 1", "MATCH (a)-[*]->(b) RETURN a", "UNWIND [1] AS x RETURN x", "MATCH (n) RETURN sum(n.id)"):',
+    'for bad in ("CREATE (:U {id: 9}), (:U {id: 1})", "MATCH (n:U {id: 1}) DELETE n", "MATCH (n:U {id: 2}) SET n.name = \'b\', n.id = 1", "CALL db.labels()", "MATCH (n) FOREACH (x IN [1] | SET n.a = x)", "MATCH (n) RETURN reduce(a = 0, x IN [1] | a + x)"):',
     '    try:', '        q(bad)', '    except (CypherSyntaxError, ConstraintError) as e:', '        codes.append(type(e).__name__)',
     'q("MATCH (n:U {id: 2}) SET n += {name: $name}, n.id = 5", name="bo")', 'q("MATCH (n:U {id: 4}) DETACH DELETE n")', 'q("CREATE (:U {id: 2})")',
     'return [codes, q("MATCH (n:U) RETURN n.id AS id, n.name AS name ORDER BY id"), q("MATCH ()-[r]->() RETURN count(r) AS n")]'])

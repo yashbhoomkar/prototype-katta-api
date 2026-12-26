@@ -1,0 +1,7 @@
+# Where our graph differs from Neo4j 5, by case and step numbers. Kinds: bug, missing, on_purpose.
+neo4j:
+  - case: optional match with unwind
+    steps: [8]
+    kind: on_purpose
+    real: collect() of an unordered match gave [3, 2], the newest relationship first
+    ours: "[2, 3], the order they were created; a query without ORDER BY promises no order on either side"

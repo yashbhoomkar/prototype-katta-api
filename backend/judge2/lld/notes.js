@@ -176,7 +176,7 @@ const CLIENTS = Object.freeze({
       [`records, summary, keys = ${v}.execute_query("MATCH (:User {id: $id})-[:FOLLOWS*1..2]->(f) RETURN f.id AS id ORDER BY id LIMIT 10", id=1)`, 'records[0]["id"]'],
       [`n = ${v}.session().run("MATCH (u:User) RETURN count(u) AS n").single()["n"]`, 'the other way, as in the Neo4j driver; also SET, DELETE, DETACH DELETE'],
     ],
-    tip: () => 'A path pattern needs an upper bound (*1..3). A unique property (see the file) makes finding a node by it direct.',
+    tip: () => 'Give a path pattern a bound (*1..3; 15 hops at most here). A unique property (see the file) makes finding a node by it direct.',
     down: ['ServiceUnavailable'], slow: ['ServiceUnavailable'],
   },
   'file-storage': {
@@ -773,7 +773,7 @@ const MANAGED = Object.freeze({
   'time-series-database': { start: fromFiles('time-series-database'), words: { write: 'write points', query: 'query a time range' } },
   'graph-database': {
     start: fromFiles('graph-database'),
-    words: { MATCH: 'read the graph', RETURN: 'compute a value', CREATE: 'add to the graph', MERGE: 'find or add', SET: 'change properties', DELETE: 'delete from the graph' },
+    words: { MATCH: 'read the graph', RETURN: 'compute a value', CREATE: 'add to the graph', MERGE: 'find or add', SET: 'change properties', DELETE: 'delete from the graph', REMOVE: 'remove a property or label', UNWIND: 'read the graph, one row per list item', WITH: 'compute a value' },
   },
   'file-storage': {
     start: fromFiles('file-storage'),
