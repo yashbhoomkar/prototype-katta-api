@@ -10,9 +10,10 @@ const PAGE = 65536
 const MAX_PAGES = 1024
 // All copies of a design together. Why: beside Pyodide they must stay well inside the runner's 640 MB
 const MAX_TOTAL_BYTES = 192 * 1024 * 1024
-// How many copies may have memory of their own at one time; the others rest as the little that differs (Copy.save).
-// Why: the load tests ask servers of up to a few thousand copies, a request each, and one whole memory is half a megabyte
-const MAX_AWAKE = 64
+// How many instances there may be at one time, of all programs; the other copies rest as the little that differs (Copy.save).
+// Why: the load tests ask servers of up to a few thousand copies, a request each. Why so few: a browser sets aside gigabytes of
+// addresses for each memory however small it is, and one Chrome tab ran out after 59 of them
+const MAX_INSTANCES = 12
 const BLOCK = 4096
 const DOORS = ['call', 'take', 'note', 'log']
 const NEEDED = ['memory', '__stack_pointer', '_initialize', 'katta_room', 'katta_text', 'katta_start', 'katta_run']
@@ -236,6 +237,9 @@ class ForeignHost {
 
   // programs: { file: { hash, wasm (base64), lines } } as the compiler gives them. Throws when one is not allowed.
   add(programs) {
+    // Why: a judging starts here, and must not have less room for what an earlier one used. A kept "Send a request" loses nothing: its
+    // copies hold their own
+    while (this.dropIdle());
     for (const { hash, wasm, lines } of Object.values(programs)) {
       const known = this.programs.get(hash)
       // Why put back at the end: the oldest is dropped first, and one in use is not old
@@ -251,7 +255,7 @@ class ForeignHost {
   // image: the memory saves are compared with, at first that of an instance nothing has run in; fresh: that moment saved
   program(module, lines = null) {
     const program = { module, lines, image: new Int32Array(0), fresh: null, idle: [] }
-    const first = new Copy(this, program)
+    const first = this.instance(program)
     program.image = new Int32Array(first.memory.buffer).slice()
     program.fresh = first.save()
     program.idle.push(first)
@@ -281,19 +285,49 @@ class ForeignHost {
     this.copies.delete(id)
     this.copies.set(id, held)
     if (held.copy) return held
-    let awake = 0
-    for (const other of this.copies.values()) if (other.copy) awake++
-    for (const other of this.copies.values()) {
-      if (awake < MAX_AWAKE) break
-      // Why not a busy one: a request is waiting inside it for the answer of the copy being woken
-      if (!other.copy || other.busy) continue
-      this.rest(other)
-      awake--
-    }
-    held.copy = held.program.idle.pop() || new Copy(this, held.program)
+    held.copy = held.program.idle.pop() || this.instance(held.program)
     held.copy.restore(held.saved)
     held.saved = null
     return held
+  }
+
+  // An instance of the program: one that a resting copy gives up, else a new one.
+  instance(program) {
+    let count = 0
+    for (const { idle } of this.programs.values()) count += idle.length
+    // the copies that could rest, the one used longest ago first. Why not a busy one: a request is waiting inside it for the
+    // answer of the copy being woken
+    const able = []
+    for (const held of this.copies.values()) {
+      if (!held.copy) continue
+      count++
+      if (!held.busy) able.push(held)
+    }
+    if (count >= MAX_INSTANCES) {
+      // Why one of the same program first: its instance can be used at once
+      const own = able.find((held) => held.program === program)
+      if (own) this.rest(own)
+      else if (!this.dropIdle() && able.length) {
+        this.rest(able[0])
+        this.dropIdle()
+      }
+    }
+    if (program.idle.length) return program.idle.pop()
+    try {
+      return new Copy(this, program)
+    } catch (err) {
+      // Why everything given up and one more try: the browser has no room left, and what this judging can do without is all there is to free
+      for (const held of able) if (held.copy) this.rest(held)
+      if (program.idle.length) return program.idle.pop()
+      while (this.dropIdle());
+      return new Copy(this, program)
+    }
+  }
+
+  // Lets one unused instance go; whether there was one
+  dropIdle() {
+    for (const { idle } of this.programs.values()) if (idle.pop()) return true
+    return false
   }
 
   rest(held) {
