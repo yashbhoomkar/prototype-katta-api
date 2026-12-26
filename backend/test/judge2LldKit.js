@@ -102,6 +102,14 @@ class FakeNet(Network):
         if hasattr(p, "probe"):
             return p.probe(copy, path, timeout_ms)
         return None if p.down else 200
+    def check_token(self, part, token):
+        p = self.sim.parts.get(part)
+        if p is None or p.kind != "identity":
+            return NotImplemented
+        try:
+            return p.check_token(token)
+        except Exception:
+            return None
     def copies(self, part):
         p = self.sim.parts.get(part)
         return 0 if p is None else len(p.copies) if hasattr(p, "copies") else 1

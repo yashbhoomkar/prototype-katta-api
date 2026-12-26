@@ -27,7 +27,14 @@ def run(case):
     sim = Sim()
     for n in ("one", "two", "slow"):
         sim.parts[n] = Backend(n)
-    config = {"api_gateway": {"routes": case["routes"], "jwt": {"issuer": "https://login.test/", "audience": "api"}}}
+    issuer, access = "https://login.test/", None
+    if case.get("pool"):
+        # Why a real sign-in: the gateway must take the pool's own access token
+        pool, issuer = sim.add("identity", "users", None), "users"
+        ask = lambda op, *a: pool.handle(Request(op, a, {}), CallContext(sim.clock, sim.rand))
+        ask("sign_up", "ann", "Passw0rd!long", {})
+        access = ask("initiate_auth", "USER_PASSWORD_AUTH", {"USERNAME": "ann", "PASSWORD": "Passw0rd!long"})["AuthenticationResult"]["AccessToken"]
+    config = {"api_gateway": {"routes": case["routes"], "jwt": {"issuer": issuer, "audience": "api"}}}
     sim.add("api-gateway", "gw", config, jwt_secret="s3cret")
     sim.wire()
     out = []
@@ -40,6 +47,8 @@ def run(case):
         headers, more = {}, {}
         if "token" in kw:
             headers["authorization"] = "Bearer " + token(sim.clock, dict(kw["token"]))
+        if "pool" in kw:
+            headers["authorization"] = "Bearer " + (access if kw["pool"] else "at-000")
         if "ip" in kw:
             more["client_ip"] = kw["ip"]
         if "size" in kw:

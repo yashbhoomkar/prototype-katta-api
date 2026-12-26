@@ -30,7 +30,7 @@ class SecretsPart(ManagedPart):
             raise PartConfigError(f"rate_limit_per_s is a whole number from 1 to {most}",
                                   config_line(spec.get("lines"), "rate_limit_per_s"))
         values = config.get("secrets") or {}
-        if not isinstance(values, dict) or not all(isinstance(v, str) and 0 < len(v) <= self._lat["value_max"]
+        if not isinstance(values, dict) or not all(isinstance(v, str) and 0 < len(v.encode()) <= self._lat["value_max"]
                                                    for v in values.values()):
             raise PartConfigError("secrets is a list of name: sample value (text)", config_line(spec.get("lines"), "secrets"))
         self._secrets = {}        # name -> [(version id, value, made at sim ms)], newest last
@@ -82,7 +82,8 @@ class SecretsPart(ManagedPart):
 
     def _do_put_secret_value(self, secret, value):
         self._versions(secret, "PutSecretValue")
-        if len(value) > self._lat["value_max"]:
+        # Why bytes: the service's limit is 65,536 bytes, so text outside ASCII reaches it sooner
+        if len(value.encode()) > self._lat["value_max"]:
             self._refuse("InvalidParameterException", "The secret value is too long", "PutSecretValue")
         self._stats["writes"] += 1
         return {"Name": secret, "VersionId": self._add(secret, value), "VersionStages": ["AWSCURRENT"]}

@@ -37,6 +37,11 @@ class Network:
         """
         raise NotImplementedError
 
+    def check_token(self, part, token):
+        """What `part`, a user pool, says of its own access token: its claims, None when the token is bad, or
+        NotImplemented when `part` is no user pool. Why not a request: a gateway checks the signature itself."""
+        return NotImplemented
+
     def copies(self, part):
         """How many copies `part` really runs, or 0 when no such part is connected.
 

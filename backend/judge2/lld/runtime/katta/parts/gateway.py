@@ -276,6 +276,19 @@ class GatewayPart(Probed, HttpPart):
                 return 403, "forbidden"
         return None
 
+    def _pool_claims(self, auth):
+        """Claims of a token of the design's own user pool, named as the issuer: Cognito's access tokens pass API
+        Gateway's JWT authorizer [S215]. NotImplemented when the issuer is not a pool."""
+        if self._net is None or not auth:
+            return NotImplemented
+        token = auth[7:].strip() if auth[:7].lower() == "bearer " else auth.strip()
+        held = self._net.check_token(self._jwt[0], token)
+        if held is NotImplemented or held is None:
+            return held
+        # Why this audience and scope: the pool has no app clients of its own, and a password sign-in's token carries
+        # Cognito's own scope
+        return {"aud": self._jwt[1], "scope": "aws.cognito.signin.user.admin", "sub": held["Username"]}
+
     def _jwt_claims(self, req):
         """The token's claims when its signature, issuer and times are valid, else None (a 401).
 
@@ -283,10 +296,11 @@ class GatewayPart(Probed, HttpPart):
         test-only secret, and RSA verification needs a crypto library the runtime does not ship; what a test checks
         (a bad signature, a wrong issuer, an expired token are refused) is the same.
         """
-        if self._jwt_secret is None:
-            return None
         auth = req.headers.get("authorization")
-        if not auth:
+        pool = self._pool_claims(auth)
+        if pool is not NotImplemented:
+            return pool
+        if self._jwt_secret is None or not auth:
             return None
         # Why with or without "Bearer ": the HTTP API JWT authorizer accepts both [S215].
         token = auth[7:].strip() if auth[:7].lower() == "bearer " else auth.strip()

@@ -1,0 +1,202 @@
+[
+ {
+  "name": "an access token lasts an hour",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html",
+  "sentence": "You can set the access token expiration to any value between 5 minutes and 1 day.",
+  "parts": {
+   "p": [
+    "identity",
+    null
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "sign_up",
+    "args": [
+     "ann",
+     "Passw0rd!long",
+     {}
+    ]
+   },
+   {
+    "part": "p",
+    "op": "initiate_auth",
+    "args": [
+     "USER_PASSWORD_AUTH",
+     {
+      "USERNAME": "ann",
+      "PASSWORD": "Passw0rd!long"
+     }
+    ],
+    "pick": [
+     "AuthenticationResult.ExpiresIn",
+     "AuthenticationResult.TokenType"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "get_user",
+    "args": [
+     "$1.AuthenticationResult.AccessToken"
+    ],
+    "pick": [
+     "Username"
+    ]
+   },
+   {
+    "wait": 3601
+   },
+   {
+    "part": "p",
+    "op": "get_user",
+    "args": [
+     "$1.AuthenticationResult.AccessToken"
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   [
+    3600,
+    "Bearer"
+   ],
+   [
+    "ann"
+   ],
+   null,
+   {
+    "error": "NotAuthorizedException"
+   }
+  ]
+ },
+ {
+  "name": "a revoked session cannot refresh or call the pool",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/cognito/latest/developerguide/token-revocation.html",
+  "sentence": "Revoked tokens can't be used with any Amazon Cognito API calls that require a token. However, revoked tokens will still be valid if they are verified using any JWT library that verifies the signature and expiration of the token.",
+  "parts": {
+   "p": [
+    "identity",
+    null
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "sign_up",
+    "args": [
+     "ann",
+     "Passw0rd!long",
+     {}
+    ]
+   },
+   {
+    "part": "p",
+    "op": "initiate_auth",
+    "args": [
+     "USER_PASSWORD_AUTH",
+     {
+      "USERNAME": "ann",
+      "PASSWORD": "Passw0rd!long"
+     }
+    ],
+    "pick": [
+     "AuthenticationResult.ExpiresIn",
+     "AuthenticationResult.TokenType"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "revoke_token",
+    "args": [
+     "$1.AuthenticationResult.RefreshToken"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "get_user",
+    "args": [
+     "$1.AuthenticationResult.AccessToken"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "initiate_auth",
+    "args": [
+     "REFRESH_TOKEN_AUTH",
+     {
+      "REFRESH_TOKEN": "$1.AuthenticationResult.RefreshToken"
+     }
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   [
+    3600,
+    "Bearer"
+   ],
+   "ok",
+   {
+    "error": "NotAuthorizedException"
+   },
+   {
+    "error": "NotAuthorizedException"
+   }
+  ]
+ },
+ {
+  "name": "a user name is taken once and a wrong password is refused",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/cognito/latest/developerguide/signing-up-users-in-your-app.html",
+  "sentence": "UsernameExistsException",
+  "parts": {
+   "p": [
+    "identity",
+    null
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "sign_up",
+    "args": [
+     "ann",
+     "Passw0rd!long",
+     {}
+    ]
+   },
+   {
+    "part": "p",
+    "op": "sign_up",
+    "args": [
+     "ann",
+     "Passw0rd!long",
+     {}
+    ]
+   },
+   {
+    "part": "p",
+    "op": "initiate_auth",
+    "args": [
+     "USER_PASSWORD_AUTH",
+     {
+      "USERNAME": "ann",
+      "PASSWORD": "wrong-password"
+     }
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   {
+    "error": "UsernameExistsException"
+   },
+   {
+    "error": "NotAuthorizedException"
+   }
+  ]
+ }
+]

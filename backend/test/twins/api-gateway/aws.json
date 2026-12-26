@@ -448,5 +448,64 @@
     null
    ]
   ]
+ },
+ {
+  "name": "the user pool's own access token is accepted",
+  "source": "docs",
+  "pool": true,
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html",
+  "sentence": "This template includes an Amazon Cognito user pool as the issuer for the JWT authorizer and an Amazon Cognito app client as the audience for the authorizer.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "auth": "jwt"
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": true
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": false
+    }
+   ],
+   [
+    "wait",
+    3601
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": true
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    401,
+    null
+   ],
+   null,
+   [
+    401,
+    null
+   ]
+  ]
  }
 ]

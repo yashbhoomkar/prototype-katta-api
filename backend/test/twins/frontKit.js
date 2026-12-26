@@ -45,3 +45,45 @@ function main(mod, product) {
 }
 
 module.exports = { twin, main, path }
+
+// For the services with no HTTP in front (no product here copies their cloud API): a step is one operation of a part,
+// {part, op, args, pick}; "$n.a.b" in args is a value from step n's answer, and `pick` names what of the answer counts
+const PARTS_PROGRAM = `
+def dig(v, path):
+    # Why the empty path: an answer that is one word is picked whole
+    if not path:
+        return v
+    for key in path.split("."):
+        if isinstance(v, list):
+            v = v[int(key)] if int(key) < len(v) else None
+        elif isinstance(v, dict):
+            v = v.get(key)
+        else:
+            v = None
+    return v
+
+def run(case):
+    sim = Sim()
+    for name, (kind, config) in case["parts"].items():
+        sim.add(kind, name, config)
+        # Why: the world hands a part the datetime class readers see; a part alone has none
+        sim.parts[name]._datetime = __import__("datetime").datetime
+    out, raw = [], []
+    fill = lambda a: dig(raw[int(a[1:].split(".")[0])], a.split(".", 1)[1]) if isinstance(a, str) and a[:1] == "$" else a
+    for step in case["steps"]:
+        got = None
+        if "wait" in step:
+            sim.advance(step["wait"] * 1000)
+            out.append(None)
+        else:
+            try:
+                args = tuple(fill(a) for a in step.get("args", []))
+                got = sim.parts[step["part"]].handle(Request(step["op"], args, step.get("kwargs", {})), CallContext(sim.clock, sim.rand))
+                out.append([dig(got, p) for p in step["pick"]] if "pick" in step else "ok")
+            except Exception as e:
+                response = getattr(e, "response", None)
+                out.append({"error": response["Error"]["Code"] if response else type(e).__name__})
+        raw.append(got)
+    return out
+`
+Object.assign(module.exports, { PARTS_PROGRAM })

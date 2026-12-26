@@ -1,0 +1,101 @@
+[
+ {
+  "name": "an alarm needs data, fires only above the threshold, and leaves it when the data ages",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/AlarmThatSendsEmail.html",
+  "sentence": "INSUFFICIENT_DATA - The alarm has just started, the metric is not available, or not enough data is available for the metric to determine the alarm state.",
+  "parts": {
+   "p": [
+    "monitoring",
+    {
+     "alarms": {
+      "a": {
+       "metric": "errors",
+       "stat": "sum",
+       "above": 5,
+       "period_seconds": 60
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "alarm_state",
+    "args": [
+     "a"
+    ],
+    "pick": [
+     ""
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "errors",
+     5
+    ]
+   },
+   {
+    "part": "p",
+    "op": "alarm_state",
+    "args": [
+     "a"
+    ],
+    "pick": [
+     ""
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "errors",
+     1
+    ]
+   },
+   {
+    "part": "p",
+    "op": "alarm_state",
+    "args": [
+     "a"
+    ],
+    "pick": [
+     ""
+    ]
+   },
+   {
+    "wait": 61
+   },
+   {
+    "part": "p",
+    "op": "alarm_state",
+    "args": [
+     "a"
+    ],
+    "pick": [
+     ""
+    ]
+   }
+  ],
+  "expect": [
+   [
+    "INSUFFICIENT_DATA"
+   ],
+   "ok",
+   [
+    "OK"
+   ],
+   "ok",
+   [
+    "ALARM"
+   ],
+   null,
+   [
+    "INSUFFICIENT_DATA"
+   ]
+  ]
+ }
+]
