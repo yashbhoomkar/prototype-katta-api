@@ -368,7 +368,8 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium and Azure CDN: maximum requests per second per profile 100,000; there is a 15,000 requests/s per PoP limit per profile." }
       - name: bandwidth_gbps
-        # Why: video, images and downloads are limited by bytes, not requests, so a media-heavy design hits this first.
+        # Why: video, images and downloads fill bytes before requests. Kept for reference, not judged: it is an account quota that
+        # providers raise on request, so it does not tell a good design from a bad one.
         value: 75
         unit: "Gbps per distribution"
         scope: unit
@@ -1722,6 +1723,17 @@ kinds:
         basis: "No cloud states a per-node query rate (Azure: throughput 'varies by SU count and query complexity'). Derived: 2 vCPU = 2,000 CPU-ms/s, divided by an assumed 20 ms CPU per full-text query with filters = 100 queries/s. The 20 ms is an assumption, so an estimate."
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Search queries throttle on Dedicated: 'Varies by SU count and query complexity'; Serverless: 50 queries/sec aggregate read throttle per index." }
+      - name: documents_indexed_per_second
+        # Why: adding a document costs CPU on the same nodes that search, far less than a query does. Every copy of a shard
+        # indexes its documents, so only more shards (partitions) add indexing.
+        value: 4000
+        unit: "documents indexed/s per node or search unit"
+        scope: unit
+        scales_with: partitions
+        estimate: true
+        basis: "No published rate: 2 vCPU = 2,000 CPU-ms/s / 0.5 ms a document sent in bulk batches = 4,000 documents/s. The 0.5 ms is an assumption, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Maximum 1,000 documents per batch of index uploads, merges or deletes." }
       - name: managed_search_requests_per_second
         # Why: Google caps managed search per project and location, shared by every part of this kind in the design and not
         # multiplied by units; a high-traffic search box needs a different plan there.

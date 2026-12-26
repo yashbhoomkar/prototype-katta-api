@@ -1,7 +1,7 @@
 'use strict'
 // Why this file exists: H-G09 (headroom) asks "raise the load until something breaks; the breaking point must be at least 2 x",
 // and the reader's result screen wants the number and the part that breaks first. The judge must find it the same way every time.
-const { analyseLoad } = require('./steady')
+const { analyseLoad, busier } = require('./steady')
 
 // Why 9 decimals: the costs step rounds its counts to 12, so 1 / busy carries a few e-12 of noise; 9 decimals is far finer than
 // any verdict needs and prints as the round number a reader expects (3.3, not 3.300000000003)
@@ -14,7 +14,7 @@ const round9 = (x) => Math.round(x * 1e9) / 1e9
 // is for the steady one only.)
 // `scenario` may carry a hot key and removed units, which stay as they are; its own multiplier is ignored, since it is the unknown.
 // A lost shard of a split database (`lost`) counts as a part with nothing left, for the share of the keys it held.
-// Returns { multiplier, part, limit, hotUnit }: the load multiple at which `part` first passes 100 % busy on `limit` (hotUnit:
+// Returns { multiplier, part, limit, hotUnit, shared? }: the load multiple at which `part` first passes 100 % busy on `limit` (hotUnit:
 // true when it is the hot key's own unit that breaks). multiplier 0: a part with no units left is asked for something.
 // multiplier null: nothing is asked of any part, so nothing ever breaks.
 function breakingPoint(input, scenario) {
@@ -26,11 +26,13 @@ function breakingPoint(input, scenario) {
       const busy = g.grows && !g.down ? (g.hotUnit?.busy ?? 0) : g.busy
       const hotUnit = (g.hotUnit?.busy ?? 0) > (g.grows ? 0 : g.aggBusy)
       // a shared pool, a function cap and a down part all show up as the group's busy share, so one comparison covers them
-      if (worst === null || busy > worst.busy) worst = { busy, part: part.id, limit: g.limit, hotUnit, down: (g.down || g.lost === true) && g.demand > 0 }
+      // Why `shared`: the message must say that reads and writes add up on one node (two or more limits have a part in it)
+      const shared = [...groups.values()].filter((o) => o.nodeShare > 0).length > 1
+      if (busier(g, busy, worst?.group ?? null, worst?.busy)) worst = { busy, group: g, part: part.id, limit: g.limit, hotUnit, shared, down: (g.down || g.lost === true) && g.demand > 0 }
     }
   }
   if (worst === null || worst.busy <= 0) return { multiplier: null, part: null, limit: null, hotUnit: false }
-  return { multiplier: worst.down ? 0 : round9(1 / worst.busy), part: worst.part, limit: worst.limit, hotUnit: worst.hotUnit }
+  return { multiplier: worst.down ? 0 : round9(1 / worst.busy), part: worst.part, limit: worst.limit, hotUnit: worst.hotUnit, ...(worst.shared && { shared: true }) }
 }
 
 module.exports = { breakingPoint }

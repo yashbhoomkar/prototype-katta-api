@@ -21,8 +21,6 @@ const { unitsFor } = require('../engine/ops')
 const HEADER_BYTES = 1000
 // Why: a stream record with no size stated still takes room on its partition. ESTIMATE, the same round 1 KB.
 const RECORD_BYTES = 1000
-// Why only these: the load balancer has its own row (balancer_bytes), and the cache's bytes are not judged yet
-const WIRE_KINDS = new Set(['server', 'cdn'])
 
 const largest = (rows) => rows.reduce((max, r) => Math.max(max, r.bytes ?? 0), 0)
 
@@ -229,11 +227,10 @@ function costsForEndpoint(spec, ep, path, idx) {
     if (big) bump(node.part, 'bytes', 'path', arrive.get(node.part) ?? 0, null, big.bytes, false, false, true)
   }
 
-  // 5. The bytes on the wire: a second limit of the parts that carry requests. A server takes each request and sends each answer;
-  //    a CDN sends the full answer for every request it takes, hit or miss.
+  // 5. The bytes on the wire: a second limit of a server, which takes each request and sends each answer. The load balancer has
+  //    its own row (step 4); a cache's bytes are not judged yet; a CDN's bandwidth is not judged (engine/ops.js).
   const wire = answerBytes(spec, ep.key) + HEADER_BYTES
-  const carriers = new Set([...servingNodes.map((s) => s.part), ...path.nodes.filter((n) => byId.get(n.part).capKind === 'cdn').map((n) => n.part)])
-  for (const id of carriers) if (WIRE_KINDS.has(byId.get(id).capKind)) bump(id, 'bytes', 'path', arrive.get(id) ?? 0, null, wire, false, false, true)
+  for (const { part } of servingNodes) if (byId.get(part).capKind === 'server') bump(part, 'bytes', 'path', arrive.get(part) ?? 0, null, wire, false, false, true)
 
   // A worker moves what it works on: the later work's items once the answer has gone, the request's own while a server waits.
   // Why the most calls of its rows: they are steps of one message, not more messages. Why `reads` false: in the timeline the

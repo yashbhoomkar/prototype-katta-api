@@ -1,4 +1,4 @@
-// tests: the second limits of the HLD judge: bytes a second on servers, workers, CDN and stream partitions, the largest item a part
+// tests: the second limits of the HLD judge: bytes a second on servers, workers and stream partitions, the largest item a part
 // takes (H-G18), and work that used to count as free (scheduler runs, search indexing). All numbers are worked out by hand on the
 // tiny problem (900 reads and 100 writes a second; test/judge2-hld-kit.js).
 // Why: a part that moves big items is full long before its requests a second say so, and an op with no row costs nothing at all.
@@ -22,7 +22,6 @@ const groupsOf = (input, id) => analyseLoad(input, {}).parts.find((p) => p.part.
 // Intent: 1 Gbps is 125 MB a second, so 125 MB is one unit of a Gbps limit and 1 MB one unit of an MB limit
 test('bytes are counted in the unit of the limit', () => {
   assert.strictEqual(unitsFor('server', 'bytes', 125e6), 1)
-  assert.strictEqual(unitsFor('cdn', 'bytes', 125e6), 1)
   assert.strictEqual(unitsFor('event_stream', 'write_bytes', 1e6), 1)
 })
 
@@ -36,16 +35,16 @@ test('big answers fill a server before requests do', () => {
   assert.strictEqual(g.get('requests_per_second').aggBusy, 0.625)
 })
 
-// Intent: a CDN sends the whole answer for hits too, and `balancer_bytes` wins over the rows. By hand: 900 x 1,001,000 bytes
-test('a CDN moves the full answer for every request it takes', () => {
+// Intent: a CDN's bandwidth is a quota the provider raises, so huge answers do not fail it. By hand: 900 reads of 100 MB are
+// 720 Gbps, far over one distribution's 75, and only the request limit is judged
+test('a media-heavy CDN design is not failed on bandwidth', () => {
   const spec = tinySpec((p, h) => {
-    h.balancer_bytes = { [GET]: 1000000 }
+    h.balancer_bytes = { [GET]: 100e6 }
     h.hidden.cdn_hit_ratio = { value: 0.9, why: 'a test number' }
     h.costs[GET].push({ role: 'cdn', op: 'get', count: 1 })
   })
   const d = design([client('u', 'user'), client('a', 'admin'), part('cdn', 'cdn'), server('s', 8), part('db', 'sql-database')], arrows(['u', 'cdn'], ['a', 's'], ['cdn', 's'], ['s', 'db']))
-  const row = costsFor(inputOf(spec, d).costs, GET).rows.find((r) => r.part === 'cdn' && r.op === 'bytes')
-  assert.ok(near(row.work, 1001000 / 125e6, 1e-9))
+  assert.deepStrictEqual([...groupsOf(inputOf(spec, d), 'cdn').keys()], ['requests_per_second'])
 })
 
 // Intent: a worker moves what it works on. By hand: 100 messages of 49,000 + 1,000 bytes a second is 0.04 Gbps, after the answer
@@ -97,8 +96,8 @@ test('scheduler runs and search indexing are counted', () => {
   assert.strictEqual(opFor('scheduler', 'forward').limit, 'invocations_per_second')
   const spec = tinySpec((p, h) => { h.costs[POST][1] = { role: 'search', op: 'index', count: 1 } })
   const input = inputOf(spec, behind([part('db', 'sql-database'), part('find', 'search-engine')], [['s', 'db'], ['s', 'find']]))
-  // 100 documents a second on one search unit of 100 requests a second
-  assert.strictEqual(groupsOf(input, 'find').get('queries_per_second').aggBusy, 1)
+  // 100 documents a second on one search unit of 4,000
+  assert.strictEqual(groupsOf(input, 'find').get('documents_indexed_per_second').aggBusy, 0.025)
   assert.deepStrictEqual(analyseLoad(input, {}).unmodelled, [])
 })
 
@@ -117,4 +116,13 @@ test('every op in every problem has a row for every kind that can do it', async 
     }
   }
   assert.deepStrictEqual([...free], [])
+})
+
+// Intent: searches and indexing use one node's CPU, so their shares add up, and only shards add indexing. By hand: 900 searches
+// on 16 copies of 100 are 56.25 %, 8,000 documents on one shard of 4,000 are 200 %: 256.25 % together. On 2 shards of 8 copies: 112.5 % + 100 %
+test('a search node is as busy as its searches and its indexing together', () => {
+  const spec = tinySpec((p, h) => { h.costs[GET][2] = { role: 'search', op: 'query', count: 1 }; h.costs[POST][1] = { role: 'search', op: 'index', count: 80 } })
+  const busy = (shards) => groupsOf(inputOf(spec, behind([part('find', 'search-engine', { shards, replicas: 16 / shards - 1 })], [['s', 'find']])), 'find').get('queries_per_second').aggBusy
+  assert.ok(near(busy(1), 2.5625))
+  assert.ok(near(busy(2), 2.125))
 })
