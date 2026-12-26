@@ -170,3 +170,22 @@ To remove it: set `LLD_RUNNER: 'off'` in the workflow and run it. By hand, in th
 never-created folder, remove `JUDGE_WORKERS` and the `SupplementaryGroups=` line, `daemon-reload`, restart the API, then
 `systemctl disable --now syscode-judge-runner@1`, delete `/etc/systemd/system/syscode-judge-runner@.service`,
 `daemon-reload`, `userdel syscode-judge-runner` and `groupdel syscode-judge-socket`.
+
+## syscode C++ compiler
+
+Compiles the C++ of an LLD design (`backend/compiler/`), for Run and Submit. Only the syscode API reaches it, through
+`/run/syscode-judge-compiler/sock`; the runner gets finished programs and never the compiler.
+
+- **Two switches in `deploy-syscode.yml`.** `LLD_CPP: 'on'` installs the service. `LLD_LANGUAGES` opens C++ to readers: `python`
+  (now) or `python,cpp`. Turning on the second is the owner's decision. Setting it back to `python` hides C++ and keeps every draft.
+- **What a deploy does.** Nothing is installed with less than 700 MB of memory available or, for the first time, less than 1700 MB of
+  disk free (310 MB download, 320 MB compiler, 1 GB that stays). Then: download the version named in
+  `backend/judge2/lld/cpp/toolchain.js` and check its checksum, install and restart the unit, attack it
+  (`backend/compiler/wallCheck.js`), and tell the API. If any step fails the service is taken off with a warning and the API and the
+  Python judge go on.
+- **What it can reach.** Its file system is empty but for the compiler, our library, its socket and its cache; no network; 400 MB.
+- **On the server.** Unit `syscode-judge-compiler`, user of the same name, group `syscode-judge-socket` (the runner's), compiler in
+  `/var/lib/prototype-syscode/cpp`, cache of at most 200 MB in `/var/cache/syscode-judge-compiler` (safe to delete at any time).
+- **Look at it.** `systemctl status syscode-judge-compiler`; `journalctl -u syscode-judge-compiler` holds no reader's code.
+- **Remove it.** `LLD_CPP: 'off'` and deploy. The compiler's 320 MB stay for the next time; to free them, delete
+  `/var/lib/prototype-syscode/cpp` by hand.

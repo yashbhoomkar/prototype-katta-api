@@ -20,6 +20,9 @@ const claim = ({ attempt, leaseUntil, handedBy }) => LldSubmission.findOneAndUpd
 const mine = (row) => ({ _id: row._id, status: 'running', attempt: row.attempt })
 const back = { $set: { status: 'queued' }, $unset: { attempt: '', leaseUntil: '', handedBy: '' } }
 
+// Before the runner gets a job that had to be compiled first: its lease starts anew
+const renew = async (row, leaseUntil) => (await LldSubmission.updateOne(mine(row), { $set: { leaseUntil } })).modifiedCount === 1
+
 // a busy runner is not a failure of the Submit: back in the queue with nothing counted
 const requeue = (row) => LldSubmission.updateOne(mine(row), back)
 
@@ -67,12 +70,12 @@ const outcomesOf = (ids) => LldSubmission.find({ _id: { $in: ids } }, { status: 
 // The Submissions list: the reader's own rows on one problem, newest first, served by the {userId, problem, createdAt} index, at most as many as
 // are kept, and only the fields a row shows (never the reader's code; the result is read only for rows older than `brief`, all of them in one query)
 async function list(userId, problem) {
-  const rows = await LldSubmission.find({ userId, problem }, { createdAt: 1, status: 1, verdict: 1, passed: 1, brief: 1 }).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
+  const rows = await LldSubmission.find({ userId, problem }, { createdAt: 1, status: 1, verdict: 1, passed: 1, brief: 1, language: 1 }).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
   const old = rows.filter((r) => !r.brief && r.status === 'done').map((r) => r._id)
   const results = old.length ? await LldSubmission.find({ _id: { $in: old } }, { result: 1 }).lean() : []
   const made = new Map(results.map((r) => [String(r._id), briefOf(JSON.parse(r.result))]))
   return rows.map((r) => ({
-    id: String(r._id), createdAt: r.createdAt, status: r.status, verdict: r.verdict ?? null, passed: r.passed === true,
+    id: String(r._id), createdAt: r.createdAt, status: r.status, verdict: r.verdict ?? null, passed: r.passed === true, language: r.language ?? 'python',
     ...(r.brief ? JSON.parse(r.brief) : made.get(String(r._id))),
   }))
 }
@@ -90,6 +93,6 @@ const deleteForUsers = (userIds) => Promise.all([
 ])
 
 module.exports = {
-  insert, hasPending, countQueued, claim, requeue, requeueCounted, finish, isCurrent, findExpired, requeueEarlier,
+  insert, hasPending, countQueued, claim, renew, requeue, requeueCounted, finish, isCurrent, findExpired, requeueEarlier,
   findEarlier, trim, findLatest, findOne, outcomesOf, list, recordPassed, hasSolved, passedProblems, deleteForUsers,
 }

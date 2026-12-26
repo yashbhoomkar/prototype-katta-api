@@ -172,16 +172,21 @@ function frontFunctionFiles({ parts, clients, arrows }) {
   return files
 }
 
+// A C++ design comes with `cpp`: { programs: { file: { hash, wasm } }, writtenRoutes }, on a runtime that enableForeign made ready.
+// Why one object and not a language: without its programs a C++ design cannot be judged, so neither can be forgotten
+const languageOf = (cpp) => (cpp ? 'cpp' : 'python')
+
 // The endpoints whose handler is still empty (23 section 4: "not written"): every route that declares the endpoint is
 // empty; or no server declares it, a request can reach a function and every such function's handler is empty.
 // Why nothing is "not written" when the code cannot be found at all: a deleted route answers 404, a real failure.
-function notWritten(runtime, problem, canvas, files) {
-  const read = readCanvas(canvas)
+// cpp: a C++ design is read by its own scan of the text (cpp/starter.js), which the page loads only then
+function notWritten(runtime, problem, canvas, files, cpp) {
+  const read = readCanvas(canvas, languageOf(cpp))
   const code = read.parts.filter((p) => CODE_KINDS.has(p.kind) && typeof files[p.file] === 'string')
   if (!code.length || !problem || !Array.isArray(problem.endpoints)) return []
   const sources = Object.fromEntries(code.map((p) => [p.file, files[p.file]]))
   // Why as a JSON string literal inside the trusted snippet: the reader's text is data to it, never source
-  const found = runtime.evalTrusted(`${SCAN}\n_scan(json.loads(${JSON.stringify(JSON.stringify(sources))}))`)
+  const found = cpp ? { routes: cpp.writtenRoutes(sources), functions: [], apps: [] } : runtime.evalTrusted(`${SCAN}\n_scan(json.loads(${JSON.stringify(JSON.stringify(sources))}))`)
   const declared = new Map()
   for (const [method, path, empty] of found.routes) {
     const key = routeKey(method, path)
@@ -233,10 +238,10 @@ function skipUnwritten(suite, missing) {
 // (build/canvas.js); runtime: createBrowserRuntime's. Returns the LldResult plus `notWritten` (endpoint keys).
 // Why the verdict is Incomplete when something is unwritten and nothing that ran failed (23 section 4): "Accepted" would
 // claim endpoints that were never tried.
-async function runBrowser({ data, canvas, files, runtime }) {
+async function runBrowser({ data, canvas, files, runtime, cpp }) {
   const suite = browserSuite(data)
-  const missing = notWritten(runtime, suite.problem, canvas, files)
-  const result = await judgeDesign({ canvas, files, suite: skipUnwritten(suite, missing), runtime, latency: loadLatencyTable(), include: 'visible' })
+  const missing = notWritten(runtime, suite.problem, canvas, files, cpp)
+  const result = await judgeDesign({ canvas, files, language: languageOf(cpp), programs: cpp?.programs, suite: skipUnwritten(suite, missing), runtime, latency: loadLatencyTable(), include: 'visible' })
   const endpoints = { ...result.endpoints }
   for (const key of missing) if (endpoints[key] !== 'failed') endpoints[key] = 'not written'
   const incomplete = missing.length && result.verdict === 'Accepted'
@@ -245,8 +250,8 @@ async function runBrowser({ data, canvas, files, runtime }) {
 
 // The read-only main.py of a design, as the judge would build it: { ok, text, error } (katta/entry.py main_py).
 // Why from the same canvas reading as the judge: the reader must see the file their requests really go through (21 D7)
-function mainPyText({ problem, canvas, runtime }) {
-  const read = readCanvas(canvas)
+function mainPyText({ problem, canvas, runtime, language }) {
+  const read = readCanvas(canvas, language)
   const { frontdoor } = frontdoorFromCanvas(problem, read.clients, entryArrows(read.parts, read.arrows))
   return runtime.mainPy(frontdoor)
 }
@@ -263,17 +268,19 @@ const sendBuilds = new WeakMap()
 
 // The world's setup for one design, or the build or wiring errors that stop it: the same two checks, in the same order,
 // as a Run and a Submit make before any request
-async function sendSetup(suite, canvas, files, runtime) {
-  const key = JSON.stringify([canvas, files])
+async function sendSetup(suite, canvas, files, runtime, cpp) {
+  const key = JSON.stringify([languageOf(cpp), canvas, files])
   const held = sendBuilds.get(runtime)
   if (held && held.key === key && held.suite === suite) return held.out
   const latency = loadLatencyTable()
-  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
+  // Why here too: building a world starts the programs
+  if (cpp) runtime.addPrograms(cpp.programs)
+  const built = await buildDesign({ canvas, files, language: languageOf(cpp), programs: cpp?.programs, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
   let out
   if (!built.ok) out = { stage: 'build', errors: built.errors }
   else {
     const wiring = checkWiring(built)
-    const sources = () => Object.fromEntries(Object.entries(built.workspace.python).map(([path, m]) => [path, m.source]))
+    const sources = () => Object.fromEntries(Object.entries(built.workspace.python).map(([path, m]) => [path, m.source]).concat(Object.entries(built.workspace.cpp)))
     // Why the same fields as runner.js worldSetup: a sent request must meet the world the tests meet
     out = wiring.ok
       ? { setup: { seed: suite.seed, files: sources(), parts: built.parts, latency, frontdoor: built.frontdoor } }
@@ -305,9 +312,9 @@ function answerProblems(problem, endpoint, response) {
 // endpoint: the "METHOD path" of the description it was made from.
 // Returns { ok: false, stage, errors } for a design that does not build or wire, else { ok: true, rebuilt (the data
 // starts empty), trace, background (what ran on its own since the last send), problems, notWritten }.
-async function sendBrowser({ data, canvas, files, runtime, endpoint, send, reset = false }) {
+async function sendBrowser({ data, canvas, files, runtime, endpoint, send, reset = false, cpp }) {
   const suite = browserSuite(data)
-  const made = await sendSetup(suite, canvas, files, runtime)
+  const made = await sendSetup(suite, canvas, files, runtime, cpp)
   if (!made.setup) return { ok: false, stage: made.stage, errors: made.errors }
   const reply = runtime.sendRequest({ ...made.setup, session: SEND_SESSION, reset, advance_ms: SEND_GAP_MS, send })
   // Why a build error: the Python world refused a part's file, which is the reader's and named with its line
@@ -318,7 +325,7 @@ async function sendBrowser({ data, canvas, files, runtime, endpoint, send, reset
     trace: reply.trace,
     background: reply.deliveries,
     problems: answerProblems(suite.problem, endpoint, reply.trace && reply.trace.response),
-    notWritten: notWritten(runtime, suite.problem, canvas, files).includes(endpoint),
+    notWritten: notWritten(runtime, suite.problem, canvas, files, cpp).includes(endpoint),
   }
 }
 

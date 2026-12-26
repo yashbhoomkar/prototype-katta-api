@@ -26,7 +26,7 @@ const { createHldSubmit, limits: hldLimits } = require('./judge2/hld/submit')
 const { createNodeStore } = require('./judge2/hld/load/nodeStore')
 const { loadHldPrices } = require('./services/hldPriceStore')
 const HldSubmission = require('./judge2/hld/submit/model')
-const { createLldSubmit, limits: lldLimits } = require('./judge2/lld/submit')
+const { createLldSubmit, languagesOf, limits: lldLimits } = require('./judge2/lld/submit')
 const lldRepo = require('./judge2/lld/submit/repo')
 const { LldSubmission, LldPassed } = require('./judge2/lld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
@@ -135,7 +135,12 @@ const start = async () => {
 
   // Submit for LLD: the LLD judge's own route, queue and storage. It runs on the judge-runner instances (a busy one answers `busy` and the job waits);
   // its problem files (hidden tests included) are read on the server from the same folder as the HLD judge's
-  const lldSubmit = createLldSubmit({ instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now, blockOf: (kind) => componentStore.lookup.get(kind)?.block })
+  // LLD_LANGUAGES ("python,cpp") says which languages readers may use, JUDGE_COMPILER_SOCKET where the compile service listens; without
+  // either there is Python only
+  const lldSubmit = createLldSubmit({
+    languages: languagesOf(process.env.LLD_LANGUAGES), compilerSocket: process.env.JUDGE_COMPILER_SOCKET || undefined,
+    instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now, blockOf: (kind) => componentStore.lookup.get(kind)?.block,
+  })
   onAccountDeleted((userId) => lldSubmit.queue.cancelUser(userId))
 
   // contests (36-CONTEST-PLAN.md) exist only with CONTESTS=1. Only the files are read here: nothing is drawn before a contest's first request after its start

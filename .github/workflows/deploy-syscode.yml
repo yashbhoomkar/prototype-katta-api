@@ -11,6 +11,7 @@ name: Deploy syscode API
 #   settings       /etc/prototype-syscode
 #   service        prototype-syscode-api :5400
 #   Nginx site     syscode-api
+#   C++ compiler   syscode-judge-compiler, user syscode-judge-compiler, the runner's group, /var/lib/prototype-syscode/cpp
 #   judge runner   syscode-judge-runner@1, user syscode-judge-runner, group syscode-judge-socket, /run/syscode-judge-runner
 #
 # Nothing here touches another API's path, service or Nginx site. The Nginx configuration is checked (nginx -t) before every
@@ -36,7 +37,7 @@ on:
   # deploy whenever the backend, the content, the certificate, the runner's unit or this file changes on the branch
   push:
     branches: [claude/local-workspace]
-    paths: ['backend/**', 'content/**', 'ops/syscode-api-origin.pem', 'ops/syscode-judge-runner@.service', '.github/workflows/deploy-syscode.yml']
+    paths: ['backend/**', 'content/**', 'ops/syscode-api-origin.pem', 'ops/syscode-judge-runner@.service', 'ops/syscode-judge-compiler.service', '.github/workflows/deploy-syscode.yml']
   # lets the owner redeploy by hand (for example after changing a secret)
   workflow_dispatch:
 
@@ -96,6 +97,9 @@ jobs:
       # Why a constant here: the one switch for the LLD judge runner. 'off' removes it (unit, API settings, drop-in group, user,
       # group) on the next run and leaves the API serving
       LLD_RUNNER: 'on'
+      # The same for the compile service of C++ designs: 'off' removes its unit, user and cache. Readers see C++ only when LLD_LANGUAGES
+      # below says so too; this alone changes nothing for them
+      LLD_CPP: 'on'
     steps:
       # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
       - name: Prepare API settings
@@ -116,7 +120,9 @@ jobs:
           TRUST_PROXY: loopback
           # the owner's go of 2026-12-26: builds the contest routes; anything but '1' takes them away and keeps their data
           CONTESTS: '1'
-          NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY CONTESTS
+          # the languages a reader may write an LLD in; 'python,cpp' opens C++ (the owner's decision), 'python' takes it away and keeps every draft
+          LLD_LANGUAGES: python
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY CONTESTS LLD_LANGUAGES
         run: |
           set -eu
           # stop before touching the server when the key is missing
@@ -145,7 +151,7 @@ jobs:
       - name: Set up and deploy on the VPS
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
-          envs: API_ENV_B64,DEPLOY_SHA,DEPLOY_REPO,LLD_RUNNER
+          envs: API_ENV_B64,DEPLOY_SHA,DEPLOY_REPO,LLD_RUNNER,LLD_CPP
           host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
           username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
           key: ${{ secrets.VPS_SSH_KEY }}
@@ -179,8 +185,19 @@ jobs:
             # where the free memory is read, and the least there must be to install the runner beside production
             MEMINFO=/proc/meminfo
             RUNNER_NEEDS_MB=700
+            # the compile service of C++ designs (ops/syscode-judge-compiler.service), its compiler, and what must be free to install it:
+            # 1700 MB of disk are 310 for the download, 320 for the compiler, and 1 GB that must stay
+            COMPILER_SVC=syscode-judge-compiler
+            COMPILER_UNIT=/etc/systemd/system/syscode-judge-compiler.service
+            COMPILER_USER=syscode-judge-compiler
+            COMPILER_CACHE=/var/cache/syscode-judge-compiler
+            COMPILER_SOCK=/run/syscode-judge-compiler/sock
+            CPP_ROOT=$DATA/cpp
+            COMPILER_NEEDS_MB=700
+            CPP_NEEDS_DISK_MB=1700
             # anything but 'on' means off
             LLD_RUNNER=${LLD_RUNNER:-off}
+            LLD_CPP=${LLD_CPP:-off}
             # runs a command as the service user, so files in the app and data folders keep one owner
             app() { sudo -u techkatta "$@"; }
             # switches the content release atomically (new symlink, then rename), so the API never sees a half-switched folder
@@ -202,7 +219,9 @@ jobs:
             write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo 'InaccessiblePaths=-/run/judge-runner'; if [ "${1:-0}" = 1 ]; then echo "SupplementaryGroups=$RUNNER_GROUP"; fi; } | sudo -n tee "$DROPIN" >/dev/null; }
             # the API's judge settings: $1 = 1 points it at the runner; otherwise at a folder that is never created, because the default
             # (/run/judge-runner) is where another deployment's sockets live
-            judge_settings() { if [ "$1" = 1 ]; then printf '%s\n' "JUDGE_SOCKET_DIR=\"$SOCK_DIR\"" 'JUDGE_WORKERS="1"'; else printf '%s\n' "JUDGE_SOCKET_DIR=\"$DATA/no-runner\""; fi; }
+            judge_settings() { if [ "$1" = 1 ]; then printf '%s\n' "JUDGE_SOCKET_DIR=\"$SOCK_DIR\"" 'JUDGE_WORKERS="1"'; if compiler_running; then printf '%s\n' "JUDGE_COMPILER_SOCKET=\"$COMPILER_SOCK\""; fi; else printf '%s\n' "JUDGE_SOCKET_DIR=\"$DATA/no-runner\""; fi; }
+            # true when the compile service is up; the API's settings name it only then
+            compiler_running() { sudo -n systemctl is-active --quiet "$COMPILER_SVC" && sudo -n test -S "$COMPILER_SOCK"; }
             # true when the runner is installed and up (the group must exist too, or a drop-in naming it would stop the API)
             runner_running() { sudo -n systemctl is-active --quiet "$RUNNER_SVC" && getent group "$RUNNER_GROUP" >/dev/null && sudo -n test -f "$RUNNER_UNIT"; }
             # restarts the runner on the code now on disk and waits for its socket (mode 0660); then lets the group into the parent folder
@@ -218,7 +237,7 @@ jobs:
             # Never touch another deployment: refuse if any of our paths or names looks like one of theirs.
             for p in "$APP" "$DATA" "$BASE" "$ETC" "$TLS" "$SVC" "$HOST_NAME" "$SITE" "$LINK" "$DROPIN"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
             # the runner's names too: never the other deployment's unit, user, group or socket folder
-            for p in "$RUNNER_SVC" "$RUNNER_UNIT" "$RUNNER_USER" "$RUNNER_GROUP" "$SOCK_DIR"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*|judge-*|*/judge-*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
+            for p in "$RUNNER_SVC" "$RUNNER_UNIT" "$RUNNER_USER" "$RUNNER_GROUP" "$SOCK_DIR" "$COMPILER_SVC" "$COMPILER_UNIT" "$COMPILER_USER" "$COMPILER_CACHE"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*|*renovate*|judge-*|*/judge-*) echo "refusing: $p belongs to another deployment"; exit 1;; esac; done
             # the same for ports: each of these already serves another API on this server
             [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
             [ "$PORT" != 5200 ] || { echo 'refusing: port 5200 is the prototype API'; exit 1; }
@@ -402,6 +421,8 @@ jobs:
             # takes the runner off. The API lets go of the group first: a drop-in naming a deleted group would stop it from starting.
             # An API that does not come back without the runner is the one thing that fails the run: it is down.
             remove_runner() {
+              # its user is in the runner's group, which goes below; and without a runner there is nothing to compile for
+              if compiler_present; then unload_compiler; fi
               if api_wired; then
                 wire_api 0 || { echo '::error::The API settings could not be taken off the judge runner; nothing of it was deleted.'; exit 1; }
                 healthy "$NAME" || { echo '::error::The syscode API did not come back after the judge runner was taken off.'; exit 1; }
@@ -414,6 +435,17 @@ jobs:
               if getent group "$RUNNER_GROUP" >/dev/null; then sudo -n groupdel "$RUNNER_GROUP"; fi
               sudo -n rm -rf "$SOCK_DIR"
               if runner_present; then echo '::warning::Parts of the syscode judge runner are still on the server; see ops/DEPLOY.md to remove them by hand.'; fi; }
+            # is anything of the compile service on the server
+            compiler_present() { sudo -n test -e "$COMPILER_UNIT" || id "$COMPILER_USER" >/dev/null 2>&1; }
+            # Takes the compile service off and leaves the compiler itself (320 MB) for the next try. The API then answers that C++ is
+            # not available, also before its settings are written again
+            unload_compiler() {
+              sudo -n systemctl disable --now "$COMPILER_SVC" >/dev/null 2>&1
+              sudo -n rm -f "$COMPILER_UNIT"
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl reset-failed "$COMPILER_SVC" >/dev/null 2>&1
+              if id "$COMPILER_USER" >/dev/null 2>&1; then sudo -n userdel "$COMPILER_USER"; fi
+              sudo -n rm -rf "$COMPILER_CACHE"; }
             # within 30 s the API must report its one runner and reach it
             judge_healthy() { for attempt in $(seq 1 30); do
                 if curl --fail --silent --max-time 5 "http://127.0.0.1:$PORT/health" >/tmp/syscode-health.json 2>/dev/null && grep -q "\"release\":\"$NAME\"" /tmp/syscode-health.json && grep -q '"judge":{"runners":1,"reachable":1}' /tmp/syscode-health.json; then return 0; fi
@@ -461,8 +493,64 @@ jobs:
               body=$(curl -s --max-time 5 "http://127.0.0.1:${one#*:}/health" 2>/dev/null | tr -d '\n' | head -c 200)
               echo "health ${one%:*}: ${body:-no answer}"
             done
-            set -e
             # <<< LLD runner
+
+            # >>> C++ compiler
+            # Like the runner: it ends installed, attacked and healthy, or completely off with a warning, and never fails the deploy.
+            # free disk where the compiler goes, in MB; empty when it cannot be read
+            disk_mb() { df -Pm "$DATA" 2>/dev/null | awk 'NR==2{print $4}'; }
+            # Downloads the one version this commit names, checks its checksum, and removes older ones. Why nice: production shares the
+            # processor. Why the app's user: it must not be able to write anywhere else
+            get_compiler() {
+              app env KATTA_CPP_ROOT="$CPP_ROOT" nice -n 19 node "$APP/backend/scripts/cpp-toolchain.js" --download-only || return 1
+              WANT=$(app node -p "require('$APP/backend/judge2/lld/cpp/toolchain').VERSION") && [ -n "$WANT" ] || return 1
+              app find "$CPP_ROOT" -mindepth 1 -maxdepth 1 ! -name "$WANT" -exec rm -rf {} +; }
+            # user, unit, then a (re)start on this checkout; it listens once katta.h is prepared, which takes some seconds
+            install_compiler() {
+              id "$COMPILER_USER" >/dev/null 2>&1 || sudo -n useradd --system --no-create-home --shell /usr/sbin/nologin --gid "$RUNNER_GROUP" "$COMPILER_USER" || return 1
+              sudo -n cmp -s "$APP/ops/syscode-judge-compiler.service" "$COMPILER_UNIT" || sudo -n install -m 644 "$APP/ops/syscode-judge-compiler.service" "$COMPILER_UNIT" || return 1
+              sudo -n systemctl daemon-reload || return 1
+              sudo -n systemctl enable "$COMPILER_SVC" >/dev/null 2>&1 || return 1
+              sudo -n systemctl restart "$COMPILER_SVC" || return 1
+              for attempt in $(seq 1 60); do if compiler_running; then return 0; fi; sleep 1; done
+              return 1; }
+            # the service's walls, attacked on this very server (backend/compiler/wallCheck.js)
+            walls_hold() { sudo -n -u "$COMPILER_USER" timeout 180 node "$APP/backend/compiler/wallCheck.js" "$COMPILER_SOCK"; }
+            # does the API know the service
+            compiler_wired() { sudo -n grep -qs '^JUDGE_COMPILER_SOCKET=' "$ETC/api.env"; }
+            # takes the service off and tells the API, which must come back
+            remove_compiler() {
+              unload_compiler
+              if compiler_wired; then wire_api 1 && healthy "$NAME" >/dev/null || { echo '::error::The syscode API did not come back after the C++ compiler was taken off.'; exit 1; }; fi; }
+
+            echo '=== C++ compiler ==='
+            MEM_CPP=$(mem_mb); DISK_CPP=$(disk_mb)
+            if [ "$LLD_CPP" != on ] || ! runner_running; then
+              if compiler_present; then remove_compiler; fi
+              echo "C++ compiler is off (LLD_CPP=$LLD_CPP)."
+            elif ! compiler_running && { [ "${MEM_CPP:-0}" -lt "$COMPILER_NEEDS_MB" ] || { [ ! -d "$CPP_ROOT" ] && [ "${DISK_CPP:-0}" -lt "$CPP_NEEDS_DISK_MB" ]; }; }; then
+              if compiler_present; then remove_compiler; fi
+              echo "::warning::C++ compiler not installed: ${MEM_CPP:-unreadable} MB of memory ($COMPILER_NEEDS_MB needed) and ${DISK_CPP:-unreadable} MB of disk ($CPP_NEEDS_DISK_MB needed) are free."
+            else
+              FAILED=''
+              if ! get_compiler; then FAILED='the compiler could not be downloaded or its checksum is wrong'
+              elif ! install_compiler; then FAILED='the service did not start'
+              elif ! walls_hold; then FAILED='an attack on its walls got through or did not finish'
+              elif ! compiler_wired && ! { wire_api 1 && healthy "$NAME" >/dev/null; }; then FAILED='the API could not be pointed at it'
+              elif ! judge_healthy || ! others_unchanged; then FAILED='an API on this server no longer answers as before'
+              fi
+              if [ -n "$FAILED" ]; then
+                # state only, as for the runner
+                sudo -n systemctl show -p ActiveState -p SubState -p Result "$COMPILER_SVC"
+                remove_compiler
+                echo "::warning::C++ compiler taken off: $FAILED. The API serves without it."
+              fi
+            fi
+            echo "disk free before: ${DISK_CPP:-unreadable} MB, after: $(disk_mb) MB"
+            used=$(sudo -n systemctl show -p MemoryCurrent --value "$COMPILER_SVC" 2>/dev/null)
+            case "$used" in ''|*[!0-9]*) echo 'compiler memory: none' ;; *) echo "compiler memory: $((used / 1048576)) MB" ;; esac
+            # <<< C++ compiler
+            set -e
 
             echo '=== Certificate ==='
             # the API is already serving; a certificate problem fails this run but never rolls the API back (DEPLOYED=1)

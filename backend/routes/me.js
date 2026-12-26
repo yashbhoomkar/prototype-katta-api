@@ -17,7 +17,7 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
   if (!articleStore || !problemStore || !componentStore) throw new Error('createMeRoutes needs articleStore, problemStore and componentStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
-  const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.lookup)
+  const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, putFilesCpp, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.lookup)
   const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore, withHldPassed: !!hldSubmit, withLldPassed: !!lldSubmit })
   const router = express.Router()
 
@@ -62,6 +62,8 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   router.put('/problems/:slug/workspace/canvas', ...guards, requireProblem, canvasBody, putCanvas)
   router.put('/problems/:slug/workspace/answer', ...guards, requireProblem, answerBody, putAnswer)
   router.put('/problems/:slug/workspace/files', ...guards, requireProblem, filesBody, putFiles)
+  // the C++ draft of the same design, beside the Python one
+  router.put('/problems/:slug/workspace/filesCpp', ...guards, requireProblem, filesBody, putFilesCpp)
   // delete needs only a slug-shaped name, not a current problem: a reader must be able to remove the saved work for a problem
   // that was later removed from the content, or that data could never be deleted (account deletion is the only other way)
   router.delete('/problems/:slug/workspace', ...guards, requireSlugShape, deleteWorkspace)

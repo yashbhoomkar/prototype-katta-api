@@ -26,7 +26,7 @@ const canvasJson = (c) => {
 // a row saved before the judge has no `files` until the startup migration reaches it; it reads as an untouched half, never as an error
 const filesJson = (f) => canvasJson(f)
 // the same shape for GET and for the 409 body, so the page needs one parser for "the current copy"
-const workspaceJson = (row) => (row ? `{"answer":${answerJson(row.answer)},"canvas":${canvasJson(row.canvas)},"files":${filesJson(row.files)}}` : 'null')
+const workspaceJson = (row) => (row ? `{"answer":${answerJson(row.answer)},"canvas":${canvasJson(row.canvas)},"files":${filesJson(row.files)}${row.filesCpp ? `,"filesCpp":${filesJson(row.filesCpp)}` : ''}}` : 'null')
 
 // the body is already JSON text, so it is sent as is with the JSON type; res.json would stringify it a second time
 const sendJson = (res, status, json) => res.status(status).type('application/json').send(json)
@@ -97,7 +97,7 @@ const createWorkspaceController = (problemStore, lookup) => {
     }
 
     // only the half that was saved comes back: the page already holds the others
-    sendJson(res, 200, half === 'canvas' ? `{"canvas":${canvasJson(row.canvas)}}` : half === 'files' ? `{"files":${filesJson(row.files)}}` : `{"answer":${answerJson(row.answer)}}`)
+    sendJson(res, 200, half === 'canvas' ? `{"canvas":${canvasJson(row.canvas)}}` : half === 'files' || half === 'filesCpp' ? `{"${half}":${filesJson(row[half])}}` : `{"answer":${answerJson(row.answer)}}`)
   }
 
   // The canvas and the files are saved the same way: the body's version is checked, then the document, then the save. One handler builder, so the two cannot drift.
@@ -114,6 +114,8 @@ const createWorkspaceController = (problemStore, lookup) => {
   const putCanvas = putDocument('canvas', (canvas) => validateCanvas(canvas, lookup))
   // WHY lld: the new LLD code screen saves its parts' files here, beside the old judge's
   const putFiles = putDocument('files', (files) => validateFiles(files, { lld: true }))
+
+  const putFilesCpp = putDocument('filesCpp', (files) => validateFiles(files, { language: 'cpp' }))
 
   // the answer is plain text with its own length limit, so it skips putDocument's validators; the version check and the save are the same
   const putAnswer = async (req, res) => {
@@ -133,7 +135,7 @@ const createWorkspaceController = (problemStore, lookup) => {
     res.status(204).end()
   }
 
-  return { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, deleteWorkspace }
+  return { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, putFilesCpp, deleteWorkspace }
 }
 
 module.exports = { createWorkspaceController }
