@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: Document database with 20 partitions and 1 read copies, no cache, 36 servers in each of 3 zones.
+why: Document database with 20 partitions and 2 read copies, no cache, 36 servers in each of 3 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: trips
@@ -53,8 +53,9 @@ parts:
     name: Document database
     zone: null
     sizes:
+      # Why 2 read copies: reads and writes use the same machine, and every replica replays the writes
       shards: 20
-      replicas: 1
+      replicas: 2
 arrows:
   - { from: trips, to: lb }
   - { from: driver, to: lb }

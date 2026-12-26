@@ -7,7 +7,7 @@
 expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
-  60 servers in three zones; a three-node cache for the maps; two SQL databases, each a primary and a replica, hold
+  60 servers in three zones; a three-node cache for the maps; two SQL databases, each a primary and two replicas, hold
   half of the shows each and refuse a second booking of a seat. Passes every test.
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
@@ -57,20 +57,20 @@ parts:
     name: Seat-map cache
     zone: null
     sizes: { nodes: 3 }
-  # Half of the shows: one primary and one replica. It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
+  # Half of the shows: one primary and two replicas (the writes use each of the three machines too). It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
   # a second), and a seat is unique in it, so it is sold once.
   - id: book_1
     kind: sql-database
     name: Bookings database 1
     zone: null
-    sizes: { replicas: 1 }
-  # Half of the shows: one primary and one replica. It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
+    sizes: { replicas: 2 }
+  # Half of the shows: one primary and two replicas (the writes use each of the three machines too). It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
   # a second), and a seat is unique in it, so it is sold once.
   - id: book_2
     kind: sql-database
     name: Bookings database 2
     zone: null
-    sizes: { replicas: 1 }
+    sizes: { replicas: 2 }
 # Why: each arrow is a call one part makes to the next; a server reaches every part its work needs.
 arrows:
   - { from: fan_map, to: lb }

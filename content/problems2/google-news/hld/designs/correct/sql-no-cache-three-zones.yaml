@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: SQL database with 4 partitions and 5 read copies, no cache, 112 servers in each of 3 zones.
+why: SQL database with 5 partitions and 5 read copies, no cache, 112 servers in each of 3 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: paper
@@ -50,7 +50,8 @@ parts:
     name: SQL database
     zone: null
     sizes:
-      shards: 4
+      # Why 5 partitions: reads and writes use the same machine, and every replica replays the writes; only more partitions add writes
+      shards: 5
       replicas: 5
 arrows:
   - { from: paper, to: lb }
