@@ -23,6 +23,10 @@ class Client {
 
   // One call to the part. Throws what the part raised as its C++ class.
   Json call(const char* op, Json::Array args, const Where& at) const;
+  // The same for a client whose operations are the methods of our Python one: its plain and its named arguments.
+  Json ask(const char* method, Json::Array args, Json named, const Where& at) const {
+    return call(method, {Json(std::move(args)), std::move(named)}, at);
+  }
 
  private:
   const char* kind_;
