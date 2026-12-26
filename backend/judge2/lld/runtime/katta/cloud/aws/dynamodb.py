@@ -376,8 +376,9 @@ def service(world):
             if params.get("NextToken") is not None:
                 out["ExclusiveStartKey"] = key_of(params["NextToken"], op)
             out["PageBytes"] = _PAGE_BYTES
-            if strong:
-                out["ConsistentRead"] = True
+        # Why for a GetItem too: a SELECT of one item may ask for the newest one
+        if strong and kind in ("GetItem", "Query", "Scan"):
+            out["ConsistentRead"] = True
         try:
             reply = send(part, kind if kind not in ("Scan",) and "IndexName" not in out else f"ddb.{kind}", out)
         except ClientError as err:
@@ -413,6 +414,10 @@ def service(world):
         op, wanted = "BatchExecuteStatement", params.get("ReturnConsumedCapacity", "NONE")
         count(op, len(params["Statements"]), _MAX_STATEMENTS)
         planned = [single(op, s) for s in params["Statements"]]
+        # Why carried: each statement of a batch asks for its own consistency
+        for statement, (kind, out) in zip(params["Statements"], planned):
+            if kind == "GetItem" and statement.get("ConsistentRead"):
+                out["ConsistentRead"] = True
         reads = {kind == "GetItem" for kind, _ in planned}
         if len(reads) > 1:
             raise _bad(op, "BatchExecuteStatement cannot mix read and write statements")

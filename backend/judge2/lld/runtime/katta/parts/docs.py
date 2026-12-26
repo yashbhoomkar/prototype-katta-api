@@ -25,8 +25,14 @@ from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
 from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
                          project, range_conditions, sort_docs, upsert_seed, values_at)
-from .docs_schema import Collection, Index, ParallelArrays, check_fields, index_name, parse_collections
+from .docs_schema import Collection, Index, ParallelArrays, check_fields, clone_collection, consistency_of, \
+    index_name, parse_collections
+from .lag import Lagging
 from .registry import register
+
+# Why these: Cosmos DB's reads of items. The change feed is read by position and is not a read after a write; `docs()`,
+#   like Firestore, reads the newest
+_MAY_BE_OLD = frozenset({"az.read", "az.query", "az.read_many"})
 
 # Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
 MAX_DOCUMENT_BYTES = 1024 * 1024
@@ -76,7 +82,7 @@ def _index_shell(name, fields, unique, ttl):
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
 #   Stateful are the fault and test hooks
 @register("document-database")
-class DocsPart(Part, Failable, Stateful, Transactional):
+class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
     # Why the file is read here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -90,6 +96,9 @@ class DocsPart(Part, Failable, Stateful, Transactional):
         provider = part_provider(spec)
         self.collections = parse_collections(spec.get("config"), spec.get("lines"), provider in (None, "azure"),
                                              provider in (None, "gcp"))
+        self._consistency = consistency_of(spec.get("config"), spec.get("lines"), provider in (None, "azure"))
+        # Why get: see the key-value part
+        self._old_read_ms = lat.get("old_read_ms")
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
                        "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
@@ -173,6 +182,21 @@ class DocsPart(Part, Failable, Stateful, Transactional):
                                    "through the Firestore client")
         self._stats["operations"] += 1
         self._stats["writes" if is_write else "reads"] += 1
+        session = ctx.session.host if ctx.session else None
+        if is_write:
+            self.remember(self._clock.epoch_ms, session)
+        # Why: one region, so Strong and BoundedStaleness read the newest; Session only misses what others wrote
+        strong = op not in _MAY_BE_OLD or self._consistency in ("Strong", "BoundedStaleness")
+        with self.old_view(strong, self._clock.epoch_ms, session if self._consistency == "Session" else None) as old:
+            try:
+                return self._run(handler, kw, ctx, op, is_write)
+            finally:
+                # Why in `finally`: a read that found nothing raises, and that is the one most worth telling
+                if old and ctx.detail is not None:
+                    ctx.detail["old"] = True
+
+    def _run(self, handler, kw, ctx, op, is_write):
+        """The operation on its collection. Why apart: the collection is looked up in the data the read may see."""
         col = self.collections.get(kw["collection"])
         if col is None:
             # Why created on demand: MongoDB creates a collection on its first write; a read of an unknown one is empty.
@@ -203,7 +227,16 @@ class DocsPart(Part, Failable, Stateful, Transactional):
                 self._stats["expired_docs"] += 1
 
     def _track_ttl(self, col, key, doc):
-        """Schedule the document's expiry from its TTL indexes (only dates count, the earliest of an array)."""
+        """Schedule (or unschedule) the document's expiry."""
+        best = self._expires_at(col, key, doc)
+        if best is None:
+            self._expiry.remove((col.name, key))
+        else:
+            self._expiry.set((col.name, key), best)
+
+    def _expires_at(self, col, key, doc):
+        """When the document is gone, from its TTL indexes (only dates count, the earliest of an array) and its
+        container's TTL; None when it stays."""
         best = None
         for ix in col.indexes:
             if ix.ttl_seconds is None:
@@ -221,10 +254,26 @@ class DocsPart(Part, Failable, Stateful, Transactional):
             if seconds > 0:
                 at = (box.meta[key][1] // 1000 + seconds) * 1000
                 best = at if best is None else min(best, at)
-        if best is None:
-            self._expiry.remove((col.name, key))
-        else:
-            self._expiry.set((col.name, key), best)
+        return best
+
+    # ---- reads that may be old (parts/lag.py) -----------------------------------------------------------------
+    def copy_state(self):
+        return {name: clone_collection(col) for name, col in self.collections.items()}
+
+    def swap_state(self, state):
+        present, self.collections = self.collections, state
+        return present
+
+    # Why not _drop: it also unschedules the present expiry of the same key
+    def drop_expired(self, state):
+        for col in state.values():
+            for key, doc in list(col.docs.items()):
+                at = self._expires_at(col, key, doc)
+                if at is not None and at <= self._clock.epoch_ms:
+                    self._unindex(col, key, doc)
+                    del col.docs[key]
+                    if col.container is not None:
+                        col.container.forget(key)
 
     # ---- indexes ----------------------------------------------------------------------------------------------
     def _index(self, col, key, doc):

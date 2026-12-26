@@ -406,6 +406,14 @@ kinds:
         estimate: false
         why: "A transactional write costs two write units, so half the plain rate."
     latency:
+      old_read_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html
+        read: "2026-12-26"
+        estimate: true
+        why: "How far behind a read that may be old is, under the lag fault (L-G17): a bad but normal moment."
+        reasoning: "An eventually consistent read may miss a recent write; the page gives no figure for one region and says global table replicas typically follow within a second, so one second is taken."
       read_typical_ms:
         value: 4
         unit: "ms"
@@ -484,6 +492,14 @@ kinds:
         why: "Engine capacity for insert, update and delete; only the primary takes writes."
         reasoning: "A journaled write goes to shared storage on 6 copies; about 1 ms of core time and a replicated commit give about 2,000 per second on 2 vCPU. No published figure."
     latency:
+      old_read_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/documentdb/latest/developerguide/replication.html
+        read: "2026-12-26"
+        estimate: true
+        why: "How far behind a read that may be old is, under the lag fault (L-G17): a bad but normal moment."
+        reasoning: "Replica lag is usually much less than 100 ms and grows with the write rate; one second is taken as a bad moment."
       failover_s:
         value: 30
         unit: "s"
@@ -611,6 +627,14 @@ kinds:
         estimate: false
         why: "Engine capacity for large sequential scans."
     latency:
+      old_read_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.cloud.google.com/bigtable/docs/replication-overview
+        read: "2026-12-26"
+        estimate: true
+        why: "How far behind a read that may be old is, under the lag fault (L-G17): a bad but normal moment."
+        reasoning: "Replication between clusters is eventual, typically seconds or minutes across them; one second is a mild case of it."
       point_read_typical_ms:
         value: 6
         unit: "ms"

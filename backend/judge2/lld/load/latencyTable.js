@@ -49,6 +49,7 @@ function leaf(data, kind, group, key) {
   return node.value
 }
 
+// Why old_read_ms on the key-value, document and wide-column kinds: how far behind a read that may be old is, under the `lag` fault
 // { 'sql-database': { read_ms, write_ms, timeout_ms, refused_ms }, cache: { op_ms, timeout_ms, refused_ms }, and the
 // key-value, document and wide-column kinds with their read and write numbers and their clients' timeouts }
 // Typical values (not p99): a trace shows what a normal call costs; tail latency is the engine's concern (L10).
@@ -71,12 +72,14 @@ function latencyTableFrom(data) {
     'key-value-store': {
       read_ms: leaf(data, 'key-value-store', 'latency', 'read_typical_ms'),
       write_ms: leaf(data, 'key-value-store', 'latency', 'write_typical_ms'),
+      old_read_ms: leaf(data, 'key-value-store', 'latency', 'old_read_ms'),
       timeout_ms: KV_READ_TIMEOUT_MS,
       refused_ms: REFUSED_MS,
     },
     'document-database': {
       read_ms: leaf(data, 'document-database', 'latency', 'read_typical_ms'),
       write_ms: leaf(data, 'document-database', 'latency', 'write_typical_ms'),
+      old_read_ms: leaf(data, 'document-database', 'latency', 'old_read_ms'),
       timeout_ms: DOCS_SOCKET_TIMEOUT_MS,
       server_selection_ms: DOCS_SERVER_SELECTION_TIMEOUT_MS,
       // Why: one dropped call (the fail_next fault) answers at once, unlike a database with no server to be found
@@ -85,6 +88,7 @@ function latencyTableFrom(data) {
     'wide-column-database': {
       read_ms: leaf(data, 'wide-column-database', 'latency', 'point_read_typical_ms'),
       write_ms: leaf(data, 'wide-column-database', 'latency', 'write_typical_ms'),
+      old_read_ms: leaf(data, 'wide-column-database', 'latency', 'old_read_ms'),
       read_timeout_ms: CQL_READ_TIMEOUT_MS,
       write_timeout_ms: CQL_WRITE_TIMEOUT_MS,
       refused_ms: REFUSED_MS,

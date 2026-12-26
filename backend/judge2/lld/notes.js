@@ -73,7 +73,7 @@ const CLIENTS = Object.freeze({
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1}, ReturnValues="ALL_NEW")["Attributes"]["n"]`, 'the value after the change; without ReturnValues nothing comes back'],
       [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD tags :t", ExpressionAttributeValues={":t": {"red"}})`, 'a set: each value once; DELETE tags :t takes it out; a set cannot be empty'],
-      [`${v}.get_item(Key={"id": "a1"}, ConsistentRead=True).get("Item")`, 'the newest write for sure; a plain read may lag at work, though not here'],
+      [`${v}.get_item(Key={"id": "a1"}, ConsistentRead=True).get("Item")`, 'the newest write for sure; a plain read may be up to a second old (test L-G17)'],
       [`${v}.query(KeyConditionExpression="id = :id", ExpressionAttributeValues={":id": "a1"})["Items"]`, 'all items of one partition key, in sort key order'],
     ],
     tip: () => 'The .yaml names the key: every Key holds partition_key, and sort_key too if the table has one. A false condition raises ClientError ConditionalCheckFailedException. Also delete_item; keyword arguments only.',

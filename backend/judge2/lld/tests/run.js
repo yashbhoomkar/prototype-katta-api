@@ -111,7 +111,12 @@ function runTest(ctx, test) {
   let shown = []
   for (const run of test.runs) {
     const out = runOnce(ctx, run)
-    if (out.failure) return { failure: { ...out.failure, ...(run.source ? { source: run.source } : {}) }, traces: out.traces }
+    if (out.failure) {
+      const failure = { ...out.failure, ...(run.source ? { source: run.source } : {}) }
+      // Why here: the one place that sees every kind of failure of a run (answer, reader error, limit, build). The
+      // row passes and says what was seen (tests/generic.js sets noteOnly)
+      return test.noteOnly ? { failure: null, note: failure, parts: ctx.setup.parts, traces: out.traces } : { failure, traces: out.traces }
+    }
     if (!shown.length) shown = out.traces
   }
   return { failure: null, traces: shown }

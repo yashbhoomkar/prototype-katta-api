@@ -37,6 +37,7 @@ from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
 from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
+from .parts.lag import Lagging
 from .parts.sql_race import Race
 from .parts.dns import DnsPart
 from .parts.front import HttpPart, Network, Scriptable
@@ -77,6 +78,8 @@ _ACTIONS = {
     "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
     "pending_push": (PushSource, "pending_push_deliveries"), "take_push": (PushSource, "take_push_deliveries"),
 }
+# Why: the `lag` fault (L-G17) lets reads that may be old answer with the data of a moment ago
+_ACTIONS["lag"] = (Lagging, "lag")
 # Why these two (L10a): the meter asks which tables grow (L-G14) and drops an edge cache to see what a miss costs.
 _ACTIONS.update({"sizes": (Stateful, "sizes"), "purge": (Purgeable, "purge")})
 # Why: what a user's app does in a test (faults/client.js); the reader's code cannot open its callers' sockets

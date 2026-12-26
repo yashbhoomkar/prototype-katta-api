@@ -36,6 +36,8 @@ const RUNTIME_FILES = [
   'katta/parts/kv_conditions.py',
   'katta/parts/kv_schema.py',
   'katta/parts/kv.py',
+  // Why before the parts that use it: what a read that may be old answers from (fault `lag`)
+  'katta/parts/lag.py',
   // a table's changes sent to an event stream the store has an arrow to
   'katta/parts/change_feed.py',
   'katta/parts/docs_bson.py',
