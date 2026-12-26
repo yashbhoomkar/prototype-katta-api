@@ -487,7 +487,8 @@ function runTimeline(input, scenario, options) {
       })
       // the lookup of a cache is its row that does not follow the hit ratio, the biggest one (the `get`; the `set` follows it)
       const byPart = new Map()
-      for (const r of rows) if (r.soft && !r.later && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
+      // Why not `volume`: a cache's bytes row is not a lookup, and it can count more calls than the get
+      for (const r of rows) if (r.soft && !r.later && !r.volume && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
       for (const r of rows) r.lookup = byPart.get(r.part) === r
       out.set(endpoint, rows)
     }

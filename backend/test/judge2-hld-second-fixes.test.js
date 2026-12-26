@@ -59,8 +59,8 @@ test('balancer_bytes adds load in bytes and no time', () => {
   const big = tinySpec((p, h) => { h.balancer_bytes = { 'GET /items/{id}': 1000000 } })
   const load = analyseLoad(inputOf(big, d()), {})
   const groups = load.parts.find((p) => p.part.id === 'lb').groups
-  // 900 reads of 1 MB on two nodes of 62.5 MB a second
-  assert.equal(groups.get('throughput_mb_s').busy, 7.2)
+  // 900 reads and 100 writes a second, each with 1 KB of headers, the reads 1 MB besides: 901 MB/s on two nodes of 62.5
+  assert.ok(Math.abs(groups.get('throughput_mb_s').busy - 7.208) < 1e-9)
   const slow = runTimeline(inputOf(big, d()), {}, { durationS: 2 })
   const plain = runTimeline(inputOf(tinySpec(), d()), {}, { durationS: 2 })
   assert.equal(slow.endpoints[1].p99Ms[0], plain.endpoints[1].p99Ms[0])

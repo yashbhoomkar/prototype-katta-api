@@ -29,7 +29,7 @@
       }
     },
     "balancer_bytes": {
-      "description": "Bytes of request plus response of one call that passes a load balancer, by endpoint. Why: a balancer node also has a limit in bytes a second, and the LLD judge checks it, so a drawing must fail here for the same reason.",
+      "description": "Bytes of request plus response of one call, by endpoint, when the biggest item of the call's rows is not that size. Why: balancers and servers are judged on the bytes they move.",
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 1 }
     },
