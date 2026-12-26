@@ -10,6 +10,7 @@
 // vendor id -> generic block map (aws.rds -> sql-database), so a vendor part is judged as the block it stands for. The browser's store has no hidden file, and Run never asks for one.
 const { buildCapacity, buildDesignGraph, blocksFromComponents, loadProblemSpec, parseYaml, HldLoadError } = require('./load')
 const { buildTestPlan } = require('./tests/plan')
+const { connectionNotes } = require('./load/connectionNotes')
 const { makeContext } = require('./tests/context')
 const { runPlan } = require('./tests/run')
 const { buildResult, testResult, peakView } = require('./verdict/result')
@@ -106,9 +107,10 @@ function judgeDesign(prepared, doc, options = {}) {
   const ctx = makeContext({ spec, design, capacity })
   const { tests, designErrors, shape, shapeFailed } = runPlan(plan, ctx)
   // Why from the shape rules: the unused-part warning (21 row 5) is a warning rule, so it is read from its findings, with the
-  // loader's own warnings (a size with no effect, an arrow drawn twice)
+  // loader's own warnings (a size with no effect, an arrow drawn twice) and the connection notes, so Run and Submit say the same
   const warnings = [
     ...design.warnings.map((w) => ({ code: w.code, part: w.part ?? null, message: w.message })),
+    ...connectionNotes(design, capacity),
     ...shape.filter((s) => s.rule.severity === 'warning').flatMap((s) => s.findings.map((f) => ({ code: f.code, part: f.part ?? null, message: f.message }))),
   ]
   // the peak figures need paths that exist; a drawing with Design Errors has none worth showing
