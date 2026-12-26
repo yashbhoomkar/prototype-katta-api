@@ -5,6 +5,7 @@ Why the checks run in Python: `describe` gives us the types and limits the C++ s
 them into exactly the errors a Python design gives, so both languages pass or fail a test on the same words.
 """
 
+import json
 import re
 
 from ..frontdoor.api import BaseModel
@@ -181,8 +182,19 @@ def _attach_server(world, part, loader):
 
 # ---- workers ---------------------------------------------------------------------------------------------------------
 
+def _text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value if isinstance(value, str) else "" if value is None else json.dumps(value)
+
+
 def _message(msg):
-    """A message as queue.h's Message, from the dict `receive_message` gives (parts/worker.py)."""
+    """A message as queue.h's Message, from what parts/worker.py hands out: the dict `receive_message` gives, or a
+    stream's ConsumerRecord."""
+    if not isinstance(msg, dict):
+        # Why 1: a stream does not count how often it handed a record out
+        return {"message": {"id": f"{msg.topic}-{msg.partition}-{msg.offset}", "body": _text(msg.value), "receipt": "",
+                            "receive_count": 1, "key": _text(msg.key)}}
     return {"message": {"id": msg["MessageId"], "body": msg["Body"], "receipt": msg["ReceiptHandle"],
                         "receive_count": int(msg["Attributes"]["ApproximateReceiveCount"])}}
 

@@ -1,4 +1,4 @@
-// Queue: a message queue of the drawing, and Message: what a worker is given.
+// Queue: a message queue of the drawing, and Message: what a worker is given, from a queue or an event stream.
 //
 //   Queue jobs("payout_jobs");
 //   jobs.send({{"day", day}});                       // in a server
@@ -21,6 +21,7 @@ struct Message {
   std::string body;
   int receive_count = 1;  // how many times it has been handed out, this time included
   std::string receipt;    // what remove() and hide() need
+  std::string key;        // only from an event stream: the record's key
   // The body as JSON.
   Json json() const { return Json::parse(body); }
 };

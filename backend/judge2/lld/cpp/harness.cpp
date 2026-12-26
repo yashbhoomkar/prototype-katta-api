@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -116,6 +117,14 @@ Json ask_world(const char* op, Json::Array args = {}) {
       KATTA_ERROR("queue", "BotoCoreError", QueueUnavailable), KATTA_ERROR("queue", "ClientError", QueueError),
       KATTA_ERROR("docs", "ConnectionFailure", DocsUnavailable), KATTA_ERROR("docs", "DuplicateKeyError", DuplicateKey),
       KATTA_ERROR("docs", "PyMongoError", DocsError), KATTA_ERROR("docs", "BSONError", DocsError),
+      KATTA_ERROR("cql", "RequestExecutionException", CqlUnavailable), KATTA_ERROR("cql", "OperationTimedOut", CqlUnavailable),
+      KATTA_ERROR("cql", "NoHostAvailable", CqlUnavailable), KATTA_ERROR("cql", "DriverException", CqlError),
+      KATTA_ERROR("blob", "PreconditionFailed", ObjectExists), KATTA_ERROR("blob", "ParamValidationError", BlobError),
+      KATTA_ERROR("blob", "Unavailable", BlobUnavailable), KATTA_ERROR("blob", "BotoCoreError", BlobUnavailable), KATTA_ERROR("blob", "ClientError", BlobError),
+      KATTA_ERROR("search", "NotFoundError", SearchNotFound), KATTA_ERROR("search", "ConnectionError", SearchUnavailable),
+      KATTA_ERROR("search", "Unavailable", SearchUnavailable), KATTA_ERROR("search", "OpenSearchException", SearchError),
+      KATTA_ERROR("stream", "RetriableError", StreamUnavailable), KATTA_ERROR("stream", "KafkaError", StreamError),
+      KATTA_ERROR("http", "HTTPError", HttpUnavailable),
   };
 #undef KATTA_ERROR
   for (const Json& name : error.at("kinds"))
@@ -225,7 +234,7 @@ KATTA_EXPORT("katta_run") int katta_run(int size, int steps) {
       if (message.contains("message")) {
         const Json& m = message.at("message");
         // Why a value of its own and no bare call: it travels back as an answer, and a worker has none to give
-        on_message({m.at("id").get<std::string>(), m.at("body").get<std::string>(), m.at("receive_count").get<int>(), m.at("receipt").get<std::string>()});
+        on_message({m.at("id").get<std::string>(), m.at("body").get<std::string>(), m.at("receive_count").get<int>(), m.at("receipt").get<std::string>(), m.value("key", "")});
         text = "{}";
       } else text = describe_response(router().routes().at(message.at("route").get<std::size_t>()).run(message)).dump();
     } catch (const HttpError& e) {
@@ -523,9 +532,116 @@ std::string Docs::create_index(const Json& keys, IndexOptions options, Where at)
   return ask("create_index", {pairs(keys)}, std::move(named), at).get<std::string>();
 }
 
+Json Cql::run(const Text& cql, Json::Array values) const { return call("execute", {Json(cql.text), Json(std::move(values))}, cql.at); }
+
+Record Stream::send(const std::string& key, const Json& value, Where at) const {
+  const Json reply = ask("send", {}, {{"key", key}, {"value", value}}, at);
+  return {reply.at("partition").get<int>(), reply.at("offset").get<long long>()};
+}
+
+void Search::index(const std::string& index, const std::string& id, const Json& document, IndexingOptions options, Where at) const {
+  Json named{{"index", index}, {"id", id}, {"body", document}};
+  add(named, "refresh", options.refresh);
+  ask("index", {}, std::move(named), at);
+}
+std::optional<Json> Search::get(const std::string& index, const std::string& id, Where at) const {
+  try {
+    return ask("get", {}, {{"index", index}, {"id", id}}, at).at("_source");
+  } catch (const SearchNotFound&) {
+    return std::nullopt;
+  }
+}
+bool Search::remove(const std::string& index, const std::string& id, IndexingOptions options, Where at) const {
+  Json named{{"index", index}, {"id", id}};
+  add(named, "refresh", options.refresh);
+  try {
+    ask("delete", {}, std::move(named), at);
+    return true;
+  } catch (const SearchNotFound&) {
+    return false;
+  }
+}
+Json Search::search(const std::string& index, const Json& body, Where at) const { return ask("search", {}, {{"index", index}, {"body", body}}, at); }
+
+void Blob::put(const std::string& key, const std::string& content, PutOptions options, Where at) const {
+  Json named{{"Key", key}, {"Body", content}};
+  add(named, "ContentType", options.content_type);
+  add(named, "Metadata", options.metadata);
+  if (options.only_new) named["IfNoneMatch"] = "*";
+  ask("put_object", {}, std::move(named), at);
+}
+std::optional<std::string> Blob::get(const std::string& key, Where at) const {
+  // Why the Python side says "nothing": there a missing object is an error of the same class as a refused call
+  const Json reply = ask("get_object", {}, {{"Key", key}}, at);
+  if (reply.is_null()) return std::nullopt;
+  return reply.at("Body").get<std::string>();
+}
+std::optional<ObjectInfo> Blob::head(const std::string& key, Where at) const {
+  const Json reply = ask("head_object", {}, {{"Key", key}}, at);
+  if (reply.is_null()) return std::nullopt;
+  return ObjectInfo{reply.at("ContentLength").get<long long>(), reply.value("ContentType", ""), reply.value("Metadata", std::map<std::string, std::string>{})};
+}
+void Blob::remove(const std::string& key, Where at) const { ask("delete_object", {}, {{"Key", key}}, at); }
+std::vector<std::string> Blob::list(const std::string& prefix, int limit, Where at) const {
+  std::vector<std::string> out;
+  const Json reply = ask("list_objects_v2", {}, {{"Prefix", prefix}, {"MaxKeys", limit}}, at);
+  for (const Json& object : reply.value("Contents", Json::array())) out.push_back(object.at("Key").get<std::string>());
+  return out;
+}
+
+Reply Http::send(const char* method, const std::string& path, const Json* body, const HttpOptions& options, const Where& at) const {
+  Json named{{"timeout", options.timeout_ms.value_or(settings_.timeout_ms) / 1000.0}};
+  add(named, "headers", options.headers);
+  add(named, "params", options.query);
+  if (body) named["json"] = *body;
+  const Json reply = ask("request", {method, path}, std::move(named), at);
+  return {reply.at("status").get<int>(), reply.at("headers").get<std::map<std::string, std::string>>(), reply.at("body").get<std::string>()};
+}
+void Reply::expect_ok(Where at) const {
+  if (!ok()) throw HttpRefused("HTTPStatusError", "the service answered " + std::to_string(status), at.file_name(), static_cast<int>(at.line()));
+}
+
 // ---- small helpers ----
 
 std::int64_t now_ms() { return ask_world("now").get<std::int64_t>(); }
+std::string sha256(std::string_view text) {
+  // The first 32 bits of the broken part of the cube roots of the first 64 primes (FIPS 180-4)
+  static constexpr std::uint32_t K[] = {
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+      0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+      0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+      0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+      0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+      0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  std::array<std::uint32_t, 8> state{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  // The text, a 1 bit, zeros up to a whole block, and the text's length in bits
+  std::string data(text);
+  data += static_cast<char>(0x80);
+  while (data.size() % 64 != 56) data += '\0';
+  for (int shift = 56; shift >= 0; shift -= 8) data += static_cast<char>(static_cast<std::uint64_t>(text.size()) * 8 >> shift);
+  for (std::size_t block = 0; block < data.size(); block += 64) {
+    std::uint32_t w[64];
+    for (int i = 0; i < 16; ++i) {
+      w[i] = 0;
+      for (int b = 0; b < 4; ++b) w[i] = w[i] << 8 | static_cast<std::uint8_t>(data[block + i * 4 + b]);
+    }
+    for (int i = 16; i < 64; ++i)
+      w[i] = w[i - 16] + (std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ w[i - 15] >> 3) + w[i - 7] +
+             (std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ w[i - 2] >> 10);
+    auto [a, b, c, d, e, f, g, h] = state;
+    for (int i = 0; i < 64; ++i) {
+      const std::uint32_t one = h + (std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
+      const std::uint32_t two = (std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+      h = g, g = f, f = e, e = d + one, d = c, c = b, b = a, a = one + two;
+    }
+    const std::array<std::uint32_t, 8> round{a, b, c, d, e, f, g, h};
+    for (int i = 0; i < 8; ++i) state[i] += round[i];
+  }
+  std::string out;
+  for (const std::uint32_t word : state)
+    for (int shift = 28; shift >= 0; shift -= 4) out += "0123456789abcdef"[word >> shift & 15];
+  return out;
+}
 std::string random_id(int bytes) {
   static constexpr char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   std::vector<std::uint8_t> chance(static_cast<std::size_t>(std::max(bytes, 1)));
@@ -545,7 +661,7 @@ Json SqlRunner::run(const Text& sql, Json::Array values) const {
   return call("execute", {Json(sql.text), Json(std::move(values))}, sql.at);
 }
 
-std::vector<Row> SqlRunner::rows(const Json& reply) {
+std::vector<Row> Row::all(const Json& reply) {
   std::vector<Row> out;
   // Why empty: an UPDATE without RETURNING has no rows, and a loop over them simply does nothing
   if (reply.at("columns").is_null()) return out;

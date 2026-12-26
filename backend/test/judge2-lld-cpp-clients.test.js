@@ -3,7 +3,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { skip, FILE, compile, cppRuntime, world, endpoint, ask } = require('./judge2LldCppKit')
-const { cachePart, kvPart, docsPart, queuePart } = require('./judge2LldKit')
+const { cachePart, kvPart, docsPart, queuePart, cqlPart, blobPart, searchPart, streamPart, sqlPart } = require('./judge2LldKit')
 
 const HEAD = '#include "katta.h"\nusing namespace katta;\n'
 // One route that runs `body` and answers what it returns
@@ -93,6 +93,69 @@ ${route('/r0', 'try { r.get("k"); } catch (const RedisUnavailable&) { return "aw
   assert.deepStrictEqual(out.traces.filter((t) => t.response).map((t) => t.response.body), ['away', 'away', 'away', 'away'])
 })
 
+test('cql: values, one row, IF NOT EXISTS', { skip }, async () => {
+  const out = await run('Cql db("rows1");', [
+    'return Json::array({db.exec("INSERT INTO seen (id, at) VALUES (?, ?) IF NOT EXISTS", "a", 5), db.exec("INSERT INTO seen (id, at) VALUES (?, ?) IF NOT EXISTS", "a", 6), db.exec("INSERT INTO seen (id, at) VALUES (?, ?)", "b", 7)});',
+    'return db.query_one("INSERT INTO seen (id, at) VALUES (?, ?) IF NOT EXISTS", "a", 6)->json();',
+    'return Json::array({db.query("SELECT at FROM seen WHERE id = ?", "b").size(), db.query_one("SELECT at FROM seen WHERE id = ?", "b")->get<int>("at"), db.query_one("SELECT at FROM seen WHERE id = ?", "c").has_value()});',
+    'try { db.query("SELECT nothing FROM seen"); } catch (const CqlUnavailable&) { return "wrong"; } catch (const CqlError&) { return "caught"; } return "missed";',
+  ], [cqlPart('rows1', 'CREATE TABLE seen (id text PRIMARY KEY, at bigint);')])
+  assert.deepStrictEqual(out, [[true, false, true], { '[applied]': false, id: 'a', at: 5 }, [1, 7, false], 'caught'])
+})
+
+test('blob: only a new name, contents, what is known, keys', { skip }, async () => {
+  const out = await run('Blob photos("photos");', [
+    'photos.put("a/1", "h\u00e9", {.content_type = "text/plain", .only_new = true, .metadata = {{"who", "x"}}}); try { photos.put("a/1", "z", {.only_new = true}); } catch (const ObjectExists&) { return *photos.get("a/1"); } return "missed";',
+    'const auto known = photos.head("a/1"); return Json::array({known->size, known->content_type, Json(known->metadata), Json(photos.get("none")), photos.head("none").has_value()});',
+    'photos.put("a/2", "2"); photos.put("b", "3"); photos.remove("b"); return Json::array({Json(photos.list("a/")), photos.list().size()});',
+  ], [blobPart('store', 'buckets:\n  photos: {}\n')])
+  assert.deepStrictEqual(out, ['hé', [3, 'text/plain', { who: 'x' }, null, false], [['a/1', 'a/2'], 2]])
+})
+
+test('search: write, find, read, remove', { skip }, async () => {
+  const out = await run('Search engine("finder");', [
+    'engine.index("places", "1", {{"area", "north"}, {"name", "Blue Door"}}, {.refresh = true}); const Json found = engine.search("places", {{"query", {{"term", {{"area", "north"}}}}}}); return found["hits"]["hits"][0]["_source"]["name"];',
+    'return Json::array({engine.get("places", "1")->at("area"), engine.get("places", "2").has_value(), engine.remove("places", "1"), engine.remove("places", "1")});',
+    'try { engine.search("places", {{"query", {{"nothing", 1}}}}); } catch (const SearchUnavailable&) { return "wrong"; } catch (const SearchError&) { return "caught"; } return "missed";',
+  ], [searchPart('finder', 'indexes:\n  places:\n    fields:\n      area: {type: keyword}\n      name: {type: text}\n')])
+  assert.deepStrictEqual(out, ['Blue Door', ['north', false, true, false], 'caught'])
+})
+
+test('a statement may take its values as one list', { skip }, async () => {
+  const [n] = await run('Sql db("db1");', ['std::vector<Json> values{"a", 1, "b", 2}; return db.exec("INSERT INTO t (id, n) VALUES ($1, $2), ($3, $4)", values);'], [sqlPart('db1', 'CREATE TABLE t (id TEXT PRIMARY KEY, n INT);')])
+  assert.strictEqual(n, 2)
+})
+
+test('sha256 is the one everybody has', { skip }, async () => {
+  // Why these lengths: the end of the text falls before, at and after the place where a second block becomes needed
+  const texts = ['', 'abc', 'é', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'x'.repeat(200)]
+  const [got] = await run('', [`return Json::array({${texts.map((t) => `sha256(${JSON.stringify(t)})`).join(', ')}});`], [])
+  assert.deepStrictEqual(got, texts.map((t) => require('node:crypto').createHash('sha256').update(t).digest('hex')))
+})
+
+test('http: a call with its body and headers, an answer that refuses, no answer at all', { skip }, async () => {
+  const other = `${HEAD}struct Push { std::string text; static auto fields() { return std::tuple(field("text", &Push::text)); } };
+void setup(Router& app) {
+  app.post("/pushes", 201, [](const Request& r, Push body) { return Response(201, {{"text", body.text}, {"key", r.headers.at("idempotency-key")}, {"q", r.query.at("q")}}).header("X-Kind", "a"); });
+  app.get("/refuse", []() -> Json { throw HttpError(409, "no"); });
+}`
+  const caller = `${HEAD}Http push("push", {.timeout_ms = 2000});
+void setup(Router& app) {
+${route('/r0', 'const auto r = push.post("/pushes", {{"text", "hi"}}, {.headers = {{"Idempotency-Key", "k"}}, .query = {{"q", "1"}}}); return Json::array({r.status, r.ok(), r.json(), r.headers.at("x-kind")});')}
+${route('/r1', 'const auto r = push.get("/refuse"); try { r.expect_ok(); } catch (const HttpRefused& e) { return Json::array({r.status, r.ok(), e.what()}); } return "missed";')}
+${route('/r2', 'try { push.get("/refuse"); } catch (const HttpUnavailable&) { return "no answer"; } return "answered";')}}`
+  const files = { [FILE]: caller, 'w.cpp': other }
+  const made = await compile(files)
+  assert.ok(made.ok, JSON.stringify(made.errors))
+  const runtime = await cppRuntime()
+  runtime.addPrograms(made.programs)
+  const parts = [{ name: 'push', kind: 'server', copies: 1, file: 'w.cpp', program: made.programs['w.cpp'].hash }]
+  const out = runtime.runInWorld({ ...world(files, made.programs, { parts, endpoints: ['/r0', '/r1', '/r2'].map((p) => endpoint('GET', p)) }),
+    calls: [send('GET', '/r0'), send('GET', '/r1'), { actions: [{ part: 'push', action: 'kill' }] }, send('GET', '/r2')] })
+  assert.deepStrictEqual(out.traces.filter((t) => t.response).map((t) => t.response.body),
+    [[201, true, { text: 'hi', key: 'k', q: '1' }, 'a'], [409, false, 'the service answered 409'], 'no answer'])
+})
+
 // Why a table with the attempt: what a worker was given is seen only through what it writes
 const WORKER = `${HEAD}Redis seen("cache1");
 void on_message(const Message& msg) {
@@ -125,4 +188,22 @@ test('a worker: returning ends the message, throwing brings it back', { skip }, 
 test('a worker\'s file without on_message says so', { skip }, async () => {
   const out = await withWorker({ [FILE]: SENDER, 'w.cpp': `${HEAD}int nothing = 0;` }, [])
   assert.match(out.violations[0].message, /w\.cpp has no function void on_message\(const Message& msg\)/)
+})
+
+test('a worker of an event stream gets the record and its key', { skip }, async () => {
+  const files = { [FILE]: `${HEAD}Stream votes("votes"); Redis seen("cache1");
+void setup(Router& app) {
+  app.post("/send/{day}", 202, [](int day) -> Json { return votes.send("k" + std::to_string(day), {{"day", day}}).offset; });
+  app.get("/seen", []() -> Json { return Json(seen.lrange("all", 0, -1)); });
+}`, 'w.cpp': `${HEAD}Redis seen("cache1");\nvoid on_message(const Message& msg) { seen.rpush("all", msg.key + " " + msg.json()["day"].dump() + " " + msg.id); }` }
+  const made = await compile(files)
+  assert.ok(made.ok, JSON.stringify(made.errors))
+  const runtime = await cppRuntime()
+  runtime.addPrograms(made.programs)
+  const parts = [cachePart('cache1'), streamPart('ev', 'topics:\n  votes: {}\n'),
+    { name: 'w', kind: 'worker', copies: 1, file: 'w.cpp', program: made.programs['w.cpp'].hash, source: { part: 'ev', topic: 'votes' } }]
+  const out = runtime.runInWorld({ ...world(files, made.programs, { parts, endpoints: [endpoint('POST', '/send/{day}'), endpoint('GET', '/seen')] }),
+    calls: [send('POST', '/send/1'), send('POST', '/send/2'), { advance_ms: 5000 }, send('GET', '/seen')] })
+  assert.deepStrictEqual(out.violations, [])
+  assert.deepStrictEqual(out.traces.filter((t) => t.response).map((t) => t.response.body), [0, 1, ['k1 1 votes-0-0', 'k2 2 votes-0-1']])
 })

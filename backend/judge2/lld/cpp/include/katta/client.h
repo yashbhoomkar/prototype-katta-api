@@ -33,6 +33,11 @@ class Client {
   std::string part_;
 };
 
+// The values of a statement: each argument is one value, or a single std::vector<Json> holds them all.
+// Why the second form: a statement put together for many rows has a number of values only known while running.
+template <class... Values> Json::Array values_of(const Values&... values) { return {Json(values)...}; }
+inline Json::Array values_of(const std::vector<Json>& values) { return values; }
+
 // A text argument that remembers the line it was written on. Why: a call with any number of values after the text has no
 // place for a default argument of its own, and an error must name the reader's line.
 struct Text {

@@ -11,7 +11,7 @@ import functools
 import re
 import uuid
 
-from ..errors import ClientError, ProgrammingError
+from ..errors import ClientError, ProgrammingError, TransportError
 from ..parts.docs_bson import ObjectIdBase
 
 # Strings, quoted names, comments and dollar-quoted text are passed over; what is left of `$1` is a value's place.
@@ -78,6 +78,15 @@ def _sql_exit(call, args):
     return call("exit", (token, keep))
 
 
+def _cql_execute(call, args):
+    text, values = args
+    if not isinstance(text, str) or not isinstance(values, list):
+        raise TypeError("a statement is text and a list of values")
+    # Why as a prepared one: its `?` is CQL's own mark for a value; `%s` belongs to the Python driver
+    reply = call("execute", (text, tuple(values), True))
+    return {"columns": reply["columns"], "rows": [list(row) for row in reply["rows"]], "applied": reply["applied"]}
+
+
 # client -> operation -> what it does with `call(op, args)`, the part's door, and the program's arguments
 CALLS = {
     "sql": {
@@ -85,6 +94,7 @@ CALLS = {
         "enter": lambda call, args: call("enter", ()),
         "exit": _sql_exit,
     },
+    "cql": {"execute": _cql_execute},
 }
 
 
@@ -102,6 +112,10 @@ METHODS = {
     "queue": frozenset({"send_message", "receive_message", "delete_message", "change_message_visibility"}),
     "docs": frozenset({"insert_one", "insert_many", "find", "find_one", "count_documents", "update_one", "update_many",
                        "find_one_and_update", "delete_one", "delete_many", "create_index"}),
+    "search": frozenset({"index", "get", "delete", "search"}),
+    "stream": frozenset({"send"}),
+    "blob": frozenset({"put_object", "get_object", "head_object", "delete_object", "list_objects_v2"}),
+    "http": frozenset({"request"}),
 }
 
 # What a program reads from the result objects of the document client
@@ -173,7 +187,33 @@ def call_method(world, client, name, op, args):
         elif op in _RESULTS:
             reply = {key: getattr(reply, key) for key in _RESULTS[op]}
         return _changed(reply, _docs_out)
-    return does(*given, **named)
+    if client == "blob":
+        return _blob(does, op, named)
+    reply = does(*given, **named)
+    if client == "stream":
+        # Why get(): it raises what went wrong; a send that nobody asks about would lose a record in silence
+        reply = reply.get()
+        return {"partition": reply.partition, "offset": reply.offset}
+    if client == "http":
+        return {"status": reply.status_code, "headers": {k.lower(): v for k, v in reply.headers.items()}, "body": reply.text}
+    return reply
+
+
+def _blob(does, op, named):
+    try:
+        reply = does(**named)
+    except ClientError as err:
+        # Why None: Blob::get and Blob::head answer "nothing"; a HEAD has no body, so its code is the bare number
+        if op in ("get_object", "head_object") and _code(err) in ("NoSuchKey", "404"):
+            return None
+        raise
+    if op == "get_object":
+        return {"Body": reply["Body"].read().decode("utf-8", "replace")}
+    return reply
+
+
+def _code(err):
+    return (err.response.get("Error") or {}).get("Code")
 
 
 # Why these codes too: the store is there and says "later", which a handler treats as a store that is away
@@ -184,8 +224,12 @@ def error_kinds(err):
     """The names a program's catch goes by: the error's class and its bases, nearest first. Why "Unavailable" before
     them: the clouds' clients have one class for a mistake in the call and for a service that is away."""
     kinds = [c.__name__ for c in type(err).__mro__ if c not in (Exception, BaseException, object)]
+    status = 0
     if isinstance(err, ClientError):
-        response = err.response
-        if (response.get("ResponseMetadata") or {}).get("HTTPStatusCode", 0) >= 500 or (response.get("Error") or {}).get("Code") in _LATER:
-            kinds.insert(0, "Unavailable")
+        status = (err.response.get("ResponseMetadata") or {}).get("HTTPStatusCode", 0)
+        kinds.insert(0, str(_code(err)))
+    elif isinstance(err, TransportError) and type(err.status_code) is int:
+        status = err.status_code
+    if status >= 500 or kinds[0] in _LATER:
+        kinds.insert(0, "Unavailable")
     return kinds

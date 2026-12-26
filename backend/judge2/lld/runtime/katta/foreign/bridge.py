@@ -19,9 +19,9 @@ from ..sandbox.errors import RaceSignal, ReaderError, TimeLimitExceeded
 from ..sandbox.limits import Limits
 from .clients import CALLS, METHODS, call_method, error_kinds, plain
 
-# Why five: a branch is counted, not a line, and a line of C++ has a few of them; a design far over Python's limit of
-# lines is then also over this one
-STEPS_PER_STATEMENT = 5
+# Why so many: a branch is counted and not a line, and here the insides of std::set or a sort count too, which in Python
+# are one line. Ten million branches take about 25 ms, so a loop that never ends is still stopped at once.
+STEPS_PER_STATEMENT = 50
 # Why: as large as the largest answer a request may give; a program that sends more is not asking a question
 MAX_TEXT = 1024 * 1024
 # Why these names of errors get today's records: verdict.js knows a limit by its kind
