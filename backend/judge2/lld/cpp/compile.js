@@ -9,6 +9,7 @@ const path = require('node:path')
 const { execFile, execFileSync } = require('node:child_process')
 const { toolchain, VERSION } = require('./toolchain')
 const { checkSources } = require('./check')
+const { readLines, strip } = require('./lines')
 const { readCanvas, CODE_KINDS } = require('../build/canvas')
 const { fileKind } = require('../load/workspace')
 
@@ -28,12 +29,15 @@ const LANGUAGE = ['-std=c++20', '-fwasm-exceptions', '-O1', '-D_LIBCPP_HARDENING
 // Why no-prune: without it the compiler leaves out counters it can work out from others, and in a loop with no way out
 // that is the only one, so the program would never stop
 const CHECKS = ['-fsanitize=null,signed-integer-overflow,integer-divide-by-zero,return,bounds', '-fno-sanitize-recover=all',
-  '-fsanitize-coverage=trace-pc-guard,no-prune']
+  '-fsanitize-coverage=trace-pc-guard,no-prune',
+  // Why line tables: a failed check inside the standard library is told at the reader's line (lines.js)
+  '-gline-tables-only']
 // Why these warnings and as errors: each is a mistake that would otherwise only show in a test, far from its line
 const WARNINGS = ['-Werror=return-type', '-Werror=uninitialized']
 const LINK = ['--entry=_initialize', '--stack-first', '-z', 'stack-size=262144', '--initial-memory=524288', '--max-memory=67108864',
   // Why exported: a race puts back everything that can change, and this is the one changeable value outside the memory
-  '--export=__stack_pointer', '--strip-all', '-mllvm', '-wasm-enable-sjlj', '-mllvm', '-wasm-use-legacy-eh']
+  // The other: where every failed check of the standard library ends (lines.js)
+  '--export=__stack_pointer', '--export=katta_library_check', '-mllvm', '-wasm-enable-sjlj', '-mllvm', '-wasm-use-legacy-eh']
 
 const sha256 = (...texts) => texts.reduce((h, t) => h.update(t).update('\0'), crypto.createHash('sha256')).digest('hex')
 
@@ -46,7 +50,7 @@ function libraryFiles(dir = INCLUDE) {
 // What a compiled program depends on besides the reader's files. Why flags and library too: a program built with an older
 // harness would talk an older language to the judge.
 function libraryHash() {
-  return sha256(VERSION, JSON.stringify([TARGET, LANGUAGE, CHECKS, WARNINGS, LINK]), ...[...libraryFiles(), HARNESS].map((f) => fs.readFileSync(f, 'utf8')))
+  return sha256(VERSION, JSON.stringify([TARGET, LANGUAGE, CHECKS, WARNINGS, LINK]), ...[...libraryFiles(), HARNESS, path.join(__dirname, 'lines.js')].map((f) => fs.readFileSync(f, 'utf8')))
 }
 
 // The two things every compile shares, built once per library version and kept beside the compiler: the harness as an
@@ -124,7 +128,7 @@ function readLinkErrors(text, partFile) {
 }
 
 // files: { path: text }, a design's .cpp and .h files; parts: the part files among them ("stock_server.cpp").
-// -> { ok: true, programs: { part file: { hash, wasm (base64) } } } or { ok: false, errors: [{ file, line, column, message }] }
+// -> { ok: true, programs: { part file: { hash, wasm (base64), lines (lines.js) } } } or { ok: false, errors: [{ file, line, column, message }] }
 async function compileDesign({ files, parts }) {
   const refused = checkSources(files)
   if (refused.length) return { ok: false, errors: refused.slice(0, MAX_ERRORS) }
@@ -160,8 +164,9 @@ async function compileDesign({ files, parts }) {
       const done = await run(tools.linker, [objects.get(part), ...shared, ready.harness, tools.startFile, `-L${tools.libraries}`,
         ...tools.libraryNames.map((l) => `-l${l}`), ...LINK, '-o', wasm], dir)
       if (!done.ok) return { ok: false, errors: readLinkErrors(done.text, part) }
-      const bytes = fs.readFileSync(wasm)
-      programs[part] = { hash: sha256(library, bytes), wasm: bytes.toString('base64') }
+      const lines = readLines({ wasm, symbolizer: tools.symbolizer, dir, files: own })
+      const bytes = strip(fs.readFileSync(wasm))
+      programs[part] = { hash: sha256(library, bytes, JSON.stringify(lines)), wasm: bytes.toString('base64'), lines }
     }
     return { ok: true, programs }
   } finally {

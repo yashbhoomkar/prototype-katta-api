@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -303,6 +304,51 @@ __wasi_errno_t __wasi_fd_write(__wasi_fd_t, const __wasi_ciovec_t* pieces, std::
   return 0;
 }
 void __wasi_proc_exit(__wasi_exitcode_t) { stop("ProgramExit", "the program ended itself; a server keeps running, so return or throw"); }
+
+// Input is empty, no file is open, no variable is set. Why they must exist: streams and std::format name all of them,
+// also where they never use them.
+__wasi_errno_t __wasi_fd_read(__wasi_fd_t, const __wasi_iovec_t*, std::size_t, __wasi_size_t* read) { *read = 0; return 0; }
+__wasi_errno_t __wasi_fd_seek(__wasi_fd_t, __wasi_filedelta_t, __wasi_whence_t, __wasi_filesize_t*) { return __WASI_ERRNO_SPIPE; }
+__wasi_errno_t __wasi_fd_close(__wasi_fd_t) { return 0; }
+__wasi_errno_t __wasi_environ_sizes_get(__wasi_size_t* count, __wasi_size_t* size) { *count = *size = 0; return 0; }
+__wasi_errno_t __wasi_environ_get(std::uint8_t**, std::uint8_t*) { return 0; }
+
+// Dates of the C library. Why UTC everywhere: a server's clock is set to it, and a run must not depend on where it is.
+void _tzset_js(long* zone, int* daylight, char* name, char* summer_name) {
+  *zone = *daylight = 0;
+  std::strcpy(name, "UTC");
+  std::strcpy(summer_name, "UTC");
+}
+// Both give 0 for "done".
+int _gmtime_js(time_t time, struct tm* out) {
+  using namespace std::chrono;
+  const sys_seconds at{seconds{time}};
+  const auto day = floor<days>(at);
+  const year_month_day date{day};
+  const hh_mm_ss clock{at - day};
+  out->tm_year = static_cast<int>(date.year()) - 1900;
+  out->tm_mon = static_cast<int>(static_cast<unsigned>(date.month())) - 1;
+  out->tm_mday = static_cast<int>(static_cast<unsigned>(date.day()));
+  out->tm_hour = static_cast<int>(clock.hours().count());
+  out->tm_min = static_cast<int>(clock.minutes().count());
+  out->tm_sec = static_cast<int>(clock.seconds().count());
+  out->tm_wday = static_cast<int>(weekday{day}.c_encoding());
+  out->tm_yday = static_cast<int>((day - sys_days{date.year() / 1 / 1}).count());
+  out->tm_isdst = 0;
+  return 0;
+}
+int _localtime_js(time_t time, struct tm* out) { return _gmtime_js(time, out); }
+// Why written back: mktime also puts a date like the 32nd in order
+time_t _timegm_js(struct tm* from) {
+  using namespace std::chrono;
+  // Why the month apart: a tm may hold month 14, which a calendar date refuses
+  const auto month = year{from->tm_year + 1900} / January / 1 + months{from->tm_mon};
+  const auto at = sys_days{month} + days{from->tm_mday - 1} + hours{from->tm_hour} + minutes{from->tm_min} + seconds{from->tm_sec};
+  const time_t time = at.time_since_epoch().count();
+  _gmtime_js(time, from);
+  return time;
+}
+time_t _mktime_js(struct tm* from) { return _timegm_js(from); }
 
 // Why empty: Emscripten tells its page of a larger memory here; host.js looks at the size itself.
 void emscripten_notify_memory_growth(std::size_t) {}

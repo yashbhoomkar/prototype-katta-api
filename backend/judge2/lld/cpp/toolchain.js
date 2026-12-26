@@ -3,7 +3,7 @@
 // developer's machine, CI and the server compile with exactly the same bytes.
 //
 // It is the clang and wasm-ld of one Emscripten build, called directly. Why without Emscripten's own scripts: they need
-// Python and Node for each compile and 1.4 GB on disk; the two programs with their headers and libraries need 310 MB.
+// Python and Node for each compile and 1.4 GB on disk; the three programs with their headers and libraries need 320 MB.
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -12,7 +12,8 @@ const { pipeline } = require('node:stream/promises')
 const { execFileSync } = require('node:child_process')
 
 // Emscripten 7.0.5, by the commit of its release build. Why a checksum too: an address can start to serve something else.
-const VERSION = '7.0.5-0c579737'
+// The last number counts our own changes to what is taken out of it (WANTED), so that an older install is not used.
+const VERSION = '7.0.5-0c579737-2'
 const URL_OF_ARCHIVE = 'https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz'
 const SHA256 = '7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0'
 
@@ -23,7 +24,7 @@ const START_FILE = 'crt1_reactor.o'
 const SYSROOT = 'install/emscripten/cache/sysroot'
 const LIB = 'lib/wasm32-emscripten'
 // What is taken out of the archive (names as tar lists them), everything else stays inside
-const WANTED = Object.freeze(['install/bin/clang-24', 'install/bin/lld', 'install/lib/clang/24/include', `${SYSROOT}/include`,
+const WANTED = Object.freeze(['install/bin/clang-24', 'install/bin/lld', 'install/bin/llvm-symbolizer', 'install/lib/clang/24/include', `${SYSROOT}/include`,
   `${SYSROOT}/${LIB}/${START_FILE}`, ...LIBRARIES.map((name) => `${SYSROOT}/${LIB}/lib${name}.a`)])
 
 // Why outside the folders git and the deploy copy: 310 MB of binaries belong to a machine, not to a release
@@ -36,6 +37,8 @@ function toolchain(dir = toolchainDir()) {
     dir,
     clang: path.join(dir, 'bin', 'clang++'),
     linker: path.join(dir, 'bin', 'wasm-ld'),
+    // Turns a place in a program into a file and line (lines.js)
+    symbolizer: path.join(dir, 'bin', 'llvm-symbolizer'),
     sysroot,
     resources: path.join(dir, 'lib', 'clang', '24'),
     libraries: path.join(sysroot, LIB),
@@ -77,6 +80,7 @@ async function install({ dir = toolchainDir(), archive = null, log = () => {} } 
     fs.mkdirSync(path.join(work, 'bin'))
     fs.renameSync(path.join(work, 'install/bin/clang-24'), path.join(work, 'bin', 'clang++'))
     fs.renameSync(path.join(work, 'install/bin/lld'), path.join(work, 'bin', 'wasm-ld'))
+    fs.renameSync(path.join(work, 'install/bin/llvm-symbolizer'), path.join(work, 'bin', 'llvm-symbolizer'))
     fs.renameSync(path.join(work, 'install/lib'), path.join(work, 'lib'))
     fs.rmSync(path.join(work, 'install'), { recursive: true })
     if (!archive) fs.rmSync(file)
