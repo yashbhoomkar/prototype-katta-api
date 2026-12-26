@@ -8,6 +8,7 @@ Rules from cloud.google.com/pubsub/docs (subscriber, ordering, dead-letter-topic
 """
 
 import base64
+import datetime
 import uuid
 
 from ..errors import ClientError
@@ -17,6 +18,12 @@ from .queue_store import IN_FLIGHT, VISIBLE, DELAYED, Extra, Msg
 _ACK_S, _ATTEMPTS, _DEADLINE_MAX_S = 10, 5, 600
 # Why these: the service's limits for one message's attributes and one publish request
 _ATTRS_MAX, _KEY_BYTES, _VALUE_BYTES, _BATCH_MAX = 100, 256, 1024, 1000
+
+
+# Why: the service writes the publish time of a dead-lettered message as RFC 3339 text
+def _rfc3339(epoch_ms):
+    at = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(milliseconds=epoch_ms)
+    return at.isoformat().replace("+00:00", "Z")
 
 
 class PubSubGcp:
@@ -140,7 +147,10 @@ class PubSubGcp:
             return
         props = dict(msg.extra.props if msg.extra else {"attributes": {}, "ordering_key": "", "binary": False})
         props["attributes"] = {**props["attributes"], "CloudPubSubDeadLetterSourceSubscription": sub.to,
-                               "CloudPubSubDeadLetterSourceDeliveryCount": str(msg.receive_count)}
+                               "CloudPubSubDeadLetterSourceDeliveryCount": str(msg.receive_count),
+                               "CloudPubSubDeadLetterSourceSubscriptionProject": "katta-project",
+                               "CloudPubSubDeadLetterSourceTopicPublishTime": _rfc3339(
+                                   props.get("publish_ms") or self.p._clock.epoch_ms)}
         matching = self._matching(props["attributes"])
         target = sub.dead_topic
         out = {"Message": msg.body, "MessageAttributes": matching, "Extra": props}

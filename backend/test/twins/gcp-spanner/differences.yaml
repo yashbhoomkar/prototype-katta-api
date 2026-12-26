@@ -1,0 +1,2 @@
+# Where our gcp-spanner client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+gcp-spanner: []

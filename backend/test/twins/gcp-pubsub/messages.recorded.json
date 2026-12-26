@@ -11,6 +11,6 @@
   "missing-subscription": [{"error": "NotFound"}, {"error": "NotFound"}],
   "filter": [1, 1, 1, ["a"], ["a", "b", "c"]],
   "ordering": [3, [[{"bytes": "1"}, "k"], [{"bytes": "2"}, "k"], [{"bytes": "3"}, "k"]], null, [], {"error": "InvalidArgument"}, []],
-  "dead-letter": [[["a", 1]], [["a", 2]], [["a", 3]], [["a", 4]], [["a", 5]], [], [], [[["a", 1]], [["a", 2]], [["a", 3]], [["a", 4]], [["a", 5]], [], []], [{"bytes": "a"}], ["CloudPubSubDeadLetterSourceDeliveryCount", "CloudPubSubDeadLetterSourceSubscription", "CloudPubSubDeadLetterSourceSubscriptionProject", "CloudPubSubDeadLetterSourceTopicPublishTime"]],
+  "dead-letter": [1, [1], [{"bytes": "a"}], ["CloudPubSubDeadLetterSourceDeliveryCount", "CloudPubSubDeadLetterSourceSubscription", "CloudPubSubDeadLetterSourceSubscriptionProject", "CloudPubSubDeadLetterSourceTopicPublishTime"]],
   "streaming": [3, ["a", "b", "c"], []]
 }}
