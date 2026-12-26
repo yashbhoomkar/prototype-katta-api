@@ -1,0 +1,10 @@
+# Where our wide-column simulator differs from the real Cassandra 5 (test/judge2-lld-twins.test.js). Real answers: the
+# *.recorded.json files. steps: the case's steps that differ, counted from 0 without the waits.
+# Only the answer or the error class is compared; error messages are free text.
+cassandra:
+  - {case: static-column, steps: [0, 1, 2], kind: missing,
+     real: "a static column is shared by every row of its partition",
+     ours: "refused at the schema: \"static columns are not available\""}
+  - {case: using-timestamp, steps: [0, 1, 2, 3], kind: missing,
+     real: "USING TIMESTAMP sets the write's time (the older write loses) and WRITETIME() reads it",
+     ours: "refused with InvalidRequest"}

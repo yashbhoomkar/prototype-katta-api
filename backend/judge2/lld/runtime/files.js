@@ -57,6 +57,7 @@ const RUNTIME_FILES = [
   'katta/parts/docs.py',
   'katta/parts/widecol_cql.py',
   'katta/parts/widecol_rows.py',
+  'katta/parts/widecol_select.py',
   'katta/parts/widecol.py',
   'katta/parts/blob_schema.py',
   'katta/parts/blob.py',

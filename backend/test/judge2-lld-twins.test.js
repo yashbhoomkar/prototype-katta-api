@@ -27,6 +27,21 @@ for (const product of PRODUCTS) {
   })
 }
 
+// Why found by folder: a product with its own ours.js and differences.yaml is added by adding its folder, so work on two
+// products never edits the same lines here
+for (const product of fs.readdirSync(path.join(__dirname, 'twins'))) {
+  const dir = path.join(__dirname, 'twins', product)
+  if (!fs.existsSync(path.join(dir, 'ours.js'))) continue
+  test(`${product}: ours differs from the real product only where its differences.yaml says so`, async () => {
+    const found = await require(path.join(dir, 'ours.js')).compare()
+    const listed = YAML.parse(fs.readFileSync(path.join(dir, 'differences.yaml'), 'utf8'))[product] || []
+    const key = (d) => `${d.case} @ ${d.steps.join(',')}`
+    assert.deepStrictEqual(listed.map(key).sort(), found.filter((r) => r.steps.length).map(key).sort())
+    for (const d of listed) assert.ok(KINDS.has(d.kind) && d.real && d.ours, `${d.case}: kind, real and ours are required`)
+    for (const r of found) assert.strictEqual(r.recorded, r.expected, `${product}: ${r.case}; record it again`)
+  })
+}
+
 // Why: a recording made for other cases would compare nothing and still pass
 test('every case has a recording with a step result for each step', async () => {
   for (const product of PRODUCTS) {

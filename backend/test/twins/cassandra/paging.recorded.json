@@ -1,0 +1,3 @@
+{"product": "cassandra 5.0.9", "cases": {
+  "paging": [[{"rows": [1, 2], "more": true}, {"rows": [3], "more": false}], [{"rows": [1, 2, 3], "more": true}, {"rows": [], "more": false}], [1, 2, 3], [{"rows": [1, 2], "more": true}, {"rows": [3], "more": false}]]
+}}

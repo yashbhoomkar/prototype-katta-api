@@ -1,0 +1,9 @@
+{"product": "cassandra 5.0.9", "cases": {
+  "counter": ["ok", "ok", {"columns": ["page", "m", "n"], "rows": [["a", -2, 6]]}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"INSERT statements are not allowed on counter tables, use UPDATE instead\""}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"Cannot set the value of counter column n (counters can only be incremented/decremented, not set)\""}, "ok", {"columns": ["n", "m"], "rows": [[3, null]]}],
+  "set-column": ["ok", "ok", "ok", {"columns": ["tags"], "rows": [[["b", "c"]]]}],
+  "map-and-list": ["ok", "ok", {"columns": ["m", "l"], "rows": [[{"map": [["a", 1]]}, [1, 2]]]}],
+  "static-column": ["ok", "ok", {"columns": ["room", "at", "topic", "body"], "rows": [["a", 1, "t", "x"]]}],
+  "secondary-index": ["ok", {"columns": ["id"], "rows": [[1]]}],
+  "token-function": [{"columns": ["p"], "rows": [["c"], ["c"], ["c"], ["d"], ["d"], ["d"], ["b"], ["b"], ["b"]]}],
+  "group-by": [{"columns": ["p", "count"], "rows": [["a", 3], ["c", 3], ["d", 3], ["b", 3]]}]
+}}

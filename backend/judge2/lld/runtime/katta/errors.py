@@ -478,6 +478,11 @@ class InvalidRequest(RequestValidationException):
     pass
 
 
+# Why: CQL text the server cannot parse (the driver's cassandra.protocol.SyntaxException)
+class SyntaxException(RequestValidationException):
+    pass
+
+
 # Why kept: the simulated cluster has no users, so it is never raised; defined for copied code
 class Unauthorized(RequestValidationException):
     pass
@@ -745,7 +750,7 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     InvalidOperation, OperationFailure, WriteError, DuplicateKeyError, BulkWriteError, ExecutionTimeout, BSONError,
     InvalidDocument, InvalidId, DocumentTooLarge,
     DriverException, RequestExecutionException, Unavailable, Timeout, ReadTimeout, WriteTimeout, CoordinationFailure,
-    ReadFailure, WriteFailure, RequestValidationException, InvalidRequest, Unauthorized, ConfigurationException,
+    ReadFailure, WriteFailure, RequestValidationException, InvalidRequest, SyntaxException, Unauthorized, ConfigurationException,
     AlreadyExists, OperationTimedOut, NoHostAvailable,
     NoSuchKey, NoSuchBucket,
     OpenSearchException, ImproperlyConfigured, SerializationError, TransportError, SearchConnectionError,
