@@ -1,4 +1,4 @@
-# Correct design C: servers in two zones and SQL with five read replicas, no cache.
+# Correct design C: servers in two zones and SQL in two shards with five read replicas each, no cache.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
 # database). To be confirmed with the owner in phase H3, when the loader reads zones.
@@ -8,7 +8,7 @@ expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
   No cache and no CDN: 40 servers in two zones (20 each; one zone lost leaves 4,000 requests a second at the
-  peak), and one SQL primary with 5 read replicas (6 nodes, 30,000 reads a second) as the only store, so every
+  peak), and a SQL database of 2 shards, each a primary with 5 read replicas (12 nodes, 60,000 reads a second), as the only store, so every
   open is a database read. Passes every test; shows that a cache is not the only answer.
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
@@ -42,12 +42,13 @@ parts:
     zone: zone-b
     sizes: { copies: 33 }
     serves: ["GET /links/{code}", "POST /links"]
-  # The only store: one primary and 5 read replicas, regional so copies are in every zone; 6 nodes do 30,000 reads a second, so five times slower still holds the peak.
+  # The only store: 2 shards of one primary and 5 read replicas, regional so copies are in every zone; 12 nodes do 60,000 reads a second.
+  # Why 2 shards: with one, the writes and reads on a five times slower node leave a create waiting longer than its target.
   - id: store
     kind: sql-database
     name: Links database
     zone: null
-    sizes: { replicas: 5 }
+    sizes: { replicas: 5, shards: 2 }
 # Each caller to the load balancer, the load balancer to both server groups, each to the database.
 arrows:
   - { from: phone, to: lb }

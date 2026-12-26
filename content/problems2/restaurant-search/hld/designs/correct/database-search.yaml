@@ -54,12 +54,13 @@ parts:
     name: "Search cache"
     zone: null
     sizes: { nodes: 2 }
-  # The listings and their word index: 1 primary and 20 read replicas, 21 nodes of about 100 searches a second each, enough when the database is slow.
+  # The listings and their word index: 5 shards of 1 primary and 20 read replicas, 105 nodes. A search goes to every shard, so the 21
+  # copies of about 100 searches a second each carry the searches; the 5 shards split the writes, which use the same machines.
   - id: db
     kind: sql-database
     name: "Listings database"
     zone: null
-    sizes: { replicas: 20 }
+    sizes: { replicas: 20, shards: 5 }
 # The servers write the database and nothing else.
 arrows:
   - { from: customer, to: lb }

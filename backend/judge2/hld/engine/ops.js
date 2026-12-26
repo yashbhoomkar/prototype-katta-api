@@ -9,6 +9,9 @@
 // ms; an object store GET is tens of ms) and are Claude's choice, owner to confirm. Reading rule: the
 // numbers are deliberately round, so a reader can check them; they are not measurements.
 
+// Why two byte flags: a limit is written in MB a second or in Gbps, and the demand must be in the same unit (`megabytes`,
+// `gigabits`). A `*bytes` op is the second limit of a call that moves data (costs/ adds the row); it has no time of its own.
+const NET = Object.freeze({ limit: 'network_gbps', ms: 0, gigabits: true })
 // Why `keyed`: a kind whose data is split by key over its units (cache nodes, table partitions) puts ONE key on ONE unit, so a hot
 // key loads that unit alone (22 section 5, "per-key or per-partition limits"). A SQL or document store serves a hot row from any
 // replica and writes it on its single primary anyway, so it is not keyed here.
@@ -16,6 +19,10 @@
 // 4 KB and 1,000 writes/s of up to 1 KB per partition), so one op on a bigger item spends several (21 section 13, row 73). No other
 // kind has it: their numbers are per request (object storage, queues, event streams, whose MB/s limits are separate) or worked
 // out from CPU time for small items (SQL, document store, cache), so no provider says how an item's size is charged.
+// Why `sharedNodeBudget`: a SQL or document node is one machine that does reads, writes and word searches, and every replica
+// replays every write, so these limits are shares of ONE node's time and are added up (engine/steady.js shareNode). Key-value and
+// wide-column tables sell read and write capacity apart, so they do not have it. A search node has it too: searches and
+// indexing use the same CPU.
 // Why `*`: the op name a problem's hld.yaml writes is free text (`get`, `lookup`, `fetch`), and most kinds spend one limit
 // whatever it is called, so `*` is the answer for every op not listed by name.
 const KIND_OPS = Object.freeze({
@@ -24,14 +31,18 @@ const KIND_OPS = Object.freeze({
   // Why a `bytes` op: a balancer node also moves only so many bytes a second, the same second limit the LLD judge checks
   load_balancer: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 1 }, bytes: { limit: 'throughput_mb_s', ms: 0, megabytes: true } } },
   api_gateway: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 5 } } },
+  // Why no `bytes`: bandwidth per distribution is an account quota that providers raise on request (AWS default 150 Gbps,
+  // adjustable), so it does not tell a good design from a bad one
   cdn: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 } } },
   function: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 20 } } },
-  server: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 } } },
-  worker: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 } } },
+  // Why `bytes` on server and worker: each copy has one network card, whatever its request rate
+  server: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 }, bytes: NET } },
+  worker: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 }, bytes: NET } },
   // a cache's gets and sets share one operations budget per node
   cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 } } },
   sql_database: {
     keyed: false,
+    sharedNodeBudget: true,
     // Why query and index here too: a SQL or document database can search words with its own index, so a problem's search may
     // be answered by it (hld.yaml `or: [db]`). A key-value or wide-column table cannot, so they have neither.
     ops: {
@@ -45,6 +56,8 @@ const KIND_OPS = Object.freeze({
   },
   document_store: {
     keyed: false,
+    // Why: the same one machine as a SQL node
+    sharedNodeBudget: true,
     ops: {
       read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 },
       query: { limit: 'search_queries_per_second', ms: 30 }, index: { limit: 'writes_per_second', ms: 15 },
@@ -58,14 +71,23 @@ const KIND_OPS = Object.freeze({
   pubsub: { keyed: false, ops: { '*': { limit: 'publish_messages_per_second', ms: 10 } } },
   event_stream: {
     keyed: true,
-    ops: { read: { limit: 'read_records_per_second', ms: 10 }, write: { limit: 'write_records_per_second', ms: 10 } },
+    // Why the byte ops: a partition takes 1 MB/s in and gives 2 MB/s out (read is shared by all consumers), so big records
+    // fill it long before 1,000 records a second do
+    ops: {
+      read: { limit: 'read_records_per_second', ms: 10 }, write: { limit: 'write_records_per_second', ms: 10 },
+      read_bytes: { limit: 'read_mb_per_second', ms: 0, megabytes: true }, write_bytes: { limit: 'write_mb_per_second', ms: 0, megabytes: true },
+    },
   },
   object_storage: {
     keyed: false,
     ops: { read: { limit: 'reads_per_second', ms: 30 }, write: { limit: 'writes_per_second', ms: 50 } },
   },
   // Why `read` too: a row may let a search engine or a database answer (hld.yaml `or: [db]`), and a table has no `query`
-  search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 }, read: { limit: 'queries_per_second', ms: 30 } } },
+  // Why a limit of its own for `index`, in one shared budget: adding a document takes far less CPU than a search, but on the
+  // same node
+  search: { keyed: false, sharedNodeBudget: true, ops: { query: { limit: 'queries_per_second', ms: 30 }, read: { limit: 'queries_per_second', ms: 30 }, index: { limit: 'documents_indexed_per_second', ms: 30 } } },
+  // Why `*`: the only work a scheduler does is start runs, whatever the row calls it
+  scheduler: { keyed: false, ops: { '*': { limit: 'invocations_per_second', ms: 10 } } },
   // one push to the gateway, to one connection or to a group
   realtime_gateway: { keyed: false, ops: { '*': { limit: 'outbound_messages_per_second', ms: 5 } } },
   // Why no `*`: each channel has its own rate, so an op that names none is reported as not modelled rather than guessed
@@ -126,6 +148,8 @@ function unitsFor(capKind, op, bytes) {
   const entry = opFor(capKind, op)
   // Why no rounding: a limit in MB a second is spent by the bytes themselves
   if (entry?.megabytes) return (bytes ?? 0) / 1e6
+  // Why 125e6: 1 Gbps is 1,000 Mbit/s, which is 125 MB a second
+  if (entry?.gigabits) return (bytes ?? 0) / 125e6
   const unitBytes = entry?.unitBytes
   return bytes && unitBytes ? Math.ceil(bytes / unitBytes) : 1
 }
@@ -135,4 +159,9 @@ function isKeyed(capKind) {
   return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].keyed
 }
 
-module.exports = { KIND_OPS, EXTERNAL_MS, opFor, isKeyed, unitsFor }
+// Why asked here: both engines must add up the limits of the same kinds, and the kinds are data in the table above
+function sharesNode(capKind) {
+  return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].sharedNodeBudget === true
+}
+
+module.exports = { KIND_OPS, EXTERNAL_MS, opFor, isKeyed, unitsFor, sharesNode }

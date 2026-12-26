@@ -260,7 +260,7 @@ test('DesignGraph: a SQL primary and its replicas are units, a CDN and a balance
   assert.strictEqual(b.parts.find((p) => p.id === 'store').units, 3) // a primary and 2 read replicas
   assert.strictEqual(b.parts.find((p) => p.id === 'cdn').units, 2)
   const c = await realDesign('correct/sql-replicas-two-zones')
-  assert.strictEqual(c.parts.find((p) => p.id === 'store').units, 6)
+  assert.strictEqual(c.parts.find((p) => p.id === 'store').units, 12) // 2 shards, each a primary and 5 read replicas
 })
 
 // Intent: a wrong drawing is wrong for the tests to find, so the loader must accept it (the caps check has to see 80 copies)

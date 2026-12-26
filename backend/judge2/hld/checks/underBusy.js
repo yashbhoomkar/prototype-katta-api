@@ -10,7 +10,24 @@ const EPS = 1e-9
 const STORE_ROLES = new Set(['db', 'object_store', 'search'])
 
 // Why words: the limit's name is the capacity table's key ("reads_per_second"), which is not something a reader should have to decode
-const limitWords = (limit) => (limit === 'throughput_mb_s' ? 'bytes a second' : String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' '))
+const BYTE_WORDS = Object.freeze({
+  throughput_mb_s: 'bytes a second', network_gbps: 'network bytes a second',
+  write_mb_per_second: 'bytes written a second', read_mb_per_second: 'bytes read a second',
+})
+const limitWords = (limit) => BYTE_WORDS[limit] ?? String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' ')
+
+// Why by limit: the sentence must name the work that shares the node, and a search node does other work than a database
+const SEARCH_LIMITS = new Set(['queries_per_second', 'documents_indexed_per_second'])
+const sharers = (limit) => (SEARCH_LIMITS.has(limit) ? 'searches and indexing' : 'reads and writes')
+
+// Why: on a SQL, document or search node the limits add up (engine/steady.js shareNode), so the reader must see what makes the sum, or
+// "115 % busy (reads)" looks wrong when reads alone are under half. null when only one kind of work is on the node.
+function sharedText(groups) {
+  const parts = (groups ?? []).filter((g) => g.nodeShare > 0)
+  if (parts.length < 2) return null
+  const words = { reads_per_second: 'reads', writes_per_second: 'writes', search_queries_per_second: 'word searches', queries_per_second: 'searches', documents_indexed_per_second: 'indexing' }
+  return `${parts.map((g) => `${words[g.limit]} ${Math.round(g.nodeShare * 100)} %`).join(' + ')} of one node, as ${sharers(parts[0].limit)} share it`
+}
 
 // Why no percentage for what is gone: a part (or a shard of a split database) with no unit left can do nothing, and the busy
 // figure the engine gives it is only its cap ("100,000 %"), which tells the reader nothing
@@ -23,6 +40,7 @@ function lostText(p) {
 module.exports = {
   // Why exported: headroom names the limit that breaks first, in the same words
   limitWords,
+  sharers,
   id: 'under_busy',
   check(report, params = {}) {
     const max = params.max_busy ?? 1
@@ -45,13 +63,14 @@ module.exports = {
       const g = report.parts.find((p) => p.id === o.part).groups?.find((x) => x.limit === o.limit)
       return g?.readers === undefined ? '' : `, as a partition is read by one worker and only ${Math.floor(g.readers)} of its ${g.units} can work`
     }
-    const said = over.map((o) => o.lost ?? `${o.part} is ${Math.round(o.busy * 100)} % busy (${limitWords(o.limit)}${waiting(o)})`).join('; ')
+    const shared = (o) => sharedText(report.parts.find((p) => p.id === o.part).groups)
+    const said = over.map((o) => o.lost ?? `${o.part} is ${Math.round(o.busy * 100)} % busy (${shared(o) ?? `${limitWords(o.limit)}${waiting(o)}`})`).join('; ')
     return {
       pass: false,
       parts: over.map(({ part, limit, busy }) => ({ part, limit, busy })),
       // the limit is only said when a percentage is
       reason: `${said}${over.some((o) => !o.lost) ? `; the limit is ${Math.round(max * 100)} %` : ''}.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}${searched ? ' Every search is sent to every shard, so only more replicas add searches a second; more shards only add room.' : ''}`,
-      safe: `${worst.lost ?? `Busiest part: ${worst.part}, ${bound}`}${short ? '; the cache is too small for the data asked for most' : ''}`,
+      safe: `${worst.lost ?? `Busiest part: ${worst.part}, ${bound}${shared(worst) ? ` (${sharers(worst.limit)} share each node)` : ''}`}${short ? '; the cache is too small for the data asked for most' : ''}`,
     }
   },
 }

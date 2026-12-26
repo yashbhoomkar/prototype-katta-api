@@ -11,7 +11,7 @@ const { deepFreeze } = require('../load/freeze')
 const { capacityOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
-const { opFor, isKeyed, EXTERNAL_MS } = require('./ops')
+const { opFor, isKeyed, sharesNode, EXTERNAL_MS } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
 
@@ -179,7 +179,10 @@ function analyseLoad(input, scenario) {
         let total
         let units = null
         if (cap.scope === 'unit') {
-          units = part.capKind === 'function' ? fnUnits.get(part.id) : Math.max(0, cap.units - removed)
+          // Why a share for a limit that follows partitions (search indexing): every copy of a shard does its work, so the count
+          // of shards is what carries it, and losing a node costs the same share of that as of the part's nodes
+          const byShards = capacity.kinds[part.capKind].limits[entry.limit].scalesWith === 'partitions'
+          units = part.capKind === 'function' ? fnUnits.get(part.id) : byShards ? (cap.units * Math.max(0, part.units - removed)) / part.units : Math.max(0, cap.units - removed)
           total = cap.perUnit * Math.min(units, readers.get(part.id) ?? Infinity)
         } else total = cap.total
         g = {
@@ -246,10 +249,75 @@ function analyseLoad(input, scenario) {
       g.dropped = Math.max(g.demand * g.dropFraction, g.hotUnit?.excess ?? 0)
       g.down = down
     }
+    // Why after the loop: the sum needs every limit of the part first. A part that is down is already at the cap on all of them
+    if (!down && sharesNode(part.capKind)) shareNode([...groups.values()], alive, hotEp)
   }
   // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
   return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
+
+// Why: the limits of such a kind are shares of one machine, so a node is as busy as their SUM: writes / write limit on every node
+// of the shard (the primary does them, each replica replays them) plus reads and searches spread over the nodes. A part that fits
+// each limit apart can still be over together. Over 100 %, every kind of work loses the same share. Each shard is judged alone,
+// and so is the shard a hot key lands on. `nodeShare` keeps each limit's part of the sum, for the message.
+function shareNode(groups, alive, hotEp) {
+  // an unsplit part is one "shard" that takes all the demand and whose capacity is the one already worked out
+  const shards = alive ?? [null]
+  const capOf = (g, nodes) => (nodes === null ? g.shown : shardCapacity(g.scope, g.perUnit, nodes))
+  const shareOf = (g) => (alive === null || g.everyShard ? g.demand : g.demand / alive.length)
+  // a lost shard can do nothing: any work for it is at the cap
+  const sharesOn = (units, caps) => units.map((u, i) => (caps[i] > 0 ? u / caps[i] : u > 0 ? BUSY_CAP : 0))
+  const sum = (list) => Math.min(BUSY_CAP, list.reduce((a, b) => a + b, 0))
+  const lossOf = (busy) => (busy > 1 ? 1 - 1 / busy : 0)
+
+  const units = groups.map(shareOf)
+  const lost = groups.map(() => 0)
+  let worst = null
+  let queue = { busy: 0, nodes: 1 }
+  for (const nodes of shards) {
+    const shares = sharesOn(units, groups.map((g) => capOf(g, nodes)))
+    const busy = sum(shares)
+    groups.forEach((g, i) => {
+      const excess = units[i] * (nodes === 0 ? 1 : lossOf(busy))
+      // as in shardGroup: a search is asked of every shard, so the largest loss counts, not the sum
+      lost[i] = g.everyShard && alive !== null ? Math.max(lost[i], excess) : lost[i] + excess
+    })
+    if (worst === null || busy > worst.busy) worst = { busy, shares }
+    if (nodes !== 0 && busy >= queue.busy) queue = { busy, nodes: nodes ?? 1 }
+  }
+  groups.forEach((g, i) => {
+    g.aggBusy = worst.busy
+    g.nodeShare = worst.shares[i]
+    g.dropFraction = g.demand > 0 ? lost[i] / g.demand : 0
+    if (alive !== null) g.queue = { busy: queue.busy, servers: g.scope === 'unit' ? queue.nodes : 1 }
+  })
+
+  // the hot key's reads and writes land on the same shard, on top of its even share of the rest: that node's sum, on the
+  // smallest shard still there (the worst case, as in shardGroup)
+  const live = alive?.filter((n) => n > 0) ?? []
+  if (live.length > 0 && groups.some((g) => g.hotRate > 0)) {
+    const nodes = Math.min(...live)
+    const hotUnits = groups.map((g) => (g.everyShard ? g.demand : Math.max(0, g.demand - g.hotCold) / alive.length + g.hotRate))
+    const caps = groups.map((g) => capOf(g, nodes))
+    const shares = sharesOn(hotUnits, caps)
+    const busy = sum(shares)
+    groups.forEach((g, i) => {
+      const excess = hotUnits[i] * lossOf(busy)
+      g.hotUnit = { demand: hotUnits[i], capacity: caps[i], servers: g.scope === 'unit' ? nodes : 1, busy, excess }
+      const hotAsked = g.byEp.get(hotEp) ?? 0
+      g.hotDropFraction = hotAsked > 0 ? Math.min(1, excess / hotAsked) : 0
+      if (busy > worst.busy) g.nodeShare = shares[i]
+    })
+  }
+  for (const g of groups) {
+    g.busy = Math.min(BUSY_CAP, Math.max(g.aggBusy, g.hotUnit?.busy ?? 0))
+    g.dropped = Math.max(g.demand * g.dropFraction, g.hotUnit?.excess ?? 0)
+  }
+}
+
+// Why one rule for "which limit is named": the limits of one shared node are all equally busy, so the one with the largest part
+// of that sum is the one to name. Used by the report and the breaking point, so they name the same limit.
+const busier = (g, busy, top, topBusy) => top === null || busy > topBusy || (busy === topBusy && g.nodeShare > top.nodeShare)
 
 // Why one rule, shared with the timeline engine: a store that grows by itself has the fewest whole slices that carry the demand
 // (at least one). A reader can check it: 2,400 writes a second on slices of 1,000 is 3 slices, 80 % busy.
@@ -291,6 +359,26 @@ function shardGroup(g, alive, demand) {
 // Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot
 // partition's excess falls on the hot endpoint alone; the larger of the two is that endpoint's loss in this group.
 const dropFor = (group, endpoint, hotEp) => Math.max(group.dropFraction, endpoint === hotEp ? group.hotDropFraction : 0)
+
+// Why its own function, shared with the timeline: a call passes each stage once. Its bytes are a second limit of the same part,
+// not a second visit, so a lost unit or a full network card is not counted twice: the larger of the two losses is kept.
+function keptShare(lossOf, byteLossOf) {
+  let keep = 1
+  const callLoss = new Map()
+  for (const [stage, loss] of lossOf) {
+    const l = Math.min(1, loss)
+    keep *= 1 - l
+    const kind = stage.slice(0, stage.indexOf(':'))
+    callLoss.set(kind, Math.max(callLoss.get(kind) ?? 0, l))
+  }
+  for (const [stage, loss] of byteLossOf) {
+    const call = callLoss.get(stage.slice(0, stage.indexOf(':'))) ?? 0
+    // Capped before the comparison: summed shares can round to just over 1, and a full loss of both would divide 0 by 0
+    const l = Math.min(1, loss)
+    if (l > call) keep *= (1 - l) / (1 - call)
+  }
+  return keep
+}
 
 // Why cached on the group: the same group answers for every op and endpoint that spends it, and Erlang C loops over c.
 // The wait of the hot unit is a queue of one (M/M/1): the hot key is served by one unit, so the copies do not help it.
@@ -355,6 +443,7 @@ function runSteady(input, scenario) {
     // gets): a request goes to ONE of the parts in it, so their losses ADD, each weighted by the share of requests it takes.
     // Different stages are visited one after the other, so their keep shares MULTIPLY.
     const lossOf = new Map()
+    const byteLossOf = new Map()
     // each part's own time on this endpoint: the sum of its rows that at least 1 % of requests reach (a branch fewer requests
     // take cannot set the p99); every row is one call, so it costs the hop, the part's unloaded p99 (ops.js) and the queue wait
     const own = new Map()
@@ -371,7 +460,8 @@ function runSteady(input, scenario) {
       // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
-      lossOf.set(hit.stage, (lossOf.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
+      const losses = row.volume ? byteLossOf : lossOf
+      losses.set(hit.stage, (losses.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
       // Why not `volume`: the balancer's time is already counted by its call
       if (row.count >= TAIL && !row.volume) {
         const ms = (HOP_MS + hit.ms + waitMs(hit.group, ep.key, sc)) * Math.max(1, Math.ceil(row.count - 1e-9))
@@ -386,8 +476,7 @@ function runSteady(input, scenario) {
 
     const rate = load.rateOf.get(ep.key)
     // an endpoint no part serves has no route at all: every request fails (the shape rules report why, in phase H6)
-    let survive = 1
-    for (const loss of lossOf.values()) survive *= 1 - Math.min(1, loss)
+    const survive = keptShare(lossOf, byteLossOf)
     const errorRate = path.serving.length === 0 ? 1 : Math.max(0, 1 - survive)
     return {
       key: ep.key,
@@ -407,7 +496,7 @@ function runSteady(input, scenario) {
     let top = null
     let dropped = 0
     const groupsOut = [...groups.values()].map((g) => {
-      if (top === null || g.busy > top.busy) top = g
+      if (busier(g, g.busy, top, top?.busy)) top = g
       dropped += g.dropped
       return {
         limit: g.limit,
@@ -423,6 +512,8 @@ function runSteady(input, scenario) {
         units: g.units === null ? null : r12(g.units),
         capacity: r12(g.shown),
         busy: r12(g.busy),
+        // Why only on a shared node: this limit's part of `busy`, so a message can show what adds up
+        ...(g.nodeShare !== undefined && { nodeShare: r12(g.nodeShare) }),
         hotUnit: g.hotUnit === null ? null : { demand: r12(g.hotUnit.demand), capacity: g.hotUnit.capacity, busy: r12(g.hotUnit.busy) },
         dropped: r12(g.dropped),
       }
@@ -452,4 +543,4 @@ function runSteady(input, scenario) {
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
-module.exports = { analyseLoad, runSteady, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
+module.exports = { analyseLoad, runSteady, keptShare, busier, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }

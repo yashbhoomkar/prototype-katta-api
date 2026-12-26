@@ -4,7 +4,7 @@
 // 21 section 6.1 stage 4). "Equal passes": breaking at exactly 2 x is enough.
 const { breakingPoint } = require('../../engine')
 const { pass, fail } = require('../outcome')
-const { limitWords } = require('../../checks/underBusy')
+const { limitWords, sharers } = require('../../checks/underBusy')
 
 // Why a tolerance: the engine rounds the multiplier to 9 decimals
 const EPS = 1e-9
@@ -20,6 +20,6 @@ module.exports = {
     // null: nothing is asked of any part, so nothing can break
     if (bp.multiplier === null || bp.multiplier >= p.min_multiplier - EPS) return pass(data)
     const x = Math.round(bp.multiplier * 100) / 100
-    return fail(`The first part to break is ${bp.part}`, `Something breaks at ${x} x the peak: ${bp.part} (${limitWords(bp.limit)}). It must hold at least ${p.min_multiplier} x.`, data)
+    return fail(`The first part to break is ${bp.part}`, `Something breaks at ${x} x the peak: ${bp.part} (${limitWords(bp.limit)}${bp.shared ? `; ${sharers(bp.limit)} share each node` : ''}). It must hold at least ${p.min_multiplier} x.`, data)
   },
 }
