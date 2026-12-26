@@ -787,7 +787,7 @@ def _check_references(world, specs, found):
 
 
 def _reference_part(world, ref, queue_only):
-    """The part a scheduler's target or dead letter reaches, in the timeline's order (_resolve_target): a part by
+    """The part a scheduler's target or dead letter reaches, in the timeline's order (resolve_target): a part by
     name, then a queue, then a topic. None when it does not resolve (the timeline has reported that already)."""
     if ref is None:
         return None

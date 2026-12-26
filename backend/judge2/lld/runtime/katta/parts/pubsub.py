@@ -29,6 +29,8 @@ For Google Pub/Sub a `pull:` subscription (lock_seconds is its ack deadline) may
 """
 
 import hashlib
+import json
+import operator
 import re
 import uuid
 from collections import deque
@@ -111,14 +113,20 @@ class Subscription:
         self.retain_acked = False
         self.dead_topic_name = self.dead_topic = None
 
-    def matches(self, attributes):
-        """SNS's attribute filter: every key of the policy must be a String attribute with one of its values [S132].
-        Why only String: a policy of strings never matches a Number or Binary attribute on SNS."""
+    def matches(self, attributes, event=None):
+        """SNS's attribute filter: every key of the policy must hold [S132]. Why `event`: an EventBridge rule also
+        matches inside the event's detail (`detail.state`)."""
         if self.policy is None:
             return True
         for key, allowed in self.policy.items():
-            attr = attributes.get(key)
-            if attr is None or attr.get("DataType") != "String" or attr.get("StringValue") not in allowed:
+            if event is not None and key.startswith("detail."):
+                attr = _detail_attribute(event, key)
+            else:
+                attr = attributes.get(key)
+            if isinstance(allowed, frozenset):
+                if attr is None or attr.get("DataType") != "String" or attr.get("StringValue") not in allowed:
+                    return False
+            elif not allowed.match(attr):
                 return False
         return True
 
@@ -140,7 +148,8 @@ class Topic:
 
 
 def _policy(value, tname, lines, at):
-    """A filter map checked at its line: the subset of 24 9.2 (exact match and one-of-a-list on strings)."""
+    """A filter map checked at its line: plain text values, and SNS's and EventBridge's operators (a number, prefix,
+    suffix, anything-but, numeric ranges, exists)."""
     if not isinstance(value, dict) or not value:
         raise PartConfigError(f"topic {tname!r}: a filter maps attribute names to a value or a list of values",
                               config_line(lines, *at))
@@ -150,17 +159,87 @@ def _policy(value, tname, lines, at):
     out = {}
     for key, allowed in value.items():
         values = allowed if isinstance(allowed, list) else [allowed]
-        if not values or not all(type(v) is str for v in values):
-            # Why refused with the names (24 9.2 "Refused first"): a number, a range or an operator map is valid SNS
-            # but outside the subset, and silently matching nothing would hide the mistake.
-            raise PartConfigError(f"topic {tname!r}: filter {key!r} must be a text value or a list of text values; "
-                                  "numeric matches, ranges, prefix, anything-but and body filters are not available yet",
-                                  config_line(lines, *at, key))
-        out[str(key)] = frozenset(values)
+        # Why the plain set kept: it is the usual filter, one set lookup a message
+        if values and all(type(v) is str for v in values):
+            out[str(key)] = frozenset(values)
+            continue
+        try:
+            out[str(key)] = Operators(values)
+        except (ValueError, TypeError, KeyError, IndexError):
+            raise PartConfigError(f"topic {tname!r}: filter {key!r} takes text, numbers, {{prefix: ...}}, "
+                                  "{suffix: ...}, {anything-but: ...}, {numeric: ['>', 1]} or {exists: true}",
+                                  config_line(lines, *at, key)) from None
     return out
 
 
-# Why: each subscription is checked at its own line; targets are resolved later, at link time
+# Why: the comparisons a numeric match may use
+_COMPARE = {"=": operator.eq, ">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+
+
+def _number(attr):
+    """An attribute's number, or None. Why only type Number: SNS does not read a number out of a String."""
+    if attr is None or not attr.get("DataType", "").startswith("Number"):
+        return None
+    return float(attr["StringValue"])
+
+
+def _text(attr):
+    return attr.get("StringValue") if attr is not None and attr.get("DataType") == "String" else None
+
+
+class Operators:
+    """One filter key's values when some are not plain text; the key matches when any of them does (OR)."""
+
+    __slots__ = ("written", "tests")
+
+    # Why compiled at load: a publish only calls the tests
+    def __init__(self, values):
+        if not values:
+            raise ValueError("empty")
+        self.written = values
+        self.tests = [self._compile(v) for v in values]
+
+    @staticmethod
+    def _compile(v):
+        if type(v) is str:
+            return lambda a: _text(a) == v
+        if type(v) in (int, float):
+            return lambda a: _number(a) == v
+        (name, arg), = v.items()
+        if name == "prefix" or name == "suffix":
+            starts = name == "prefix"
+            if type(arg) is not str:
+                raise TypeError(name)
+            return lambda a: _text(a) is not None and (_text(a).startswith(arg) if starts else _text(a).endswith(arg))
+        if name == "exists":
+            if type(arg) is not bool:
+                raise TypeError(name)
+            return lambda a: (a is not None) == arg
+        if name == "anything-but":
+            out = frozenset(arg if isinstance(arg, list) else [arg])
+            # Why the attribute must be there: anything-but never matches a message that lacks the key
+            return lambda a: a is not None and (_number(a) if a["DataType"].startswith("Number") else _text(a)) not in out
+        if name == "numeric":
+            pairs = [(_COMPARE[arg[i]], float(arg[i + 1])) for i in range(0, len(arg), 2)]
+            if not pairs:
+                raise ValueError(name)
+            return lambda a: _number(a) is not None and all(f(_number(a), n) for f, n in pairs)
+        raise ValueError(name)
+
+    def match(self, attr):
+        return any(test(attr) for test in self.tests)
+
+
+def _detail_attribute(event, path):
+    """The value at `detail.a.b` of an EventBridge event, as an attribute the filter can read; None when absent."""
+    for key in path.split("."):
+        if not isinstance(event, dict) or key not in event:
+            return None
+        event = event[key]
+    number = type(event) in (int, float)
+    return {"DataType": "Number" if number else "String", "StringValue": str(event) if number else event}
+
+
 def _subscriptions(value, tname, lines, at, gcp=False):
     if value is None:
         return []
@@ -285,6 +364,12 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self.component = str(spec.get("component") or "")
         self.topics = parse_topics(spec.get("config"), spec.get("lines"), name,
                                    not self.component or self.component.startswith("gcp."))
+        # Why refused: an event bus has no FIFO type, so a design that needs order cannot get it from EventBridge
+        fifo = next((t for t in self.topics.values() if t.fifo), None)
+        if fifo is not None and self.component == "aws.eventbridge":
+            raise PartConfigError(f"topic {fifo.name!r}: an EventBridge bus has no fifo type and keeps no order; use "
+                                  "an SNS FIFO topic or an SQS FIFO queue",
+                                  config_line(spec.get("lines"), "topics", fifo.name, "type"))
         self._rng = env.rand.stream(f"pubsub:{name}")
         self._push = deque()   # pending push deliveries, in publish order
         # Why its own counter and causes: events held for pull consumers are told apart and billed to their publisher
@@ -323,6 +408,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     sub.queue = target
                 else:
                     part = links.part(sub.to)
+                    if topic.fifo and self.component == "aws.sns":
+                        # Why: an SNS FIFO topic delivers to SQS queues only, never to a function
+                        raise PartConfigError(f"{what}: an SNS FIFO topic delivers to SQS queues only; put a FIFO "
+                                              "queue between the topic and the function", sub.to_line)
                     if part is None or not getattr(part, "accepts_push", False):
                         raise PartConfigError(f"{what}: no queue or function called {sub.to!r} on the canvas",
                                               sub.to_line)
@@ -493,8 +582,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
             carried = {"attributes": {
                 n: {"DataType": a["DataType"], f: a[f]} for n, a in attrs.items()
                 for f in ("BinaryValue" if a["DataType"].startswith("Binary") else "StringValue",)}}
+        # Why parsed once for all rules: an EventBridge rule may match inside the detail
+        event = json.loads(message) if params.get("EventBridge") else None
         for sub in topic.subs:
-            if not sub.matches(attrs):
+            if not sub.matches(attrs, event):
                 skipped += 1
                 continue
             if sub.store is not None:

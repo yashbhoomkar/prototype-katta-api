@@ -23,6 +23,8 @@ class IdentityPart(ManagedPart):
     def __init__(self, name, spec, env):
         super().__init__(name, env, env.latency["call_ms"])
         config = settings(spec, set(_DEFAULTS))
+        # Why kept: IAM controls who may call AWS; it has no accounts for an app's users to sign up to or sign in with
+        self._iam = spec.get("component") == "aws.iam"
         for key, (default, low, high) in _DEFAULTS.items():
             value = config.get(key, default)
             if type(value) is not int or not low <= value <= high:
@@ -41,6 +43,9 @@ class IdentityPart(ManagedPart):
         ctx.operation = request.op
         self._open(ctx)
         self._stats["requests"] += 1
+        if self._iam and request.op in ("sign_up", "initiate_auth"):
+            self._refuse("AccessDeniedException", "IAM is not a user directory: it controls calls to AWS by roles and "
+                         "policies; sign your app's users up in a Cognito user pool", request.op)
         return getattr(self, "_do_" + request.op)(*request.args)
 
     def _refuse(self, code, message, op):

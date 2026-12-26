@@ -478,6 +478,11 @@ class World:
         return self._providers.get(name)
 
     # Why: two Azure services share one kind (Queue Storage and Service Bus are both queues)
+    def schedule_target(self, name, queue_only=False):
+        """Whether a schedule made from code may send to `name`: a function, queue or topic (a dead letter: a queue).
+        Why the timeline's own rule: what is accepted must be deliverable."""
+        return self.timeline.resolve_target(name, queue_only) is not None
+
     def component_of(self, name):
         return self._components.get(name)
 

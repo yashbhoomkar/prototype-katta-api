@@ -2,8 +2,8 @@
 name picks that part; with one monitoring part on the canvas every name means it.
 
 One value in `put_metric_data` is the call `increment` of `monitoring("name")` makes (parts/monitoring.py); batches and
-reading back are in parts/monitoring_native.py. A metric is its name alone: namespaces and dimensions are accepted and
-not kept apart. Behaviour follows the Amazon CloudWatch, CloudWatch Logs and AWS X-Ray API References
+reading back are in parts/monitoring_native.py. A metric is its name and its dimensions; namespaces are accepted and
+not kept apart, and an alarm of the part's file sees every dimension of its name. Behaviour follows the Amazon CloudWatch, CloudWatch Logs and AWS X-Ray API References
 (docs.aws.amazon.com), read 2026-12-24.
 """
 
@@ -42,6 +42,17 @@ def _page(params, rows, key, default, token_key="NextToken"):
     return out
 
 
+def _dimensions(given):
+    """Dimensions in one order. Why sorted: CloudWatch identifies a metric by the set, not the order."""
+    return tuple(sorted((d["Name"], d["Value"]) for d in given or ()))
+
+
+def _key(name, given):
+    """The series a read names: the name alone, or the name with exactly those dimensions."""
+    dimensions = _dimensions(given)
+    return (name, dimensions) if dimensions else name
+
+
 def service(world):
     """The CloudWatch metrics service of one world."""
     at, parts, call = _road(world, "namespace")
@@ -59,7 +70,8 @@ def service(world):
         out = [v for v, n in zip(values, counts) for _ in range(int(n))]
         if not all(math.isfinite(v) for v in out):
             raise managed.error("InvalidParameterValue", "a value is a finite number", "PutMetricData")
-        return [(name, v) for v in out]
+        dimensions = _dimensions(datum.get("Dimensions"))
+        return [(name, v, dimensions) if dimensions else (name, v) for v in out]
 
     def put_metric_data(client, params):
         data = params.get("MetricData")
@@ -82,7 +94,8 @@ def service(world):
         if params.get("ExtendedStatistics") or not params.get("Statistics"):
             raise managed.error("InvalidParameterCombination", "give Statistics; percentiles are not simulated",
                                 "GetMetricStatistics")
-        [groups] = read(params["Namespace"], [(params["MetricName"], params["Period"] * 1000)], params,
+        [groups] = read(params["Namespace"], [(_key(params["MetricName"], params.get("Dimensions")),
+                                                params["Period"] * 1000)], params,
                         "GetMetricStatistics")
         return {"Label": params["MetricName"],
                 "Datapoints": [{"Timestamp": when, "Unit": params.get("Unit", "None"),
@@ -98,7 +111,8 @@ def service(world):
                                     "simulated: no expressions or percentiles", "GetMetricData")
             queries.append((query, stat))
         namespace = queries[0][1]["Metric"].get("Namespace") if queries else None
-        found = read(namespace, [(s["Metric"]["MetricName"], s["Period"] * 1000) for _, s in queries], params,
+        found = read(namespace, [(_key(s["Metric"]["MetricName"], s["Metric"].get("Dimensions")), s["Period"] * 1000)
+                                 for _, s in queries], params,
                      "GetMetricData")
         down = params.get("ScanBy", "TimestampDescending") == "TimestampDescending"
         results = []
@@ -113,8 +127,9 @@ def service(world):
         return {"MetricDataResults": results, "Messages": []}
 
     def list_metrics(client, params):
-        names = [(n, params.get("Namespace") or part) for part in parts() for n in call(part, "list_metrics")]
-        rows = [{"Namespace": space, "MetricName": n, "Dimensions": []} for n, space in names
+        rows = [{"Namespace": params.get("Namespace") or part, "MetricName": n,
+                 "Dimensions": [{"Name": k, "Value": v} for k, v in dimensions]}
+                for part in parts() for n, dimensions in call(part, "list_metrics")
                 if params.get("MetricName") in (None, n)]
         return _page(params, rows, "Metrics", 500)
 

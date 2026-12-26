@@ -36,6 +36,8 @@ class MlModelPart(ManagedPart):
         self._lat = lat = env.latency
         super().__init__(name, env, lat["first_token_ms"])
         config = settings(spec, _KEYS)
+        # Why by component: Bedrock takes input plus max_tokens from the quota when a request starts
+        self._reserves = spec.get("component") == "aws.bedrock"
         lines = spec.get("lines")
         for key, most in (("tokens_per_minute", lat["tokens_per_min"]), ("requests_per_minute", lat["requests_per_min"])):
             value = config.get(key, most)
@@ -63,14 +65,16 @@ class MlModelPart(ManagedPart):
         self._open(ctx)
         return getattr(self, "_do_" + request.op)(ctx, *request.args)
 
-    def _spend(self, ctx, tokens_in, tokens_out, op):
+    def _spend(self, ctx, tokens_in, tokens_out, op, reserve=0):
         """One request against the minute's two quotas, and the time the answer takes. Why checked before anything is
         counted: a refused request costs no quota."""
         minute = self._clock.now_ms // 60_000
         if minute != self._minute:
             self._minute, self._used, self._asked = minute, 0, 0
         total = tokens_in + tokens_out
-        if self._asked + 1 > self._requests_per_minute or self._used + total > self._tokens_per_minute:
+        # Why the larger of the two only for the check: what is not used comes back when the answer ends
+        if self._asked + 1 > self._requests_per_minute or \
+                self._used + tokens_in + max(tokens_out, reserve) > self._tokens_per_minute:
             self._stats["throttled"] += 1
             raise refusal("ThrottlingException", "Rate limit is exceeded. Try again later.", op, 429)
         ctx.latency_us += tokens_out * round(self._lat["ms_per_output_token"] * 1000)
@@ -90,7 +94,7 @@ class MlModelPart(ManagedPart):
         if cut:
             text = text[:max_tokens * per]
         tokens_in, tokens_out = _tokens(prompt, per), _tokens(text, per)
-        self._spend(ctx, tokens_in, tokens_out, "Generate")
+        self._spend(ctx, tokens_in, tokens_out, "Generate", max_tokens or 0 if self._reserves else 0)
         return {"text": text, "stop_reason": "max_tokens" if cut else "end_turn",
                 "usage": {"inputTokens": tokens_in, "outputTokens": tokens_out, "totalTokens": tokens_in + tokens_out}}
 
