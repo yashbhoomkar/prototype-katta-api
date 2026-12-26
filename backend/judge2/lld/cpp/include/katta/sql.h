@@ -34,6 +34,9 @@ class Row {
   // The row as an object, to answer it as it is.
   Json json() const;
 
+  // Every row of a database's reply.
+  static std::vector<Row> all(const Json& reply);
+
  private:
   // Why shared: a thousand rows have one list of names
   std::shared_ptr<const std::vector<std::string>> columns_;
@@ -43,25 +46,24 @@ class Row {
 // What a connection and a transaction can both do.
 class SqlRunner : public Client {
  public:
-  // All rows of a statement (empty for one that returns none).
+  // All rows of a statement (empty for one that returns none). Values: one argument each, or one std::vector<Json>.
   template <class... Values> std::vector<Row> query(Text sql, const Values&... values) const {
-    return rows(run(sql, {Json(values)...}));
+    return Row::all(run(sql, values_of(values...)));
   }
   // The first row, or nothing.
   template <class... Values> std::optional<Row> query_one(Text sql, const Values&... values) const {
-    auto found = rows(run(sql, {Json(values)...}));
+    auto found = Row::all(run(sql, values_of(values...)));
     if (found.empty()) return std::nullopt;
     return std::move(found.front());
   }
   // Runs a statement and returns how many rows it changed.
   template <class... Values> int exec(Text sql, const Values&... values) const {
-    return run(sql, {Json(values)...}).at("rowcount").template get<int>();
+    return run(sql, values_of(values...)).at("rowcount").template get<int>();
   }
 
  protected:
   using Client::Client;
   Json run(const Text& sql, Json::Array values) const;
-  static std::vector<Row> rows(const Json& reply);
 };
 
 class Sql;

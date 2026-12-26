@@ -23,11 +23,20 @@ class Client {
 
   // One call to the part. Throws what the part raised as its C++ class.
   Json call(const char* op, Json::Array args, const Where& at) const;
+  // The same for a client whose operations are the methods of our Python one: its plain and its named arguments.
+  Json ask(const char* method, Json::Array args, Json named, const Where& at) const {
+    return call(method, {Json(std::move(args)), std::move(named)}, at);
+  }
 
  private:
   const char* kind_;
   std::string part_;
 };
+
+// The values of a statement: each argument is one value, or a single std::vector<Json> holds them all.
+// Why the second form: a statement put together for many rows has a number of values only known while running.
+template <class... Values> Json::Array values_of(const Values&... values) { return {Json(values)...}; }
+inline Json::Array values_of(const std::vector<Json>& values) { return values; }
 
 // A text argument that remembers the line it was written on. Why: a call with any number of values after the text has no
 // place for a default argument of its own, and an error must name the reader's line.

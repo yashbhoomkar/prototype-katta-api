@@ -5,17 +5,20 @@ Why the checks run in Python: `describe` gives us the types and limits the C++ s
 them into exactly the errors a Python design gives, so both languages pass or fail a test on the same words.
 """
 
+import json
 import re
 
 from ..frontdoor.api import BaseModel
-from ..frontdoor.handlers import INSTANCE_KEY, Binder, CodeLoader, ModuleInstance
+from ..frontdoor.handlers import INSTANCE_KEY, WORKER_ENTRY, Binder, CodeLoader, ModuleInstance
 from ..frontdoor.validate import REQUIRED, FieldSpec, TypeSpec
 from ..parts.base import PartConfigError
 from ..parts.http_types import BODYLESS, HTTPException, JSONResponse, RedirectResponse, Response
+from ..sandbox.errors import ReaderError
 from ..sandbox.guard import checked_response
 from .bridge import ForeignProgram
-from .clients import KINDS
 
+# The clients that name their part itself: client -> (its kind on the canvas, the word for it)
+_NAMED_PARTS = {"sql": ("sql-database", "SQL database"), "redis": ("cache", "cache")}
 _PARAM = re.compile(r"\{([^{}]*)\}")
 _LIMITS = ("min_length", "max_length", "ge", "le")
 
@@ -177,7 +180,44 @@ def _attach_server(world, part, loader):
             raise _error_at(err.message, route) from None
 
 
-_ATTACH = {"server": _attach_server}
+# ---- workers ---------------------------------------------------------------------------------------------------------
+
+def _text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value if isinstance(value, str) else "" if value is None else json.dumps(value)
+
+
+def _message(msg):
+    """A message as queue.h's Message, from what parts/worker.py hands out: the dict `receive_message` gives, or a
+    stream's ConsumerRecord."""
+    if not isinstance(msg, dict):
+        # Why 1: a stream does not count how often it handed a record out
+        return {"message": {"id": f"{msg.topic}-{msg.partition}-{msg.offset}", "body": _text(msg.value), "receipt": "",
+                            "receive_count": 1, "key": _text(msg.key)}}
+    return {"message": {"id": msg["MessageId"], "body": msg["Body"], "receipt": msg["ReceiptHandle"],
+                        "receive_count": int(msg["Attributes"]["ApproximateReceiveCount"])}}
+
+
+def _attach_worker(world, part, loader):
+    """handlers.attach_worker for a program: the same hop, so a trace shows a delivery the same way in both languages."""
+    if not loader.start(part.copies).module.described["worker"]:
+        raise PartConfigError(f"{loader.file} has no function void on_message(const Message& msg)")
+
+    def on_message(msg, copy):
+        inst = loader.instance(copy)
+        with world.open_hop(part.name, copy.index, WORKER_ENTRY) as hop:
+            try:
+                inst.module.ready()
+                loader.run(inst, copy, lambda: inst.module.run(_message(msg)))
+            except ReaderError as err:
+                if hop is not None:
+                    hop.outcome = err.record.get("kind") or "error"
+                raise
+    part.set_handler(on_message)
+
+
+_ATTACH = {"server": _attach_server, "worker": _attach_worker}
 
 
 def attach(world, part, spec):
@@ -186,11 +226,12 @@ def attach(world, part, spec):
     file = spec["file"]
     does = _ATTACH.get(spec["kind"])
     if does is None:
-        raise PartConfigError(f"a {spec['kind']} cannot be written in C++ yet; write this design in Python, or use a server")
+        raise PartConfigError(f"a {spec['kind']} cannot be written in C++ yet; write this design in Python")
     loader = ForeignLoader(world, part.name, file, spec["program"])
     does(world, part, loader)
     for made in loader.instance(part.copies[0]).module.described["clients"]:
-        kind, what = KINDS[made["client"]]
-        if not world.has_part(made["part"], kind):
+        kind, what = _NAMED_PARTS.get(made["client"], (None, None))
+        # Why only these: the others name a table, a queue or a collection, whose part wiring.py finds for its arrow
+        if kind is not None and not world.has_part(made["part"], kind):
             raise _error_at(f"there is no {what} called {made['part']!r} on the canvas", made)
         world.foreign_clients.append((part.name, made["client"], made["part"], made["file"], made["line"]))

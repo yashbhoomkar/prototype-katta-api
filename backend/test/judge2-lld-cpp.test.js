@@ -38,7 +38,7 @@ void setup(Router& app) {
   app.get("/print", []() -> Json { std::printf("one\\ntwo\\n"); return "ok"; });
   app.get("/time", []() -> Json {
     using namespace std::chrono; const auto now = [] { return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(); };
-    const auto before = now(); std::random_device chance; const auto a = chance(), b = chance(); return {{"now", before}, {"differ", a != b}, {"a", a}}; });
+    const auto before = now(); std::random_device chance; const auto a = chance(), b = chance(); return {{"now", before}, {"differ", a != b}, {"a", a}, {"id", random_id(18)}}; });
   app.get("/row", []() -> Json { db.exec("INSERT INTO notes (id, text) VALUES ($1, $2)", "n1", "50% of $1"); return db.query_one("SELECT text FROM notes WHERE id = $1 AND text LIKE '50%'", "n1")->json(); });
   app.get("/twice", []() -> Json { try { db.exec("INSERT INTO notes (id, text) VALUES ('a', 'x')"); db.exec("INSERT INTO notes (id, text) VALUES ('a', 'y')"); } catch (const UniqueViolation&) { return "caught"; } return "missed"; });
   app.get("/toofew", []() -> Json { db.exec("INSERT INTO notes (id, text) VALUES ($1, $2)", "only one"); return "no"; });
@@ -51,6 +51,8 @@ void setup(Router& app) {
   app.get("/zero", []() -> Json { return 5 / static_cast<int>(kept.size()); });
   app.get("/null", []() -> Json { const Item* none = kept.empty() ? nullptr : new Item(); return none->name; });
   app.get("/index", []() -> Json { std::vector<int> v{1}; return v[kept.size() + 3]; });
+  app.get("/front", []() -> Json { std::vector<Item> pages; if (kept.size() > 9) pages.push_back({}); return pages.front().name; });
+  app.get("/nothing", []() -> Json { std::optional<std::string> missing; if (kept.size() > 9) missing = "x"; return *missing; });
   app.get("/nan", []() -> Json { return {{"average", 0.0 / static_cast<double>(kept.size())}}; });
   app.get("/refusenan", []() -> Json { throw HttpError(400, 0.0 / static_cast<double>(kept.size())); });
   app.get("/exit", []() -> Json { std::exit(0); });
@@ -81,9 +83,13 @@ test('a compiled server answers: values, headers, no body, redirects, refusals, 
   assert.ok(JSON.stringify(out).includes('two'), 'what it printed is in the log')
 })
 
+// The first secrets.token_urlsafe(18) of Python's world with seed 1
+const TOKEN = 'oBL8D-S6n6x6u-2Mf_YQJduV'
 test('time and chance are the world\'s: the same seed gives the same run', { skip }, async () => {
   const [a, b, c] = await Promise.all([go([['GET', '/time']]), go([['GET', '/time']]), go([['GET', '/time']], { seed: 2 })])
   assert.strictEqual(answers(a)[0].body.differ, true)
+  // Why the exact text: it is what Python's secrets.token_urlsafe(18) gives first in this world, and a description's example may hold it
+  assert.strictEqual(answers(a)[0].body.id, TOKEN)
   assert.deepStrictEqual(answers(a), answers(b))
   assert.notStrictEqual(answers(a)[0].body.a, answers(c)[0].body.a)
 })
@@ -125,7 +131,7 @@ def show(owner: str, limit: int = 10, after: str | None = None):
 const MISTAKES = [
   ['/toofew', 'ProgrammingError', '"only one"'], ['/throw', 'std::runtime_error', null], ['/throwint', 'int', null], ['/loop', 'TimeLimitExceeded', null],
   ['/deep', 'RecursionLimitExceeded', null], ['/memory', 'MemoryLimitExceeded', null], ['/overflow', 'IntegerOverflow', 'n += '], ['/zero', 'DivisionByZero', '5 / '],
-  ['/null', 'NullPointer', 'none->name'], ['/index', 'LibraryCheck', null], ['/exit', 'ProgramExit', null],
+  ['/null', 'NullPointer', 'none->name'], ['/index', 'LibraryCheck', 'v[kept'], ['/front', 'LibraryCheck', 'pages.front'], ['/nothing', 'LibraryCheck', '*missing'], ['/exit', 'ProgramExit', null],
 ]
 test('every mistake ends its own request with a 500, and the server goes on', { skip }, async () => {
   for (const [path, kind, text] of MISTAKES) {
@@ -206,6 +212,25 @@ const FORGER = `${HEAD}
 extern "C" { int door(const char*, int) __asm__("host"); }
 Sql db("notes_db");
 void setup(Router& app) {}`
+// Why each of them: streams, format, regex and the C library's dates all ask an operating system for something at link time
+test('what C++ has for text and dates works, in UTC', { skip }, async () => {
+  const out = await ask(`${HEAD}#include <chrono>
+#include <ctime>
+#include <format>
+#include <iostream>
+#include <regex>
+#include <sstream>
+void setup(Router& app) { app.get("/a", []() -> Json {
+  std::istringstream in("1 2"); int a = 0, b = 0; in >> a >> b;
+  std::ostringstream day; day << std::chrono::year_month_day{std::chrono::sys_days{std::chrono::days{59}}};
+  const std::time_t t = 1709210096; char text[40]; std::strftime(text, sizeof text, "%F %T %j %a", std::gmtime(&t));
+  std::tm later = *std::localtime(&t); later.tm_mday += 1;
+  std::cout << "seen" << std::endl;
+  return Json::array({a + b, day.str(), text, std::mktime(&later) - t, later.tm_mon, std::format("{:04d} {:.2f}", 7, 2.5), std::regex_match("2024-01-02", std::regex("\\\\d{4}-\\\\d{2}-\\\\d{2}")), std::getenv("PATH") == nullptr}); }); }`, [['GET', '/a']])
+  assert.deepStrictEqual(answers(out)[0].body, [3, '1970-03-01', '2024-02-29 12:34:56 060 Thu', 86400, 2, '0007 2.50', true, true])
+  assert.ok(JSON.stringify(out).includes('seen'), 'std::cout is in the log')
+})
+
 test('assembler names and foreign imports are refused by the text check', { skip }, async () => {
   const out = await compile(FORGER)
   assert.deepStrictEqual([out.ok, out.errors[0].line], [false, 4])
