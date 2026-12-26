@@ -20,6 +20,8 @@ async function main() {
   // Why both before the strip: they read files and load modules
   const latency = loadLatencyTable()
   const runtime = await getPythonRuntime()
+  // Why here: it reads files, which the strip below takes away
+  if (workerData.job.language === 'cpp') require('../../env/foreignNode').enableForeign(runtime)
   if (!memory.capped) throw new Error('the memory limit is not in place')
   stripHostGlobals()
   memory.oom = false

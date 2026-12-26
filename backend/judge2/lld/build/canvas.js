@@ -39,9 +39,12 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Why a finding with no file: a canvas mistake is on the drawing, not in a file, and the screen shows it on top
 const canvasError = (message) => ({ kind: 'canvas', verdict: 'Compile Error', file: null, line: null, column: null, message })
 
+// The languages of a design's code files. Why the default is Python: a canvas and a job from before C++ say nothing
+const LANGUAGES = Object.freeze({ python: '.py', cpp: '.cpp' })
+
 // Why: the extension says how the file is read (workspace.js fileKind), so it follows from the part's kind
-function fileExtension(kind) {
-  return CODE_KINDS.has(kind) ? '.py' : SCHEMA_EXTENSIONS[kind] || '.yaml'
+function fileExtension(kind, language = 'python') {
+  return CODE_KINDS.has(kind) ? LANGUAGES[language] : SCHEMA_EXTENSIONS[kind] || '.yaml'
 }
 
 // Why made safe (21 section 4.2): the file name is also a Python module name, so only lower-case letters, digits and
@@ -52,11 +55,11 @@ function safeName(id) {
 }
 
 // Why the part's own `file` first: the file keeps the name it got when the part was added (21 section 4.2)
-const partFile = (part) => (typeof part.file === 'string' && part.file ? part.file : `${safeName(part.id)}${fileExtension(part.kind)}`)
+const partFile = (part, language) => (typeof part.file === 'string' && part.file ? part.file : `${safeName(part.id)}${fileExtension(part.kind, language)}`)
 
 // Reads the canvas: { parts (not clients), clients, arrows, errors }. Why every problem is collected, not thrown: the
 // reader fixes them on the canvas, and seeing them all at once saves a round trip per mistake.
-function readCanvas(canvas) {
+function readCanvas(canvas, language = 'python') {
   const errors = []
   if (!isObject(canvas) || !Array.isArray(canvas.parts) || !Array.isArray(canvas.arrows)) {
     return { parts: [], clients: [], arrows: [], errors: [canvasError('the canvas must hold parts and arrows')] }
@@ -73,9 +76,9 @@ function readCanvas(canvas) {
     if (ids.has(p.id)) { errors.push(canvasError(`two parts have the id ${JSON.stringify(p.id)}`)); return }
     ids.add(p.id)
     if (p.kind === CLIENT_KIND) { clients.push({ id: p.id, caller: p.caller ?? null }); return }
-    const file = partFile(p)
-    if (!file.endsWith(fileExtension(p.kind))) {
-      errors.push(canvasError(`${p.id} is a ${p.kind}, so its file ends in ${fileExtension(p.kind)}, not ${JSON.stringify(file)}`))
+    const file = partFile(p, language)
+    if (!file.endsWith(fileExtension(p.kind, language))) {
+      errors.push(canvasError(`${p.id} is a ${p.kind}, so its file ends in ${fileExtension(p.kind, language)}, not ${JSON.stringify(file)}`))
       return
     }
     // Why refused: two parts sharing a file would each be built from the other's settings or code
@@ -102,7 +105,8 @@ function readCanvas(canvas) {
 // The spec of each part for the Python world (katta/world.py _build_parts): its name, kind and file, its canvas
 // settings and sizes, what its file holds, and the parts it has arrows to (front.py _check_target holds routing
 // rules, DNS records and a firewall's target to them).
-function partSpecs(parts, arrows, workspace) {
+// programs: { file: { hash, wasm } }, the compiled programs of a C++ design (cpp/compile.js).
+function partSpecs(parts, arrows, workspace, programs = {}) {
   const outgoing = new Map(parts.map((p) => [p.id, []]))
   for (const a of arrows) if (outgoing.has(a.from)) outgoing.get(a.from).push(a.to)
   return parts.map((p) => {
@@ -117,6 +121,8 @@ function partSpecs(parts, arrows, workspace) {
     // Why from the shards: a stream's partitions are its shards, and the shards are what the HLD drawing gives
     if (p.kind === 'event-stream' && p.sizes.shards !== undefined) spec.partitions = p.sizes.shards
     if (workspace.config[p.file]) Object.assign(spec, { config: workspace.config[p.file].data, lines: workspace.config[p.file].lines })
+    // Why only its hash: the program itself lies in foreign/host.js, and a spec is text for every world that is built
+    if (Object.hasOwn(programs, p.file)) spec.program = programs[p.file].hash
     if (workspace.sql[p.file]) spec.statements = workspace.sql[p.file].statements
     return spec
   })
@@ -148,4 +154,4 @@ function frontdoorFromCanvas(problem, clients, arrows) {
   return { frontdoor: { endpoints: problem.endpoints, callers, caller_names: problem.callers || {} }, errors }
 }
 
-module.exports = { entryArrows, SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }
+module.exports = { entryArrows, SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, LANGUAGES, CLIENT_KIND, CODE_KINDS }

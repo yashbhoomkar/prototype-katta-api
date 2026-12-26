@@ -6,13 +6,13 @@ const { prepareSuite } = require('../../runner/suite')
 const { judgeDesign } = require('../../runner/runner')
 const { redactResult } = require('../redact')
 
-// job: { data: { problem, lld, visible, hidden, model }, canvas, files }. Returns the redacted LldResult.
+// job: { data: { problem, lld, visible, hidden, model }, canvas, files, language?, programs? }. Returns the redacted LldResult.
 // Why redacted here: hidden requests, values and traces then never leave the worker.
 async function judgeJob(job, { runtime, latency }) {
   const suite = prepareSuite(job.data)
   if (suite.errors.length) throw new Error('the problem files cannot be judged')
   const result = await judgeDesign({
-    canvas: job.canvas, files: job.files, suite: { ...suite, problem: job.data.problem }, runtime, latency, include: 'all',
+    canvas: job.canvas, files: job.files, language: job.language, programs: job.programs, suite: { ...suite, problem: job.data.problem }, runtime, latency, include: 'all',
   })
   return redactResult(result)
 }

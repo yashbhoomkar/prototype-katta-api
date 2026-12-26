@@ -7,11 +7,15 @@ const { getPythonRuntime } = require('../env/pyodideNode')
 const { loadLatencyTable } = require('../load/latencyTable')
 const { judgeJob } = require('../submit/runner/judge')
 
+const { enableForeign } = require('../env/foreignNode')
+
 const latency = loadLatencyTable()
 
 parentPort.on('message', async (job) => {
   try {
-    parentPort.postMessage({ result: await judgeJob(job, { runtime: await getPythonRuntime(), latency }) })
+    const runtime = await getPythonRuntime()
+    if (job.language === 'cpp') enableForeign(runtime)
+    parentPort.postMessage({ result: await judgeJob(job, { runtime, latency }) })
   } catch (err) {
     // Why the message here and not in the runner: the calibration judges our own designs, and the author needs the reason
     parentPort.postMessage({ error: String(err && err.stack) })
