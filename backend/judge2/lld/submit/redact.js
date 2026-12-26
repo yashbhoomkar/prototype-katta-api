@@ -50,6 +50,8 @@ function visibleTest(t) {
   const out = {
     ...pick(t, ['id', 'title', 'layer', 'generic', 'case', 'visibility', 'kind', 'stage', 'endpoints', 'status', 'verdict', 'limit']),
     summary: say(text(t.summary, 1000)),
+    // Why kept: what a passing test saw and the reader should know (L-G17)
+    ...(typeof t.note === 'string' ? { note: text(t.note, 1000) } : {}),
   }
   if (isObject(t.details)) {
     out.details = pick(t.details, ['step', 'send', 'check', 'schedule', 'source', 'request', 'expected', 'actual', 'path', 'error'])

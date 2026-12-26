@@ -192,6 +192,9 @@ def run_test(req):
     before = steps if race_at is None else steps[:race_at]
     results, stopped = _run_steps(world, before, bindings, 0)
     out.update(ok=True, steps=results, bindings=bindings, stopped=stopped, crash=world.first_error)
+    # Why only when true: the answer of every other test stays as it was
+    if world.old_read:
+        out["old_read"] = True
     if race_at is None or stopped is not None:
         return out
     try:
@@ -206,7 +209,8 @@ def run_test(req):
     def after(schedule_world):
         own = dict(bindings)
         done, halt = _run_steps(schedule_world, after_steps, own, race_at + 1)
-        return {"after": done, "after_bindings": own, "after_stopped": halt}
+        return {"after": done, "after_bindings": own, "after_stopped": halt,
+                **({"old_read": True} if schedule_world.old_read else {})}
 
     race_req = {k: req[k] for k in ("seed", "files", "parts", "latency", "frontdoor", "max_single", "max_double", "limits")
                 if k in req}

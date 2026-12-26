@@ -12,6 +12,7 @@ const TRANSFORMERS = Object.freeze(Object.fromEntries([
   require('./duplicate_message'),
   require('./cache_down'),
   require('./server_dies'),
+  require('./old_reads'),
 ].map((t) => [t.id, t])))
 
 module.exports = { TRANSFORMERS }
