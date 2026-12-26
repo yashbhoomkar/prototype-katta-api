@@ -9,6 +9,7 @@ const path = require('path')
 const DEFAULT_ROOT = path.join(__dirname, '..', '..', '..', '..', 'content', 'problems2')
 const CAPACITY_FILE = path.join(__dirname, '..', 'capacity.yaml')
 // Why a path of its own: the price table is one file per cloud under prices/. The judge's base cost reads AWS; the meter may show any of them.
+const SERVICES_FILE = path.join(__dirname, '..', 'services.yaml')
 const PRICES_FILE = path.join(__dirname, '..', 'prices', 'aws.yaml')
 const AZURE_PRICES_FILE = path.join(__dirname, '..', 'prices', 'azure.yaml')
 const GCP_PRICES_FILE = path.join(__dirname, '..', 'prices', 'gcp.yaml')
@@ -18,6 +19,7 @@ const DEFAULT_COMPONENTS_FILE = path.join(__dirname, '..', '..', '..', '..', 'co
 // Why a closed list: `readJudgeText` is given a name by the judge, and only the judge's own data files may be read through it
 const JUDGE_FILES = Object.freeze({
   'capacity.yaml': CAPACITY_FILE,
+  'services.yaml': SERVICES_FILE,
   'tests/generic.yaml': path.join(__dirname, '..', 'tests', 'generic.yaml'),
   'prices/aws.yaml': PRICES_FILE,
   'prices/azure.yaml': AZURE_PRICES_FILE,

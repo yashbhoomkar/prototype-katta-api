@@ -1,0 +1,1155 @@
+# Why this file exists: capacity.yaml has one number per kind, taken from the weakest cloud, so a drawing with a named cloud
+# service was judged by another vendor's limit. Each entry here is one component id (content/components.json) with only the limits
+# of its kind that differ; a limit not listed keeps the number of capacity.yaml. Basic (vendor-free) parts never read this file.
+# Fields of a limit are those of capacity.yaml; unit and scope may be left out only with `unlimited: true` (no documented limit).
+# `built_in_standby`: the service keeps a copy whatever is drawn, so with 0 drawn replicas a lost unit comes back after `failover_s` with
+# its data; it adds no capacity and no price. `spans_zones` false: that copy is in one zone unless the buyer chooses otherwise, so a
+# lost zone is not covered. `limits` may be left out beside it.
+# An account or namespace limit given here is the service's own budget, not shared with the kind's pool.
+version: 1
+services:
+  aws.appsync:
+    # Why: AppSync fans a publish out itself, with quotas per API and not per drawn unit
+    limits:
+      - name: new_connections_per_second
+        value: 2000
+        unit: "new connections/s per API"
+        scope: account
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/appsync.html", read_on: "2026-12-26", says: "Rate of connections: 2,000 per second per API." }
+      - name: outbound_messages_per_second
+        value: 1000000
+        unit: "messages/s sent to clients per API (5 KB units)"
+        scope: account
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/appsync.html", read_on: "2026-12-26", says: "Rate of outbound messages: 1,000,000 per second." }
+      - name: inbound_messages_per_second
+        value: 10000
+        unit: "messages/s received per API"
+        scope: account
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/appsync.html", read_on: "2026-12-26", says: "Rate of inbound messages: 10,000 per second." }
+      - name: account_requests_per_second
+        value: 10000
+        unit: "requests/s per account and Region (AppSync request tokens)"
+        scope: account
+        estimate: false
+        basis: "Its own quota, not shared with API Gateway. The GraphQL figure of us-east-1, us-east-2 and us-west-2."
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/appsync.html", read_on: "2026-12-26", says: "GraphQL APIs, rate of request tokens: 10,000 per second in us-east-1." }
+      - name: max_message_kb
+        value: 240
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/appsync.html", read_on: "2026-12-26", says: "Message payload size: 240 kilobytes." }
+  aws.aurora:
+    # Why: one shared storage volume, larger than one database disk
+    limits:
+      - name: max_read_replicas
+        value: 15
+        unit: "direct read replicas per primary"
+        scope: shard
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html", read_on: "2026-12-26", says: "An Aurora DB cluster can contain up to 15 Aurora Replicas." }
+      - name: max_storage_tib
+        value: 256
+        unit: "TiB of data storage per cluster volume"
+        scope: shard
+        estimate: false
+        basis: "Specific engine versions; older ones stop lower."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html", read_on: "2026-12-26", says: "An Aurora cluster volume can grow up to 256 tebibytes (TiB) for specific engine versions." }
+  aws.aurora-dsql:
+    # Why: DSQL adds write capacity by itself
+    limits:
+      - name: writes_per_second
+        unlimited: true
+        estimate: false
+        basis: "Writes grow without a documented ceiling; a hot row still conflicts."
+        sources:
+          - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html", read_on: "2026-12-26", says: "The quotas page states no limit on transactions per second." }
+      - name: max_connections
+        value: 10000
+        unit: "concurrent connections per cluster"
+        scope: shard
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html", read_on: "2026-12-26", says: "Maximum connections per cluster: 10,000 connections." }
+      - name: max_storage_tib
+        value: 10
+        unit: "TiB of data storage per cluster"
+        scope: shard
+        estimate: false
+        basis: "The default; up to 256 TiB on request."
+        sources:
+          - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html", read_on: "2026-12-26", says: "Maximum storage per cluster: 10 TiB default limit, up to 256 TiB with approved limit increase." }
+    built_in_standby:
+      failover_s: 1
+      spans_zones: true
+      estimate: true
+      basis: "There is no failover to wait for; 1 s is an estimate for requests being routed to healthy parts."
+      sources:
+        - { url: "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html", read_on: "2026-12-26", says: "Each component provides redundancy across three Availability Zones; the active-active design needs no database failover." }
+  aws.cloudfront:
+    # Why: a distribution takes more than the basic CDN
+    limits:
+      - name: requests_per_second
+        value: 250000
+        unit: "requests/s per distribution"
+        scope: unit
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-26", says: "Requests per second per distribution: 250,000." }
+      - name: bandwidth_gbps
+        value: 150
+        unit: "Gbps per distribution"
+        scope: unit
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-26", says: "Data transfer rate per distribution: 150 Gbps." }
+  aws.data-firehose:
+    # Why: one delivery stream takes far more records than one copy of a consumer
+    limits:
+      - name: records_per_second
+        value: 500000
+        unit: "records/s per delivery stream (direct put, largest Regions)"
+        scope: part
+        estimate: false
+        basis: "Default quota of us-east-1, us-west-2 and eu-west-1; it comes with 5 MiB/s."
+        sources:
+          - { url: "https://docs.aws.amazon.com/firehose/latest/dev/limits.html", read_on: "2026-12-26", says: "500,000 records/second, 2,000 requests/second and 5 MiB/second in the largest Regions." }
+  aws.documentdb:
+    # Why: documents may be larger than in MongoDB-style stores
+    limits:
+      - name: max_document_kb
+        value: 16384
+        unit: "KB per document (16 MiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Document size: 16 MiB." }
+  aws.dynamodb:
+    # Why: every partition is kept in three zones whatever is drawn
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for a new leader of a partition."
+      sources:
+        - { url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/disaster-recovery-resiliency.html", read_on: "2026-12-26", says: "Amazon DynamoDB automatically replicates your data across three Availability Zones in a Region." }
+  aws.efs:
+    # Why: Elastic throughput is far above the basic file system
+    limits:
+      - name: reads_per_second
+        value: 2500000
+        unit: "read operations/s per file system (Elastic, largest Regions)"
+        scope: part
+        estimate: false
+        basis: "The top of the stated range of 900,000 to 2,500,000."
+        sources:
+          - { url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-26", says: "Elastic throughput: 900,000-2,500,000 read IOPS per file system." }
+      - name: writes_per_second
+        value: 500000
+        unit: "write operations/s per file system (Elastic)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/efs/latest/ug/performance.html", read_on: "2026-12-26", says: "Elastic throughput: 500,000 write IOPS per file system." }
+  aws.eventbridge:
+    # Why: the event bus has its own PutEvents quota
+    limits:
+      - name: publish_messages_per_second
+        value: 10000
+        unit: "messages/s published per account (PutEvents, largest Regions)"
+        scope: account
+        estimate: false
+        basis: "Default quota of us-east-1 and us-west-2; other Regions are lower and it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html", read_on: "2026-12-26", says: "PutEvents throttle limit in transactions per second: us-east-1 10,000, us-west-2 10,000." }
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per PutEvents request, all entries together"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-putevents.html", read_on: "2026-12-26", says: "The total entry size must be less than 1 MB (1,048,576 bytes)." }
+  aws.eventbridge-scheduler:
+    # Why: made for millions of schedules
+    limits:
+      - name: max_schedules
+        value: 10000000
+        unit: "schedules per region"
+        scope: account
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-26", says: "Number of schedules: default 10,000,000 per Region." }
+      - name: invocations_per_second
+        value: 1000
+        unit: "scheduled runs started per second per region"
+        scope: account
+        estimate: false
+        basis: "Default of the primary Regions."
+        sources:
+          - { url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-26", says: "Invocations throttle limit: default 1,000 TPS in primary Regions." }
+      - name: schedule_changes_per_second
+        value: 5000
+        unit: "schedule create/update requests per second"
+        scope: account
+        estimate: false
+        basis: "Default of the primary Regions."
+        sources:
+          - { url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-26", says: "CreateSchedule request rate: default 5,000 TPS in primary Regions." }
+  aws.keyspaces:
+    # Why: every row is kept three times whatever is drawn
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate."
+      sources:
+        - { url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/disaster-recovery-resiliency.html", read_on: "2026-12-26", says: "Amazon Keyspaces replicates data automatically three times in multiple AWS Availability Zones within the same AWS Region." }
+  aws.kinesis-data-streams:
+    # Why: Kinesis takes larger records and has no practical shard ceiling
+    limits:
+      - name: max_record_kb
+        value: 10240
+        unit: "KB per record (10 MiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-26", says: "A record can be as large as 10 MiB." }
+      - name: max_partitions_per_stream
+        value: 20000
+        unit: "partitions (shards) per stream"
+        scope: part
+        estimate: false
+        basis: "The default shard quota per account in the largest Regions; there is no upper limit on request."
+        sources:
+          - { url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-26", says: "There's no upper limit. The default shard quota is 20,000 shards per AWS account in the largest Regions." }
+      - name: max_units
+        value: 20000
+        unit: "units (shards) per account"
+        scope: namespace
+        estimate: false
+        basis: "The default shard quota per account in the largest Regions; it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-26", says: "The default shard quota is 20,000 shards per AWS account in the largest Regions." }
+  aws.kms:
+    # Why: symmetric key operations share a much larger quota
+    limits:
+      - name: reads_per_second
+        value: 100000
+        unit: "secret reads/s per account (largest Regions)"
+        scope: account
+        estimate: false
+        basis: "Default of us-east-1, us-west-2 and eu-west-1; other Regions 20,000 or 10,000. Encrypt calls made by other services use the same quota."
+        sources:
+          - { url: "https://docs.aws.amazon.com/kms/latest/developerguide/requests-per-second.html", read_on: "2026-12-26", says: "Symmetric cryptographic operations: 100,000 (shared) requests per second in the largest Regions." }
+  aws.lambda:
+    # Why: Lambda allows more environments, longer runs and more memory
+    limits:
+      - name: account_max_environments
+        value: 1000
+        unit: "concurrent execution environments per account and Region, all functions together"
+        scope: account
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-26", says: "Concurrent executions: default quota 1,000." }
+      - name: max_environments
+        value: 1000
+        unit: "concurrent execution environments per function"
+        scope: part
+        estimate: false
+        basis: "One function may use the whole account quota."
+        sources:
+          - { url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-26", says: "Concurrent executions: default quota 1,000." }
+      - name: max_timeout_s
+        value: 1800
+        unit: "seconds per invocation"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-26", says: "Function timeout: 1,800 seconds (30 minutes)." }
+      - name: max_memory_gb
+        value: 10
+        unit: "GB of memory per execution environment (10,240 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-26", says: "Function memory allocation: 128 MB to 10,240 MB." }
+  aws.msk:
+    # Why: a Kafka partition is limited by bytes (MSK Serverless figures), not by records
+    limits:
+      - name: write_mb_per_second
+        value: 5
+        unit: "MB/s written per partition"
+        scope: unit
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: maximum ingress throughput per partition 5 MBps." }
+      - name: read_mb_per_second
+        value: 10
+        unit: "MB/s read per partition"
+        scope: unit
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: maximum egress throughput per partition 10 MBps." }
+      - name: write_records_per_second
+        unlimited: true
+        estimate: false
+        basis: "A Kafka partition has no fixed records a second; bytes limit it."
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Partition throughput limits are stated in MBps only." }
+      - name: read_records_per_second
+        unlimited: true
+        estimate: false
+        basis: "A Kafka partition has no fixed records a second; bytes limit it."
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Partition throughput limits are stated in MBps only." }
+      - name: max_record_kb
+        value: 8192
+        unit: "KB per message (8 MiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: maximum message size 8 MiB." }
+      - name: max_partitions_per_stream
+        value: 2400
+        unit: "partitions per cluster (Serverless)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: 2400 partitions for non-compacted topics." }
+      - name: retention_max_days
+        unlimited: true
+        estimate: false
+        basis: "Serverless keeps data without a time limit."
+        sources:
+          - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: maximum retention duration unlimited." }
+  aws.rds:
+    # Why: RDS allows more read replicas and more storage
+    limits:
+      - name: max_read_replicas
+        value: 15
+        unit: "direct read replicas per primary"
+        scope: shard
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-26", says: "Read replicas per primary: each supported Region 15." }
+      - name: max_storage_tib
+        value: 64
+        unit: "TiB of data storage per instance"
+        scope: shard
+        estimate: false
+        basis: "MySQL, PostgreSQL and MariaDB."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html", read_on: "2026-12-26", says: "Db2, MySQL, MariaDB and PostgreSQL instances with up to 64 TiB of storage." }
+  aws.s3:
+    # Why: one S3 prefix takes more requests than a new bucket elsewhere, and objects may be larger
+    limits:
+      - name: writes_per_second
+        value: 3500
+        unit: "object writes (PUT, COPY, DELETE)/s per prefix; S3 adds capacity as load grows"
+        scope: unit
+        grows_with_load: true
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html", read_on: "2026-12-26", says: "At least 3,500 PUT/COPY/POST/DELETE requests per second per partitioned prefix." }
+      - name: reads_per_second
+        value: 11000
+        unit: "object reads (GET, HEAD)/s per prefix; S3 adds capacity as load grows"
+        scope: unit
+        grows_with_load: true
+        estimate: true
+        basis: "AWS says \"at least\". Other AWS pages state 5,500; the figure here is the one on this page."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html", read_on: "2026-12-26", says: "At least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix." }
+      - name: max_object_tib
+        value: 45
+        unit: "TiB per object (50 TB, multipart upload)"
+        scope: part
+        estimate: false
+        basis: "50 TB is about 45 TiB."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html", read_on: "2026-12-26", says: "A multipart upload can upload a single object up to 50 TB in size." }
+      - name: max_single_upload_mib
+        value: 5120
+        unit: "MiB in a single PUT (5 GB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html", read_on: "2026-12-26", says: "With a single PUT operation you can upload a single object up to 5 GB in size." }
+  aws.sns:
+    # Why: SNS standard topics have their own publish quota per account and Region
+    limits:
+      - name: publish_messages_per_second
+        value: 30000
+        unit: "messages/s published per account (largest Region)"
+        scope: account
+        estimate: false
+        basis: "Default quota of the largest Region; other Regions are lower (for example 9,000) and it can be raised."
+        sources:
+          - { url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-26", says: "US East (N. Virginia) publish quota: 30,000 messages per second." }
+  aws.sqs:
+    # Why: a standard queue has no practical rate limit (FIFO queues cannot be drawn yet)
+    limits:
+      - name: messages_per_second
+        unlimited: true
+        estimate: false
+        basis: "Standard queues only."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-26", says: "Standard queues support a very high, nearly unlimited number of API calls per second, per action." }
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per message (payload plus attributes)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-26", says: "The maximum message size is 1,048,576 bytes (1 MiB)." }
+  aws.step-functions:
+    # Why: a higher start rate
+    limits:
+      - name: starts_per_second
+        value: 300
+        unit: "runs started per second per region"
+        scope: account
+        estimate: false
+        basis: "Refill rate of the largest Regions (bucket 1,300); elsewhere 150."
+        sources:
+          - { url: "https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html", read_on: "2026-12-26", says: "StartExecution refill rate per second: 300 in US East, US West (Oregon) and Europe (Ireland)." }
+  # Why gcp.agent-search has no entry: its default quotas (300 searches and 12,000 document writes a minute per project) are raised
+  # by a paid subscription or a quota request, which the canvas cannot express, and with them every correct drawing with real
+  # traffic would fail. It keeps the limits of a search engine.
+  gcp.alloydb:
+    # Why: AlloyDB read pools are larger, its default storage quota lower
+    limits:
+      - name: max_read_replicas
+        value: 20
+        unit: "direct read replicas per primary"
+        scope: shard
+        estimate: false
+        basis: "Read pool nodes per cluster."
+        sources:
+          - { url: "https://docs.cloud.google.com/alloydb/docs/overview", read_on: "2026-12-26", says: "Read pools: up to 20 read nodes per cluster." }
+      - name: max_storage_tib
+        value: 16
+        unit: "TiB of data storage per cluster (default quota)"
+        scope: shard
+        estimate: false
+        basis: "The default quota; the maximum on request is 128 TiB."
+        sources:
+          - { url: "https://docs.cloud.google.com/alloydb/quotas", read_on: "2026-12-26", says: "Storage per cluster: 16 TiB by default, 128 TiB at most." }
+    built_in_standby:
+      failover_s: 30
+      spans_zones: true
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Google gives typically within 60 s (detection up to 30 s, start under 30 s)."
+      sources:
+        - { url: "https://docs.cloud.google.com/alloydb/docs/high-availability", read_on: "2026-12-26", says: "Highly available by default with a standby node; failover is typically within 60 s with no data loss." }
+  gcp.api-gateway:
+    # Why: larger bodies, headers and deadlines
+    limits:
+      - name: max_payload_mb
+        value: 32
+        unit: "MB per request"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request body size: 32 megabytes maximum." }
+      - name: integration_timeout_s
+        value: 600
+        unit: "seconds"
+        scope: part
+        estimate: false
+        basis: "The default is 15 seconds; this is the most that can be set."
+        sources:
+          - { url: "https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions", read_on: "2026-12-26", says: "Deadline: 15 seconds by default, API Gateway allows at most 600." }
+      - name: max_request_header_kb
+        value: 60
+        unit: "KB of request headers"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request headers: 60 kilobytes maximum." }
+  gcp.apigee:
+    # Why: larger bodies and a longer default target timeout
+    limits:
+      - name: max_payload_mb
+        value: 30
+        unit: "MB per request"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits", read_on: "2026-12-26", says: "Buffered request and response size: 30 MB." }
+      - name: integration_timeout_s
+        value: 55
+        unit: "seconds"
+        scope: part
+        estimate: true
+        basis: "The default; it can be changed."
+        sources:
+          - { url: "https://docs.cloud.google.com/apigee/docs/api-platform/reference/endpoint-properties-reference", read_on: "2026-12-26", says: "io.timeout.millis defaults to 55000." }
+  gcp.bigquery:
+    # Why: BigQuery takes rows by streaming, which is limited by bytes and not by calls
+    limits:
+      - name: loads_per_second
+        unlimited: true
+        estimate: false
+        basis: "Streaming inserts and the Storage Write API are limited by bytes per project (at least 300 MB/s), not by calls. Batch load jobs are limited to 1,500 table changes a table a day."
+        sources:
+          - { url: "https://docs.cloud.google.com/bigquery/quotas", read_on: "2026-12-26", says: "Streaming inserts are limited by bytes per second per project: 1 GB/s in the US and EU multi-regions, 300 MB/s elsewhere." }
+  gcp.bigtable:
+    # Why: one Bigtable node does far more than one partition of the basic table
+    limits:
+      - name: reads_per_second
+        value: 4250
+        unit: "row reads/s per SSD node (row up to 4 KB)"
+        scope: unit
+        estimate: true
+        basis: "17,000 rows of 1 KB, divided by 4: the engine charges this kind's reads in units of 4 KB (engine/ops.js). Google gives it as \"up to\"."
+        sources:
+          - { url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 17,000 rows per second reads, assuming 1 KB rows." }
+      - name: writes_per_second
+        value: 14000
+        unit: "row writes/s per SSD node (1 KB rows)"
+        scope: unit
+        estimate: true
+        basis: "Google gives this as \"up to\"; real rows and keys may give less."
+        sources:
+          - { url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 14,000 rows per second writes, assuming 1 KB rows." }
+      - name: max_row_kb
+        value: 262144
+        unit: "KB per row (256 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "All values in a single row: 256 MB (hard limit)." }
+      - name: max_partition_key_bytes
+        value: 4096
+        unit: "bytes per row key (4 KB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "A single row key: 4 KB (hard limit)." }
+      - name: max_tables
+        value: 1000
+        unit: "tables per instance"
+        scope: account
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "Bigtable supports a maximum of 1,000 tables in each instance." }
+  gcp.cloud-armor:
+    # Why: more of a request body can be inspected
+    limits:
+      - name: body_inspection_kb
+        value: 64
+        unit: "KB of request body inspected"
+        scope: part
+        estimate: false
+        basis: "The largest setting."
+        sources:
+          - { url: "https://docs.cloud.google.com/armor/docs/waf-rules", read_on: "2026-12-26", says: "Body inspection is configurable up to 64 KB." }
+  gcp.cloud-cdn:
+    # Why: larger cached objects
+    limits:
+      - name: max_cacheable_object_gb
+        value: 107
+        unit: "GB per cached object (100 GiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/cdn/docs/caching", read_on: "2026-12-26", says: "Cacheable objects up to 100 GiB with range support." }
+  gcp.cloud-dns:
+    # Why: public Cloud DNS has no query quota
+    limits:
+      - name: queries_per_second
+        unlimited: true
+        estimate: false
+        basis: "Public zones."
+        sources:
+          - { url: "https://docs.cloud.google.com/dns/quotas", read_on: "2026-12-26", says: "There is no query quota for public DNS; 10,000 queries a second applies per VPC network per private zone." }
+  gcp.cloud-kms:
+    # Why: key operations have their own quota
+    limits:
+      - name: reads_per_second
+        value: 1000
+        unit: "secret reads/s per project (software key operations)"
+        scope: account
+        estimate: true
+        basis: "6,000,000 quota tokens a minute at 100 tokens an operation. A soft limit."
+        sources:
+          - { url: "https://docs.cloud.google.com/kms/quotas", read_on: "2026-12-26", says: "Software-key cryptographic requests: 6,000,000 tokens per minute, 100 tokens each." }
+  gcp.cloud-load-balancing:
+    # Why: a longer default backend timeout
+    limits:
+      - name: request_timeout_s
+        value: 30
+        unit: "seconds"
+        scope: part
+        estimate: true
+        basis: "The default; it can be changed."
+        sources:
+          - { url: "https://docs.cloud.google.com/load-balancing/docs/backend-service", read_on: "2026-12-26", says: "The backend service timeout is 30 seconds by default." }
+  gcp.cloud-run-functions:
+    # Why: larger synchronous requests and responses
+    limits:
+      - name: max_sync_payload_mb
+        value: 32
+        unit: "MB per synchronous request and per response"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-26", says: "Maximum HTTP request and response size: 32 MB." }
+  gcp.cloud-scheduler:
+    # Why: more jobs, larger input and a longer deadline
+    limits:
+      - name: max_schedules
+        value: 5000
+        unit: "schedules per region"
+        scope: account
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-26", says: "5,000 jobs per region." }
+      - name: max_payload_kb
+        value: 1024
+        unit: "KB of input per scheduled invocation"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-26", says: "Maximum payload size: 1 MB." }
+      - name: max_target_timeout_s
+        value: 1800
+        unit: "seconds the scheduler waits for the target to answer"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/scheduler/docs/reference/rest/v1/projects.locations.jobs", read_on: "2026-12-26", says: "HTTP attempt deadline: 15 seconds to 30 minutes." }
+  gcp.cloud-sql:
+    # Why: Cloud SQL storage and replica figures
+    limits:
+      - name: max_storage_tib
+        value: 64
+        unit: "TiB of data storage per instance"
+        scope: shard
+        estimate: false
+        basis: "Google writes 64 TB."
+        sources:
+          - { url: "https://docs.cloud.google.com/sql/docs/postgres/instance-settings", read_on: "2026-12-26", says: "Storage up to 64 TB." }
+      - name: max_read_replicas
+        value: 10
+        unit: "direct read replicas per primary"
+        scope: shard
+        estimate: true
+        basis: "Advised number, not a hard limit."
+        sources:
+          - { url: "https://docs.cloud.google.com/sql/docs/postgres/replication", read_on: "2026-12-26", says: "10 or fewer direct read replicas are advised." }
+  gcp.cloud-storage:
+    # Why: one request may upload a whole object of the largest size
+    limits:
+      - name: max_single_upload_mib
+        value: 5242880
+        unit: "MiB in a single upload request (5 TiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/storage/quotas", read_on: "2026-12-20", says: "Maximum object size: 5 TiB, regardless of write method." }
+  gcp.cloud-tasks:
+    # Why: Cloud Tasks calls the target itself, at a set rate per queue
+    limits:
+      - name: messages_per_second
+        value: 500
+        unit: "messages/s dispatched per queue"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/tasks/docs/quotas", read_on: "2026-12-26", says: "Maximum dispatch rate: 500 tasks per second per queue." }
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per task"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/tasks/docs/quotas", read_on: "2026-12-26", says: "Maximum task size: 1 MiB." }
+      - name: retention_default_days
+        value: 31
+        unit: "days a task is kept at most"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/tasks/docs/quotas", read_on: "2026-12-26", says: "Tasks are kept for up to 31 days." }
+      - name: visibility_timeout_max_s
+        value: 1800
+        unit: "seconds one delivery may take, at most (HTTP deadline)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/tasks/docs/quotas", read_on: "2026-12-26", says: "HTTP target attempt deadline: 10 minutes by default, from 15 seconds to 30 minutes." }
+  gcp.eventarc:
+    # Why: events routed by Eventarc may be larger than the basic topic takes
+    limits:
+      - name: max_message_kb
+        value: 512
+        unit: "KB per event (Standard edition)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/eventarc/docs/overview", read_on: "2026-12-26", says: "Maximum event size: 512 KB (Standard), 1 MB (Advanced)." }
+  gcp.firebase-authentication:
+    # Why: sign-in requests share a much larger quota per project
+    limits:
+      - name: sign_ups_per_second
+        value: 3000
+        unit: "sign-ups/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+      - name: sign_ins_per_second
+        value: 3000
+        unit: "sign-ins/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+      - name: user_reads_per_second
+        value: 3000
+        unit: "user reads/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+  gcp.firestore:
+    # Why: always replicated across zones; there is no replica setting
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate. Open the page to confirm the wording."
+      sources:
+        - { url: "https://docs.cloud.google.com/firestore/docs/locations", read_on: "2026-12-26", says: "Not read: this session cannot open Google Cloud pages. The component audit of 2026-12-26 states that Firestore is always replicated." }
+  gcp.identity-platform:
+    # Why: sign-in requests share a much larger quota per project
+    limits:
+      - name: sign_ups_per_second
+        value: 3000
+        unit: "sign-ups/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+      - name: sign_ins_per_second
+        value: 3000
+        unit: "sign-ins/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+      - name: user_reads_per_second
+        value: 3000
+        unit: "user reads/s per project"
+        scope: account
+        estimate: true
+        basis: "One quota of 180,000 API requests a minute is shared by all calls; the judge gives each kind of call the whole of it."
+        sources:
+          - { url: "https://docs.cloud.google.com/identity-platform/quotas", read_on: "2026-12-26", says: "API requests: 180,000 per minute per project." }
+  gcp.managed-kafka:
+    # Why: a Kafka partition has no records-a-second limit
+    limits:
+      - name: write_records_per_second
+        unlimited: true
+        estimate: false
+        basis: "No cap of 1,000 records a partition; the cluster size and bytes set the limit."
+        sources:
+          - { url: "https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/plan-cluster-size", read_on: "2026-12-26", says: "Capacity is planned in MB/s per vCPU; there is no per-partition records limit." }
+      - name: read_records_per_second
+        unlimited: true
+        estimate: false
+        basis: "No cap of 1,000 records a partition; the cluster size and bytes set the limit."
+        sources:
+          - { url: "https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/plan-cluster-size", read_on: "2026-12-26", says: "Capacity is planned in MB/s per vCPU; there is no per-partition records limit." }
+  gcp.media-cdn:
+    # Why: larger cached objects
+    limits:
+      - name: max_cacheable_object_gb
+        value: 107
+        unit: "GB per cached object (100 GiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/media-cdn/docs/caching", read_on: "2026-12-26", says: "Objects up to 100 GiB." }
+  gcp.memorystore:
+    # Why: a Redis instance takes more client connections
+    limits:
+      - name: max_connections
+        value: 65000
+        unit: "client connections per node"
+        scope: unit
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/memorystore/docs/redis/quotas", read_on: "2026-12-26", says: "Maximum connected clients: 65,000." }
+  gcp.pubsub:
+    # Why: Pub/Sub limits publishing by bytes per Region, far above the basic topic
+    limits:
+      - name: publish_messages_per_second
+        value: 4000000
+        unit: "messages/s of about 1 KB (4 GB/s publish throughput, large Region)"
+        scope: account
+        estimate: true
+        basis: "The quota is in bytes: 4 GB/s in a large Region, at 1 KB a message. Smaller Regions have 800 MB/s or 200 MB/s."
+        sources:
+          - { url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Publisher throughput per region: 4 GB/s in large regions, 800 MB/s in medium regions, 200 MB/s in small regions." }
+      - name: max_message_kb
+        value: 10000
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Message size (the data field): 10 MB." }
+      - name: subscriptions_per_topic
+        value: 10000
+        unit: "subscriptions per topic"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Attached subscriptions per topic: 10,000." }
+  gcp.secret-manager:
+    # Why: Secret Manager allows far fewer requests a second than the basic store
+    limits:
+      - name: reads_per_second
+        value: 1500
+        unit: "secret reads/s per project"
+        scope: account
+        estimate: false
+        basis: "90,000 access requests a minute."
+        sources:
+          - { url: "https://docs.cloud.google.com/secret-manager/quotas", read_on: "2026-12-26", says: "Access requests: 90,000 per minute per project." }
+      - name: writes_per_second
+        value: 10
+        unit: "secret writes/s per project"
+        scope: account
+        estimate: false
+        basis: "600 write requests a minute."
+        sources:
+          - { url: "https://docs.cloud.google.com/secret-manager/quotas", read_on: "2026-12-26", says: "Write requests: 600 per minute per project." }
+  gcp.spanner:
+    # Why: one Spanner node does more than one database server
+    limits:
+      - name: reads_per_second
+        value: 22500
+        unit: "simple indexed reads/s per node"
+        scope: unit
+        estimate: true
+        basis: "One regional node, SSD, 1 KB rows; \"about\" figures."
+        sources:
+          - { url: "https://docs.cloud.google.com/spanner/docs/performance", read_on: "2026-12-26", says: "A regional node gives about 22,500 reads a second." }
+      - name: writes_per_second
+        value: 3500
+        unit: "single-row insert or update transactions/s per node"
+        scope: shard
+        estimate: true
+        basis: "One regional node, SSD, 1 KB rows; \"about\" figures."
+        sources:
+          - { url: "https://docs.cloud.google.com/spanner/docs/performance", read_on: "2026-12-26", says: "A regional node gives about 3,500 writes a second." }
+      - name: max_storage_tib
+        value: 10
+        unit: "TiB of data storage per node"
+        scope: shard
+        estimate: false
+        sources:
+          - { url: "https://docs.cloud.google.com/spanner/docs/compute-capacity", read_on: "2026-12-26", says: "10 TiB of storage per node." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for electing a new leader."
+      sources:
+        - { url: "https://docs.cloud.google.com/spanner/docs/replication", read_on: "2026-12-26", says: "Copies sit in separate zones with an elected leader, so failover is built in." }
+  gcp.spanner-graph:
+    # Why: node rates are those of Spanner
+    limits:
+      - name: reads_per_second
+        value: 22500
+        unit: "read queries/s per node"
+        scope: unit
+        estimate: true
+        basis: "One regional node, SSD, 1 KB rows; \"about\" figures."
+        sources:
+          - { url: "https://docs.cloud.google.com/spanner/docs/performance", read_on: "2026-12-26", says: "A regional node gives about 22,500 reads a second." }
+      - name: writes_per_second
+        value: 3500
+        unit: "write statements/s per node"
+        scope: shard
+        estimate: true
+        basis: "One regional node, SSD, 1 KB rows; \"about\" figures."
+        sources:
+          - { url: "https://docs.cloud.google.com/spanner/docs/performance", read_on: "2026-12-26", says: "A regional node gives about 3,500 writes a second." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: true
+      estimate: true
+      basis: "No failover time is documented; 10 s is an estimate for electing a new leader."
+      sources:
+        - { url: "https://docs.cloud.google.com/spanner/docs/replication", read_on: "2026-12-26", says: "Spanner Graph is Spanner: it fails over by itself." }
+  azure.api-management:
+    # Why: larger bodies and a longer backend timeout
+    limits:
+      - name: max_payload_mb
+        value: 1024
+        unit: "MB per request (1 GiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-26", says: "Request payload size: 1 GiB on the v2 and Consumption tiers, unlimited on the classic tiers." }
+      - name: integration_timeout_s
+        value: 240
+        unit: "seconds"
+        scope: part
+        estimate: false
+        basis: "The longest time that is sure to work. The Consumption tier stops at 30 s."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/api-management/forward-request-policy", read_on: "2026-12-26", says: "Backend timeout 300 s by default; values over 240 s may not work." }
+  azure.blob-storage:
+    # Why: a block blob is far larger than one object of the basic store
+    limits:
+      - name: max_object_tib
+        value: 190.7
+        unit: "TiB per blob (block upload)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/common/scalability-targets-standard-account", read_on: "2026-12-26", says: "A block blob can be about 190.7 TiB; one Put Blob request at most 5,000 MiB." }
+  azure.cosmos-db:
+    # Why: items may be 2 MB, and every partition has copies by itself
+    limits:
+      - name: max_document_kb
+        value: 2048
+        unit: "KB per item (2 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-26", says: "Maximum size of an item: 2 MB." }
+    built_in_standby:
+      failover_s: 10
+      spans_zones: false
+      estimate: true
+      basis: "No failover time inside a region is documented; 10 s is an estimate. Not zone redundant unless chosen."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning", read_on: "2026-12-26", says: "The service splits and replicates the data by itself. Zone redundancy is a choice of the buyer." }
+  azure.event-grid:
+    # Why: a basic topic takes far fewer events than the SNS-sized default of a larger region, and larger ones
+    limits:
+      - name: publish_messages_per_second
+        value: 5000
+        unit: "messages/s published per basic topic"
+        scope: part
+        estimate: false
+        basis: "Events of 1 KB, so the 5,000 events come first."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Basic topic publish rate: 5,000 events per second or 5 MB per second." }
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per event (1 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Maximum event size: 1 MB." }
+      - name: subscriptions_per_topic
+        value: 500
+        unit: "subscriptions per topic"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/event-grid/quotas-limits", read_on: "2026-12-26", says: "Event subscriptions per basic topic: 500." }
+  azure.files:
+    # Why: one share gives far fewer operations than the basic file system
+    limits:
+      - name: reads_per_second
+        value: 102400
+        unit: "read operations/s per file share (SSD)"
+        scope: part
+        estimate: false
+        basis: "The SSD figure, the largest. The share counts reads and writes together; the kind's write figure is left as it is."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets", read_on: "2026-12-26", says: "An SSD file share gives up to 102,400 IOPS; a pay-as-you-go HDD share 20,000 by default." }
+  azure.front-door:
+    # Why: it may wait longer for the origin than the basic CDN
+    limits:
+      - name: origin_response_timeout_s
+        value: 240
+        unit: "seconds the CDN waits for the origin, at most"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/frontdoor/how-to-configure-origin", read_on: "2026-12-26", says: "Origin response timeout: 16 to 240 seconds." }
+  azure.functions:
+    # Why: Flex Consumption has no longest run time and allows more instances of one app
+    limits:
+      - name: max_timeout_s
+        unlimited: true
+        estimate: false
+        basis: "Flex Consumption, the plan for new apps. An HTTP call must still be answered within 230 s, which this limit does not cover."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale", read_on: "2026-12-26", says: "Flex Consumption: 30 minutes by default, no maximum; Consumption at most 10 minutes." }
+      - name: max_environments
+        value: 1000
+        unit: "concurrent execution environments per function app"
+        scope: part
+        estimate: false
+        basis: "The regional quota is the account limit of the kind (250), which still applies."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-26", says: "Flex Consumption scales to 1,000 instances, capped by a regional memory quota." }
+  azure.key-vault:
+    # Why: one vault takes far fewer calls than the basic secret store
+    limits:
+      - name: reads_per_second
+        value: 400
+        unit: "secret reads/s per vault"
+        scope: part
+        estimate: false
+        basis: "4,000 in 10 s. The subscription-wide limit of five vaults is not counted."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read_on: "2026-12-26", says: "Secret and vault transactions: 4,000 per 10 seconds per vault per region." }
+      - name: writes_per_second
+        value: 30
+        unit: "secret writes/s per vault"
+        scope: part
+        estimate: false
+        basis: "300 in 10 s."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read_on: "2026-12-26", says: "Secret creation: 300 per 10 seconds per vault." }
+  azure.machine-learning:
+    # Why: an endpoint of an own model is limited by its own quota, not by a language model quota
+    limits:
+      - name: requests_per_second
+        value: 500
+        unit: "requests/s per endpoint"
+        scope: part
+        estimate: false
+        basis: "Default quota; it can be raised."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/machine-learning/how-to-manage-quotas", read_on: "2026-12-26", says: "Managed online endpoint: 500 requests per second per endpoint by default." }
+  azure.monitor:
+    # Why: one data collection rule takes fewer log calls than the basic monitoring
+    limits:
+      - name: log_calls_per_second
+        value: 200
+        unit: "log requests/s per data collection rule"
+        scope: part
+        estimate: false
+        basis: "12,000 a minute."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/service-limits", read_on: "2026-12-26", says: "Logs ingestion API: 12,000 requests per minute per data collection rule." }
+  azure.queue-storage:
+    # Why: one Storage queue has its own small target and smaller messages
+    limits:
+      - name: messages_per_second
+        value: 2000
+        unit: "messages/s per queue"
+        scope: part
+        estimate: false
+        basis: "Azure states it in messages a second for one queue, so it is not divided by three as the Service Bus operation quota is. The account target of 20,000 is not counted."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read_on: "2026-12-26", says: "Target throughput for a single queue with 1 KiB messages: up to 2,000 messages per second." }
+      - name: max_message_kb
+        value: 64
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read_on: "2026-12-26", says: "Maximum message size: 64 KiB." }
+      - name: retention_default_days
+        value: 7
+        unit: "days a message is kept by default"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/rest/api/storageservices/put-message", read_on: "2026-12-26", says: "Time to live is 7 days by default, or -1 for ever." }
+      - name: visibility_timeout_max_s
+        value: 604800
+        unit: "seconds a received message stays hidden from other consumers, at most"
+        scope: part
+        estimate: false
+        basis: "7 days."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/rest/api/storageservices/put-message", read_on: "2026-12-26", says: "The visibility timeout can be up to 7 days." }
+  azure.service-bus:
+    # Why: messages are kept practically for ever and a queue may be larger; its rate and lock time are the kind's own
+    limits:
+      - name: retention_default_days
+        unlimited: true
+        estimate: false
+        basis: "Standard and Premium tiers."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-expiration", read_on: "2026-12-26", says: "The default time to live is the largest possible value, practically for ever (Basic tier: 14 days)." }
+      - name: max_backlog_gb
+        value: 80
+        unit: "GB of stored messages per queue"
+        scope: part
+        estimate: false
+        basis: "The largest size that can be chosen."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-26", says: "Queue size: 1 to 80 GB." }
+  azure.sql-database:
+    # Why: high availability is built in
+    built_in_standby:
+      failover_s: 30
+      spans_zones: false
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Azure gives under 30 s zone redundant, else within 60 s. Zone redundancy is a choice, so a lost zone is not covered."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/azure-sql/database/business-continuity-high-availability-disaster-recover-hadr-overview", read_on: "2026-12-26", says: "High availability is built in; zone redundancy typically recovers in under 30 s with no loss, most other moves end within 60 s." }
+  azure.sql-managed-instance:
+    # Why: high availability is built in
+    built_in_standby:
+      failover_s: 30
+      spans_zones: false
+      estimate: true
+      basis: "The judge's usual 30 s for a managed database failover, the same as a drawn replica gets (engine/timeline.js). Azure gives up to 120 s (General Purpose) and 20 s (Business Critical). Zone redundancy is a choice, so a lost zone is not covered."
+      sources:
+        - { url: "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/management-operations-overview", read_on: "2026-12-26", says: "A failover cuts connections for up to 2 minutes in General Purpose and up to 20 s in Business Critical." }
+  azure.table-storage:
+    # Why: an entity may be 1 MiB
+    limits:
+      - name: max_item_kb
+        value: 1024
+        unit: "KB per entity (1 MiB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/storage/tables/scalability-targets", read_on: "2026-12-26", says: "Maximum size of a table entity: 1 MiB." }
+  azure.web-application-firewall:
+    # Why: more of a request body is inspected
+    limits:
+      - name: body_inspection_kb
+        value: 128
+        unit: "KB of request body inspected"
+        scope: part
+        estimate: false
+        basis: "Application Gateway, the default."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-26", says: "Request body inspection limit: 128 KB by default, up to 2 MB." }
+  azure.web-pubsub:
+    # Why: a message may be 1 MB; the rates per unit are already the kind's
+    limits:
+      - name: max_message_kb
+        value: 1024
+        unit: "KB per message (1 MB)"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-service-internals", read_on: "2026-12-26", says: "A message or frame can be up to 1 MB." }

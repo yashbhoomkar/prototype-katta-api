@@ -157,7 +157,13 @@ function buildDesignGraph(doc, capacity, options = {}) {
 
     // Why 0.75: a cache node keeps part of its memory for its own overhead and replication buffers (capacity.yaml), and managed
     // Redis reserves a quarter by default. Claude's choice, owner to confirm.
-    const memory = role === 'cache' && capKind !== null ? capacityOf(capacity, capKind, 'memory_gb', sizes) : null
+    // Why only with an entry: a part keeps the id of its cloud service when that service has limits of its own, so every later
+    // reader asks for those; all other parts are exactly as before
+    const service = capKind !== null && capacity.services?.[p.kind]?.kind === capKind ? p.kind : undefined
+    // Why only with no drawn replica: a drawn one is judged as before (promoted, or lost); the service's own standby is what
+    // keeps a part with none from dying for good
+    const standby = service !== undefined && (sizes.replicas ?? 0) === 0 ? capacity.services[service].standby : undefined
+    const memory = role === 'cache' && capKind !== null ? capacityOf(capacity, capKind, 'memory_gb', sizes, { service }) : null
 
     parts.push({
       // Why only on a cache: the one kind whose memory decides an answer (how much of the hot set it holds)
@@ -165,6 +171,9 @@ function buildDesignGraph(doc, capacity, options = {}) {
       id: p.id,
       kind: p.kind,
       capKind,
+      ...(service && { service }),
+      // Why on the part: the engine and the unit test read it from the drawing, with no second look-up of the service
+      ...(standby && { standby }),
       role,
       route,
       name: p.name ?? p.id,

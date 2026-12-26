@@ -62,6 +62,12 @@ module.exports = {
         skipped.push({ part: part.id, note: `${part.id} is one managed service per Region, spread over every zone by the provider, so it has no unit to lose; not tried.` })
         continue
       }
+      // Why skipped: this is the long-run state, and by then the service's own standby has brought the lost unit back (the dying
+      // itself is the chaos and zone tests)
+      if (part.standby) {
+        skipped.push({ part: part.id, note: `${part.id} keeps a standby copy by itself, so a lost unit comes back with its data; not tried.` })
+        continue
+      }
       tested.push(part.id)
       // Why 1 even for a one-unit part: removing its only unit takes the whole part away, which is exactly "or the whole part if it has one"
       const report = ctx.steady({ multiplier: 1, removed: { [part.id]: 1 } })
