@@ -260,6 +260,8 @@ class DocsNative:
             raise _missing()
         self.check(col, key, kw["cond"])
         self.p._drop(col, key, doc)
+        # Why the next number: a delete numbers no item, and its session token must still be past the delete
+        return col.container.rev + 1
 
     def patch(self, col, kw, ctx):
         """Partial document update: add, set, replace, remove, incr and move, all or none."""
@@ -379,6 +381,7 @@ class DocsNative:
         ctx.detail["items"] = len(keys)
         for key in keys:
             self.p._drop(col, key, col.docs[key])
+        return box.rev + 1   # Why: as in `delete`
 
     # ---- queries ---------------------------------------------------------------------------------------------------
     def query(self, col, kw, ctx):

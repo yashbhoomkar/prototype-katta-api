@@ -496,7 +496,7 @@ const AZURE_ROWS = Object.freeze({
     settings: (self) => settings('the secrets (sample values only). Keys for KeyClient are entries here too.', ['secrets:', '  db-password: sample-password']),
     file: (self) => ({
       does: 'the secrets and keys, as sample values.',
-      lines: ['secrets:', '  db-password: sample-password     # never a real secret', '  app-key: sample-key-material     # a key for CryptographyClient (not real cryptography)', 'rate_limit_per_s: 2000             # optional: only lower than the provider allows'],
+      lines: ['secrets:', '  db-password: sample-password     # never a real secret', '  app-key: sample-key-material     # a key for CryptographyClient (not real cryptography)', '# rate_limit_per_s: 100            # optional: only lower than the provider allows'],
     }),
   }),
   // Why the openai client: Microsoft's Foundry quickstart calls responses.create through it

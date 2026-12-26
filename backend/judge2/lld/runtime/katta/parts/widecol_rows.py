@@ -136,6 +136,33 @@ class Table:
                      for c, v in zip(self.clustering, ck_values))
 
 
+def clone_data(data):
+    """A table's partitions as they are now, sharing nothing a later write changes (parts/lag.py). Why the row's key and
+    cell values are shared: no write changes them in place."""
+    out = {}
+    for pk, part in data.items():
+        copy = out[pk] = Partition()
+        copy.keys = list(part.keys)
+        for sk, row in part.rows.items():
+            new = copy.rows[sk] = Row(row.key)
+            new.cells, new.marker = dict(row.cells), row.marker
+    return out
+
+
+def drop_expired_rows(data, now):
+    """Take every expired cell and row out of `data`; how many rows are left."""
+    rows = 0
+    for pk, part in list(data.items()):
+        for sk, row in list(part.rows.items()):
+            if row.live(now) is None:
+                del part.rows[sk]
+                del part.keys[bisect_left(part.keys, sk)]
+        rows += len(part.rows)
+        if not part.rows:
+            del data[pk]
+    return rows
+
+
 def _cell_size(v):
     """Approximate stored bytes of one value (text and blob by length, numbers and ids by their fixed width)."""
     t = type(v)

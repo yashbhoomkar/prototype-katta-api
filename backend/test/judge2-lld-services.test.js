@@ -67,6 +67,8 @@ const SHARED = {
 // Why left out: a record limit the HLD file lifts because bytes bound it; the bytes are what is compared above
 const BYTE_BOUND = new Set(['write_records_per_second', 'read_records_per_second'])
 
+const DEFAULT_NOT_MOST = new Set(['azure.queue-storage', 'azure.service-bus'])
+
 test('both judges give a service the same figure', () => {
   const hld = YAML.parse(fs.readFileSync(path.join(__dirname, '../judge2/hld/services.yaml'), 'utf8')).services
   const blocks = Object.fromEntries(require('../../content/components.json').components.map((c) => [c.id, c.block]))
@@ -77,6 +79,8 @@ test('both judges give a service the same figure', () => {
     for (const limit of entry.limits || []) {
       const shared = SHARED[kind]?.[limit.name]
       if (!shared || BYTE_BOUND.has(limit.name)) continue
+      // Why: for these two the HLD figure is how long a message is kept unless told otherwise; this table holds the longest
+      if (limit.name === 'retention_default_days' && DEFAULT_NOT_MOST.has(id)) continue
       const [key, convert] = shared
       const group = ['throughput', 'latency', 'concurrency', 'limits', 'cost_model'].find((g) => KINDS[kind][g]?.[key])
       // Why skipped: the LLD table has no such number for this kind (a secrets write rate, say, it does have)

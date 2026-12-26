@@ -39,10 +39,6 @@ services:
   aws.keyspaces:
     # Why: Keyspaces is serverless and keeps three copies
     built_in_standby: { failover_s: 0, spans_zones: true, estimate: true, basis: "No failover time is published; there is no node of the reader to lose.", sources: [{ url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/consistency.html", read_on: "2026-12-26", says: "Writes are LOCAL_QUORUM: three copies." }] }
-  aws.kinesis-data-streams:
-    # Why: a record may be larger than the 1 MiB the simulator holds other streams to
-    numbers:
-      record_max_mib: { value: 10, unit: "MiB", source: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read: "2026-12-26", estimate: false, why: "A record can be as large as 10 MiB." }
   aws.kms:
     # Why: KMS takes more calls than a secrets store
     numbers:
@@ -191,16 +187,19 @@ services:
     numbers:
       reads_per_s: { value: 400, unit: "GetSecretValue requests/s", source: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read: "2026-12-26", estimate: false, why: "4,000 secret calls per 10 seconds per vault and Region." }
       value_max_bytes: { value: 25600, unit: "bytes", source: "https://learn.microsoft.com/en-us/azure/key-vault/secrets/about-secrets", read: "2026-12-26", estimate: false, why: "A secret is at most 25 KB." }
+      writes_per_s: { value: 30, unit: "PutSecretValue requests/s", source: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read: "2026-12-26", estimate: false, why: "300 secret creations per 10 seconds per vault and Region." }
   azure.queue-storage:
     # Why: one Storage queue takes 2,000 small messages a second
     numbers:
       standard_messages_per_s: { value: 2000, unit: "messages/s per queue (send; receive; delete)", source: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read: "2026-12-26", estimate: false, why: "Up to 2,000 messages of 1 KiB a second per queue." }
       message_max_kib: { value: 64, unit: "KiB", source: "https://learn.microsoft.com/en-us/azure/storage/queues/scalability-targets", read: "2026-12-26", estimate: false, why: "A message is at most 64 KiB." }
+      retention_max_s: { unlimited: true, unit: "s", source: "https://learn.microsoft.com/en-us/rest/api/storageservices/put-message", read: "2026-12-26", estimate: false, why: "A time to live of -1 keeps a message for ever." }
   azure.service-bus:
     # Why: a longer default lock and a smaller message than SQS
     numbers:
       visibility_timeout_default_s: { value: 60, unit: "s", source: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-transfers-locks-settlement", read: "2026-12-26", estimate: false, why: "The lock is 1 minute by default." }
       message_max_kib: { value: 256, unit: "KiB", source: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read: "2026-12-26", estimate: false, why: "256 KB a message on the Standard tier." }
+      retention_max_s: { unlimited: true, unit: "s", source: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-expiration", read: "2026-12-26", estimate: false, why: "The time to live is practically for ever by default." }
   azure.database-postgresql:
     # Why: a longer failover than the basic database
     numbers:

@@ -7,6 +7,7 @@
 // Why $1 and not ?: it is what PostgreSQL itself reads (libpq, pqxx). Why a transaction is an object that rolls back by
 // itself: an early return or an exception must never leave a half-done change behind. NOTE for Python readers: there,
 // leaving `with db.transaction():` commits; here only commit() does.
+// There is no target_session_attrs here: a C++ design states nothing, so it reads the primary (test L-G17).
 #pragma once
 
 #include <memory>
