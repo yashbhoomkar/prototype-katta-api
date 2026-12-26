@@ -388,6 +388,9 @@ class ServiceBusReceiver(_Link):
         if reply["session"] is not None:
             self._session_id = reply["session"]
         messages = [ServiceBusReceivedMessage(r, self._when) for r in reply["messages"]]
+        # Why: the SDK's next peek starts after the last message this receiver has seen, received or peeked
+        if messages:
+            self._peek_from = messages[-1].sequence_number + 1
         if self._renewer is not None and self._mode is ServiceBusReceiveMode.PEEK_LOCK and self._session is None:
             for message in messages:
                 self._renewer.register(self, message)
