@@ -56,7 +56,9 @@ function libraryHash() {
 // The two things every compile shares, built once per library version and kept beside the compiler: the harness as an
 // object, and katta.h read in advance (it cuts a compile to about half).
 function prepare(tools = toolchain()) {
-  const dir = path.join(tools.dir, 'prepared', libraryHash().slice(0, 32))
+  // Why the folder too: a header read in advance names its files by their whole path, and two copies of this code (a new
+  // release beside the old one) share one compiler
+  const dir = path.join(tools.dir, 'prepared', sha256(libraryHash(), INCLUDE).slice(0, 32))
   const out = { dir, harness: path.join(dir, 'harness.o'), header: path.join(dir, 'katta.pch') }
   if (fs.existsSync(dir)) return out
   const work = `${dir}.${process.pid}.part`
@@ -65,7 +67,8 @@ function prepare(tools = toolchain()) {
   try {
     run(['-c', HARNESS, '-o', path.join(work, 'harness.o')])
     // Why the checks here too: a header read in advance is only taken by a compile with the same flags
-    run([...CHECKS, '-x', 'c++-header', path.join(INCLUDE, 'katta.h'), '-o', path.join(work, 'katta.pch')])
+    // Why no times: the folder's name already says the text is the same; a file written again must not refuse every compile
+    run([...CHECKS, '-Xclang', '-fno-pch-timestamp', '-x', 'c++-header', path.join(INCLUDE, 'katta.h'), '-o', path.join(work, 'katta.pch')])
     fs.renameSync(work, dir)
   } catch (err) {
     fs.rmSync(work, { recursive: true, force: true })
