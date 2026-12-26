@@ -170,10 +170,11 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
         key, value = params["key"], params["value"]
         size = (len(key) if key is not None else 0) + (len(value) if value is not None else 0)
         if size > self._max_bytes:
-            # Why raised from send at once (no network time): kafka-python checks the serialized size before sending.
-            raise MessageSizeTooLargeError(f"The message is {size} bytes when serialized which is larger than the "
+            # Why in the future and at once (no network time): kafka-python checks the size before sending, and send()
+            # returns a failed future, so code that never calls get() loses the record without a sound
+            return {"error": MessageSizeTooLargeError(f"The message is {size} bytes when serialized which is larger than the "
                                            f"maximum request size you have configured with the max_request_size "
-                                           f"configuration ({self._max_bytes} bytes)")
+                                           f"configuration ({self._max_bytes} bytes)")}
         if self._slow_or_down(ctx, self._append_us):
             return {"error": KafkaTimeoutError(f"Batch for TopicPartition(topic='{topic.name}', ...) containing 1 "
                                                f"record(s) expired: {self._request_timeout_ms // 1000} seconds have "
@@ -422,7 +423,10 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
     # Why the next three cost no time: they read or set the consumer's own state, with no request to the cluster.
     def _position(self, topic, params, ctx, now):
         m = self._owner(params)
-        return self._resolve(topic, m, params["partition"])
+        # Why as it is: after a seek past the end, position() answers the sought offset; only a fetch finds it out of
+        # range and resets it
+        held = m.positions[params["partition"]]
+        return self._resolve(topic, m, params["partition"]) if held is None else held
 
     # Why 'beginning'/'end' markers: seek_to_beginning and seek_to_end resolve against the live log here
     def _seek(self, topic, params, ctx, now):
@@ -433,12 +437,12 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
         return None
 
     def _owner(self, params):
-        """The member, after checking it holds the partition. Why kafka-python's IllegalStateError: position and seek
+        """The member, after checking it holds the partition. Why kafka-python's AssertionError: position and seek
         work only on assigned partitions, and before the first poll nothing is assigned (a classic surprise)."""
         m = self._members.get(params.get("member"))
         if m is None or params["partition"] not in m.positions:
-            raise IllegalStateError(f"No current assignment for partition TopicPartition(topic='{params['TopicName']}', "
-                                    f"partition={params['partition']})")
+            # Why AssertionError: kafka-python 2.0 checks the assignment with `assert` in position() and seek()
+            raise AssertionError("Unassigned partition")
         return m
 
     # Why from positions: a member's assignment is the set of partitions it holds positions for

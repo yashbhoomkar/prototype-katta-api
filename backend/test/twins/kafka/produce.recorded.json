@@ -1,0 +1,7 @@
+{"recorded_with": "Apache Kafka 4 (apache/kafka, one KRaft broker) with kafka-python 2.0", "cases": {
+  "metadata": [[0,0],[0,1],[0,2],[0]],
+  "key-partitioner": [[4,0],[2,0],[0,0],[1,0],[5,0],[5,1],[5,2],[3,0],[2,1],[5,3],[0,1]],
+  "explicit-partition": [[2,0],[2,1],{"error":"AssertionError"},{"error":"AssertionError"}],
+  "send-mistakes": [{"error":"AssertionError"},[0,0],{"error":"MessageSizeTooLargeError"},true,{"error":"AssertionError"}],
+  "headers-and-values": [null,null,null,null,[[0,0,"k","v",[["trace",{"bytes":"abc"}]]],[0,1,null,[1,2],[]],[0,2,"only",null,[]]]]
+}}

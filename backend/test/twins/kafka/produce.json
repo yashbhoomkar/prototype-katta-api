@@ -1,0 +1,7 @@
+[
+ {"name": "metadata", "partitions": 1, "steps": ["s.send(\"a\", \"one\").get(timeout=10)", "s.send(\"a\", {\"x\": 1}).get(timeout=10)", "s.send(value=b\"raw\").get(timeout=10)", "s.partitions_for(TOPIC)"]},
+ {"name": "key-partitioner", "partitions": 6, "steps": ["s.send(\"a\", \"v\").get(timeout=10)", "s.send(\"b\", \"v\").get(timeout=10)", "s.send(\"match-7\", \"v\").get(timeout=10)", "s.send(\"user:42\", \"v\").get(timeout=10)", "s.send(\"user:43\", \"v\").get(timeout=10)", "s.send(\"xxxxxxxxx\", \"v\").get(timeout=10)", "s.send(\"\u00fcn\u00ef\", \"v\").get(timeout=10)", "s.send(\"1\", \"v\").get(timeout=10)", "s.send(\"2\", \"v\").get(timeout=10)", "s.send(\"3\", \"v\").get(timeout=10)", "s.send(\"order-1001\", \"v\").get(timeout=10)"]},
+ {"name": "explicit-partition", "partitions": 3, "steps": ["s.send(\"k\", \"v\", partition=2).get(timeout=10)", "s.send(\"k\", \"v\", partition=2).get(timeout=10)", "s.send(\"k\", \"v\", partition=3)", "s.send(\"k\", \"v\", partition=-1)"]},
+ {"name": "send-mistakes", "partitions": 1, "steps": ["s.send()", "s.send(\"k\", None).get(timeout=10)", "s.send(\"k\", \"x\" * 2000000).get(timeout=10)", "s.send(\"k\", \"x\" * 2000000).failed()", "s.send(\"k\", \"v\", headers=[(\"h\", \"text\")])"]},
+ {"name": "headers-and-values", "partitions": 1, "steps": [["s.send(\"k\", \"v\", headers=[(\"trace\", b\"abc\")])", "None"], ["s.send(value=[1, 2])", "None"], ["s.send(key=\"only\")", "None"], ["c = s.consumer(group_id=\"g\", auto_offset_reset=\"earliest\", enable_auto_commit=False)", "None"], "take(c, 3)"]}
+]

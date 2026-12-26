@@ -1,0 +1,10 @@
+{"recorded_with": "Apache Kafka 4 (apache/kafka, one KRaft broker) with kafka-python 2.0", "cases": {
+  "two-members-split": [null,null,[[0,1],[2,3]]],
+  "more-members-than-partitions": [null,null,null,[[],[0],[1]]],
+  "one-member-takes-all": [null,[[0,1,2]]],
+  "two-groups-each-get-all": [null,null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]],[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]]],
+  "member-leaves": [null,null,[[0],[1]],[[0,1]],2],
+  "takeover-from-committed": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]],null,null,null,null,[[0,3,null,{"i":3},[]],[0,4,null,{"i":4},[]]]],
+  "slow-consumer-loses-partitions": [null,null,[[0,0,null,{"i":0},[]]],null,{"error":"CommitFailedError"},null,[[0,0,null,{"i":0},[]]],null],
+  "unknown-topic": [{"error":"KafkaTimeoutError"}]
+}}
