@@ -30,9 +30,10 @@ test.before(async () => {
 const run = (name, edit) => browser.runBrowser({ data, ...design(name, edit), runtime })
 
 // Why: the browser has no files to read, so a changed capacity table or generic test must be generated again
+// Why exactly these: what the judge reads when it loads (services.yaml and the ids' kinds since each service has its own numbers)
 test('browserData.js holds the current capacity table and generic tests', () => {
   assert.strictEqual(fs.readFileSync(OUT, 'utf8'), render())
-  assert.deepStrictEqual(Object.keys(DATA).sort(), ['capacity.yaml', 'tests/generic.yaml'])
+  assert.deepStrictEqual(Object.keys(DATA).sort(), ['capacity.yaml', 'components.json', 'services.yaml', 'tests/generic.yaml'])
 })
 
 // Why: Run must never judge with what only the server holds (21 section 7.4). The judge's own generic rows may be
