@@ -85,6 +85,8 @@ class QueueSqs:
         results = self._each(params["Entries"], lambda e: e if "Error" in e else self.p._send(state, e, ctx, "SendMessage",
                                                                                              now))
         ctx.operation = "SendMessage"
+        # Why here and in the batches below: the queue's rate is in messages, not calls
+        ctx.units = max(1, len(results))
         ctx.detail = {"queue": state.s.name, "messages": len(results)}
         return _ok({"Results": results})
 
@@ -103,6 +105,7 @@ class QueueSqs:
 
         results = self._each(params["Entries"], run)
         ctx.operation, ctx.causes = "DeleteMessage", tuple(causes)
+        ctx.units = max(1, len(results))
         ctx.detail = {"queue": state.s.name, "messages": len(results)}
         return _ok({"Results": results})
 
@@ -110,6 +113,7 @@ class QueueSqs:
         results = self._each(params["Entries"], lambda e: self.p._change_visibility(state, e, ctx,
                                                                                    "ChangeMessageVisibility", now))
         ctx.operation = "ChangeMessageVisibility"
+        ctx.units = max(1, len(results))
         ctx.detail = {"queue": state.s.name, "messages": len(results)}
         return _ok({"Results": results})
 

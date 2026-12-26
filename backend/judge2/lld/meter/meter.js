@@ -7,6 +7,7 @@ const { summarize, perRequest, callsIn, operationOf, mix, consumerCalls } = requ
 const { SETTLE_MS } = require('./workload')
 const { hitRatio } = require('./hitRatio')
 const { priceSql } = require('./sqlPricing')
+const { modelFor } = require('../engine/models')
 const { queries, tableRows } = require('./queryPlans')
 const { applyBatches, readersOf } = require('./batches')
 const { settingsFor } = require('../load/genericTests')
@@ -322,10 +323,12 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
   }
   const kinds = Object.fromEntries(setup.parts.map((p) => [p.name, p.kind]))
   const run = collect(steps, out.steps, kinds)
+  // Why per part: a named cloud database prices rows by its own rates
+  const prices = Object.fromEntries(setup.parts.filter((p) => p.kind === 'sql-database').map((p) => [p.name, modelFor(p)]))
   // Why one function: the batch runs' traces must be counted as the sample's are
   const prepare = (traces) => {
     restate(traces, workload.standIn)
-    priceSql(traces, kinds)
+    priceSql(traces, kinds, prices)
   }
   prepare(run.traces)
   const endpoints = workload.endpoints.map((e) => {

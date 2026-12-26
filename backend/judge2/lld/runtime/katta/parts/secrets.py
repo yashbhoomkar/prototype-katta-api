@@ -22,7 +22,11 @@ class SecretsPart(ManagedPart):
         config = settings(spec, {"secrets", "rate_limit_per_s"})
         most = self._lat["reads_per_s"]
         self._limit = config.get("rate_limit_per_s", most)
-        if type(self._limit) is not int or not 1 <= self._limit <= most:
+        # Why taken down and not refused: saved designs hold the old starter lines' 10000 or 2000, above some services'
+        # limits (services.yaml); the service would simply allow its own
+        if type(self._limit) is int and self._limit > most:
+            self._limit = int(most)
+        if type(self._limit) is not int or self._limit < 1:
             raise PartConfigError(f"rate_limit_per_s is a whole number from 1 to {most}",
                                   config_line(spec.get("lines"), "rate_limit_per_s"))
         values = config.get("secrets") or {}

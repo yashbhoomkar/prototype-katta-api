@@ -5,7 +5,8 @@ The file is `<name>.yaml`, and may be empty:
     access_token_seconds: 3600   # how long an access token is good for, 300 to 86400
     refresh_token_days: 30       # how long a refresh token is good for, 1 to 3650
 
-Tokens are opaque random text on the simulated clock: no cryptography is claimed, so only the pool can check one.
+Tokens are opaque random text on the simulated clock: no cryptography is claimed. `verify_token` stands for the local
+check of a signed token with the pool's public keys: it costs no request. `get_user` reads the user from the pool.
 Not modelled: confirmation codes (a new user can sign in at once), MFA, password reset, groups and hosted sign-in pages.
 """
 
@@ -32,6 +33,8 @@ class IdentityPart(ManagedPart):
         self._users = {}      # username -> (password, attributes)
         self._access = {}     # token -> (username, expires ms, the refresh token it came from)
         self._refresh = {}    # token -> (username, expires ms)
+        # Why apart from _access: a signed token carries its user and expiry, so revoking does not stop a local check
+        self._issued = {}     # token -> (username, expires ms)
         self._stats = {"requests": 0, "refused": 0}
 
     def handle(self, request, ctx):
@@ -58,6 +61,7 @@ class IdentityPart(ManagedPart):
     def _issue(self, username, refresh):
         token = "at-" + self._hex(48)
         self._access[token] = (username, self._clock.now_ms + self._access_token_seconds * 1000, refresh)
+        self._issued[token] = self._access[token][:2]
         return {"AccessToken": token, "IdToken": "id-" + self._hex(48),
                 "ExpiresIn": self._access_token_seconds, "TokenType": "Bearer"}
 
@@ -88,6 +92,22 @@ class IdentityPart(ManagedPart):
             self._refuse("NotAuthorizedException", "Access Token has expired", op)
         return held[0]
 
+    # Why not a `_do_` operation: it is no request to the pool (world.py call_part answers it without one)
+    def check_token(self, token):
+        """What the app learns from a signed token by itself: who holds it and until when. A token that was revoked or
+        whose user was deleted still passes until it expires, as a local check of a JWT does."""
+        held = self._issued.get(token) if isinstance(token, str) else None
+        if held is None:
+            self._refuse("NotAuthorizedException", "Invalid Access Token", "VerifyToken")
+        username, expires = held
+        if expires <= self._clock.now_ms:
+            self._refuse("NotAuthorizedException", "Access Token has expired", "VerifyToken")
+        user = self._users.get(username)
+        epoch = self._clock.epoch_ms - self._clock.now_ms
+        return {"Username": username,
+                "UserAttributes": [{"Name": k, "Value": v} for k, v in (user[1] if user else {}).items()],
+                "Issued": (epoch + expires) // 1000 - self._access_token_seconds, "Expires": (epoch + expires) // 1000}
+
     def _do_get_user(self, token):
         username = self._holder(token, "GetUser")
         return {"Username": username,
@@ -109,6 +129,8 @@ class IdentityPart(ManagedPart):
         self._users.clear()
         self._access.clear()
         self._refresh.clear()
+        # Why: an emptied pool has new keys too
+        self._issued.clear()
 
     # Why no passwords or tokens: a snapshot is shown on screens and compared by tests
     def snapshot(self):
