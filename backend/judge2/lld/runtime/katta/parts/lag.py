@@ -29,30 +29,37 @@ class Lagging:
         self.forget_copies()
         return ms
 
+    # Why: a write that turned out to change nothing (a refused IF) is not one a later read has to see
+    def unremember(self):
+        if self._lag_ms:
+            self._copies.pop()
+
     # Why also used by `flush`: an emptied store must not answer from before it was emptied
     def forget_copies(self):
         self._copies = []
 
-    # Why the writer is kept: a Cosmos DB session always sees its own writes
+    # Why `writer`: whatever the part later needs to say which writes a read cannot miss (Cosmos DB: the session, so a
+    # session sees its own; wide-column: how many copies took the write)
     def remember(self, now_ms, writer):
         """Before a write: keep the data as it is now, and drop what no read can ask for any more."""
         if self._lag_ms:
             self._copies = [c for c in self._copies if c[0] > now_ms - self._lag_ms]
             self._copies.append((now_ms, writer, self.copy_state()))
 
-    # Why the EARLIEST write within the lag: a copy that is behind has none of the newer writes yet. Why `own`: every
-    # write up to the reader's own last one has reached its session
-    def _state_at(self, now_ms, own):
+    # Why the EARLIEST write within the lag: a copy that is behind has none of the newer writes yet. Why `seen`: the copy
+    # the read asks has every write up to the last one it must see
+    def _state_at(self, now_ms, seen):
         newer = [c for c in self._copies if c[0] > now_ms - self._lag_ms]
         start = 0
-        if own is not None:
-            start = max((i + 1 for i, c in enumerate(newer) if c[1] == own), default=0)
+        if seen is not None:
+            start = max((i + 1 for i, c in enumerate(newer) if seen(c[1])), default=0)
         return newer[start][2] if start < len(newer) else None
 
     @contextlib.contextmanager
-    def old_view(self, strong, now_ms, own=None):
-        """Around one read: unless `strong`, the part holds its old data while the block runs. Yields whether it does."""
-        state = None if strong or not self._lag_ms else self._state_at(now_ms, own)
+    def old_view(self, strong, now_ms, seen=None):
+        """Around one read: unless `strong`, the part holds its old data while the block runs. Yields whether it does.
+        `seen(writer)` says of a kept write that this read cannot miss it."""
+        state = None if strong or not self._lag_ms else self._state_at(now_ms, seen)
         if state is None:
             yield False
             return

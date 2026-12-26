@@ -33,6 +33,9 @@ from .registry import register
 # Why these: Cosmos DB's reads of items. The change feed is read by position and is not a read after a write; `docs()`,
 #   like Firestore, reads the newest
 _MAY_BE_OLD = frozenset({"az.read", "az.query", "az.read_many"})
+# Why these: the pymongo read preferences that may be answered by a secondary, which can be behind. primary and
+#   primaryPreferred read the primary (it is up whenever the part answers at all)
+_FROM_SECONDARY = frozenset({"secondary", "secondaryPreferred", "nearest"})
 
 # Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
 MAX_DOCUMENT_BYTES = 1024 * 1024
@@ -99,6 +102,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         self._consistency = consistency_of(spec.get("config"), spec.get("lines"), provider in (None, "azure"))
         # Why get: see the key-value part
         self._old_read_ms = lat.get("old_read_ms")
+        # Why the canvas: only a part drawn with replicas has a secondary to read from
+        self._replicas = (spec.get("sizes") or {}).get("replicas") or 0
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
                        "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
@@ -143,6 +148,9 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
             raise ValueError(f"the document part has no operation {op!r}")
         # Why taken out of the arguments: it is the client's setting, not part of the operation
         wait_ms = request.kwargs.pop("serverSelectionTimeoutMS", None)
+        # Why taken out too: it says which server answers, not what the operation does. Only the pymongo client's reads
+        #   carry it
+        preference = request.kwargs.pop("read_preference", None)
         if self.down and ctx.one_call:
             # Why at once and AutoReconnect: pymongo raises it for a connection that drops under a call. Only a database
             # with no server at all is waited for.
@@ -156,6 +164,14 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
             ctx.latency_us = selection_us
             self._stats["errors"] += 1
             raise ServerSelectionTimeoutError(f"{self.name}:27017: [Errno 111] Connection refused, "
+                                              f"Timeout: {selection_us / 1e6:.1f}s")
+        if preference == "secondary" and not self._replicas:
+            # Why pymongo's error after the same wait: no server matches, so the driver looks until it gives up.
+            #   secondaryPreferred and nearest fall back to the primary
+            selection_us = self._selection_us if wait_ms is None else max(self._refused_us, round(wait_ms * 1000))
+            ctx.latency_us = selection_us
+            self._stats["errors"] += 1
+            raise ServerSelectionTimeoutError('No replica set members match selector "Secondary()", '
                                               f"Timeout: {selection_us / 1e6:.1f}s")
         handler, is_write = found
         total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
@@ -186,8 +202,12 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         if is_write:
             self.remember(self._clock.epoch_ms, session)
         # Why: one region, so Strong and BoundedStaleness read the newest; Session only misses what others wrote
-        strong = op not in _MAY_BE_OLD or self._consistency in ("Strong", "BoundedStaleness")
-        with self.old_view(strong, self._clock.epoch_ms, session if self._consistency == "Session" else None) as old:
+        from_secondary = preference in _FROM_SECONDARY and self._replicas > 0
+        strong = not from_secondary and (op not in _MAY_BE_OLD or self._consistency in ("Strong", "BoundedStaleness"))
+        # Why only Cosmos DB's own reads: a MongoDB secondary knows nothing about what this caller wrote
+        own = session if op in _MAY_BE_OLD and self._consistency == "Session" else None
+        seen = None if own is None else (lambda writer: writer == own)
+        with self.old_view(strong, self._clock.epoch_ms, seen) as old:
             try:
                 return self._run(handler, kw, ctx, op, is_write)
             finally:
@@ -618,6 +638,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
         """Empty every collection; the collections and their indexes stay. For the `flush` fault and test setup."""
+        self.forget_copies()
         for col in self.collections.values():
             col.docs.clear()
             for ix in col.indexes:

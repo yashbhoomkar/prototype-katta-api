@@ -13,6 +13,7 @@ import sys
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
 from .clients.blob import make_blob_client
 from .clients.cql import make_cql_client
+from .clients.cql import ConsistencyLevel, SimpleStatement
 from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
@@ -290,7 +291,8 @@ class World:
         for cname, client in clients.items():
             self.sandbox.bind_public(cname, client)
         for helper, value in (("Key", Key), ("Attr", Attr), ("TopicPartition", TopicPartition),
-                              ("OffsetAndMetadata", OffsetAndMetadata), *docs_helpers.items()):
+                              ("OffsetAndMetadata", OffsetAndMetadata), ("ConsistencyLevel", ConsistencyLevel),
+                              ("SimpleStatement", SimpleStatement), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
         # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
         self.sandbox.bind_public("http", make_http_client(self))

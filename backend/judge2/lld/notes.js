@@ -51,7 +51,9 @@ const CLIENTS = Object.freeze({
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s)", ("a1", "Asha"))`, 'writes the row, over an older one'],
       [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).one()`, 'row.name or row[1]; None if no row'],
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) IF NOT EXISTS", ("a1", "B")).was_applied`, 'False if the row is there'],
+      [`${v}.execute(SimpleStatement("SELECT id, name FROM items WHERE id = %s", consistency_level=ConsistencyLevel.QUORUM), ("a1",)).one()`, 'newest if written at QUORUM or with no level; a read at ONE may be old (test L-G17)'],
     ],
+    imports: ['ConsistencyLevel', 'SimpleStatement'],
     down: ['NoHostAvailable'], slow: ['ReadTimeout', 'WriteTimeout'],
   },
   cache: {
@@ -83,11 +85,12 @@ const CLIENTS = Object.freeze({
     call: 'docs',
     // Why the second name: docs("x") is the database when a part is called x; its collection x is what has the calls
     pick: (name) => `["${name}"]`,
-    rows: (v) => [
+    rows: (v, name) => [
       [`${v}.insert_one({"_id": "a1", "name": "Asha"})`, 'the same _id again raises DuplicateKeyError'],
       [`doc = ${v}.find_one({"_id": "a1"})`, 'a dict: doc["name"], or None'],
       [`${v}.update_one({"_id": "a1"}, {"$set": {"name": "B"}}).modified_count`, '1 if it changed'],
       [`list(${v}.find({"name": "B"}))`, 'a list of dicts'],
+      [`docs("${name}", readPreference="secondaryPreferred")["${name}"].find_one({"_id": "a1"})`, 'with replicas it may be old (test L-G17); a plain read is the newest'],
     ],
     down: ['ServerSelectionTimeoutError'], slow: ['NetworkTimeout'],
   },
@@ -340,7 +343,10 @@ const scaled = (part) => {
   const [item, unique] = SCALED[block]
   return [
     ...(sizes?.shards > 1 ? [`Shards: each ${item} lives on one shard, picked for you (no shard key). ${unique} still hold across all shards.`] : []),
-    ...(sizes?.replicas > 0 ? ['Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
+    // Why apart for documents: pymongo's readPreference can ask a replica, which may be behind
+    ...(sizes?.replicas > 0 ? [block === 'document-database'
+      ? 'Replicas: they serve a read that has a secondary readPreference, which may be old (test L-G17); without one a read after a write still sees it here.'
+      : 'Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
   ]
 }
 
@@ -353,7 +359,7 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     return [
       head,
       // Why: some clients raise Python's own errors, which are not imported
-      `  from katta import ${[client.call, ...(client.builtinErrors ? [] : errors)].join(', ')}`,
+      `  from katta import ${[client.call, ...(client.imports || []), ...(client.builtinErrors ? [] : errors)].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),

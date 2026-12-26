@@ -3,9 +3,9 @@
 'use strict'
 
 // Why only these kinds: theirs are the parts that have reads which may be old. A normal read of the documents
-// (`docs()` on MongoDB) goes to the primary, so it is never old. Wide-column (ONE + ONE) and SQL (a replica) are
-// later steps
-const KINDS = Object.freeze(['key-value-store', 'document-database'])
+// (`docs()` on MongoDB) goes to the primary and a `cql()` read without a level asks for the newest; only a design that
+// asks for a copy (a secondary, level ONE) reads old there. SQL (a replica) is a later step
+const KINDS = Object.freeze(['key-value-store', 'document-database', 'wide-column-database'])
 
 module.exports = {
   id: 'lag',

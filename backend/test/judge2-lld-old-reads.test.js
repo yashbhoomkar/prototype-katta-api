@@ -257,3 +257,229 @@ test('a reader exception under the lag is a note too, and no other row can carry
   const other = testResult({ ...row({ own_writes: true }) }, { failure: null, note: { step: 1, reason: 'x' }, parts: [], traces: [] })
   assert.strictEqual(other.note, undefined)
 })
+
+// ---- documents: only a design that asks for a secondary reads old -------------------------------------------------
+const MDB = 'collections:\n  users: {}\n'
+const mongo = (replicas) => [{ ...K.docsPart('db', MDB), sizes: replicas ? { replicas } : {} }]
+const docsAsk = (body, replicas, more = {}) => ask(body, {
+  parts: mongo(replicas), calls: [{ actions: [{ part: 'db', action: 'lag' }] }],
+  prelude: 'from katta import docs, ReadPreference, ServerSelectionTimeoutError\nusers = docs("users")\n', ...more,
+})
+const PREFERENCES = ['PRIMARY', 'PRIMARY_PREFERRED', 'SECONDARY', 'SECONDARY_PREFERRED', 'NEAREST']
+// each preference right after a write, by with_options and by docs(): what find_one and count_documents see
+const EVERY_PREFERENCE = `
+users.insert_one({"_id": "a"})
+def seen(c):
+    try:
+        return [c.find_one({"_id": "a"}) is not None, c.count_documents({})]
+    except ServerSelectionTimeoutError:
+        return "none"
+names = ["primary", "primaryPreferred", "secondary", "secondaryPreferred", "nearest"]
+return [seen(users), [seen(users.with_options(read_preference=getattr(ReadPreference, p))) for p in ${JSON.stringify(PREFERENCES)}],
+        [seen(docs("users", readPreference=n)) for n in names]]
+`
+
+test('MongoDB with replicas: only a secondary or nearest read is old', async () => {
+  const [plain, objects, names] = (await docsAsk(EVERY_PREFERENCE, 2)).response
+  const expected = [[true, 1], [true, 1], [false, 0], [false, 0], [false, 0]]
+  assert.deepStrictEqual([plain, objects, names], [[true, 1], expected, expected])
+})
+
+test('MongoDB without replicas: every preference reads the primary, and SECONDARY finds no server', async () => {
+  const [plain, objects, names] = (await docsAsk(EVERY_PREFERENCE, 0)).response
+  const expected = [[true, 1], [true, 1], 'none', [true, 1], [true, 1]]
+  assert.deepStrictEqual([plain, objects, names], [[true, 1], expected, expected])
+})
+
+test('MongoDB: writes with a secondary preference go to the primary', async () => {
+  const trace = await docsAsk(`
+c = users.with_options(read_preference=ReadPreference.SECONDARY)
+c.insert_one({"_id": "a", "n": 1})
+c.update_one({"_id": "a"}, {"$inc": {"n": 1}})
+after = c.find_one_and_update({"_id": "a"}, {"$inc": {"n": 1}}, return_document=True)["n"]
+return [after, c.delete_one({"_id": "a"}).deleted_count, users.count_documents({})]
+`, 1)
+  assert.deepStrictEqual(trace.response, [3, 1, 0])
+})
+
+test('MongoDB: a wrong read preference is refused as pymongo refuses it', async () => {
+  const trace = await docsAsk(`
+out = []
+for call in (lambda: docs("users", readPreference="secondaries"), lambda: users.with_options(read_preference="secondary")):
+    try:
+        call()
+    except Exception as e:
+        out.append(type(e).__name__)
+return out
+`, 1)
+  assert.deepStrictEqual(trace.response, ['ValueError', 'TypeError'])
+})
+
+// ---- wide-column: three copies, old when a stated read and the write together wait for no more than them ------------
+const CQL = 'CREATE TABLE items (id text, n int, v text, PRIMARY KEY (id, n));'
+const cqlAsk = (body, more = {}) => ask(body, {
+  parts: [K.cqlPart('db', CQL)], calls: [{ actions: [{ part: 'db', action: 'lag' }] }],
+  prelude: `from katta import cql, ConsistencyLevel, SimpleStatement, InvalidRequest
+db = cql("db")
+ONE, QUORUM, ALL = ConsistencyLevel.ONE, ConsistencyLevel.QUORUM, ConsistencyLevel.ALL
+def write(key, level=None, tail=""):
+    db.execute(SimpleStatement("INSERT INTO items (id, n, v) VALUES (%s, 1, 'x')" + tail, consistency_level=level), (key,))
+def has(key, level=None):
+    return db.execute(SimpleStatement("SELECT n FROM items WHERE id = %s", consistency_level=level), (key,)).one() is not None
+`, ...more,
+})
+
+test('Cassandra: ONE after ONE or an unstated write is old; QUORUM, ALL and an unstated read are new', async () => {
+  const trace = await cqlAsk(`
+write("a", ONE)
+first = [has("a", ONE), has("a", ConsistencyLevel.LOCAL_ONE), has("a", QUORUM), has("a", ALL), has("a")]
+write("b")
+second = [has("b", ONE), has("b", QUORUM), has("b")]
+write("c", QUORUM)
+third = [has("c", ONE), has("c", QUORUM)]
+write("d", ALL)
+return [first, second, third, has("d", ONE)]
+`)
+  // a ONE write: QUORUM (2 + 1) is not more than three copies, ALL is
+  assert.deepStrictEqual(trace.response, [[false, false, false, true, true], [false, true, true], [false, true], true])
+})
+
+test('Cassandra: an IF write counts as QUORUM, and a refused one is nothing to see', async () => {
+  const trace = await cqlAsk(`
+write("a", ONE, " IF NOT EXISTS")
+first = [has("a", QUORUM), has("a", ONE)]
+write("b", ONE)
+write("a", QUORUM, " IF NOT EXISTS")
+return [first, has("b", QUORUM)]
+`)
+  assert.deepStrictEqual(trace.response, [[true, false], false])
+})
+
+test('Cassandra: a weak write before a strong one is not missed', async () => {
+  const trace = await cqlAsk(`
+write("a", ONE)
+write("b", QUORUM)
+write("c", ONE)
+return [has("a", QUORUM), has("b", QUORUM), has("c", QUORUM)]
+`)
+  assert.deepStrictEqual(trace.response, [true, true, false])
+})
+
+test('Cassandra: prepared, bound and session levels are the same opt-in', async () => {
+  const trace = await cqlAsk(`
+write("a")
+query = "SELECT n FROM items WHERE id = ?"
+prepared = db.prepare(query)
+plain = prepared.bind(("a",))
+prepared.consistency_level = ONE
+bound = prepared.bind(("a",))
+out = [db.execute(plain).one() is None, db.execute(bound).one() is None, db.execute(prepared, ("a",)).one() is None]
+bound.consistency_level = QUORUM
+out.append(db.execute(bound).one() is None)
+db.default_consistency_level = ONE
+out.append(db.execute("SELECT n FROM items WHERE id = %s", ("a",)).one() is None)
+for level in (ConsistencyLevel.ANY, 42):
+    try:
+        has("a", level)
+    except InvalidRequest:
+        out.append("refused")
+return out
+`)
+  assert.deepStrictEqual(trace.response, [false, true, true, false, true, 'refused', 'refused'])
+})
+
+test('Cassandra: a cell whose TTL ran out is gone from the old copy too', async () => {
+  const trace = await cqlAsk(`
+return [db.execute(SimpleStatement("SELECT n, v FROM items WHERE id = %s", consistency_level=ONE), (k,)).one() is None for k in ("a", "b", "c")] + [
+        db.execute(SimpleStatement("SELECT v FROM items WHERE id = %s", consistency_level=ONE), ("b",)).one().v]
+`, {
+    extraFiles: {
+      'other.py': `from katta import cql
+db = cql("db")
+def seed():
+    db.execute("INSERT INTO items (id, n, v) VALUES ('a', 1, 'x') USING TTL 2")
+    db.execute("INSERT INTO items (id, n) VALUES ('b', 1)")
+    db.execute("UPDATE items USING TTL 2 SET v = 'y' WHERE id = 'b' AND n = 1")
+def more():
+    db.execute("INSERT INTO items (id, n) VALUES ('c', 1)")
+`,
+    },
+    calls: [{ actions: [{ part: 'db', action: 'lag', args: { ms: 5000 } }] }, { module: 'other', function: 'seed' }, { advance_ms: 8000 }, { module: 'other', function: 'more' }],
+  })
+  // the copy from before `more`: row a and b's cell v have expired, b's row is there, c is not yet
+  assert.deepStrictEqual(trace.response, [true, false, true, null])
+})
+
+test('the Bigtable client reads the newest under the lag', async () => {
+  const { result } = await K.runWorld({
+    code: `from katta.gcp import bigtable
+
+def handle():
+    table = bigtable.Client(project="p", admin=True).instance("i").table("items")
+    row = table.direct_row(b"a")
+    row.set_cell("f", b"c", b"x")
+    row.commit()
+    return table.read_row(b"a") is not None
+`,
+    parts: [{ ...K.cqlPart('db', 'CREATE TABLE items (id text PRIMARY KEY, f text);'), component: 'gcp.bigtable' }],
+    calls: [{ actions: [{ part: 'db', action: 'lag' }] }, { module: 'app', function: 'handle' }],
+  })
+  assert.ok(result.ok, JSON.stringify(result.violations))
+  assert.deepStrictEqual([result.traces.at(-1).error, result.traces.at(-1).response], [null, true])
+})
+
+test('a note names the way that fits the part', () => {
+  const { noteOf } = require('../judge2/lld/transformers/old_reads')
+  const failure = { source: 'L-S-x-01', step: 1, reason: 'status 404' }
+  const note = (kind, component) => noteOf(failure, [{ name: 'db', kind, component }])
+  assert.match(note('document-database'), /from the primary/)
+  assert.doesNotMatch(note('document-database'), /Cosmos/)
+  assert.match(note('document-database', 'azure.cosmos-db'), /consistency: Strong/)
+  assert.match(noteOf({ ...failure, trace: { hops: [{ part: 'db', operation: 'az.read' }] } }, [{ name: 'db', kind: 'document-database' }]), /consistency: Strong/)
+  assert.match(note('wide-column-database'), /QUORUM/)
+  assert.match(note('key-value-store'), /ConsistentRead=True/)
+  assert.doesNotMatch(note('key-value-store', 'azure.table-storage'), /ConsistentRead/)
+})
+
+// ---- two wrong designs that only L-G17 catches --------------------------------------------------------------------
+// Why here and not in content/: content is frozen. Each is a correct design with one line made weaker, judged by the
+// whole suite of its problem with L-G17 made to fail (own_writes: true, set here on a copy of lld.yaml's data)
+const fs = require('node:fs')
+const path = require('node:path')
+const { checkProblemFiles } = require('../judge2/lld/load/problemFiles')
+const { prepareSuite } = require('../judge2/lld/runner/suite')
+const { judgeDesign } = require('../judge2/lld/runner/runner')
+const { loadDesigns } = require('../judge2/lld/calibrate/designs')
+const PROBLEMS = path.join(__dirname, '../../content/problems2')
+
+async function judgeWithPromise(slug, name, edit) {
+  const files = checkProblemFiles(slug)
+  assert.deepStrictEqual(files.errors, [])
+  const lld = structuredClone(files.lld)
+  lld.generic.settings = { ...lld.generic.settings, 'L-G17': { reason: 'the problem says an answered write is seen', own_writes: true } }
+  const suite = prepareSuite({ ...files, lld, model: fs.readFileSync(path.join(PROBLEMS, slug, 'lld/model.py'), 'utf8') })
+  assert.deepStrictEqual(suite.errors, [])
+  const designs = loadDesigns(slug, { root: PROBLEMS })
+  const r = await judgeDesign({ ...designs.design(name, edit), suite: { ...suite, problem: files.problem }, runtime: await K.getPythonRuntime(), latency: K.loadLatencyTable(), include: 'all' })
+  assert.deepStrictEqual(r.errors || [], [])
+  return { verdict: r.verdict, failed: r.results.filter((x) => x.status === 'fail').map((x) => x.id) }
+}
+
+// Why the count: a rename in the design must not leave the edit doing nothing
+const replaced = (file, from, to, count) => (files) => {
+  assert.strictEqual(files[file].split(from).length - 1, count, `${file}: ${from}`)
+  return { ...files, [file]: files[file].split(from).join(to) }
+}
+
+for (const [what, slug, name, edit] of [
+  ['a key-value read without ConsistentRead', 'playstation-order', 'correct/kv-key-is-order',
+    replaced('order_server.py', 'table.get_item(Key={"order_id": order_id}, ConsistentRead=True).get("Item")', 'table.get_item(Key={"order_id": order_id}).get("Item")', 1)],
+  ['wide-column reads at ConsistencyLevel.ONE', 'chat-message-store', 'correct/wide-column-three-tables',
+    (files) => replaced('chat_server.py', '        return session.execute(statement, values)\n', '        if statement.startswith("SELECT"):\n            statement = SimpleStatement(statement, consistency_level=ConsistencyLevel.ONE)\n        return session.execute(statement, values)\n', 1)(
+      replaced('chat_server.py', 'from katta import DriverException, NoHostAvailable\n', 'from katta import ConsistencyLevel, DriverException, NoHostAvailable, SimpleStatement\n', 1)(files))],
+]) {
+  test(`${slug}: ${what} fails L-G17 and no other test`, async () => {
+    assert.deepStrictEqual(await judgeWithPromise(slug, name), { verdict: 'Accepted', failed: [] })
+    assert.deepStrictEqual(await judgeWithPromise(slug, name, edit), { verdict: 'Wrong Answer', failed: ['L-G17'] })
+  })
+}

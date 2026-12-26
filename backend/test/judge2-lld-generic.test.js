@@ -45,10 +45,10 @@ test('generic.yaml lists L-G01 to L-G17, each with its way of being made', () =>
     for (const field of ['title', 'why', 'shown', 'verdict', 'defaults']) assert.ok(g[field], `${g.id}.${field}`)
     assert.strictEqual([g.transformer, g.kind, g.from_description, g.always_on].filter(Boolean).length, 1, g.id)
     if (g.transformer) assert.ok(TRANSFORMERS[g.transformer], g.id)
-    // Why: a test without a wrong solution that fails it does not catch anything (23 section 8, rule 1). Why not for a
-    // row that only notes by default: no wrong design can fail it without a problem's own setting; its witness is in
-    // judge2-lld-old-reads.test.js, with that setting made there
-    if (g.defaults.own_writes !== false) assert.ok(FILES.lld.generic.catches[g.id].length, `${g.id} has no witness`)
+    // Why: a test without a wrong solution that fails it does not catch anything (23 section 8, rule 1). Why L-G17 is
+    // the one without a witness in lld.yaml: content is frozen; its witnesses are the two edited designs of
+    // judge2-lld-old-reads.test.js
+    if (g.id !== 'L-G17') assert.ok(FILES.lld.generic.catches[g.id].length, `${g.id} has no witness`)
   }
   // Why the two numbers are compared: generic.yaml repeats the sandbox's limits, and they must not drift apart
   const limits = fs.readFileSync(path.join(__dirname, '../judge2/lld/runtime/katta/sandbox/limits.py'), 'utf8')

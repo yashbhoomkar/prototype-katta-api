@@ -8,18 +8,31 @@ const { isRead, isSend, sourceSteps, faultStep, withSteps } = require('./common'
 // replica are a step of their own
 const KINDS = Object.freeze(['key-value-store', 'document-database', 'wide-column-database'])
 
-// How each store is asked for the newest data, in the words of a note. Why only the stores with old reads here
+// How each store is asked for the newest data, in the words of a note
 const HOW = Object.freeze({
-  'key-value-store': 'DynamoDB reads the newest item with ConsistentRead=True (a read of a secondary index cannot)',
-  'document-database': 'Cosmos DB reads the newest with consistency: Strong in the part\'s .yaml file (at session level a server copy sees only its own writes for sure)',
+  dynamo: 'DynamoDB reads the newest item with ConsistentRead=True (a read of a secondary index cannot)',
+  cosmos: 'Cosmos DB reads the newest with consistency: Strong in the part\'s .yaml file (at session level a server copy sees only its own writes for sure)',
+  mongo: 'MongoDB reads the newest from the primary (the default read preference)',
+  cassandra: 'Cassandra reads the newest when the write and the read both use ConsistencyLevel.QUORUM (or the read states no level)',
 })
+
+// Which of them a part is, or null for a store that is never old. Why `cosmosCalls`: a document part drawn without its
+// cloud service is Cosmos DB when the code reads it with Cosmos DB's library (hop operations `az.`)
+function wayOf(part, cosmosCalls) {
+  const service = part.component || ''
+  if (part.kind === 'key-value-store') return service.startsWith('azure.') || service.startsWith('gcp.') ? null : 'dynamo'
+  if (part.kind === 'wide-column-database') return 'cassandra'
+  if (part.kind !== 'document-database' || service.startsWith('gcp.')) return null
+  return service.startsWith('azure.') || cosmosCalls.has(part.name) ? 'cosmos' : 'mongo'
+}
 
 // The note of a run that failed: what was seen and how to ask for the newest. `failure` is tests/run.js's; `parts` the design's.
 function noteOf(failure, parts) {
   const at = failure.step == null ? '' : `step ${failure.step + 1}: `
   const where = failure.source ? `${failure.source}, ${at}` : at
-  const how = [...new Set(parts.map((p) => HOW[p.kind]).filter(Boolean))]
-  return `With reads that may be old, ${where}${failure.reason}. A normal read of this database may be old for a moment after a write.${how.length ? ` ${how.join('. ')}.` : ''}`
+  const cosmosCalls = new Set((failure.trace?.hops || []).filter((h) => h.operation?.startsWith('az.')).map((h) => h.part))
+  const how = [...new Set(parts.map((p) => wayOf(p, cosmosCalls)).filter(Boolean))].map((way) => HOW[way])
+  return `With reads that may be old, ${where}${failure.reason}. This read of the database may be old for a moment after a write.${how.length ? ` ${how.join('. ')}.` : ''}`
 }
 
 module.exports = {

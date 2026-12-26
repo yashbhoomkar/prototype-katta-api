@@ -3,6 +3,7 @@
 //   Cql db("change_rows");
 //   auto rows = db.query("SELECT pos, who FROM by_item WHERE item_id = ? LIMIT 51", id);
 //   bool added = db.exec("INSERT INTO seen (person_id, at_ms) VALUES (?, ?) IF NOT EXISTS", id, now);
+// There is no consistency level here: a C++ design states nothing, so it reads the newest (test L-G17).
 #pragma once
 
 #include <optional>

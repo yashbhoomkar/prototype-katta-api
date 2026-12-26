@@ -17,14 +17,24 @@ from collections import namedtuple
 from ..cloud import part_provider
 from ..errors import AlreadyExists, InvalidRequest, NoHostAvailable, ReadTimeout, WriteTimeout
 from .base import Failable, Part, Stateful, ms_to_us
+from .lag import Lagging
 from .registry import register
 from .widecol_cql import MAX_TTL, CqlError, parse_schema, parse_statement
-from .widecol_rows import Partition, Row, Table, check_row_size, coerce, order_value, span, table_json
+from .widecol_rows import Partition, Row, Table, check_row_size, clone_data, coerce, drop_expired_rows, order_value, span, \
+    table_json
 
 # Why: the offset between the UUID epoch (1582-10-15) and the Unix epoch, in 100 ns units, for version-1 (time) uuids.
 _UUID_EPOCH_OFFSET = 0x01B21DD213814000
 # Why a cap: a reader that formats values into the CQL text makes a new statement per call; the oldest is dropped.
 MAX_CACHED_STATEMENTS = 512
+# Why 3: the replication factor of production Cassandra keyspaces, and what Amazon Keyspaces keeps (three copies in
+#   three zones). The simulator holds one copy of the data; this is only for which reads may be behind
+_COPIES = 3
+# Why: how many of the three copies each ConsistencyLevel number waits for. QUORUM kinds 2; ANY 0, as a hint alone
+#   satisfies it; SERIAL reads a majority
+_WAITS_FOR = {0: 0, 1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 2, 7: 2, 8: 2, 9: 2, 10: 1}
+# Why 2: a write that states no level counts as LOCAL_QUORUM, the level our own write timeout names
+_UNSTATED_WRITE = 2
 
 
 # Why: the driver's InvalidRequest text carries the server's code 2200 and message
@@ -35,7 +45,7 @@ def _invalid(message):
 # Why: one simulated Cassandra keyspace (the part) holding the tables of its .cql file; Failable and Stateful are
 #   the fault and test hooks
 @register("wide-column-database")
-class WidecolPart(Part, Failable, Stateful):
+class WidecolPart(Part, Failable, Stateful, Lagging):
     # Why the schema is read here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -46,6 +56,8 @@ class WidecolPart(Part, Failable, Stateful):
         self._read_timeout_ms = lat["read_timeout_ms"]
         self._write_timeout_ms = lat["write_timeout_ms"]
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
+        # Why get: see the key-value part
+        self._old_read_ms = lat.get("old_read_ms")
         self._datetime = env.datetime_cls
         self._stream = env.rand.stream(f"cql:{name}")   # its own stream: uuid() and now() never shift another part
         self._uuid_node = None
@@ -111,7 +123,9 @@ class WidecolPart(Part, Failable, Stateful):
             if self._bigtable is not None and self._bigtable.has_rows(st.get("table")):
                 raise CqlError(f"table {st['table']} holds rows written with the Bigtable client; use one client for it")
             values = self._bind(st, params, prepared)
-            reply = getattr(self, "_" + kind.lower())(st, values, ctx)
+            level = request.kwargs.get("consistency_level")
+            waits = None if level is None else self._waits_for(level, read)
+            reply = self._run(st, values, ctx, waits)
         except CqlError as err:
             self._stats["errors"] += 1
             raise _invalid(err.message) from None
@@ -121,6 +135,57 @@ class WidecolPart(Part, Failable, Stateful):
         self._stats["statements"] += 1
         self._stats["reads" if read else "writes"] += 1
         return reply
+
+    def _waits_for(self, level, read):
+        """How many copies a stated level waits for, refusing what the driver or the server refuses."""
+        if type(level) is not int:
+            raise TypeError("required argument is not an integer")
+        if level not in _WAITS_FOR:
+            raise InvalidRequest(f"Error from server: code=000A [Protocol error] message=\"Unknown code {level} for a "
+                                 "consistency level\"")
+        if level == 0 and read:
+            raise _invalid("ANY ConsistencyLevel is only supported for writes")
+        return _WAITS_FOR[level]
+
+    # ---- reads that may be old (parts/lag.py) -----------------------------------------------------------------
+    def _run(self, st, values, ctx, waits):
+        """The statement, over old data when it is a read that states too few copies to be sure of the newest."""
+        handler = getattr(self, "_" + st["kind"].lower())
+        if st["kind"] != "SELECT":
+            # Why CREATE is left out: it changes no data (it is always refused)
+            kept = st["kind"] != "CREATE"
+            if kept:
+                took = _UNSTATED_WRITE if waits is None else waits
+                # Why at least a majority: an IF write is agreed by a majority of the copies (Paxos)
+                if st.get("if") is not None or st.get("if_not_exists"):
+                    took = max(took, _UNSTATED_WRITE)
+                self.remember(self._clock.epoch_ms, took)
+            reply = handler(st, values, ctx)
+            if kept and reply["applied"] is False:
+                self.unremember()
+            return reply
+        # Why: a copy that answers the read and one that took the write are the same one only when together they are more
+        #   than all the copies. A read that states no level asks for the newest
+        seen = None if waits is None else (lambda took: waits + took > _COPIES)
+        with self.old_view(waits is None, self._clock.epoch_ms, seen) as old:
+            try:
+                return handler(st, values, ctx)
+            finally:
+                if old:
+                    ctx.detail["old"] = True
+
+    def copy_state(self):
+        return {name: [clone_data(t.data), t.rows] for name, t in self.tables.items()}
+
+    def swap_state(self, state):
+        present = {name: [t.data, t.rows] for name, t in self.tables.items()}
+        for name, (data, rows) in state.items():
+            self.tables[name].data, self.tables[name].rows = data, rows
+        return present
+
+    def drop_expired(self, state):
+        for held in state.values():
+            held[1] = drop_expired_rows(held[0], self._clock.epoch_ms)
 
     # Why rows by table: the result screen shows how full each table is; the rest is what the meter reads.
     def stats(self):
@@ -549,6 +614,7 @@ class WidecolPart(Part, Failable, Stateful):
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
         """Empty every table; the schema stays. For the `flush` fault and test setup."""
+        self.forget_copies()
         if self._bigtable is not None:
             self._bigtable.flush()
         for t in self.tables.values():
