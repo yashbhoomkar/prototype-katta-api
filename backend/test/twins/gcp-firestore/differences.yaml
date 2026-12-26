@@ -1,0 +1,22 @@
+# Where our gcp-firestore client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+gcp-firestore:
+  - case: bad-data
+    steps: [0]
+    kind: on_purpose
+    real: "the emulator stores a nested array"
+    ours: "InvalidArgument: an array cannot contain an array (Supported data types)"
+  - case: where
+    steps: [10]
+    kind: on_purpose
+    real: "the emulator needs no composite index"
+    ours: "FailedPrecondition with the index to create: the service needs a composite index"
+  - case: order-limit
+    steps: [3, 9]
+    kind: on_purpose
+    real: "the emulator needs no composite index"
+    ours: "FailedPrecondition: ordering by two fields needs a composite index"
+  - case: aggregates
+    steps: [5, 6]
+    kind: on_purpose
+    real: "the emulator needs no composite index"
+    ours: "FailedPrecondition: a filter with an aggregation of another field needs a composite index"
