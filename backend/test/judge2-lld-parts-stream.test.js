@@ -237,7 +237,7 @@ def later():
 
 // Why: seek is how a reader replays (24 10.3); before the first poll nothing is assigned, so position and seek raise
 // IllegalStateError, a classic surprise kafka-python gives too.
-test('seek, seek_to_beginning, seek_to_end and position; IllegalStateError before the first poll', async () => {
+test('seek, seek_to_beginning, seek_to_end and position; AssertionError before the first poll', async () => {
   const t = await one(`
 def handle():
     out = []
@@ -259,8 +259,8 @@ def handle():
     return out
 `)
   const r = t.response
-  assert.match(r[0], /^IllegalStateError: No current assignment for partition/)
-  assert.match(r[1], /^IllegalStateError: You can only check the position for partitions assigned to this consumer/)
+  assert.strictEqual(r[0], 'AssertionError: Unassigned partition')
+  assert.strictEqual(r[1], 'AssertionError: Partition is not assigned')
   assert.deepStrictEqual(r.slice(2, 7), [['v0', 'v1'], 2, ['v1'], 0, [2, {}]])
   assert.match(r[7], /^AssertionError/)
 })
@@ -293,7 +293,7 @@ def handle():
     out = []
     out.append(err(lambda: stream("nope").send("k", "v")))
     out.append(stream("nope").consumer(group_id="x").poll(timeout_ms=100))
-    out.append(err(lambda: s.send("k", b"x" * (1024 * 1024 + 1))))
+    out.append(err(lambda: s.send("k", b"x" * (1024 * 1024 + 1)).get()))
     out.append(err(lambda: s.consumer(group_idd="x")))
     c = s.consumer(group_id="g")
     out.append(err(lambda: c.assign([TopicPartition("scores", 0)])))
@@ -315,7 +315,7 @@ def handle():
   assert.strictEqual(r[6], 'AssertionError: Requires group_id')
   assert.strictEqual(r[7], 'AssertionError: Need at least one: key or value')
   assert.match(r[8], /^KafkaConfigurationError: this consumer reads only 'scores'/)
-  assert.strictEqual(r[9], 'IllegalStateError: KafkaConsumer is closed')
+  assert.strictEqual(r[9], 'AssertionError: KafkaConsumer is closed')
   const send = t.hops.find((h) => h.operation === 'Produce')
   assert.strictEqual(send.end_ms - send.start_ms, 60000)
 })

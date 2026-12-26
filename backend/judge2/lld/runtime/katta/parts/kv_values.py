@@ -61,7 +61,19 @@ def _number(value):
     number = DYNAMODB_CONTEXT.create_decimal(value)
     if not number.is_finite():
         raise TypeError("Infinity and NaN not supported")
-    return number
+    return trimmed(number)
+
+
+# Why a context of its own: dropping zeros counts as rounding, which boto3's context traps
+_TRIM = Context(Emin=-128, Emax=126, prec=38)
+
+
+def trimmed(number):
+    """DynamoDB keeps a number without trailing zeros: 1.50 comes back as 1.5, and 100 stays 100 (not 1E+2)."""
+    if not number.as_tuple().exponent:
+        return number
+    number = _TRIM.normalize(number)
+    return number.quantize(Decimal(1), context=_TRIM) if number.as_tuple().exponent > 0 and number.adjusted() < 38 else number
 
 
 def serialize(value):
@@ -193,6 +205,25 @@ def check_no_empty_sets(value, op, key=None):
     elif t is list:
         for v in value:
             check_no_empty_sets(v, op, key)
+
+
+def units(size, unit):
+    """Capacity units of `size` bytes: a 4 KB read or a 1 KB write is one, rounded up (capacity unit sizes)."""
+    return max(1, -(-size // unit))
+
+
+def capacity(wanted, sizes, unit, factor=1.0, index=None):
+    """[ConsumedCapacity] of one request. `sizes` {table: [bytes of each item]}; an eventual read is factor 0.5."""
+    out = []
+    for name, each in sizes.items():
+        total = sum(units(size, unit) * factor for size in each)
+        entry = {"TableName": name, "CapacityUnits": float(total)}
+        if wanted == "INDEXES":
+            entry["Table"] = {"CapacityUnits": 0.0 if index else float(total)}
+            if index:
+                entry["GlobalSecondaryIndexes"] = {index: {"CapacityUnits": float(total)}}
+        out.append(entry)
+    return out
 
 
 def item_size(item):

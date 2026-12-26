@@ -39,6 +39,7 @@ const RUNTIME_FILES = [
   'katta/parts/cache_tx.py',
   'katta/parts/cache_values.py',
   'katta/parts/cache.py',
+  'katta/parts/kv_reserved.py',
   'katta/parts/kv_values.py',
   'katta/parts/kv_expr.py',
   'katta/parts/kv_update.py',
@@ -52,6 +53,11 @@ const RUNTIME_FILES = [
   // a table's changes sent to an event stream the store has an arrow to
   'katta/parts/change_feed.py',
   'katta/parts/docs_bson.py',
+  // Why before the parts that use them: expressions, update operators, the extra calls and transactions
+  'katta/parts/docs_expr.py',
+  'katta/parts/docs_update.py',
+  'katta/parts/docs_extra.py',
+  'katta/parts/docs_tx.py',
   'katta/parts/docs_query.py',
   'katta/parts/docs_schema.py',
   'katta/parts/docs.py',

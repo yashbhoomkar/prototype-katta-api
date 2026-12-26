@@ -143,7 +143,7 @@ class SearchPart(Part, Failable, Stateful):
         now = self._clock.now_ms
         ix = None
         # Why: each line of a bulk may name its own index
-        if op == "bulk":
+        if op == "bulk" or (op == "mget" and kw.get("index") is None):
             for each in self.indexes.values():
                 each.catch_up(now)
                 each.now_ms = now
@@ -391,6 +391,9 @@ class SearchPart(Part, Failable, Stateful):
         def behind(pair):
             dn, score = pair
             for value, mine, (_, desc) in zip(after, self._sort_values(ix, ix.docs[dn], dn, score, specs), specs):
+                # Why as floats: a missing float field sorts as the text "Infinity", which does not compare with numbers
+                if isinstance(mine, (int, float)) or isinstance(value, (int, float)):
+                    mine, value = (float(x) if x in ("Infinity", "-Infinity") else x for x in (mine, value))
                 if mine == value:
                     continue
                 if mine is None or value is None:
@@ -419,17 +422,25 @@ class SearchPart(Part, Failable, Stateful):
 
     def _mget(self, ix, kw, ctx, now):
         body = kw.get("body") or {}
-        ids = body.get("ids") if "ids" in body else [d.get("_id") for d in body.get("docs", [])]
+        default = None if ix is None else ix.name
+        # Why each entry's own index: one mget may read from several
+        ids = [(default, i) for i in body["ids"]] if "ids" in body else \
+            [(d.get("_index", default), d.get("_id")) for d in body.get("docs", [])]
         if not ids:
             raise _request_error("action_request_validation_exception", "Validation Failed: 1: no documents to get;")
         docs = []
-        for doc_id in map(str, ids):
-            doc = ix.live.get(doc_id)
-            docs.append({"_index": ix.name, "_id": doc_id, "found": False} if doc is None else
-                        {"_index": ix.name, "_id": doc_id, "_version": doc.version, "_seq_no": doc.seq_no,
+        for name, doc_id in ids:
+            doc_id, target = str(doc_id), self.indexes.get(name)
+            if target is None:
+                docs.append({"_index": name, "_id": doc_id, "error": _info(404, "index_not_found_exception",
+                             f"no such index [{name}]", index=name)["error"]})
+                continue
+            doc = target.live.get(doc_id)
+            docs.append({"_index": name, "_id": doc_id, "found": False} if doc is None else
+                        {"_index": name, "_id": doc_id, "_version": doc.version, "_seq_no": doc.seq_no,
                          "_primary_term": _PRIMARY_TERM, "found": True, "_source": _copy(doc.source)})
         self._stats["gets"] += len(docs)
-        ctx.detail = {"index": ix.name, "ids": len(docs)}
+        ctx.detail = {"index": default, "ids": len(docs)}
         return {"docs": docs}
 
     # Why: a partial update is read, merged and written again; unchanged content writes nothing

@@ -32,6 +32,8 @@ for (const product of PRODUCTS) {
 for (const product of fs.readdirSync(path.join(__dirname, 'twins'))) {
   const dir = path.join(__dirname, 'twins', product)
   if (!fs.existsSync(path.join(dir, 'ours.js'))) continue
+  // Why skipped: a product with a test file of its own (judge2-lld-twins-<product>.test.js) is compared there
+  if (fs.existsSync(path.join(__dirname, `judge2-lld-twins-${product}.test.js`))) continue
   test(`${product}: ours differs from the real product only where its differences.yaml says so`, async () => {
     const found = await require(path.join(dir, 'ours.js')).compare()
     const listed = YAML.parse(fs.readFileSync(path.join(dir, 'differences.yaml'), 'utf8'))[product] || []

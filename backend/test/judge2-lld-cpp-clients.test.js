@@ -61,7 +61,7 @@ test('kv: writes with conditions, numbers both ways, pages', { skip }, async () 
     'links.put({{"owner", "o"}, {"n", 1}, {"price", 2.5}, {"tags", Json::array({"a"})}, {"on", true}}, {.condition = "attribute_not_exists(n)"}); return *links.get({{"owner", "o"}, {"n", 1}}, {.consistent = true});',
     'try { links.put({{"owner", "o"}, {"n", 1}}, {.condition = "attribute_not_exists(n)"}); } catch (const ConditionFailed& e) { return e.kind; } return "missed";',
     'return links.update({{"owner", "o"}, {"n", 1}}, "SET #p = #p + :x", {.names = {{"#p", "price"}}, .values = {{":x", 0.1}}, .returns = "UPDATED_NEW"});',
-    'for (int i = 2; i < 5; ++i) links.put({{"owner", "o"}, {"n", i}}); const auto page = links.query("owner = :o", {.values = {{":o", "o"}}, .limit = 2, .forward = false}); const auto rest = links.query("owner = :o", {.values = {{":o", "o"}}, .forward = false, .start = page.next}); return Json::array({page.items[0]["n"], page.next, rest.items.size(), rest.next});',
+    'for (int i = 2; i < 5; ++i) links.put({{"owner", "o"}, {"n", i}}); const auto page = links.query("#o = :o", {.names = {{"#o", "owner"}}, .values = {{":o", "o"}}, .limit = 2, .forward = false}); const auto rest = links.query("#o = :o", {.names = {{"#o", "owner"}}, .values = {{":o", "o"}}, .forward = false, .start = page.next}); return Json::array({page.items[0]["n"], page.next, rest.items.size(), rest.next});',
     'links.remove({{"owner", "o"}, {"n", 1}}); return Json(links.get({{"owner", "o"}, {"n", 1}}));',
     'try { links.get({{"owner", "o"}}); } catch (const KvUnavailable&) { return "wrong"; } catch (const KvError& e) { return e.kind; } return "missed";',
   ], [kvPart('kv1', LINKS)])

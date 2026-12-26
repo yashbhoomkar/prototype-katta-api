@@ -1,0 +1,10 @@
+{
+  "version": "MongoDB 8.3.18",
+  "cases": {
+    "sort mixed": [{"inserted": [1, 2, 3, 4, 5]}, [3, 4, 2, 1, 5], [5, 1, 2, 3, 4], [3, 5, 1, 4, 2]],
+    "sort skip limit": [{"inserted": [1, 2, 3, 4, 5]}, [4, 3], [1, 2, 3, 4, 5], 2, 5, 2],
+    "projection": [{"inserted": [1, 2, 3, 4, 5]}, {"_id": 1, "name": "a"}, {"name": "a"}, {"_id": 1, "name": "a", "age": 30}, {"_id": 1, "age": 30}, {"_id": 1}, {"name": "a", "age": 30, "tags": ["x", "y"], "n": {"city": "pune"}}, {"_id": 1, "n": {"city": "pune"}}, {"error": "OperationFailure", "code": 31254}],
+    "projection slice": [{"inserted": [1, 2, 3, 4, 5]}, {"_id": 1, "name": "a", "age": 30, "tags": ["x"], "n": {"city": "pune"}}, {"_id": 1, "name": "a", "age": 30, "tags": ["y"], "n": {"city": "pune"}}],
+    "cursor reuse": [{"inserted": [1, 2, 3, 4, 5]}, "ok", 2, 0, {"error": "InvalidOperation"}]
+  }
+}

@@ -131,7 +131,10 @@ class KafkaConsumer:
     # Why one path: every consumer operation carries its member id and group to the part
     def _call(self, op, **params):
         if self._closed:
-            raise IllegalStateError("KafkaConsumer is closed")
+            # Why these two errors: kafka-python asserts in poll(), and a commit finds no group generation left
+            if op == "Commit":
+                raise CommitFailedError("Commit cannot be completed since the consumer is closed")
+            raise AssertionError("KafkaConsumer is closed")
         return self._send(op, {"member": self._member, "group_id": self._config["group_id"], **params})
 
     def _tp(self, partition):
@@ -139,7 +142,7 @@ class KafkaConsumer:
         if not isinstance(partition, TopicPartition):
             raise AssertionError("partition must be a TopicPartition namedtuple")
         if partition.topic != self._topic:
-            raise IllegalStateError(f"No current assignment for partition {partition!r}")
+            raise AssertionError("Unassigned partition")
         return partition.partition
 
     def poll(self, timeout_ms=0, max_records=None, update_offsets=True):
@@ -199,14 +202,14 @@ class KafkaConsumer:
         """The group's committed offset of `partition`, or None."""
         p = self._tp(partition)
         if self._config["group_id"] is None:
-            return None
+            raise AssertionError("Requires group_id")
         return self._call("Committed", partition=p)
 
     def position(self, partition):
         """The offset the next poll reads from `partition` (resolving a reset if needed)."""
         p = self._tp(partition)
         if self._member is None:
-            raise IllegalStateError("You can only check the position for partitions assigned to this consumer.")
+            raise AssertionError("Partition is not assigned")
         return self._call("Position", partition=p)
 
     def seek(self, partition, offset):
@@ -214,7 +217,7 @@ class KafkaConsumer:
         p = self._tp(partition)
         _check_int("offset", offset)
         if self._member is None:
-            raise IllegalStateError(f"No current assignment for partition {partition!r}")
+            raise AssertionError("Unassigned partition")
         self._call("Seek", partition=p, offset=offset)
 
     # Why shared: seek_to_beginning and seek_to_end differ only in where they seek
@@ -225,7 +228,7 @@ class KafkaConsumer:
         for tp in partitions:
             p = self._tp(tp)
             if self._member is None:
-                raise IllegalStateError(f"No current assignment for partition {tp!r}")
+                raise AssertionError("Unassigned partition")
             self._call("Seek", partition=p, offset=where)
 
     # Why: kafka-python's seek_to_beginning(*partitions); with none, every assigned partition
@@ -323,8 +326,8 @@ class Stream:
             raise KafkaConfigurationError("group_id must be a str or None")
         if not isinstance(cfg["auto_offset_reset"], str):
             raise KafkaConfigurationError("auto_offset_reset must be a str")
-        if type(cfg["enable_auto_commit"]) is not bool:
-            raise KafkaConfigurationError("enable_auto_commit must be True or False")
+        # Why any value: kafka-python only asks whether it is true, so "no" leaves auto commit on
+        cfg["enable_auto_commit"] = bool(cfg["enable_auto_commit"])
         for k in ("auto_commit_interval_ms", "max_poll_records", "max_poll_interval_ms"):
             if not isinstance(cfg[k], int) or isinstance(cfg[k], bool) or cfg[k] < 1:
                 raise KafkaConfigurationError(f"{k} must be a positive int")

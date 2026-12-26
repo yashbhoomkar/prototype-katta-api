@@ -1,0 +1,8 @@
+{"recorded_with": "DynamoDB Local (amazon/dynamodb-local) with boto3", "cases": {
+  "transaction-all-or-none": [{},{},{"error":"TransactionCanceledException","code":"TransactionCanceledException","reasons":["ConditionalCheckFailed","None"]},{},{"Item":{"stock":{"n":"0"},"id":"a"}},{"error":"TransactionCanceledException","code":"TransactionCanceledException","reasons":["ConditionalCheckFailed","None"]}],
+  "transaction-mistakes": [{"error":"ClientError","code":"ValidationException"},{"error":"ParamValidationError"},{"error":"ClientError","code":"ValidationException"},{"error":"ResourceNotFoundException","code":"ResourceNotFoundException"},{},{},{"error":"IdempotentParameterMismatchException","code":"IdempotentParameterMismatchException"}],
+  "transact-get": [{},{"Responses":[{"Item":{"n":{"N":"1"},"id":{"S":"a"},"s":{"S":"x"}}},{}]}],
+  "client-typed-values": [{},[{"N":"1.5"},["a","b"]],{"error":"ParamValidationError"},{"error":"ClientError","code":"ValidationException"},{},{"error":"ConditionalCheckFailedException","code":"ConditionalCheckFailedException","item":{"ss":{"SS":["a","b"]},"n":{"N":"1.5"},"id":{"S":"a"}}}],
+  "consumed-capacity": [{"TableName":"items","CapacityUnits":3},{"TableName":"items","CapacityUnits":0.5},{"TableName":"items","CapacityUnits":1},{"TableName":"items","CapacityUnits":0.5}],
+  "describe": [["ACTIVE",[{"AttributeName":"id","KeyType":"HASH"}],0,["by_owner"]],["tickets"],{"error":"ResourceNotFoundException","code":"ResourceNotFoundException"},0,[{"AttributeName":"id","KeyType":"HASH"}]]
+}}

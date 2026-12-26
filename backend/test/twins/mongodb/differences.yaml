@@ -1,0 +1,5 @@
+# Where our document simulator differs from MongoDB 8 (test/judge2-lld-twins-mongodb.test.js). Real answers: the
+# *.recorded.json files. steps: the case's steps that differ, counted from 0. kind: bug | missing | on_purpose.
+- {case: document over one megabyte, steps: [0], kind: on_purpose,
+   real: "MongoDB takes documents up to 16 MB",
+   ours: "1 MiB, the lowest limit of the three clouds (24-FORMATS 4.2), so a design that passes is safe on each"}

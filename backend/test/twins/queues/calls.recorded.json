@@ -1,0 +1,19 @@
+{
+  "version": "ElasticMQ (native)",
+  "cases": {
+    "send and receive": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, {"Messages": [{"MessageId": "x", "ReceiptHandle": "x", "MD5OfBody": "0cc175b9c0f1b6a831c399e269772661", "Body": "a"}]}, {"Messages": []}],
+    "empty receive has no Messages key": [{"Messages": []}, []],
+    "delete": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, "ok", {}, {"code": "ReceiptHandleIsInvalid"}, {"Messages": []}, {"code": "ReceiptHandleIsInvalid"}],
+    "visibility timeout": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, "1", [], {"ApproximateReceiveCount": "2"}],
+    "old handle does not delete": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, "ok", "ok", {"code": "ReceiptHandleIsInvalid"}, ["a"]],
+    "change visibility": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, "ok", {}, ["a"], "ok", "ok", {}, [], {}, {"code": "ReceiptHandleIsInvalid"}],
+    "parameter checks": [{"error": "ParamValidationError"}, {"error": "ParamValidationError"}, {"error": "TypeError"}, {"code": "InvalidAttributeValue"}, {"code": "InvalidAttributeValue"}, {"code": "InvalidAttributeValue"}, {"code": "InvalidAttributeValue"}, {"code": "InvalidParameterValue"}, {"error": "ParamValidationError"}],
+    "delay": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, [], ["a"]],
+    "long poll": ["ok", {"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, ["a"], {"Messages": [{"MessageId": "x", "ReceiptHandle": "x", "MD5OfBody": "0cc175b9c0f1b6a831c399e269772661", "Body": "a"}]}],
+    "attributes on a message": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MD5OfMessageAttributes": "ab2e1850d49954614ab8ff162208e435", "MessageId": "x"}, {"Messages": [{"MessageId": "x", "ReceiptHandle": "x", "MD5OfBody": "0cc175b9c0f1b6a831c399e269772661", "Body": "a", "MD5OfMessageAttributes": "ab2e1850d49954614ab8ff162208e435", "MessageAttributes": {"kind": {"StringValue": "paid", "DataType": "String"}, "n": {"StringValue": "5", "DataType": "Number"}}}]}, {"Messages": [{"MessageId": "x", "ReceiptHandle": "x", "MD5OfBody": "0cc175b9c0f1b6a831c399e269772661", "Body": "a"}]}],
+    "batch send": [{"Successful": [{"Id": "1", "MessageId": "x", "MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661"}, {"Id": "2", "MessageId": "x", "MD5OfMessageBody": "92eb5ffee6ae2fec3ad71c777531578f"}]}, ["a", "b"], {"Successful": []}, {"code": "BatchEntryIdsNotDistinct"}, {"code": "TooManyEntriesInBatchRequest"}, {"Successful": [{"Id": "1", "MessageId": "x", "MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661"}], "Failed": [{"Id": "2", "SenderFault": true, "Code": "InvalidParameterValue"}]}],
+    "batch delete and visibility": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, {"MD5OfMessageBody": "92eb5ffee6ae2fec3ad71c777531578f", "MessageId": "x"}, "ok", {"Successful": [{"Id": "0"}, {"Id": "1"}]}, [], {"Successful": [{"Id": "0"}, {"Id": "1"}]}, {"Successful": [], "Failed": [{"Id": "z", "SenderFault": true, "Code": "ReceiptHandleIsInvalid"}]}],
+    "queue url and counts": [{"QueueUrl": "x"}, {"code": "QueueDoesNotExist"}, {"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, {"MD5OfMessageBody": "92eb5ffee6ae2fec3ad71c777531578f", "MessageId": "x"}, {"MD5OfMessageBody": "4a8a08f09d37b73795649038408b5f33", "MessageId": "x"}, "ok", {"Attributes": {"ApproximateNumberOfMessages": "1", "ApproximateNumberOfMessagesNotVisible": "1", "ApproximateNumberOfMessagesDelayed": "1", "VisibilityTimeout": "1"}}],
+    "purge": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x"}, {}, []]
+  }
+}

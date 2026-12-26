@@ -1,0 +1,18 @@
+{
+  "version": "MongoDB 8.3.18",
+  "cases": {
+    "insert and find": [{"inserted": 1}, {"_id": 1, "a": {"float": "2.0"}}, null, {"_id": 1, "a": {"float": "2.0"}}, [], 1],
+    "duplicate id": [{"inserted": 1}, {"error": "DuplicateKeyError", "code": 11000}, 1],
+    "generated id": ["ObjectId", true],
+    "int and float id are equal": [{"inserted": 1}, {"error": "DuplicateKeyError", "code": 11000}, {"inserted": true}, {"inserted": "1"}, 3],
+    "insert many ordered": [{"inserted": [1]}, {"error": "BulkWriteError", "code": 65, "writes": [[1, 11000]], "counts": [1, 0, 0, 0, 0]}, [1, 2]],
+    "insert many unordered": [{"inserted": [1]}, {"error": "BulkWriteError", "code": 65, "writes": [[1, 11000]], "counts": [2, 0, 0, 0, 0]}, [1, 2, 3]],
+    "insert many empty": [{"error": "TypeError"}],
+    "unique index": ["email_1", {"inserted": 1}, {"error": "DuplicateKeyError", "code": 11000}, {"inserted": 3}, {"error": "DuplicateKeyError", "code": 11000}],
+    "unique compound index": ["a_1_b_-1", {"inserted": 1}, {"inserted": 2}, {"error": "DuplicateKeyError", "code": 11000}, {"error": "DuplicateKeyError", "code": 11000}, {"_id": 2, "a": 1, "b": 2}],
+    "unique index over duplicates": [{"inserted": [1, 2]}, {"error": "DuplicateKeyError", "code": 11000}],
+    "index names": ["a_1", "a_1", "a_1_b_-1", {"error": "OperationFailure", "code": 86}, {"error": "OperationFailure", "code": 85}],
+    "bad types": [{"error": "TypeError"}, {"error": "InvalidDocument"}, {"error": "ValueError"}, {"error": "ValueError"}, {"error": "InvalidDocument"}],
+    "copies not shared": [{"inserted": 1}, "ok", {"_id": 1, "l": [1]}]
+  }
+}

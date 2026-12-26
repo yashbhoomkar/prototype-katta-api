@@ -52,6 +52,33 @@ def _refusal(err):
     return _invalid(err.message)
 
 
+def _marker_names(st):
+    """The column each `?` of a statement stands for, in marker order ("[ttl]" and "[limit]" as the driver names them)."""
+    found = {}
+
+    # Why recursive: an IN list and a collection hold markers of their own
+    def see(term, name):
+        if isinstance(term, (tuple, list)):
+            if len(term) == 2 and term[0] == "param":
+                found[term[1]] = name
+            else:
+                for one in term:
+                    see(one, name)
+
+    for col, term in zip(st.get("columns") or (), st.get("values") or ()):
+        see(term, col)
+    for col, term, _how, key in st.get("set") or ():
+        see(key, col)
+        see(term, col)
+    for part in (st.get("where"), st.get("if")):
+        if isinstance(part, list):
+            for col, _op, term in part:
+                see(term, col)
+    see(st.get("ttl"), "[ttl]")
+    see(st.get("limit"), "[limit]")
+    return [found.get(i) for i in range(st["params"].count)]
+
+
 # Why: one simulated Cassandra keyspace (the part) holding the tables of its .cql file; Failable and Stateful are
 #   the fault and test hooks
 @register("wide-column-database")
@@ -249,6 +276,13 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
     def _bind(self, st, params, prepared):
         """The placeholder values of this call, checked against the statement's style and count (driver rules)."""
         p = st["params"]
+        # Why by column: the driver binds a dict to bare `?` markers by the names of the columns they stand for
+        if p.style == "qmark" and not p.names and p.count and isinstance(params, dict):
+            names = _marker_names(st)
+            missing = [n for n in names if n not in params]
+            if missing:
+                raise CqlError(f"missing parameter {missing[0]!r}")
+            return [params[n] for n in names]
         if p.style == "qmark" and p.names and isinstance(params, dict):
             missing = [n for n in p.names if n not in params]
             if missing:
@@ -494,7 +528,8 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
     def _batch(self, st, values, ctx):
         """Every statement or none. Why the data is copied first: a later statement may be refused, and a logged batch
         leaves nothing behind then; test data is small."""
-        statements = st["statements"]
+        # Why the batch's placeholders: a statement inside BEGIN BATCH has none of its own, and USING TTL ? reads them
+        statements = [one if "params" in one else {**one, "params": st["params"]} for one in st["statements"]]
         if not statements:
             return self._result(None, [])
         bound = [self._bind(one, *one["bound"]) if "bound" in one else values for one in statements]
@@ -604,11 +639,13 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
             ok, names = self._check_if(table, st["if"], values, row, cells)
             if not ok:
                 return self._lwt_reply(table, False, row, cells, names)
-        sets = []
+        running = {}
         for col, term, how, key in st["set"]:
             ctype = table.columns[col]
-            old = None if cells is None else cells.get(col)
-            sets.append((col, self._new_value(col, ctype, how, key, term, values, old)))
+            # Why the running value: two items on one column (two map keys, two list indexes) both take effect
+            old = running[col] if col in running else None if cells is None else cells.get(col)
+            running[col] = self._new_value(col, ctype, how, key, term, values, old)
+        sets = list(running.items())
         check_row_size({**dict(zip(table.partition, pk)), **dict(zip(table.clustering, ck)), **dict(sets)},
                        {} if row is None else cells)
         row = self._ensure_row(table, pk, ck, sk, part)
@@ -710,7 +747,15 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                     self._drop_row(table, pk, part, sk)
                     continue
                 for c in st["columns"]:
-                    if c in st["keys"]:
+                    if c in st["keys"] and table.columns[c].startswith("list<"):
+                        old, i = cells.get(c), self._plain(st["keys"][c], values)
+                        if old is None or type(i) is not int or not 0 <= i < len(old):
+                            raise CqlError(f"List index {i} out of bound, list has size {len(old or ())}")
+                        new = old[:i] + old[i + 1:]
+                        if new:
+                            row.cells[c] = (new, row.cells[c][1])
+                            continue
+                    elif c in st["keys"]:
                         new = dict(cells.get(c) or {})
                         new.pop(self._plain(st["keys"][c], values), None)
                         if new:

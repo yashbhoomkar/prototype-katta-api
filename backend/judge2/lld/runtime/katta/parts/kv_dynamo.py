@@ -184,6 +184,8 @@ class KvDynamo:
         proj = params.get("ProjectionExpression")
         paths = None if proj is None else self.p._expr("projection", proj, op, b)
         limit = params.get("Limit")
+        if filt is not None and index is not None and op != "Scan" and params.get("KeyConditionExpression") is not None:
+            self.p._no_key_filter(index, filt, b, op)
         out, last, more, size = self.p._page(rows, b, filt, paths, limit, params.get("Select", "ALL_ATTRIBUTES"),
                                              params["PageBytes"], "Measure" in params)
         b.check_unused()

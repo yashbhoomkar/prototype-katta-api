@@ -100,6 +100,125 @@ def system_attributes(full):
     return out
 
 
+def message(entry):
+    """(the message as the part takes it, its attributes' digests)."""
+    body = {k: entry[k] for k in ("MessageBody", "DelaySeconds", "MessageGroupId", "MessageDeduplicationId")
+            if k in entry}
+    attributes = message_attributes(entry.get("MessageAttributes", {}))
+    system = message_attributes(entry.get("MessageSystemAttributes", {}), system=True)
+    props, digests = {}, {}
+    if attributes:
+        props["attributes"] = attributes
+        digests["MD5OfMessageAttributes"] = _digest(attributes)
+        # Why: names, types and values count toward the message size
+        body["AttributeBytes"] = sum(len(n.encode()) + len(a["DataType"]) + len(_value_bytes(a))
+                                     for n, a in attributes.items())
+    if system:
+        props["system"] = system
+        digests["MD5OfMessageSystemAttributes"] = _digest(system)
+    if "MessageDeduplicationId" in entry:
+        props["dedup"] = entry["MessageDeduplicationId"]
+    body["Props"] = props
+    return body, digests
+
+
+def batch(entries, op):
+    """The entries of a batch after the checks on the batch as a whole."""
+    if not entries:
+        raise _error(_CODE + "EmptyBatchRequest", f"There should be at least one {op}BatchRequestEntry in the "
+                                                  "request.")
+    if len(entries) > _MAX_BATCH:
+        raise _error(_CODE + "TooManyEntriesInBatchRequest", f"Maximum number of entries per request are "
+                                                             f"{_MAX_BATCH}. You have sent {len(entries)}.")
+    ids = [e["Id"] for e in entries]
+    if any(not _ENTRY_ID.match(i) for i in ids):
+        raise _error(_CODE + "InvalidBatchEntryId", "A batch entry id can only contain alphanumeric characters, "
+                                                    "hyphens and underscores. It can be at most 80 letters long.")
+    if len(set(ids)) != len(ids):
+        raise _error(_CODE + "BatchEntryIdsNotDistinct", "Two or more batch entries in the request have the same Id.")
+    return entries
+
+
+def results(entries, replies, made):
+    """boto3's Successful and Failed lists."""
+    done, failed = [], []
+    for entry, reply in zip(entries, replies):
+        if "Error" in reply:
+            code = reply["Error"]["Code"]
+            if code == "MessageNotInflight":
+                code = _CODE + code
+            failed.append({"Id": entry["Id"], "SenderFault": True, "Code": code,
+                           "Message": reply["Error"]["Message"]})
+        else:
+            done.append({"Id": entry["Id"], **made(entry, reply)})
+    out = {}
+    if done:
+        out["Successful"] = done
+    if failed:
+        out["Failed"] = failed
+    return out
+
+
+def send_batch(run, entries):
+    """SendMessageBatch over `run(op, params)`, a call of the queue's part."""
+    entries = batch(entries, "SendMessage")
+    bodies, digests = [], []
+    for entry in entries:
+        try:
+            body, made = message(entry)
+        except ClientError as err:
+            body, made = {"Error": err.response["Error"]}, {}
+        bodies.append(body)
+        digests.append(made)
+    reply = run("sqs.SendBatch", {"Entries": bodies})
+    by_id = dict(zip((e["Id"] for e in entries), digests))
+    out = results(entries, reply["Results"], lambda entry, sent: {
+        **{k: v for k, v in sent.items() if k != "ResponseMetadata"}, **by_id[entry["Id"]]})
+    return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+
+
+def delete_batch(run, entries):
+    entries = batch(entries, "DeleteMessage")
+    reply = run("sqs.DeleteBatch", {"Entries": [e["ReceiptHandle"] for e in entries]})
+    out = results(entries, reply["Results"], lambda entry, done: {})
+    return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+
+
+def visibility_batch(run, entries):
+    entries = batch(entries, "ChangeMessageVisibility")
+    reply = run("sqs.VisibilityBatch", {"Entries": [
+        {"ReceiptHandle": e["ReceiptHandle"], "VisibilityTimeout": e.get("VisibilityTimeout", 0)} for e in entries]})
+    out = results(entries, reply["Results"], lambda entry, done: {})
+    return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+
+
+def received(reply, system, custom):
+    """A "Full" receive's reply with the attributes that were asked for."""
+    for item in reply.get("Messages", ()):
+        full = item.pop("Full")
+        asked = {n: v for n, v in system_attributes(full).items() if _wanted(system, n)}
+        if asked:
+            item["Attributes"] = asked
+        found = {n: dict(a) for n, a in full["attributes"].items() if _wanted(custom, n)}
+        if found:
+            item["MessageAttributes"] = found
+            item["MD5OfMessageAttributes"] = _digest(found)
+    return reply
+
+
+def queue_attributes(reply, asked):
+    """GetQueueAttributes: only the names asked for."""
+    known = reply.pop("Attributes")
+    unknown = [n for n in asked if n != "All" and n not in known and n not in
+               ("RedrivePolicy", "RedriveAllowPolicy", "Policy", "FifoQueue", "ContentBasedDeduplication",
+                "KmsMasterKeyId", "KmsDataKeyReusePeriodSeconds", "SqsManagedSseEnabled", "DeduplicationScope",
+                "FifoThroughputLimit")]
+    if unknown:
+        raise _error("InvalidAttributeName", f"Unknown Attribute {unknown[0]}.")
+    out = {n: v for n, v in known.items() if "All" in asked or n in asked}
+    return {"Attributes": out, **reply} if out else reply
+
+
 def lambda_receive(world, part, queue, batch):
     """The receive of Lambda's SQS mapping: one ReceiveMessage that asks for every attribute, system and message."""
     reply = world.call_part(part, "ReceiveMessage", (), {"MaxNumberOfMessages": batch, "WaitTimeSeconds": 0,
@@ -160,94 +279,18 @@ def service(world):
         return send(part, name, op, body)
 
     # ---- send -------------------------------------------------------------------------------------------------
-    def message(entry):
-        """(the message as the part takes it, its attributes' digests)."""
-        body = {k: entry[k] for k in ("MessageBody", "DelaySeconds", "MessageGroupId", "MessageDeduplicationId")
-                if k in entry}
-        attributes = message_attributes(entry.get("MessageAttributes", {}))
-        system = message_attributes(entry.get("MessageSystemAttributes", {}), system=True)
-        props, digests = {}, {}
-        if attributes:
-            props["attributes"] = attributes
-            digests["MD5OfMessageAttributes"] = _digest(attributes)
-            # Why: names, types and values count toward the message size
-            body["AttributeBytes"] = sum(len(n.encode()) + len(a["DataType"]) + len(_value_bytes(a))
-                                         for n, a in attributes.items())
-        if system:
-            props["system"] = system
-            digests["MD5OfMessageSystemAttributes"] = _digest(system)
-        if "MessageDeduplicationId" in entry:
-            props["dedup"] = entry["MessageDeduplicationId"]
-        body["Props"] = props
-        return body, digests
-
     def send_message(client, params):
         body, digests = message(params)
         return {**on(params["QueueUrl"], "SendMessage", body), **digests}
 
-    def batch(entries, op):
-        """The entries of a batch after the checks on the batch as a whole."""
-        if not entries:
-            raise _error(_CODE + "EmptyBatchRequest", f"There should be at least one {op}BatchRequestEntry in the "
-                                                      "request.")
-        if len(entries) > _MAX_BATCH:
-            raise _error(_CODE + "TooManyEntriesInBatchRequest", f"Maximum number of entries per request are "
-                                                                 f"{_MAX_BATCH}. You have sent {len(entries)}.")
-        ids = [e["Id"] for e in entries]
-        if any(not _ENTRY_ID.match(i) for i in ids):
-            raise _error(_CODE + "InvalidBatchEntryId", "A batch entry id can only contain alphanumeric characters, "
-                                                        "hyphens and underscores. It can be at most 80 letters long.")
-        if len(set(ids)) != len(ids):
-            raise _error(_CODE + "BatchEntryIdsNotDistinct", "Two or more batch entries in the request have the same Id.")
-        return entries
-
-    def results(entries, replies, made):
-        """boto3's Successful and Failed lists."""
-        done, failed = [], []
-        for entry, reply in zip(entries, replies):
-            if "Error" in reply:
-                code = reply["Error"]["Code"]
-                if code == "MessageNotInflight":
-                    code = _CODE + code
-                failed.append({"Id": entry["Id"], "SenderFault": True, "Code": code,
-                               "Message": reply["Error"]["Message"]})
-            else:
-                done.append({"Id": entry["Id"], **made(entry, reply)})
-        out = {}
-        if done:
-            out["Successful"] = done
-        if failed:
-            out["Failed"] = failed
-        return out
-
     def send_message_batch(client, params):
-        entries = batch(params["Entries"], "SendMessage")
-        bodies, digests = [], []
-        for entry in entries:
-            try:
-                body, made = message(entry)
-            except ClientError as err:
-                body, made = {"Error": err.response["Error"]}, {}
-            bodies.append(body)
-            digests.append(made)
-        reply = on(params["QueueUrl"], "sqs.SendBatch", {"Entries": bodies})
-        by_id = dict(zip((e["Id"] for e in entries), digests))
-        out = results(entries, reply["Results"], lambda entry, sent: {
-            **{k: v for k, v in sent.items() if k != "ResponseMetadata"}, **by_id[entry["Id"]]})
-        return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+        return send_batch(lambda op, body: on(params["QueueUrl"], op, body), params["Entries"])
 
     def delete_message_batch(client, params):
-        entries = batch(params["Entries"], "DeleteMessage")
-        reply = on(params["QueueUrl"], "sqs.DeleteBatch", {"Entries": [e["ReceiptHandle"] for e in entries]})
-        out = results(entries, reply["Results"], lambda entry, done: {})
-        return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+        return delete_batch(lambda op, body: on(params["QueueUrl"], op, body), params["Entries"])
 
     def change_message_visibility_batch(client, params):
-        entries = batch(params["Entries"], "ChangeMessageVisibility")
-        reply = on(params["QueueUrl"], "sqs.VisibilityBatch", {"Entries": [
-            {"ReceiptHandle": e["ReceiptHandle"], "VisibilityTimeout": e.get("VisibilityTimeout", 0)} for e in entries]})
-        out = results(entries, reply["Results"], lambda entry, done: {})
-        return {**out, "ResponseMetadata": reply["ResponseMetadata"]}
+        return visibility_batch(lambda op, body: on(params["QueueUrl"], op, body), params["Entries"])
 
     # ---- receive and settle -------------------------------------------------------------------------------------
     def receive_message(client, params):
@@ -255,18 +298,7 @@ def service(world):
         body["Full"] = True
         reply = on(params["QueueUrl"], "ReceiveMessage", body)
         system = [*params.get("AttributeNames", ()), *params.get("MessageSystemAttributeNames", ())]
-        custom = params.get("MessageAttributeNames", ())
-        for item in reply.get("Messages", ()):
-            full = item.pop("Full")
-            attributes = system_attributes(full)
-            asked = {n: v for n, v in attributes.items() if _wanted(system, n)}
-            if asked:
-                item["Attributes"] = asked
-            found = {n: dict(a) for n, a in full["attributes"].items() if _wanted(custom, n)}
-            if found:
-                item["MessageAttributes"] = found
-                item["MD5OfMessageAttributes"] = _digest(found)
-        return reply
+        return received(reply, system, params.get("MessageAttributeNames", ()))
 
     def delete_message(client, params):
         return on(params["QueueUrl"], "DeleteMessage", {"ReceiptHandle": params["ReceiptHandle"]})
@@ -293,16 +325,7 @@ def service(world):
 
     def get_queue_attributes(client, params):
         reply = on(params["QueueUrl"], "sqs.Attributes", {})
-        asked = params.get("AttributeNames", ())
-        known = reply.pop("Attributes")
-        unknown = [n for n in asked if n != "All" and n not in known and n not in
-                   ("RedrivePolicy", "RedriveAllowPolicy", "Policy", "FifoQueue", "ContentBasedDeduplication",
-                    "KmsMasterKeyId", "KmsDataKeyReusePeriodSeconds", "SqsManagedSseEnabled", "DeduplicationScope",
-                    "FifoThroughputLimit")]
-        if unknown:
-            raise _error("InvalidAttributeName", f"Unknown Attribute {unknown[0]}.")
-        out = {n: v for n, v in known.items() if "All" in asked or n in asked}
-        return {"Attributes": out, **reply} if out else reply
+        return queue_attributes(reply, params.get("AttributeNames", ()))
 
     def purge_queue(client, params):
         return on(params["QueueUrl"], "sqs.Purge", {})

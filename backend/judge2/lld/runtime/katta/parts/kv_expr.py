@@ -12,6 +12,7 @@ handler that sends the same expression a thousand times parses it once.
 import re
 from decimal import Decimal
 
+from .kv_reserved import RESERVED
 from .kv_values import MISSING, check_no_empty_sets, copy_out, dtype, same, validation
 
 # ---- tokens ------------------------------------------------------------------------------------------------------
@@ -83,10 +84,16 @@ class _Parser:
             self.fail(self.peek()[1])
 
     # ---- operands ----
+    # Why only a bare name: a #name placeholder is how a reader writes a reserved word
+    def plain_name(self, kind, word):
+        if kind == "name" and word.lower() in RESERVED:
+            raise validation(f"Invalid {self.what}: Attribute name is a reserved keyword; reserved keyword: {word}", self.op)
+
     def path(self):
         kind, word = self.take()
         if kind not in ("name", "hname"):
             self.fail(word)
+        self.plain_name(kind, word)
         segs = [("name", word)]
         while True:
             nxt = self.peek()[1]
@@ -95,6 +102,7 @@ class _Parser:
                 kind, word = self.take()
                 if kind not in ("name", "hname"):
                     self.fail(word)
+                self.plain_name(kind, word)
                 segs.append(("name", word))
             elif nxt == "[":
                 self.take()

@@ -204,6 +204,8 @@ class _Held:
 
     # Why `locks` empty and `shared` the whole: the shape parts/sql_race.Race reads to see who still blocks
     locks = frozenset()
+    # Why: the runner also reads `readers` (SELECT ... FOR SHARE in the SQL part); without it a Firestore race stopped
+    readers = frozenset()
 
     # Why: the host is kept to free the locks of a server copy that dies
     def __init__(self, host):
