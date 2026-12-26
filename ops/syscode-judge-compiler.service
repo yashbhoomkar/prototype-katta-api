@@ -25,6 +25,8 @@ UMask=0007
 
 # Why an empty file system with single holes: this is the wall against `#include` of anything. The check of the text
 # (judge2/lld/cpp/check.js) is only for clear messages: a macro or a split line gets past it.
+# Never add ProtectSystem=strict here: it mounts / too, systemd keeps only the first of two mounts of one path, and that one is
+# not the empty one, so every file of the server would be back. The empty / is read-only already.
 # /usr and /lib* are the system's own programs and libraries, which Node and the compiler need.
 TemporaryFileSystem=/:ro
 BindReadOnlyPaths=/usr
@@ -53,7 +55,6 @@ IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX
 
 # The same as in the runner's unit, for the same reasons.
-ProtectSystem=strict
 ProtectHome=yes
 PrivateDevices=yes
 ProtectProc=invisible

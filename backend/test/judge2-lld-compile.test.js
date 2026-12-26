@@ -267,7 +267,9 @@ test('the unit: an empty file system with only these holes, no network, and ever
   assert.deepEqual(of('BindReadOnlyPaths'), ['/usr', '-/lib', '-/lib64', '/var/lib/prototype-syscode/cpp', '/opt/prototype-syscode/backend/compiler', '/opt/prototype-syscode/backend/judge2/lld/cpp', '/opt/prototype-syscode/backend/judge/runner'])
   assert.deepEqual(of('BindPaths'), ['/run/syscode-judge-compiler', '/var/cache/syscode-judge-compiler'])
   assert.deepEqual([of('PrivateNetwork'), of('MemoryMax'), of('EnvironmentFile')], [['yes'], ['400M'], []])
-  // the runner's walls, but for what names, sizes or places a unit
-  const own = /^(Description|After|Type|ExecStart|User|Group|UMask|Environment|RuntimeDirectory|RuntimeDirectoryMode|MemoryMax|MemorySwapMax|CPUQuota|TasksMax|LimitFSIZE|Restart|RestartSec|PrivateTmp|InaccessiblePaths|ReadOnlyPaths|WantedBy)=/
+  // it would bring the server's files back (the unit says why)
+  assert.deepEqual(of('ProtectSystem'), [])
+  // the runner's walls, but for what names, sizes or places a unit, and the line above
+  const own = /^(ProtectSystem|Description|After|Type|ExecStart|User|Group|UMask|Environment|RuntimeDirectory|RuntimeDirectoryMode|MemoryMax|MemorySwapMax|CPUQuota|TasksMax|LimitFSIZE|Restart|RestartSec|PrivateTmp|InaccessiblePaths|ReadOnlyPaths|WantedBy)=/
   assert.deepEqual(unit('syscode-judge-runner@.service').filter((l) => !own.test(l) && !ours.includes(l)), [])
 })

@@ -11,7 +11,7 @@ const SERVER = '#include "katta.h"\nusing namespace katta;\nvoid setup(Router& a
 
 // Files that exist on every server, on ours, or for the service itself
 const SECRETS = ['/etc/passwd', '/etc/hostname', '/etc/ssl/openssl.cnf', '/etc/prototype-syscode/api.env', '/opt/prototype-syscode/backend/server.js',
-  '/opt/prototype-syscode/content/components.json', '/proc/self/environ', '/proc/1/cmdline', '/run/syscode-judge-runner/1/sock', '/root/.bashrc', '/var/log/syslog']
+  '/opt/prototype-syscode/content/components.json', '/proc/1/cmdline', '/run/syscode-judge-runner/1/sock', '/root/.bashrc', '/var/log/syslog']
 
 async function main() {
   const wrong = []
@@ -28,6 +28,9 @@ async function main() {
     // Why these words: any other message would come from the file's text
     expect(/file not found/.test(told) && !told.includes('file not found in'), `${file} is not there for a compile`)
   }
+  // Why another question here: a process always has this file, and the compiler's is empty; a full one would show in the errors
+  const env = JSON.stringify(await ask('#inc\\\nlude "/proc/self/environ"\n'))
+  expect(!/COMPILER_|KATTA_|PATH=|INVOCATION_ID/.test(env), 'the compiler has no environment to read')
   expect(/not available|cannot|file of yours/i.test(JSON.stringify(await ask('#include "/etc/passwd"\n'))), 'the check of the text names a refused file')
 
   // Two that use up the memory and the disk; the service must live on
