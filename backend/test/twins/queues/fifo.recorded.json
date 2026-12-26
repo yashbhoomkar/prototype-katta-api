@@ -1,0 +1,11 @@
+{
+  "version": "ElasticMQ (native)",
+  "cases": {
+    "order in a group": [{"MD5OfMessageBody": "c4ca4238a0b923820dcc509a6f75849b", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "c81e728d9d4c2f636f067f89cc14862c", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "eccbc87e4b5ce2fe28308fd9f2a7baf3", "MessageId": "x", "SequenceNumber": "x"}, ["1", "2", "3"]],
+    "a group in flight blocks itself only": [{"MD5OfMessageBody": "8a8bb7cd343aa2ad99b7d762030857a2", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "693a9fdd4c2fd0700968fba0d07ff3c0", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "edbab45572c72a5d9440b40bcc0500c0", "MessageId": "x", "SequenceNumber": "x"}, ["a1"], ["b1"], []],
+    "redelivery keeps the order": [{"MD5OfMessageBody": "c4ca4238a0b923820dcc509a6f75849b", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "c81e728d9d4c2f636f067f89cc14862c", "MessageId": "x", "SequenceNumber": "x"}, ["1"], [], ["1", "2"]],
+    "duplicate ids are dropped": [{"MD5OfMessageBody": "c4ca4238a0b923820dcc509a6f75849b", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "c81e728d9d4c2f636f067f89cc14862c", "MessageId": "x", "SequenceNumber": "x"}, ["1"]],
+    "fifo needs group and id": [{"code": "MissingParameter"}, {"code": "InvalidParameterValue"}, {"code": "InvalidParameterValue"}, ["MD5OfMessageBody", "MessageId", "ResponseMetadata", "SequenceNumber"]],
+    "content based deduplication": [{"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x", "SequenceNumber": "x"}, {"MD5OfMessageBody": "0cc175b9c0f1b6a831c399e269772661", "MessageId": "x", "SequenceNumber": "x"}, ["a"]]
+  }
+}
