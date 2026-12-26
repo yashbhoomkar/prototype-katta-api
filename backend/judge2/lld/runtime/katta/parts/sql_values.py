@@ -395,6 +395,8 @@ def quotient(value):
     double; the small-numbered fraction nearest to it is the exact quotient, whose digits are then PostgreSQL's."""
     if value is None:
         return None
+    if isinstance(value, int):
+        return _decimal.Decimal(value)  # COALESCE(AVG(a), 0): the 0 itself, where an average is always a double
     frac = _Fraction(value).limit_denominator(10 ** 7)
     number = _CTX.divide(_decimal.Decimal(frac.numerator), _decimal.Decimal(frac.denominator))
     return round_numeric(number, quotient_scale(frac))

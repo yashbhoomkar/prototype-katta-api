@@ -424,6 +424,11 @@ def _arg(args, i):
     return args[i] if i < len(args) else None
 
 
+# Why: C's floor and ceil give infinity and NaN back, Python's raise
+def _whole(function, x):
+    return float(function(x)) if math.isfinite(x) else x
+
+
 def _number_arg(args, i, name):
     n = to_number(_arg(args, i))
     if n is None:
@@ -558,8 +563,8 @@ _STRING = {
     "lower": lambda a: (_string_arg(a, 0, "lower").lower(),),
 }
 _MATH = {
-    "floor": lambda a: (float(math.floor(_number_arg(a, 0, "floor"))),),
-    "ceil": lambda a: (float(math.ceil(_number_arg(a, 0, "ceil"))),),
+    "floor": lambda a: (_whole(math.floor, _number_arg(a, 0, "floor")),),
+    "ceil": lambda a: (_whole(math.ceil, _number_arg(a, 0, "ceil")),),
     "abs": lambda a: (abs(_number_arg(a, 0, "abs")),),
     "min": lambda a: (min(_number_arg(a, i, "min") for i in range(max(len(a), 1))),),
     "max": lambda a: (max(_number_arg(a, i, "max") for i in range(max(len(a), 1))),),
@@ -838,7 +843,7 @@ class Interpreter:
         if op == "/":
             return x / y if y else math.nan if x == 0 else math.copysign(math.inf, x) * math.copysign(1, y)
         if op == "%":
-            return math.nan if y == 0 else x - math.floor(x / y) * y
+            return math.nan if y == 0 else x - _whole(math.floor, x / y) * y
         try:
             return float(x ** y)
         except (OverflowError, ZeroDivisionError, TypeError):

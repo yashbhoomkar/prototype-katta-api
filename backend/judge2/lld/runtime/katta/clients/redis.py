@@ -701,7 +701,9 @@ class Pipeline(Redis):
     def watch(self, *names):
         if self._explicit:
             raise ResponseError("Cannot issue a WATCH after a MULTI")
-        self._watched.update(self._send("WATCH", tuple(_enc(n) for n in names)))
+        for key, version in self._send("WATCH", tuple(_enc(n) for n in names)).items():
+            # Why not overwritten: Redis remembers a change since the first WATCH of a key
+            self._watched.setdefault(key, version)
         return True
 
     def multi(self):

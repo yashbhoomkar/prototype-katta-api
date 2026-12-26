@@ -1,0 +1,9 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "pipeline-small-writes-oom": [true,"queued","queued",{"error":"OutOfMemoryError","message":"Command # 1 (SET k0 v) of pipeline caused error: command not allowed when used memory > 'maxmemory'."},0],
+    "script-float-text": ["0.3","0.3","1.3x"],
+    "script-math-infinity": [["true","true"],["true","true"],["true","true"]],
+    "watch-twice": [true,true,true,true,null,"queued",{"error":"WatchError","message":"Watched variable changed."},"2"]
+  }
+}
