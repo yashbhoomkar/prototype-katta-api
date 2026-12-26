@@ -36,7 +36,9 @@ const createRunnerServer = ({ socketPath, backstopMs, run = judge, log = () => {
       // A whole request and a half-close is a normal caller waiting for its answer, so this alone aborts nothing. A
       // caller that is really gone shows up only as a failed write, so the check is an empty write: it fails, and the
       // socket closes, only when nobody is there to read the answer.
-      watch = setInterval(() => sock.write(Buffer.alloc(0)), GONE_CHECK_MS)
+      // Why not once the answer is on its way: a write after end() makes Node drop the socket, which cut every answer too large to leave
+      // at once (compiled programs, long logs). A caller that goes away during the answer fails that write instead.
+      watch = setInterval(() => { if (!sock.writableEnded) sock.write(Buffer.alloc(0)) }, GONE_CHECK_MS)
       watch.unref()
     })
     sock.on('data', (chunk) => {
