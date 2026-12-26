@@ -12,6 +12,10 @@
     "aws-cache",
     "aws-messaging",
     "aws-streams",
-    "aws-workflows"
+    "aws-workflows",
+    "aws-identity",
+    "aws-secrets-keys",
+    "aws-protection",
+    "aws-monitoring"
   ]
 }

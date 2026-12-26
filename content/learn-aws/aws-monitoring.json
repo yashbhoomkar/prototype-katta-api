@@ -1,0 +1,431 @@
+{
+  "section": "aws",
+  "slug": "aws-monitoring",
+  "group": "see",
+  "no": "AWS // 20",
+  "tag": "MONITORING",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "CloudWatch, X-Ray and CloudTrail",
+  "dek": "Three questions, three tools. Is something wrong? CloudWatch measures it and wakes you up. Why is it slow? A trace in X-Ray shows where the time went. Who changed it? CloudTrail has the name and the minute. Start with CloudWatch and a few good alarms, and add traces when more than one service answers a request.",
+  "sources": [
+    {
+      "label": "CloudWatch: the ideas",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_concepts.html"
+    },
+    {
+      "label": "CloudWatch: limits",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html"
+    },
+    {
+      "label": "Alarms: how they decide",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html"
+    },
+    {
+      "label": "Alarms: missing data",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html"
+    },
+    {
+      "label": "Alarms: joining them",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_Composite_Alarm.html"
+    },
+    {
+      "label": "Canaries",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Synthetics_Canaries.html"
+    },
+    {
+      "label": "CloudWatch Logs: limits",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html"
+    },
+    {
+      "label": "CloudWatch Logs: how long they stay",
+      "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html"
+    },
+    {
+      "label": "X-Ray: what it is",
+      "url": "https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html"
+    },
+    {
+      "label": "X-Ray: which requests are kept",
+      "url": "https://docs.aws.amazon.com/xray/latest/devguide/xray-console-sampling.html"
+    },
+    {
+      "label": "X-Ray: limits",
+      "url": "https://docs.aws.amazon.com/general/latest/gr/xray.html"
+    },
+    {
+      "label": "X-Ray: the older libraries",
+      "url": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-daemon-timeline.html"
+    },
+    {
+      "label": "CloudTrail: what it is",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html"
+    },
+    {
+      "label": "CloudTrail: the last 90 days",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html"
+    },
+    {
+      "label": "CloudTrail: how late it is",
+      "url": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/get-and-view-cloudtrail-log-files.html"
+    },
+    {
+      "label": "Managed Prometheus",
+      "url": "https://docs.aws.amazon.com/prometheus/latest/userguide/what-is-Amazon-Managed-Service-Prometheus.html"
+    },
+    {
+      "label": "Managed Grafana",
+      "url": "https://docs.aws.amazon.com/grafana/latest/userguide/what-is-Amazon-Managed-Service-Grafana.html"
+    },
+    {
+      "label": "CloudWatch: prices",
+      "url": "https://aws.amazon.com/cloudwatch/pricing/"
+    },
+    {
+      "label": "CloudTrail: prices",
+      "url": "https://aws.amazon.com/cloudtrail/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The screen is green, and people wait nine seconds"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has a big screen in the office. It shows one number: an order takes 0.3 seconds on average. Everything is green."
+    },
+    {
+      "t": "p",
+      "x": "But the support team gets angry messages. \"I pressed Pay and nothing happened.\""
+    },
+    {
+      "t": "p",
+      "x": "Both are right. Look at 2,000 orders in one minute:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "1,960 orders take 0.12 seconds.",
+        "40 orders take 9 seconds.",
+        "The average is (1,960 × 0.12 + 40 × 9) ÷ 2,000 = 0.3 seconds."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "So 40 people a minute have a terrible time, and the average hides them. They are 2,400 people in an hour."
+    },
+    {
+      "t": "p",
+      "x": "Nothing was wrong with the tool. The team asked it the wrong question."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "CloudWatch metrics and alarms",
+          "Numbers over time, and a message when one is bad",
+          "Always. \"Is something wrong?\"",
+          "You want to know about one single order"
+        ],
+        [
+          "CloudWatch Logs",
+          "The lines that your code writes",
+          "\"What happened to order 7812?\"",
+          "You want to count something each second. Use a metric."
+        ],
+        [
+          "X-Ray",
+          "The way of one request through all services, with times",
+          "\"Which of the six services is slow?\"",
+          "You have one service and one database"
+        ],
+        [
+          "CloudTrail",
+          "A list of who changed what in your AWS account",
+          "\"It worked at 19:50. Who did what?\"",
+          "You look for an error in your code"
+        ],
+        [
+          "Managed Prometheus",
+          "A store for numbers, in the way that Kubernetes teams know",
+          "You run Kubernetes and have Prometheus already",
+          "You start new and small"
+        ],
+        [
+          "Managed Grafana",
+          "Screens that show numbers from many places",
+          "Your numbers are in AWS and in other places too",
+          "CloudWatch has all your numbers"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The first four answer different questions, so a serious system uses all four. The last two are a matter of taste and of what your team already knows."
+    },
+    {
+      "t": "h2",
+      "x": "Start with CloudWatch and four alarms"
+    },
+    {
+      "t": "fig",
+      "id": "aws-monitoring-three-questions",
+      "cap": "An order goes through the Orders service to the menu table. Numbers and log lines go to CloudWatch, which wakes a person. The time of each step goes to X-Ray. A change of the table by a person goes to CloudTrail."
+    },
+    {
+      "t": "p",
+      "x": "Many teams make fifty alarms, and after a week nobody reads them. Make four, about things that a customer feels:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Orders each minute are much lower than normal.",
+        "More than 1% of the requests end with an error.",
+        "The slowest 1% of the requests take more than two seconds. This number is called `p99`. It is the one that shows the 40 people.",
+        "The oldest message in a queue is older than five minutes."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Write the number of the order into each log line. Then you can find everything about one order with one search."
+    },
+    {
+      "t": "p",
+      "x": "Change or extend this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "A request goes through three services or more",
+          "Add traces. Send them with OpenTelemetry, because the older X-Ray libraries get only security fixes now."
+        ],
+        [
+          "You run Kubernetes with Prometheus",
+          "Managed Prometheus, and Grafana for the screens"
+        ],
+        [
+          "Nobody uses your service at night, but it must work at 07:00",
+          "A `canary`: a small script that places a test order every few minutes"
+        ],
+        [
+          "A law wants to know who opened a file",
+          "CloudTrail with data events. They are off at the start."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Fifteen minutes instead of ninety"
+    },
+    {
+      "t": "p",
+      "x": "It is Friday evening again. This time the team has its four alarms."
+    },
+    {
+      "t": "list",
+      "items": [
+        "19:55: somebody wants to save money and sets the menu table from 4,000 reads a second to 1,000.",
+        "20:00: dinner starts. The table refuses reads, and the Orders service tries again and again.",
+        "20:04: the alarm for the slowest 1% goes off. Is something wrong? Yes.",
+        "20:07: a trace of one slow order. It took 9 seconds, and 8.7 of them were at the menu table. Where? There.",
+        "20:10: CloudTrail, the last hour, this table. One line: `UpdateTable`, 19:55, with a name. What changed? This.",
+        "20:15: the table is back at 4,000."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "15 minutes × 40 people = 600 people had a slow order."
+    },
+    {
+      "t": "p",
+      "x": "Without the trace, the team first looks at the Orders service, because that is where the errors are. They start it again. They make it bigger. They ask each other in the chat who did what. That took 90 minutes last time: 90 × 40 = 3,600 people."
+    },
+    {
+      "t": "p",
+      "x": "The repair was the same in both cases, one number. Only the search was different."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Numbers for each minute stay 15 days, for each hour 15 months",
+          "You can compare with last year, but not minute by minute"
+        ],
+        [
+          "Logs stay for ever if you don't choose",
+          "Set a time for each group of logs, for example 30 days"
+        ],
+        [
+          "X-Ray keeps one request a second and 5% of the rest",
+          "At 2,000 requests a second you see about 100. The one order you look for is probably not there. Use the logs for that."
+        ],
+        [
+          "Traces stay 30 days",
+          "Enough for a repair, not for a yearly report"
+        ],
+        [
+          "CloudTrail shows changes of the last 90 days for free",
+          "For longer, send them to S3. This is called a trail."
+        ],
+        [
+          "CloudTrail is about five minutes late",
+          "It is for searching, not for an alarm in the same second"
+        ],
+        [
+          "5,000 log calls a second in one Region",
+          "Send many lines in one call. The usual tools do this for you."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The service is dead and the alarm is silent. No service, no numbers, and no numbers isn't \"bad\" by default. Set missing data to `breaching` for alarms that must see this.",
+        "Fifty messages in one night for one problem. Join alarms: one `composite alarm` sends a message only when the important ones are bad together.",
+        "The alarm goes off for one bad second. Ask for three bad minutes out of five.",
+        "The numbers look fine, and people complain. You look at the average. Look at the slowest 1%, and at the number of orders.",
+        "You can't find the trace of an order. It was never kept. That is normal. Put the trace number into the log line, so the ones you have are easy to find.",
+        "A password is in the logs. Everybody who may read logs can read it. Don't write whole requests into a log.",
+        "Nobody knows who deleted the file. CloudTrail doesn't list work on single files unless you switch on data events, and they cost money."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Logs: $0.50 for each GB you send, and $0.03 a month for each GB you keep.",
+        "Your own metrics: $0.30 a month for each of the first 10,000, then $0.10.",
+        "An alarm: $0.10 a month for each metric.",
+        "X-Ray: $5 for a million traces that are kept.",
+        "CloudTrail: the first trail for changes is free. Data events cost $1 for a million."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The logs are nearly always the biggest part. FoodApp gets 2,000 requests a second and writes 2 KB for each:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "2,000 × 2 KB × 2,592,000 seconds = 10,368 GB a month. That costs $5,184.",
+        "It writes the full text only for errors and for 5% of the rest. That is about 600 GB. That costs $300."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The other jump comes from a label. One metric \"orders\" costs $0.30. With the city as a label and 50 cities, it is 50 metrics: $15. With the customer as a label and 100,000 customers, it is 100,000 metrics: $12,000 a month. A customer number belongs in a log line, never in a metric."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "You always need alarms. Even a small site needs one for \"it doesn't answer\".",
+        "You don't need traces for one service with one database. Two log lines with a time do the same.",
+        "You don't need Prometheus and Grafana because others have them. They are two more things to know at 03:00."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"I alarm on what customers feel: orders a minute, errors, and the slowest 1%. A trace shows which service is slow, the logs show the one order, and CloudTrail shows who changed something.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not the average?",
+          "A few very slow requests disappear in it."
+        ],
+        [
+          "Metric, log or trace?",
+          "A metric says that it is bad, a trace says where, a log says why."
+        ],
+        [
+          "Do you trace every request?",
+          "No. A few percent show where the time goes."
+        ],
+        [
+          "How do you find one order?",
+          "Its number is in every log line, in all services."
+        ],
+        [
+          "What if the monitoring is down?",
+          "Orders must go on. So sending logs never blocks an order."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A box \"Monitoring\" beside the drawing, with no word about what you measure.",
+        "An alarm on processor use only. High use can be fine, and a dead service uses nothing.",
+        "Keeping every log line for ever.",
+        "A customer number as the label of a metric."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "CloudWatch: is it wrong? X-Ray: where? CloudTrail: who changed it?",
+        "Look at the slowest 1%, not at the average.",
+        "No numbers is bad news too."
+      ]
+    }
+  ]
+}

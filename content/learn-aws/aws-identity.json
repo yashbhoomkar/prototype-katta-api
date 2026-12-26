@@ -1,0 +1,442 @@
+{
+  "section": "aws",
+  "slug": "aws-identity",
+  "group": "safe",
+  "no": "AWS // 17",
+  "tag": "IDENTITY",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "IAM or Cognito",
+  "dek": "First ask who is knocking. A program gets an IAM role. A customer signs in with Cognito. A colleague signs in with Identity Center. Never give a program a key that lives for ever, and never make an IAM user for a customer.",
+  "sources": [
+    {
+      "label": "IAM: good practice",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html"
+    },
+    {
+      "label": "IAM: roles",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html"
+    },
+    {
+      "label": "IAM: keys that never end",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
+    },
+    {
+      "label": "IAM: limits",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html"
+    },
+    {
+      "label": "IAM: how long a role lasts",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_update-role-settings.html"
+    },
+    {
+      "label": "IAM: changes need time",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot.html"
+    },
+    {
+      "label": "IAM: when a Region has a problem",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/disaster-recovery-resiliency.html"
+    },
+    {
+      "label": "IAM: trusting another site",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_oidc.html"
+    },
+    {
+      "label": "IAM Roles Anywhere",
+      "url": "https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html"
+    },
+    {
+      "label": "ECS: a role for a container",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html"
+    },
+    {
+      "label": "Identity Center: what it is",
+      "url": "https://docs.aws.amazon.com/singlesignon/latest/userguide/what-is.html"
+    },
+    {
+      "label": "Cognito: what it is",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html"
+    },
+    {
+      "label": "Cognito: limits",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html"
+    },
+    {
+      "label": "Cognito: the plans",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-sign-in-feature-plans.html"
+    },
+    {
+      "label": "Cognito: checking a token",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html"
+    },
+    {
+      "label": "Cognito: the refresh token",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-refresh-token.html"
+    },
+    {
+      "label": "Cognito: calling a token back",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/token-revocation.html"
+    },
+    {
+      "label": "Cognito: emails",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html"
+    },
+    {
+      "label": "Cognito: your own functions",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html"
+    },
+    {
+      "label": "Cognito: facts about a person",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html"
+    },
+    {
+      "label": "Cognito: identity pools",
+      "url": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-identity.html"
+    },
+    {
+      "label": "Verified Permissions",
+      "url": "https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html"
+    },
+    {
+      "label": "Cognito: prices",
+      "url": "https://aws.amazon.com/cognito/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The key in the code"
+    },
+    {
+      "t": "p",
+      "x": "The Menu service must read photos from S3. A developer makes an AWS key, copies it into the code, and it works. That was in March."
+    },
+    {
+      "t": "p",
+      "x": "In June a part of the code becomes public by mistake. The key is in it. The team finds out after 90 days."
+    },
+    {
+      "t": "p",
+      "x": "This key has no end date. So for 90 × 24 = 2,160 hours, anyone who had it could read every photo that the service can read. And the developer had given it more rights than that, because it was quicker."
+    },
+    {
+      "t": "p",
+      "x": "With a role there is no key in the code. AWS gives the program a new key again and again, and each one stops working after some hours. A stolen key from June would have been useless the next day."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "IAM role",
+          "Rights that a program borrows for some hours",
+          "Any program that runs on AWS: a container, a function, a server",
+          "A customer wants to sign in"
+        ],
+        [
+          "IAM user with a key",
+          "A name with a key that never ends",
+          "Almost never. Only for old tools that can't use a role.",
+          "A role is possible. It nearly always is."
+        ],
+        [
+          "IAM Identity Center",
+          "One sign-in for your colleagues, for all AWS accounts",
+          "Developers and support staff need to open AWS",
+          "Customers of your app"
+        ],
+        [
+          "Cognito user pool",
+          "Accounts for your customers: sign-up, password, forgotten password",
+          "Arjun creates an account in the FoodApp app",
+          "Programs that call each other inside AWS"
+        ],
+        [
+          "Cognito identity pool",
+          "Turns a customer's sign-in into an AWS key for some hours",
+          "The phone itself must talk to S3 or DynamoDB",
+          "The phone only talks to your own service. Then you don't need it."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "IAM and Cognito are often mixed up. IAM says what may be done inside AWS. Cognito says who your customer is. An account can have 5,000 IAM users and no more. That alone shows they were never meant for customers."
+    },
+    {
+      "t": "h2",
+      "x": "Start with a role for each service, and Cognito for customers"
+    },
+    {
+      "t": "fig",
+      "id": "aws-identity-two-checks",
+      "cap": "Arjun signs in with Cognito and gets a token. The phone sends the token to the Orders service. The Orders service uses its own role to read the database."
+    },
+    {
+      "t": "p",
+      "x": "There are two checks here, and they are different."
+    },
+    {
+      "t": "p",
+      "x": "The first is for Arjun. He signs in once and gets a token, which is a signed note that says \"this is Arjun, until 20:00\". The phone sends it with every request. The Orders service checks the signature itself. It doesn't have to ask Cognito each time."
+    },
+    {
+      "t": "p",
+      "x": "The second is for the program. The Orders service has a role that may read one database table and nothing else. The Menu service has another role."
+    },
+    {
+      "t": "p",
+      "x": "But one check is still yours. The token says who Arjun is. It doesn't say that order 5512 belongs to him. Your code must look at that each time."
+    },
+    {
+      "t": "p",
+      "x": "Change this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "A program runs outside AWS and needs AWS",
+          "IAM Roles Anywhere, with a certificate"
+        ],
+        [
+          "Your build tool on another site puts code on AWS",
+          "A role that trusts this tool (OIDC). No stored key."
+        ],
+        [
+          "The rules are hard: \"a manager may refund up to $50 in her own city\"",
+          "Amazon Verified Permissions, or your own rules in code"
+        ],
+        [
+          "You already have accounts and they work well",
+          "Keep them. Moving passwords is slow work."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One hour with a push message"
+    },
+    {
+      "t": "p",
+      "x": "It is 19:00, and there is a cricket final tonight. Marketing sends a message to 500,000 phones. All of them open the app within 10 minutes."
+    },
+    {
+      "t": "p",
+      "x": "A token lives for 1 hour. Most people last opened the app yesterday, so each phone must get a new token first."
+    },
+    {
+      "t": "list",
+      "items": [
+        "500,000 ÷ 600 seconds = about 833 new tokens a second.",
+        "Cognito allows 120 a second for one account in one Region. Sign-ins and new tokens count together.",
+        "In these 10 minutes, 120 × 600 = 72,000 phones get one. The other 428,000 see an error.",
+        "If all of them wait politely, the last one is served after 500,000 ÷ 120 = 4,167 seconds. That is 69 minutes, and the match is half over."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The servers were not busy at all. What to change:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Show the menu without a sign-in. Ask for the token only at the order. If one in ten orders, you need 83 a second, and that fits.",
+        "Send the message in parts, over an hour or more.",
+        "Let tokens live longer. One day is the most. Then someone who came this morning needs no new one. The price is that a stolen token also lives longer.",
+        "Buy more before the day. AWS sells extra requests a second, but it can take 10 days or more until you have them."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Cognito: 120 sign-ins and new tokens a second",
+          "For all your user pools together. You can pay for more."
+        ],
+        [
+          "Cognito: 50 new accounts a second",
+          "A big launch day can hit it"
+        ],
+        [
+          "Cognito's own sender: 50 emails a day",
+          "Good for a test only. Connect SES before you open."
+        ],
+        [
+          "A token lives 5 minutes to 1 day",
+          "1 hour if you change nothing"
+        ],
+        [
+          "The refresh token lives 1 hour to 10 years",
+          "30 days if you change nothing. After that Arjun signs in again."
+        ],
+        [
+          "A role's key lives 12 hours at most",
+          "1 hour if you change nothing"
+        ],
+        [
+          "1,000 roles in one account",
+          "One role for each service is no problem"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Decide one thing carefully on the first day: which facts about a person are required. You can't change that later in the same pool."
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One service is broken into, and everything is open. All services shared one role. Give each its own, with only what it needs.",
+        "You blocked a customer, but he still orders. His token is valid until its end, and your service doesn't ask Cognito. Keep tokens short, and check a \"blocked\" mark before money moves.",
+        "New customers get no email. The 51st email of the day isn't sent. Connect SES.",
+        "The sign-up stops with an error. Your own function runs during the sign-up, and Cognito waits only 5 seconds for it. Do slow work later.",
+        "You changed a right, and it doesn't work yet. IAM needs a little time to tell all places. Don't change rights while a customer waits.",
+        "IAM can't be changed at all. Changes for the whole world go through one Region. If it has a problem, programs with a role go on working, but you can't make new roles. Create the roles for your second Region before you need them."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "IAM, roles and Identity Center are free.",
+        "Cognito asks money for each person who is active in a month. One sign-in is enough to count.",
+        "The first 10,000 people are free on the plans Lite and Essentials.",
+        "Essentials: $0.015 for each person after that.",
+        "Lite: $0.0055 for each of the next 90,000, then $0.0046."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has 200,000 active people in a month:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Essentials: 190,000 × $0.015 = $2,850 a month.",
+        "Lite: 90,000 × $0.0055 + 100,000 × $0.0046 = $955 a month."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "New pools start on Essentials. If you need neither passkeys nor codes by email, Lite saves $1,895 each month."
+    },
+    {
+      "t": "p",
+      "x": "Three things make the bill jump. A nightly script that reads each user with the admin call makes every one of them \"active\". People who sign in through their company cost $0.015 each after the first 50, on Lite too. And programs that ask for a new token at every call pay for each one, so keep the token until it ends."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The site has no accounts. Don't add them for later.",
+        "Only your team uses the tool. Identity Center is enough.",
+        "Your framework already has good accounts, with a few thousand people. Leave it."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A role for each program is different. You always need that, also on the first day."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Customers sign in with Cognito and get a token for an hour. Each service checks the token by itself. Each service also has its own role, with only the rights it needs. No key is stored in the code.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Doesn't every request go to Cognito?",
+          "No. The service checks the signature with a public key that it keeps."
+        ],
+        [
+          "How do you sign someone out at once?",
+          "A signed token can't be called back everywhere. Short tokens, and a \"blocked\" mark for important actions."
+        ],
+        [
+          "How does a container get its rights?",
+          "From its role. AWS gives it a key for some hours and renews it."
+        ],
+        [
+          "Can Arjun read another person's order?",
+          "The token doesn't stop that. The service compares the owner of the order with the person in the token."
+        ],
+        [
+          "What if Cognito is slow?",
+          "People who are signed in go on until their token ends. New sign-ins wait."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "\"IAM for the customers.\"",
+        "One role with all rights for all services.",
+        "Saying \"the token is valid, so he may see the order\".",
+        "Forgetting that sign-in has a limit too."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Program: role. Customer: Cognito. Colleague: Identity Center.",
+        "A key that ends by itself is better than a key that you must remember.",
+        "Who you are is one question. What you may do is another."
+      ]
+    }
+  ]
+}
