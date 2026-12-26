@@ -15,6 +15,8 @@ const { engineDesign } = require('../judge2/lld/engine/design')
 const { evaluate, busiestPool } = require('../judge2/lld/engine/steady')
 const { scenario } = require('../judge2/lld/engine/state')
 const { FAULTS } = require('../judge2/lld/faults')
+const chaos = require('../judge2/lld/tests/kinds/chaos')
+const { priceSql, sqlOperation } = require('../judge2/lld/meter/sqlPricing')
 
 // Why one valid entry: each broken case below changes one thing of it
 const PAGE = 'https://example.test/limits'
@@ -187,4 +189,62 @@ test('verify_id_token makes no request; with check_revoked, and get_user, it ask
   assert.deepStrictEqual(await run('auth.verify_id_token(t, check_revoked=True)'), ['get_user'])
   assert.deepStrictEqual(await run('auth.get_user("asha")'), ['admin_get_user'])
   assert.deepStrictEqual(await run('p.get_user(AccessToken=t)'), ['get_user'])
+})
+
+test('a drawn replica never makes a service with a standby slower to recover', () => {
+  // Spanner: its own standby takes 10 s, the basic database's replica 30 s
+  const d = design(spec('db', 'sql-database', 'gcp.spanner', { replicas: 1 }))
+  const engine = scenario(d)
+  FAULTS.kill.applyToEngine(engine, kill, 0)
+  assert.strictEqual(evaluate(d, costs('db', 'INSERT'), goals(100), { events: engine.events, t: 15, replace: false }).errorRate, 0)
+})
+
+test('the advice names a replica of your own only when it is faster than the standby', () => {
+  const why = (component) => chaos.FAULT_PLANS.kill.why({ design: design(spec('db', 'sql-database', component)), goals: goals(1) }, 'db')
+  assert.match(why('azure.sql-database'), /standby takes 60 s to take over\. A replica of your own takes over in 30 s\./)
+  assert.match(why('gcp.spanner'), /standby takes 10 s to take over\.$/)
+})
+
+test('a saved secrets file with a higher limit than the service\'s still loads', async () => {
+  const part = { ...K.secretsPart('vault', 'secrets:\n  k: v\nrate_limit_per_s: 10000\n'), component: 'azure.key-vault' }
+  const out = await K.runWorld({ code: 'from katta import secrets_manager\ndef handle():\n    return secrets_manager("vault").get_secret_value(SecretId="k")["SecretString"]', parts: [part] })
+  assert.strictEqual(out.trace?.response, 'v', JSON.stringify(out.result.violations))
+})
+
+test('a queue counts sends, receives and deletes each against the message rate', () => {
+  const d = design(spec('q', 'queue', 'azure.queue-storage'))
+  const three = costs('q', 'SendMessage')
+  three.endpoints[0].calls.push({ part: 'q', operation: 'ReceiveMessage', count: 1, bytes: 500 }, { part: 'q', operation: 'DeleteMessage', count: 1, bytes: 500 })
+  // Why 1,500: under 2,000 each, over it if the three were added up
+  const pools = evaluate(d, three, goals(1500)).pools.filter((p) => p.part === 'q')
+  assert.deepStrictEqual(pools.map((p) => [p.pool, p.busy]), [['delete', 0.75], ['receive', 0.75], ['send', 0.75]])
+})
+
+test('a batch weighs its messages on the queue, not one call', async () => {
+  const runtime = await K.getPythonRuntime()
+  // Why through main.py with `meter`: only a metered run writes what a call weighs
+  const app = ['from katta import APIRouter', 'from katta.aws import boto3', 'router = APIRouter()', '', '@router.get("/x")', 'def x():', '    s = boto3.client("sqs")', '    url = s.get_queue_url(QueueName="jobs")["QueueUrl"]',
+    '    s.send_message_batch(QueueUrl=url, Entries=[{"Id": str(i), "MessageBody": "a"} for i in range(5)])', '    got = s.receive_message(QueueUrl=url, MaxNumberOfMessages=5)["Messages"]',
+    '    s.delete_message_batch(QueueUrl=url, Entries=[{"Id": str(i), "ReceiptHandle": m["ReceiptHandle"]} for i, m in enumerate(got)])', '    return {}'].join('\n')
+  const out = runtime.runTest({
+    seed: 1, latency: K.loadLatencyTable(), meter: true, files: { 'app.py': app },
+    parts: [{ name: 'app', kind: 'server', file: 'app.py', copies: 1, arrows: ['jobs'] }, K.queuePart('jobs', '')],
+    frontdoor: { endpoints: [{ title: 'X', method: 'GET', path: '/x', called_by: ['c'], response: { status: 200 } }], callers: { c: { enter: 'app' } }, caller_names: {} },
+    steps: [{ send: { method: 'GET', path: '/x' } }],
+  })
+  const units = out.steps[0].trace.hops.filter((h) => h.part === 'jobs' && h.operation !== 'GetQueueUrl').map((h) => [h.operation, h.detail.meter.units])
+  assert.deepStrictEqual(units, [['SendMessage', 5], ['ReceiveMessage', 5], ['DeleteMessage', 5]])
+})
+
+test('a changed row and a read on the primary are priced by the service\'s own rates', () => {
+  const prices = (component) => ({ db: modelFor({ kind: 'sql-database', component }) })
+  const priced = (component) => {
+    const hop = { part: 'db', operation: 'SELECT', start_ms: 0, end_ms: 1, detail: { kind: 'select', sql: 'SELECT 1 FOR UPDATE', rows: 1, meter: {} } }
+    priceSql([{ hops: [hop] }], { db: 'sql-database' }, prices(component))
+    return [hop.detail.meter.units, sqlOperation(hop)]
+  }
+  assert.deepStrictEqual(priced(undefined), [0.25, 'SELECT FOR UPDATE'])
+  assert.deepStrictEqual(priced('gcp.spanner'), [3500 / 22500, 'SELECT FOR UPDATE'])
+  // Why: writes have no limit there, so the read counts against reads
+  assert.deepStrictEqual(priced('aws.aurora-dsql'), [undefined, null])
 })

@@ -128,6 +128,8 @@ class QueueNative:
                 self._service_bus(target)
         out = [self._send_one(topic, targets, window, item, storage, now) for item in params["messages"]]
         self.p._stats["sends"] += len(out)
+        # Why here and in the reads below: the queue's rate is in messages, not calls
+        ctx.units = max(1, len(out))
         self._label(ctx, "SendMessage", state, messages=len(out), **({"topic": topic} if topic else {}))
         return out
 
@@ -272,6 +274,7 @@ class QueueNative:
         self.p._stats["messages_received"] += len(taken)
         if not taken:
             self.p._stats["empty_receives"] += 1
+        ctx.units = max(1, len(taken))
         self._label(ctx, "ReceiveMessage", state, returned=len(taken), waited_ms=at - now,
                     message_ids=[m.message_id for m in taken])
         return {"messages": records, "session": None if sid == NEXT_SESSION else sid,
@@ -289,6 +292,7 @@ class QueueNative:
         found = sorted((m for m in state.messages.values()
                         if m.iid >= start and (sid is None or m.group == sid)
                         and (params["api"] == "sb" or m.state == VISIBLE)), key=lambda m: m.iid)[:params["n"]]
+        ctx.units = max(1, len(found))
         self._label(ctx, "ReceiveMessage", state, peeked=len(found))
         return [{**self.record(state, m, now), "handle": None, "until": None} for m in found]
 
@@ -367,6 +371,7 @@ class QueueNative:
         ctx.causes = tuple(c for m in found for c in self.p.cause_of(m.message_id))
         self.p._stats["receives"] += 1
         self.p._stats["messages_received"] += len(found)
+        ctx.units = max(1, len(found))
         self._label(ctx, "ReceiveMessage", state, returned=len(found))
         return records
 
@@ -387,6 +392,7 @@ class QueueNative:
                 raise self.fail(op, "MessageNotFound", f"There is no scheduled message with sequence number {seq}.", 404)
             for target, msg in found:
                 target.remove(msg)
+        ctx.units = max(1, len(params["seqs"]))
         self._label(ctx, "DeleteMessage", state, cancelled=len(params["seqs"]))
 
     # ---- Queue Storage ------------------------------------------------------------------------------------------

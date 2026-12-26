@@ -3,8 +3,8 @@
 // Why one table of data: a new component kind is one entry here, and the steady load and the timeline never change.
 'use strict'
 
-const { num, numOfService } = require('./numbers')
-const { SERVICES, serviceOf } = require('./services')
+const { num: baseNum, numOfService } = require('./numbers')
+const { SERVICES, serviceOf, UNLIMITED } = require('./services')
 
 // Why at least 1: a size the canvas leaves out, or sets to nonsense, means one of the thing
 const size = (v, otherwise = 1) => (Number.isInteger(v) && v >= 1 ? v : otherwise)
@@ -54,7 +54,22 @@ function modelsFrom(num) {
   // longer. A rate that comes from a unit's cores or connections does shrink (steady.js slowRate).
   const managed = (kind, rate, typical, p99 = typical) => ({ layout: regional, regional: true, quota: true, pool: one, rate: same(num(kind, rate)), typical: same(typical), p99: same(p99) })
 
-  // Why a function: the document database starts from the same shape and changes its numbers
+  // { rowUnits: one more changed row as a share of one committed write; primaryReadUnits: the share of a write a read
+// takes that only the primary serves, or null when writes have no limit, so the read counts as any read }
+function sqlPrices(num) {
+  const limit = num('sql-database', 'point_write_per_s')
+  // Why the kind's rate then: a row still costs its CPU time, and "unlimited" times that would be a limit again
+  const writes = limit >= UNLIMITED ? baseNum('sql-database', 'point_write_per_s') : limit
+  // Why this sum: CPU is what more rows cost in one statement (one round trip and one commit stay). Why one index: the
+  // write rate it is compared with is for a row with one secondary index (capacity.yaml, point_write_per_s)
+  const rowCpuMs = num('sql-database', 'insert_cpu_ms') + num('sql-database', 'insert_cpu_ms_per_index')
+  return {
+    rowUnits: (rowCpuMs / num('sql-database', 'vcpu')) * (writes / 1000),
+    primaryReadUnits: limit >= UNLIMITED ? null : limit / num('sql-database', 'point_read_per_s'),
+  }
+}
+
+// Why a function: the document database starts from the same shape and changes its numbers
   const sql = () => ({
     layout: sharded('shards'), data: true, database: true, store: true,
     // Why not COMMIT: it is the transaction's write, unless nothing was written or locked ("COMMIT read only"). Why not the two other selects: only the primary can lock a row, or
@@ -69,6 +84,8 @@ function modelsFrom(num) {
     rowWrites: 1000 / num('sql-database', 'write_commit_typical_ms'),
     rowWrite: /^(update|select for update)/i,
     failoverS: num('sql-database', 'failover_s'),
+    // Why on the model: each service prices a changed row and a read on the primary by its own rates (meter/sqlPricing.js)
+    ...sqlPrices(num),
     groupBytes: num('sql-database', 'storage_max_tib') * 2 ** 40,
     nouns: split('reads', 'writes'),
   })
@@ -176,7 +193,14 @@ function modelsFrom(num) {
       groupBytes: num('search-engine', 'node_storage_tib') * 2 ** 40, spreadsData: true,
       nouns: split('searches', 'writes'),
     },
-    queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
+    // Why three pools: the figure is messages a second sent, received and deleted, each apart; counted together, each
+    // message took three of them. Why anything else counts as a receive: it is a consumer's call (visibility, a task read)
+    queue: {
+      ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')),
+      pool: (operation) => (/^send/i.test(operation) ? 'send' : /^(delete|purge)/i.test(operation) ? 'delete' : 'receive'),
+      rate: Object.fromEntries(['send', 'receive', 'delete', 'all'].map((p) => [p, num('queue', 'standard_messages_per_s')])),
+      nouns: { send: 'messages', receive: 'receives', delete: 'deletes', all: 'messages' },
+    },
     pubsub: {
       ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')),
       // Why two pools: the figure is a quota on publishes. A worker that pulls a subscription also makes a receive and an
@@ -244,7 +268,7 @@ function modelsFrom(num) {
   }
 }
 
-const MODELS = Object.freeze(modelsFrom(num))
+const MODELS = Object.freeze(modelsFrom(baseNum))
 
 // Why built once at load, not per part or run: one model for each service that has numbers of its own
 const SERVICE_MODELS = new Map([...SERVICES].filter(([, s]) => Object.keys(s.numbers).length).map(([id, s]) => [id, modelsFrom(numOfService(s))[s.kind]]))
