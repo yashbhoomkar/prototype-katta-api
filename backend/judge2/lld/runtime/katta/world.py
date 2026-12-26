@@ -10,6 +10,7 @@ import contextlib
 import importlib
 import sys
 
+from .errors import ClientError, EndpointConnectionError, ReadTimeoutError
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
 from .clients.blob import make_blob_client
 from .clients.cql import make_cql_client
@@ -179,6 +180,15 @@ class WorldNetwork(Network):
             return probe(copy, path, timeout_ms)
         finally:
             world._trace, world.race_hook = saved, hook
+
+    def check_token(self, part, token):
+        p = self._world._parts.get(part)
+        if p is None or p.kind != "identity":
+            return NotImplemented
+        try:
+            return p.check_token(token)
+        except ClientError:
+            return None
 
     # Why the real count: a server runs at least 2 copies whatever the canvas says (front.Network.copies)
     def copies(self, part):

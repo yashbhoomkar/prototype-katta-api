@@ -1,0 +1,220 @@
+[
+ {
+  "name": "a burst passes before the rate rule reacts",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-caveats.html",
+  "sentence": "Usually, this delay is below 30 seconds.",
+  "waf": {
+   "rules": [
+    {
+     "name": "r",
+     "rate": {
+      "limit": 10,
+      "window_seconds": 60
+     },
+     "action": "block"
+    }
+   ]
+  },
+  "steps": [
+   [
+    "req",
+    50,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ],
+   [
+    "wait",
+    10
+   ],
+   [
+    "req",
+    5,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ]
+  ],
+  "expect": [
+   50,
+   null,
+   0
+  ]
+ },
+ {
+  "name": "requests stop being blocked when they leave the window",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html",
+  "sentence": "it counts the requests for the 2 minutes immediately preceding the current time.",
+  "waf": {
+   "rules": [
+    {
+     "name": "r",
+     "rate": {
+      "limit": 10,
+      "window_seconds": 60
+     },
+     "action": "block"
+    }
+   ]
+  },
+  "steps": [
+   [
+    "req",
+    50,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ],
+   [
+    "wait",
+    10
+   ],
+   [
+    "req",
+    1,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ],
+   [
+    "wait",
+    75
+   ],
+   [
+    "req",
+    3,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ]
+  ],
+  "expect": [
+   50,
+   null,
+   0,
+   null,
+   3
+  ]
+ },
+ {
+  "name": "each address has its own count",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html",
+  "sentence": "The lowest limit setting allowed is 10. When this limit is breached, AWS WAF applies the rule action setting to additional requests matching your criteria.",
+  "waf": {
+   "rules": [
+    {
+     "name": "r",
+     "rate": {
+      "limit": 10,
+      "window_seconds": 60
+     },
+     "action": "block"
+    }
+   ]
+  },
+  "steps": [
+   [
+    "req",
+    50,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ],
+   [
+    "wait",
+    10
+   ],
+   [
+    "req",
+    1,
+    "GET",
+    "/x",
+    "203.0.113.1"
+   ],
+   [
+    "req",
+    3,
+    "GET",
+    "/x",
+    "203.0.113.2"
+   ]
+  ],
+  "expect": [
+   50,
+   null,
+   0,
+   3
+  ]
+ },
+ {
+  "name": "allow ends the evaluation and count does not",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-action.html",
+  "sentence": "Count - AWS WAF counts the request but does not determine whether to allow it or block it. This is a non-terminating action.",
+  "waf": {
+   "rules": [
+    {
+     "name": "c",
+     "priority": 1,
+     "match": {
+      "path": {
+       "prefix": "/a"
+      }
+     },
+     "action": "count"
+    },
+    {
+     "name": "a",
+     "priority": 2,
+     "match": {
+      "path": {
+       "prefix": "/a/ok"
+      }
+     },
+     "action": "allow"
+    },
+    {
+     "name": "b",
+     "priority": 3,
+     "match": {
+      "path": {
+       "prefix": "/a"
+      }
+     },
+     "action": "block"
+    }
+   ]
+  },
+  "steps": [
+   [
+    "req",
+    1,
+    "GET",
+    "/a/ok",
+    "203.0.113.1"
+   ],
+   [
+    "req",
+    1,
+    "GET",
+    "/a/no",
+    "203.0.113.1"
+   ],
+   [
+    "req",
+    1,
+    "GET",
+    "/b",
+    "203.0.113.1"
+   ]
+  ],
+  "expect": [
+   1,
+   0,
+   1
+  ]
+ }
+]

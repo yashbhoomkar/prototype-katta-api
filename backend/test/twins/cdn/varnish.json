@@ -1,0 +1,344 @@
+[
+ {
+  "name": "max-age decides how long a copy is served",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=2"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "wait",
+    3
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "s-maxage beats max-age at a shared cache",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=0, s-maxage=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "without a lifetime from the origin the default is used",
+  "steps": [
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "private is not stored",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "private, max-age=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "no-store is not stored",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "no-store"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "max-age=0 is not served again",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=0"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "the query string is part of the key",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a?x=1"
+   ],
+   [
+    "GET",
+    "/a?x=2"
+   ],
+   [
+    "GET",
+    "/a?x=1"
+   ]
+  ]
+ },
+ {
+  "name": "a POST is never stored",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    },
+    200
+   ],
+   [
+    "POST",
+    "/a"
+   ],
+   [
+    "POST",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "a HEAD after a GET is answered from the copy",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "HEAD",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "a 404 is kept for its lifetime",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    },
+    404
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "stale-while-revalidate serves the old copy once and refreshes it",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=2, stale-while-revalidate=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "wait",
+    3
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "wait",
+    1
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "after the stale window the new one is fetched first",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=1, stale-while-revalidate=1"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "wait",
+    4
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "an answer that sets a cookie",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30",
+     "Set-Cookie": "s=1"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ]
+ },
+ {
+  "name": "an answer that varies by a header",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30",
+     "Vary": "Accept-Language"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Accept-Language": "en"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Accept-Language": "fr"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Accept-Language": "en"
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a request with a cookie",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    },
+    200
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Cookie": "s=1"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Cookie": "s=2"
+    }
+   ]
+  ]
+ }
+]

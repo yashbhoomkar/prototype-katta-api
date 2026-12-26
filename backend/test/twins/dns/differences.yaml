@@ -1,0 +1,7 @@
+# DNS: where ours differs from CoreDNS (coredns.json) or AWS's documentation (route53.json)
+dns:
+- case: a wildcard does not cover a name that has records below it
+  steps: [0]
+  kind: on_purpose
+  real: CoreDNS answers "api" from the wildcard although x.api exists
+  ours: no answer, as RFC 4592 says (an empty name between is a name that exists)

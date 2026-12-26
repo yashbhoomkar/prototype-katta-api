@@ -1,0 +1,12 @@
+# Cron: where ours differs from croniter
+scheduler:
+- case: a day field written as a step over everything
+  steps: [2, 3]
+  kind: on_purpose
+  real: croniter joins "*/2" in one day field and a restricted other day field with OR
+  ours: crontab (Vixie cron) counts a field that starts with * as unrestricted, so both must match
+- case: random expressions
+  steps: [0, 1, 3, 7, 11, 12, 20, 23, 33, 37]
+  kind: on_purpose
+  real: the same rule, every one of these has "*/n" in a day field
+  ours: crontab's rule

@@ -109,7 +109,8 @@ b = s.send("cdn", "GET", "/me", headers={"X-User": "bob"})[2]["user"]
 [[x[1] for x in r], a, b]
 `)
   assert.deepStrictEqual(out[0], ['MISS', 'HIT', 'MISS', 'MISS', 'MISS', 'MISS', 'MISS', 'HIT'])
-  assert.deepStrictEqual([out[1], out[2]], ['alice', 'alice'])
+  // Why null: X-User is not in /me's key, so CloudFront never sends it to the origin (twins/cdn/cloudfront.json)
+  assert.deepStrictEqual([out[1], out[2]], [null, null])
 })
 
 // Why: what is never stored: POST (only GET and HEAD are cached [S232]), paths whose behaviour says cache: false, a
@@ -126,7 +127,8 @@ state["cc"] = "public, max-age=60"
 shared = [get(s, "/links/d", headers={"Authorization": "Bearer t"})[1], get(s, "/links/d")[1]]
 [post, other, auth, "set-cookie" in first[1], shared, hits["n"]]
 `)
-  assert.deepStrictEqual(out, [['MISS', 'MISS'], ['MISS', 'MISS'], ['MISS', 'MISS'], false, ['MISS', 'HIT'], 8])
+  // Why HIT for the Authorization pair: CloudFront removes the header from a cached GET, so the answer is shared
+  assert.deepStrictEqual(out, [['MISS', 'MISS'], ['MISS', 'MISS'], ['MISS', 'HIT'], false, ['MISS', 'HIT'], 7])
 })
 
 // Why: error caching [S232]: a 404 from the origin is remembered for error_ttl_seconds (or the origin's max-age if

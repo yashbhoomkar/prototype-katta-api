@@ -1,0 +1,511 @@
+[
+ {
+  "name": "the most specific route wins and $default takes the rest",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html",
+  "sentence": "You can create a $default route that acts as a catch-all for requests that don't match any other routes.",
+  "routes": [
+   {
+    "route": "GET /a/{id}",
+    "target": "one"
+   },
+   {
+    "route": "GET /a/new",
+    "target": "two"
+   },
+   {
+    "route": "ANY /b",
+    "target": "one"
+   },
+   {
+    "route": "$default",
+    "target": "two"
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/a/new",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/a/7",
+    {}
+   ],
+   [
+    "req",
+    "POST",
+    "/b",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/zzz",
+    {}
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "two"
+   ],
+   [
+    200,
+    "one"
+   ],
+   [
+    200,
+    "one"
+   ],
+   [
+    200,
+    "two"
+   ]
+  ]
+ },
+ {
+  "name": "a route's burst passes, the next is refused, and tokens come back at the rate",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html",
+  "sentence": "API Gateway throttles requests to your API using the token bucket algorithm, where a token counts for a request.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "throttle": {
+     "rate_per_second": 1,
+     "burst": 2
+    }
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ],
+   [
+    "wait",
+    1
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    200,
+    "one"
+   ],
+   [
+    429,
+    null
+   ],
+   null,
+   [
+    200,
+    "one"
+   ],
+   [
+    429,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "one route's limit is shared by every caller",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html",
+  "sentence": "You can set route-level throttling to override the account-level request throttling limits for a specific stage or for individual routes in your API.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "throttle": {
+     "rate_per_second": 1,
+     "burst": 1
+    }
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "ip": "203.0.113.1"
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "ip": "203.0.113.2"
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    429,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "a token is checked for issuer, audience, expiry and signature",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html",
+  "sentence": "If any of these steps fail, API Gateway denies the API request.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "auth": "jwt"
+   },
+   {
+    "route": "GET /s",
+    "target": "one",
+    "auth": "jwt",
+    "scopes": [
+     "read"
+    ]
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {}
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {
+      "expired": true
+     }
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {
+      "iss": "https://evil.test/"
+     }
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {
+      "badsig": true
+     }
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    401,
+    null
+   ],
+   [
+    401,
+    null
+   ],
+   [
+    401,
+    null
+   ],
+   [
+    401,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "client_id stands for aud only when aud is absent",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html",
+  "sentence": "API Gateway validates client_id only if aud is not present. When both aud and client_id are present, API Gateway evaluates aud.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "auth": "jwt"
+   },
+   {
+    "route": "GET /s",
+    "target": "one",
+    "auth": "jwt",
+    "scopes": [
+     "read"
+    ]
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {
+      "aud": null,
+      "client_id": "api"
+     }
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "token": {
+      "aud": "other",
+      "client_id": "api"
+     }
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    403,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "a route with scopes needs one of them",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html",
+  "sentence": "If you configure scopes for a route, the token must include at least one of the route's scopes.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "auth": "jwt"
+   },
+   {
+    "route": "GET /s",
+    "target": "one",
+    "auth": "jwt",
+    "scopes": [
+     "read"
+    ]
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/s",
+    {
+     "token": {
+      "scope": "write read"
+     }
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/s",
+    {
+     "token": {
+      "scope": "write"
+     }
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    403,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "a backend slower than the integration timeout gives 504",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+  "sentence": "Maximum integration timeout | 30 seconds | No",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "slow"
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {}
+   ]
+  ],
+  "expect": [
+   [
+    504,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "a body over 10 MB is refused",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html",
+  "sentence": "Payload size | 10 MB | No",
+  "routes": [
+   {
+    "route": "POST /x",
+    "target": "one"
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "POST",
+    "/x",
+    {
+     "size": 10485760
+    }
+   ],
+   [
+    "req",
+    "POST",
+    "/x",
+    {
+     "size": 10485761
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    413,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "the user pool's own access token is accepted",
+  "source": "docs",
+  "pool": true,
+  "link": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html",
+  "sentence": "This template includes an Amazon Cognito user pool as the issuer for the JWT authorizer and an Amazon Cognito app client as the audience for the authorizer.",
+  "routes": [
+   {
+    "route": "GET /x",
+    "target": "one",
+    "auth": "jwt"
+   }
+  ],
+  "steps": [
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": true
+    }
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": false
+    }
+   ],
+   [
+    "wait",
+    3601
+   ],
+   [
+    "req",
+    "GET",
+    "/x",
+    {
+     "pool": true
+    }
+   ]
+  ],
+  "expect": [
+   [
+    200,
+    "one"
+   ],
+   [
+    401,
+    null
+   ],
+   null,
+   [
+    401,
+    null
+   ]
+  ]
+ }
+]

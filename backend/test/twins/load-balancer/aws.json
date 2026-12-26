@@ -1,0 +1,214 @@
+[
+ {
+  "name": "fails open when every health check fails",
+  "copies": 2,
+  "steps": [
+   [
+    "sick",
+    1
+   ],
+   [
+    "sick",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ],
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html",
+  "sentence": "If a target group contains only unhealthy registered targets, the load balancer routes requests to all those targets, regardless of their health status.",
+  "expect": [
+   null,
+   null,
+   null,
+   [
+    200,
+    1,
+    true
+   ],
+   [
+    200,
+    2,
+    true
+   ]
+  ]
+ },
+ {
+  "name": "fails open when every copy is dead",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "down",
+    2
+   ],
+   [
+    "settle"
+   ],
+   [
+    "get"
+   ]
+  ],
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html",
+  "sentence": "If a target group contains only unhealthy registered targets, the load balancer routes requests to all those targets, regardless of their health status.",
+  "expect": [
+   null,
+   null,
+   null,
+   [
+    502,
+    null,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "no retry on another copy",
+  "copies": 2,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ],
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html",
+  "sentence": "HTTP 502: Bad gateway. ... The load balancer received a TCP RST from the target when attempting to establish a connection.",
+  "expect": [
+   null,
+   [
+    502,
+    null,
+    null
+   ],
+   [
+    200,
+    2,
+    true
+   ]
+  ]
+ },
+ {
+  "name": "default checks are every 30 seconds, two failures remove, five successes return",
+  "copies": 2,
+  "defaults": true,
+  "steps": [
+   [
+    "down",
+    1
+   ],
+   [
+    "wait",
+    35
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "wait",
+    30
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "up",
+    1
+   ],
+   [
+    "wait",
+    125
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ],
+   [
+    "wait",
+    30
+   ],
+   [
+    "get"
+   ],
+   [
+    "get"
+   ]
+  ],
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html",
+  "sentence": "The default is 30 seconds if the target type is instance or ip ... The default is 5. ... The default is 2.",
+  "expect": [
+   null,
+   null,
+   [
+    502,
+    null,
+    null
+   ],
+   [
+    200,
+    2,
+    true
+   ],
+   null,
+   [
+    200,
+    2,
+    true
+   ],
+   [
+    200,
+    2,
+    true
+   ],
+   null,
+   null,
+   [
+    200,
+    2,
+    true
+   ],
+   [
+    200,
+    2,
+    true
+   ],
+   null,
+   [
+    200,
+    1,
+    true
+   ],
+   [
+    200,
+    2,
+    true
+   ]
+  ]
+ }
+]

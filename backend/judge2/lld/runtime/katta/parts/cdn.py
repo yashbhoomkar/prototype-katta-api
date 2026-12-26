@@ -24,7 +24,7 @@ The file is `<name>.yaml` (24 section 17.5):
 import email.utils
 
 from .base import ms_to_us, Purgeable
-from .front import Cfg, HttpPart, compile_glob, forwarded
+from .front import Cfg, HttpPart, Probed, compile_glob, forwarded
 from .http_types import ConnectionClosed, ConnectRefused, NoAnswer, Response, error_response
 from .registry import register
 
@@ -142,7 +142,7 @@ def parse_cdn(config, lines, check_target):
 
 
 @register("cdn")
-class CdnPart(HttpPart, Purgeable):
+class CdnPart(Probed, HttpPart, Purgeable):
     """Kind `cdn`. Failable: killing it refuses every connection. The cache lives at the edge, so a restart keeps it."""
 
     # Why everything is read at load: the request path is one pattern scan over a few behaviours and one dict lookup.
@@ -156,6 +156,9 @@ class CdnPart(HttpPart, Purgeable):
                                                   lambda t, at: self._check_target(t, lines, *at))
         self._cache = {}      # cache key -> Entry: one dict lookup per request (owner rule: O(1) lookup)
         self._by_path = {}    # path -> set of keys, so invalidating one path never scans the cache
+        # Why by component: what reaches the origin and what happens to cookies below is CloudFront's own behaviour;
+        # Cloud CDN and Front Door document other rules
+        self._cloudfront = not str(spec.get("component") or "").startswith(("gcp.", "azure."))
         self._stats.update({"hits": 0, "misses": 0, "stale_hits": 0, "revalidated": 0, "stored": 0,
                             "origin_requests": 0, "invalidated": 0})
 
@@ -168,7 +171,12 @@ class CdnPart(HttpPart, Purgeable):
             ctx.detail = {"cache": "bypass"}
             return self._mark(self._fetch(req, ctx)[0], "MISS")
         now = self._clock.now_ms
-        authorized = "authorization" in req.headers
+        if self._cloudfront:
+            # Why before the key and the fetch: CloudFront sends the origin only what the cache key holds, so the
+            # origin cannot use a value that one viewer's answer would be shared without
+            req = self._origin_request(b, req)
+        # Why not on CloudFront: there Authorization is either removed or part of the key, so the copy is per caller
+        authorized = not self._cloudfront and "authorization" in req.headers
         key = self._key(b, req)
         entry = None if authorized else self._cache.get(key)
         ctx.detail = {"behavior": b.index + 1}
@@ -178,6 +186,20 @@ class CdnPart(HttpPart, Purgeable):
             if ctx.meter:
                 ctx.cache = self._facts(req.path, True, None)
             return self._from_entry(entry, req, now)
+        if entry is not None and b.respect:
+            swr = _seconds(_cache_control(entry.headers), "stale-while-revalidate") or 0
+            if now < entry.expires_ms + min(swr, b.max) * 1000:
+                # Why the old copy now and the fetch beside it: stale-while-revalidate hides the origin's time from
+                # this viewer [CloudFront, Expiration]; only the next request sees the new answer
+                old, waited = self._from_entry(entry, req, now), ctx.latency_us
+                self._stats["stale_hits"] += 1
+                self._miss(b, req.copy(method="GET"), ctx, entry, key, now, authorized)
+                ctx.latency_us, ctx.detail["cache"] = waited, "stale"
+                return old
+        return self._miss(b, req, ctx, entry, key, now, authorized)
+
+    def _miss(self, b, req, ctx, entry, key, now, authorized):
+        """Ask the origin for a copy that is missing or too old, and store what may be stored."""
         resp, failed = self._fetch(req, ctx, entry)
         if entry is not None and resp is not None and resp.status_code == 304:
             # Why: the origin confirmed the stored copy; it gets a new lifetime and is served (CloudFront RefreshHit).
@@ -199,19 +221,39 @@ class CdnPart(HttpPart, Purgeable):
             ctx.cache = self._facts(req.path, False, None)
         if failed or req.method == "HEAD":
             return self._mark(resp, "MISS")
+        resp = resp.copy()
         ttl = self._ttl(b, resp.status_code, resp.headers, authorized)
+        # Why: CloudFront removes Set-Cookie when the key holds no cookie, and otherwise stores it with the object and
+        # sends it to every later viewer of that key [CloudFront, Cookies]. Elsewhere it is never stored [S239].
+        if "set-cookie" in resp.headers and not (self._cloudfront and b.cookies):
+            if ttl is not None or self._cloudfront:
+                del resp.headers["set-cookie"]
         if ttl is None:
             return self._mark(resp, "MISS")
-        resp = resp.copy()
-        if "set-cookie" in resp.headers:
-            # Why dropped: a cookie set for one viewer must never be replayed to the next (Front Door strips it [S239]).
-            del resp.headers["set-cookie"]
         cc = _cache_control(resp.headers)
         stale = max(b.stale, _seconds(cc, "stale-if-error") or 0)
         self._store(key, req.path, Entry(resp, now, ttl, stale))
         if ctx.meter:
             ctx.cache = self._facts(req.path, False, ttl * 1000)
         return self._mark(resp, "MISS")
+
+    def _origin_request(self, b, req):
+        """The request as CloudFront passes it on for a cached GET or HEAD: the key's query strings, headers and
+        cookies, and the few headers CloudFront sends on its own [CloudFront, controlling origin requests]."""
+        query = req.query_params
+        if b.qs != "all":
+            query = {k: v for k, v in query.items() if b.qs != "none" and k in b.qs}
+        headers = req.headers.copy()
+        keep = {"host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port", "accept-encoding", *b.headers}
+        for name in [k for k in headers.to_dict() if k.lower() not in keep]:
+            del headers[name]
+        cookies = "; ".join(x.strip() for x in (req.headers.get("cookie") or "").split(";")
+                            if x.strip().partition("=")[0] in b.cookies)
+        if cookies:
+            headers["Cookie"] = cookies
+        if "user-agent" not in b.headers:
+            headers["User-Agent"] = "Amazon CloudFront"
+        return req.copy(query=query, headers=headers)
 
     def _fetch(self, req, ctx, entry=None):
         """(response, failed) from the origin; a refused, broken or slow origin becomes the CDN's own 502 or 504

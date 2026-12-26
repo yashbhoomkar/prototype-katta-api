@@ -183,8 +183,7 @@ for (const [kind, d] of Object.entries(HTTP_TARGETS)) {
   })
 }
 
-// Why after a minute too: the first answer is not the lasting one, and the front parts pass a balancer's answer through (seen in review: the note said
-// only 502). Each front alone and in front of a balancer
+// Why after a minute too: once the health checks notice, the balancer fails open, so the answer stays 502. Each front alone and in front of a balancer
 const LB_FILE = (to) => `load_balancer:\n  rules:\n    - forward_to: ${to}\n  target_groups:\n    ${to}: {}\n`
 const CHAINS = {
   'load-balancer': ['load-balancer', 'server'],
@@ -206,11 +205,10 @@ for (const [name, kinds] of Object.entries(CHAINS)) {
     const parts = [{ stem: 'a', block: 'server', name: 'a', serves: [] }, ...extra.map((p) => ({ stem: p.id, block: p.kind, name: p.id, serves: [] }))]
     const note = drawingNotes({ parts, arrows: [{ from: 'a', to: 't' }, ...arrows], endpoints: PROBLEM.endpoints }).of('a').parts.t.join('\n')
     const run = (advance) => design({ parts: [A, ...extra], arrows: [{ from: 'a', to: 't' }, ...arrows], files }, { actions: [{ part: 'b', action: 'kill' }], wait: advance })
-    const lasting = balanced || kinds[0] === 'load-balancer' ? 503 : 502
     assert.deepEqual((await run(0)).trace.response.body, { status: 502 })
-    assert.deepEqual((await run(60000)).trace.response.body, { status: lasting })
+    assert.deepEqual((await run(60000)).trace.response.body, { status: 502 })
     assert.match(note, /status_code is 502/)
-    assert.equal(/then 503/.test(note), lasting === 503)
+    assert.doesNotMatch(note, /503/)
   })
 }
 

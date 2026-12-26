@@ -1,0 +1,470 @@
+[
+ {
+  "name": "the default retry is 3 more tries after 1, 2 and 4 seconds",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html",
+  "sentence": "MaxAttempts (Optional) A positive integer that represents the maximum number of retry attempts ( 3 by default).",
+  "parts": {
+   "p": [
+    "workflow",
+    {
+     "StartAt": "A",
+     "States": {
+      "A": {
+       "Type": "Task",
+       "Resource": "f",
+       "End": true,
+       "Retry": [
+        {
+         "ErrorEquals": [
+          "States.ALL"
+         ]
+        }
+       ]
+      },
+      "B": {
+       "Type": "Succeed"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "Boom",
+     "x"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "wait": 1
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "Boom",
+     "x"
+    ]
+   },
+   {
+    "wait": 1
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "wait": 1
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "Boom",
+     "x"
+    ]
+   },
+   {
+    "wait": 4
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "Boom",
+     "x"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "describe_execution",
+    "args": [
+     "arn:aws:states:sim:000000000000:execution:p:one"
+    ],
+    "pick": [
+     "status",
+     "error",
+     "output"
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   [
+    "A",
+    1
+   ],
+   "ok",
+   [
+    null,
+    null
+   ],
+   null,
+   [
+    "A",
+    1
+   ],
+   "ok",
+   null,
+   [
+    null,
+    null
+   ],
+   null,
+   [
+    "A",
+    1
+   ],
+   "ok",
+   null,
+   [
+    "A",
+    1
+   ],
+   "ok",
+   [
+    "FAILED",
+    "Boom",
+    null
+   ]
+  ]
+ },
+ {
+  "name": "Catch without a ResultPath replaces the input with the error",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html",
+  "sentence": "if you don't specify the ResultPath field, it defaults to $ , which selects and overwrites the entire input.",
+  "parts": {
+   "p": [
+    "workflow",
+    {
+     "StartAt": "A",
+     "States": {
+      "A": {
+       "Type": "Task",
+       "Resource": "f",
+       "End": true,
+       "Catch": [
+        {
+         "ErrorEquals": [
+          "Boom"
+         ],
+         "Next": "B"
+        }
+       ]
+      },
+      "B": {
+       "Type": "Succeed"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "Boom",
+     "x"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "describe_execution",
+    "args": [
+     "arn:aws:states:sim:000000000000:execution:p:one"
+    ],
+    "pick": [
+     "status",
+     "error",
+     "output"
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   [
+    "A",
+    1
+   ],
+   "ok",
+   [
+    "SUCCEEDED",
+    null,
+    "{\"Error\":\"Boom\",\"Cause\":\"x\"}"
+   ]
+  ]
+ },
+ {
+  "name": "States.TaskFailed does not catch a timeout",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html",
+  "sentence": "When used in a retry or catch, States.TaskFailed acts as a wildcard that matches any known error name except for States.Timeout.",
+  "parts": {
+   "p": [
+    "workflow",
+    {
+     "StartAt": "A",
+     "States": {
+      "A": {
+       "Type": "Task",
+       "Resource": "f",
+       "End": true,
+       "Catch": [
+        {
+         "ErrorEquals": [
+          "States.TaskFailed"
+         ],
+         "Next": "B"
+        }
+       ]
+      },
+      "B": {
+       "Type": "Succeed"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     false,
+     null,
+     "States.Timeout",
+     "x"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "describe_execution",
+    "args": [
+     "arn:aws:states:sim:000000000000:execution:p:one"
+    ],
+    "pick": [
+     "status",
+     "error",
+     "output"
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   [
+    "A",
+    1
+   ],
+   "ok",
+   [
+    "FAILED",
+    "States.Timeout",
+    null
+   ]
+  ]
+ },
+ {
+  "name": "a name is one execution while it runs and is used up after",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html",
+  "sentence": "StartExecution is idempotent for STANDARD workflows. For a STANDARD workflow, if you call StartExecution with the same name and input as a running execution, the call succeeds and return the same response as the original request.",
+  "parts": {
+   "p": [
+    "workflow",
+    {
+     "StartAt": "A",
+     "States": {
+      "A": {
+       "Type": "Task",
+       "Resource": "f",
+       "End": true
+      },
+      "B": {
+       "Type": "Succeed"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   },
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":2}"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "take_tasks",
+    "args": [],
+    "pick": [
+     "0.state",
+     "0.input.id"
+    ]
+   },
+   {
+    "part": "p",
+    "do": "report",
+    "args": [
+     "one",
+     true,
+     {}
+    ]
+   },
+   {
+    "part": "p",
+    "op": "start_execution",
+    "args": [
+     "one",
+     "{\"id\":1}"
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   "ok",
+   {
+    "error": "ExecutionAlreadyExists"
+   },
+   [
+    "A",
+    1
+   ],
+   "ok",
+   {
+    "error": "ExecutionAlreadyExists"
+   }
+  ]
+ }
+]

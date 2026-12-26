@@ -174,6 +174,8 @@ class DnsPart(Part, Failable):
         self.zone, self._groups, settings = parse_dns(spec.get("config"), lines, check_target, defaults)
         self._records = {r.index: r for recs in self._groups.values() for r in recs}
         self._names = frozenset(k[0] for k in self._groups)
+        # Why built once: every ancestor of a record exists too, which is what stops a wildcard from covering it
+        self._existing = frozenset(".".join(n.split(".")[i:]) for n in self._names for i in range(n.count(".") + 1))
         # Why one checker per record: each Route 53 record has its own health check and interval.
         self._checks = {}
         for idx, (interval_ms, threshold) in settings.items():
@@ -249,6 +251,7 @@ class DnsPart(Part, Failable):
         for its own TTL, so the whole answer is only good until the first of them expires."""
         ttl = None
         for _ in range(_MAX_CHAIN):
+            fqdn = self._wildcard(fqdn)
             cname = self._groups.get((fqdn, "CNAME"))
             if cname:
                 rec = cname[0]
@@ -266,6 +269,17 @@ class DnsPart(Part, Failable):
             rec = self._route(recs)
             return rec.target, rec.ttl if ttl is None else min(ttl, rec.ttl)
         raise NameNotFound(f"{fqdn}: CNAME chain longer than {_MAX_CHAIN} (a loop?)")
+
+    def _wildcard(self, fqdn):
+        """The name whose records answer `fqdn`: itself when it, or a name below it, has records; else `*.` under its
+        closest existing parent, as every DNS server does (RFC 4592, twins/dns)."""
+        if fqdn in self._existing or not fqdn.endswith("." + self.zone):
+            return fqdn
+        parent = fqdn.partition(".")[2]
+        while parent != self.zone and parent not in self._existing:
+            parent = parent.partition(".")[2]
+        star = "*." + parent
+        return star if star in self._names else fqdn
 
     def _route(self, recs):
         """Route 53's routing policies [S257, S258]."""

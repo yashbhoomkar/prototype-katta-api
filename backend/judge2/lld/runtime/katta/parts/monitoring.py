@@ -4,19 +4,31 @@ read (shaped on Amazon CloudWatch with a StatsD-like client).
 The file is `<name>.yaml`, and may be empty:
     alarms:
       too_many_errors: {metric: errors, stat: sum, above: 5, period_seconds: 60}   # or below: N
-    # stat: sum, average, max, min or count of the values of the last period_seconds (default 60)
+    # stat: sum, average, max, min, count or a percentile (p50, p99) of the values of the last period_seconds (default 60)
 
 An alarm is worked out when it is asked for, over the last period: OK, ALARM, or INSUFFICIENT_DATA when the period has
 no value. Not modelled: tags as separate series (they are accepted), evaluation periods, actions, dashboards, traces.
 """
 
 import collections
+import re
 
 from .base import PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
 from .registry import register
 
 _STATS = {"sum": sum, "average": lambda v: sum(v) / len(v), "max": max, "min": min, "count": len}
+# Why percentiles too: an average hides the slow requests, so alarms at work are set on p99 (CloudWatch's pNN)
+_PERCENTILE = re.compile(r"p([1-9][0-9]?)")
+
+
+def _stat(name):
+    """The function of a statistic's name, or None. Why nearest rank: the smallest value with NN% at or below it."""
+    found = _PERCENTILE.fullmatch(str(name))
+    if not found:
+        return _STATS.get(name)
+    share = int(found[1])
+    return lambda v: sorted(v)[(share * len(v) + 99) // 100 - 1]
 
 
 @register("monitoring")
@@ -37,8 +49,8 @@ class MonitoringPart(ManagedPart):
             if len(sides) != 1 or set(rule) - {"metric", "stat", "period_seconds", *sides} or not rule.get("metric"):
                 raise PartConfigError(f"alarm {alarm!r} needs metric and one of above or below", line)
             stat, period, limit = rule.get("stat", "sum"), rule.get("period_seconds", 60), rule[sides[0]]
-            if stat not in _STATS or type(period) is not int or period < 1 or type(limit) not in (int, float):
-                raise PartConfigError(f"alarm {alarm!r}: stat is one of {', '.join(_STATS)}, period_seconds a whole "
+            if _stat(stat) is None or type(period) is not int or period < 1 or type(limit) not in (int, float):
+                raise PartConfigError(f"alarm {alarm!r}: stat is one of {', '.join(_STATS)} or p1 to p99, period_seconds a whole "
                                       "number and the threshold a number", line)
             metric = str(rule["metric"])
             self._alarms[str(alarm)] = (metric, stat, sides[0] == "above", limit, period * 1000)
@@ -83,7 +95,7 @@ class MonitoringPart(ManagedPart):
         values = [v for at, v in self._points[metric] if at > since]
         if not values:
             return "INSUFFICIENT_DATA"
-        got = _STATS[stat](values)
+        got = _stat(stat)(values)
         return "ALARM" if (got > limit if above else got < limit) else "OK"
 
     def _refuse(self, code, message, op):
