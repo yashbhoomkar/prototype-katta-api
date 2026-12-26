@@ -21,6 +21,8 @@ _STORAGE_MAX_BYTES = 64 * 1024
 _STORAGE_HIDE_MAX_MS = 604_800_000
 # Why a far deadline: a time to live of -1 means the message never expires
 _FOREVER_MS = 10 ** 15
+# Why: the last time a reader's datetime can hold; the service shows 9999-12-31 for a message that never expires
+_LAST_EPOCH_MS = 253_402_214_400_000
 # Why a word no session can be: the id that asks for "whichever session is free"
 NEXT_SESSION = "\x00next"
 
@@ -85,7 +87,7 @@ class QueueNative:
 
     # Why epoch ms in replies: the client turns them into the reader's datetimes
     def _epoch(self, ms, now):
-        return None if ms is None else self.p._clock.epoch_ms + (ms - now)
+        return None if ms is None else min(self.p._clock.epoch_ms + (ms - now), _LAST_EPOCH_MS)
 
     def record(self, state, msg, now):
         """What a message object shows, as plain values. Why copies: the reader must not reach what is stored."""
@@ -426,6 +428,9 @@ class QueueNative:
             raise self.fail(op, "OutOfRangeQueryParameterValue", "visibilitytimeout must be 0 to 604800 seconds")
         msg = self._receipt(state, params, op)
         ctx.causes = self.p.cause_of(msg.message_id)
+        # Why here too: the 64 KiB of a message holds for new content as for a send
+        if params.get("body") is not None and len(params["body"].encode("utf-8")) > _STORAGE_MAX_BYTES:
+            raise self.fail(op, "RequestBodyTooLarge", "the message is larger than 64 KiB", 413)
         if params.get("body") is not None:
             msg.body = params["body"]
             msg.md5 = hashlib.md5(msg.body.encode("utf-8")).hexdigest()
