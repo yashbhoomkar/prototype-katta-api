@@ -7,9 +7,9 @@ const { isRead, isSend, sourceSteps, faultStep, withSteps } = require('./common'
 // Why these kinds: without such a store there is nothing that could answer old
 const KINDS = Object.freeze(['key-value-store', 'document-database', 'wide-column-database', 'sql-database'])
 
-// Why the same two patterns as runtime/katta/clients/sql_replica.py: a design asks for a standby in libpq's own words
+// Why the same rule as runtime/katta/clients/sql_replica.py: a design asks for a standby with libpq's own setting. Its
+// name is enough, as its value may be built at run time
 const SETTING = /target_session_attrs/
-const VALUE = /["'](prefer-standby|standby|read-only)["']/
 // Why dropped: the starter's notes name the setting in comments, which asks for nothing
 const COMMENT = /^\s*#.*$/gm
 
@@ -18,7 +18,7 @@ const COMMENT = /^\s*#.*$/gm
 function mayBeOld(part, files) {
   if (part.kind !== 'sql-database') return true
   const code = Object.entries(files).filter(([file]) => file.endsWith('.py')).map(([, text]) => text.replace(COMMENT, ''))
-  return Boolean(part.sizes?.replicas > 0 && part.component !== 'gcp.spanner' && code.some((t) => SETTING.test(t)) && code.some((t) => VALUE.test(t)))
+  return Boolean(part.sizes?.replicas > 0 && part.component !== 'gcp.spanner' && code.some((t) => SETTING.test(t)))
 }
 
 // How each store is asked for the newest data, in the words of a note
@@ -53,7 +53,7 @@ function noteOf(failure, parts) {
 
 module.exports = {
   id: 'old_reads',
-  needs: Object.freeze({ kinds: KINDS, what: 'key-value, document or wide-column database' }),
+  needs: Object.freeze({ kinds: KINDS, what: 'key-value, document or wide-column database, or SQL standby' }),
   // Why only after a write: with nothing written, old and new data are the same
   appliesTo: (test) => test.steps.some((s, i) => isSend(s) && test.steps.slice(0, i).some((w) => isSend(w) && !isRead(w))),
   transform: (test) => withSteps(test, [faultStep('lag'), ...sourceSteps(test)]),

@@ -15,6 +15,7 @@ The file is `<name>.yaml` (24 section 3.5):
         stream: NEW_AND_OLD_IMAGES                # optional: change records, read with boto3's dynamodbstreams
 """
 
+import contextlib
 import base64
 from bisect import bisect_left, bisect_right, insort
 from decimal import Decimal
@@ -179,18 +180,21 @@ class KvPart(Part, Failable, Stateful, Lagging):
         self._purge()
         self._stats["requests"] += 1
         self._stats["writes" if is_write else "reads"] += 1
-        # Why before the handler: the copy is the data as it was before this write
-        if is_write:
-            self.remember(self._clock.epoch_ms, ctx.session.host if ctx.session else None)
+        # Why around the handler: the copy is the data as it was before this write
+        writer = ctx.session.host if ctx.session else None
+        old = False
         try:
-            with self.reading(op not in _MAY_BE_OLD or params.get("ConsistentRead")) as old:
-                reply = handler(table, params, ctx, op)
+            with self.writing(self._clock.epoch_ms, writer) if is_write else contextlib.nullcontext():
+                with self.reading(op not in _MAY_BE_OLD or params.get("ConsistentRead")) as old:
+                    reply = handler(table, params, ctx, op)
         except ClientError:
             self._stats["errors"] += 1
             raise
-        # Why only when true: traces of every other test stay the same, byte for byte
-        if old and ctx.detail is not None:
-            ctx.detail["old"] = True
+        finally:
+            # Why only when true: traces of every other test stay the same, byte for byte. Why in `finally`: a read that
+            # raises was old too
+            if old and ctx.detail is not None:
+                ctx.detail["old"] = True
         return reply
 
     # ---- reads that may be old (parts/lag.py) -----------------------------------------------------------------

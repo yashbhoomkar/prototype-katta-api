@@ -56,13 +56,25 @@ function tracesOf(results, schedule) {
   return out
 }
 
+// Whether some read of a run was old: in its world, or in the world of any schedule of its race (katta/testrun.py)
+function readOld(out) {
+  return Boolean(out.old_read || out.steps.some((s) => s && s.at_once && (s.at_once.schedules || []).some((x) => x.old_read)))
+}
+
 // One concrete test, one world. Why a fresh world each: what one run stored must not be seen by the next.
 function runOnce(ctx, test) {
+  let old = false
+  const result = judgeOnce(ctx, test, (out) => { old = readOld(out) })
+  return { ...result, old }
+}
+
+function judgeOnce(ctx, test, ran) {
   // Why `?.`: a row made by hand may name no registered check, and a tolerated answer means it is never asked
   const asks = test.check && getCheck(test.check.name)?.actions
   // Why `keep`: the executor returns what an action answered only when asked (katta/testrun.py)
   const last = asks ? [{ actions: asks(ctx.setup.parts), keep: true }] : []
   const out = ctx.runtime.runTest({ ...ctx.setup, ...(test.race || {}), steps: [...resolveFaults(test.python, ctx.setup.parts), ...last] })
+  if (out.ok) ran(out)
   if (!out.ok) {
     // Why possible at all: build and wiring passed for the same files, so this is a world that cannot be built for a
     // reason only the run sees; it is reported, never thrown, so the other tests still run.
@@ -114,7 +126,9 @@ function runTest(ctx, test) {
   let shown = []
   for (const run of test.runs) {
     const out = runOnce(ctx, run)
-    if (out.failure) {
+    // Why a row that only notes passes over a failure without an old read: it is a plain bug of the design, which the
+    // row's note would blame on old data; other tests judge it
+    if (out.failure && (!test.noteOnly || out.old)) {
       const failure = { ...out.failure, ...(run.source ? { source: run.source } : {}) }
       // Why here: the one place that sees every kind of failure of a run (answer, reader error, limit, build). The
       // row passes and says what was seen (tests/generic.js sets noteOnly)

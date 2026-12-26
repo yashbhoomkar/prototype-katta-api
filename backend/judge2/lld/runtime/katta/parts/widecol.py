@@ -9,6 +9,7 @@ Lightweight transactions (`IF NOT EXISTS`, `IF EXISTS`, `IF col = v`) answer wit
 not applied, the current values, as Cassandra does; the race tests of later phases rely on them.
 """
 
+import contextlib
 import datetime as _dt
 import uuid as _uuid
 from bisect import bisect_left, insort
@@ -159,20 +160,43 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                 # Why at least a majority: an IF write is agreed by a majority of the copies (Paxos)
                 if st.get("if") is not None or st.get("if_not_exists"):
                     took = max(took, _UNSTATED_WRITE)
-                self.remember(self._clock.epoch_ms, took)
-            reply = handler(st, values, ctx)
+                writer = (st["table"], self._partition_of(st, values), took)
+            with self.writing(self._clock.epoch_ms, writer) if kept else contextlib.nullcontext():
+                reply = handler(st, values, ctx)
             if kept and reply["applied"] is False:
                 self.unremember()
             return reply
         # Why: a copy that answers the read and one that took the write are the same one only when together they are more
         #   than all the copies. A read that states no level asks for the newest
-        seen = None if waits is None else (lambda took: waits + took > _COPIES)
+        #   Only a write to this table and partition counts: a later strong write elsewhere brings no copy up to date here.
+        #   A partition that cannot be told (None) counts for every one, which is the lenient side
+        seen = None
+        if waits is not None:
+            table, pk = st["table"], self._partition_of(st, values)
+            seen = lambda w: w[0] == table and (pk is None or w[1] is None or w[1] == pk) and waits + w[2] > _COPIES
         with self.old_view(waits is None, self._clock.epoch_ms, seen) as old:
             try:
                 return handler(st, values, ctx)
             finally:
                 if old:
                     ctx.detail["old"] = True
+
+    def _partition_of(self, st, values):
+        """The partition key a statement names, or None. Why only with the lag on, and no function called: it must not
+        change what the statement itself does (uuid() draws from a stream)."""
+        table = self.tables.get(st.get("table"))
+        if not self._lag_ms or table is None:
+            return None
+        if st["kind"] == "INSERT":
+            terms = dict(zip(st["columns"], st["values"]))
+        else:
+            terms = {col: term for col, op, term in st.get("where") or () if op == "="}
+        try:
+            if any(terms[c][0] == "fn" for c in table.partition):
+                return None
+            return tuple(self._value(terms[c], values, c, table.columns[c]) for c in table.partition)
+        except (CqlError, KeyError):
+            return None  # Why: the statement fails on it with its own error
 
     def copy_state(self):
         return {name: [clone_data(t.data), t.rows] for name, t in self.tables.items()}

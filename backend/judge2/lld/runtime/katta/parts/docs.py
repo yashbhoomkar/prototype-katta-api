@@ -15,6 +15,8 @@ The file is `<name>.yaml` (24 section 4.5):
         ttl: {field: expires_at, expire_after_seconds: 0}
 """
 
+import contextlib
+import re
 import datetime as _dt
 
 from ..cloud import part_provider
@@ -33,6 +35,8 @@ from .registry import register
 # Why these: Cosmos DB's reads of items. The change feed is read by position and is not a read after a write; `docs()`,
 #   like Firestore, reads the newest
 _MAY_BE_OLD = frozenset({"az.read", "az.query", "az.read_many"})
+# Why: the number in a session token, "0:-1#12": the container's count of writes when the token was given
+_LSN = re.compile(r"#(\d+)$")
 # Why these: the pymongo read preferences that may be answered by a secondary, which can be behind. primary and
 #   primaryPreferred read the primary (it is up whenever the part answers at all)
 _FROM_SECONDARY = frozenset({"secondary", "secondaryPreferred", "nearest"})
@@ -151,6 +155,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         # Why taken out too: it says which server answers, not what the operation does. Only the pymongo client's reads
         #   carry it
         preference = request.kwargs.pop("read_preference", None)
+        # Why taken out too: Cosmos DB's session token, sent by a read that was given one (cloud/azure/cosmos.py)
+        token = _LSN.search(str(request.kwargs.pop("session", "")))
         if self.down and ctx.one_call:
             # Why at once and AutoReconnect: pymongo raises it for a connection that drops under a call. Only a database
             # with no server at all is waited for.
@@ -199,21 +205,42 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         self._stats["operations"] += 1
         self._stats["writes" if is_write else "reads"] += 1
         session = ctx.session.host if ctx.session else None
-        if is_write:
-            self.remember(self._clock.epoch_ms, session)
         # Why: one region, so Strong and BoundedStaleness read the newest; Session only misses what others wrote
         from_secondary = preference in _FROM_SECONDARY and self._replicas > 0
         strong = not from_secondary and (op not in _MAY_BE_OLD or self._consistency in ("Strong", "BoundedStaleness"))
         # Why only Cosmos DB's own reads: a MongoDB secondary knows nothing about what this caller wrote
-        own = session if op in _MAY_BE_OLD and self._consistency == "Session" else None
-        seen = None if own is None else (lambda writer: writer == own)
-        with self.old_view(strong, self._clock.epoch_ms, seen) as old:
+        seen = None
+        if op in _MAY_BE_OLD and self._consistency == "Session":
+            name, upto = kw.get("collection"), int(token[1]) if token else 0
+
+            # Why also by number: a token names a write of this container, and the read sees it and all before it
+            def seen(writer):
+                by, into, before = writer
+                return (session is not None and by == session) or (into == name and before is not None and before < upto)
+
+        writes = contextlib.nullcontext()
+        if is_write:
+            col = self.collections.get(kw.get("collection"))
+            before = col.container.rev if col is not None and col.container is not None else None
+            writes = self.writing(self._clock.epoch_ms, (session, kw.get("collection"), before))
+        with writes, self.old_view(strong, self._clock.epoch_ms, seen) as old:
             try:
                 return self._run(handler, kw, ctx, op, is_write)
             finally:
                 # Why in `finally`: a read that found nothing raises, and that is the one most worth telling
                 if old and ctx.detail is not None:
                     ctx.detail["old"] = True
+
+    # Why: an ordered insert_many or update_many may fail after it stored some documents; that write did happen
+    def unchanged(self, state):
+        def held(collections):
+            return {name: col.docs for name, col in collections.items() if col.docs}
+        return held(state) == held(self.collections)
+
+    # Why the session number left out: a delete answers one (parts/docs_native.py), and the bytes of a delete are as
+    # before it did
+    def meter_bytes(self, request, reply):
+        return super().meter_bytes(request, None if request.op in ("az.delete", "az.delete_partition") else reply)
 
     def _run(self, handler, kw, ctx, op, is_write):
         """The operation on its collection. Why apart: the collection is looked up in the data the read may see."""

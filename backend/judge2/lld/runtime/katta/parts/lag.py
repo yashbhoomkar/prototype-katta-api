@@ -11,7 +11,7 @@ import contextlib
 
 class Lagging:
     """Mixin of a data part. The part gives `copy_state()`, `swap_state(state)` (puts `state` in and returns what was
-    there) and `drop_expired(state)`, and calls `remember` before each write and `old_view` around a read."""
+    there) and `drop_expired(state)`, and runs each write inside `writing` and each read inside `old_view`."""
 
     # Why class defaults: a part of a world without the fault never sets them
     _lag_ms = 0
@@ -28,6 +28,22 @@ class Lagging:
         self._lag_ms = ms
         self.forget_copies()
         return ms
+
+    @contextlib.contextmanager
+    def writing(self, now_ms, writer):
+        """Around one write: `remember`, and forget it again when the write raises and changed nothing, so that a
+        refused write is not one a later read can be behind."""
+        self.remember(now_ms, writer)
+        try:
+            yield
+        except Exception:
+            if self._lag_ms and self.unchanged(self._copies[-1][2]):
+                self._copies.pop()
+            raise
+
+    # Why True unless a part says more: its writes are all or nothing. One that can fail half done (documents) compares
+    def unchanged(self, state):
+        return True
 
     # Why: a write that turned out to change nothing (a refused IF) is not one a later read has to see
     def unremember(self):

@@ -30,14 +30,21 @@ class ReturnDocument:
     AFTER = True
 
 
-class _ReadMode:
-    """One of pymongo's read preference objects; only its mode name matters here."""
+class _ReadMode(tuple):
+    """One of pymongo's read preference objects; only its mode name matters here.
 
-    __slots__ = ("mongos_mode",)
+    Why a tuple with nothing added: the five objects below live as long as the process and every world shares them. A
+    reader may set attributes of any instance (sandbox/owned.py), so these must have none that can be set."""
 
-    # Why pymongo's attribute name: `mongos_mode` is the string the server is sent
-    def __init__(self, mode):
-        self.mongos_mode = mode
+    __slots__ = ()
+
+    def __new__(cls, mode):
+        return tuple.__new__(cls, (mode,))
+
+    # Why pymongo's attribute name: `mongos_mode` is the string the server is sent. Why no setter: see above
+    @property
+    def mongos_mode(self):
+        return self[0]
 
 
 class ReadPreference:

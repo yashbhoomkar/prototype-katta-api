@@ -230,7 +230,7 @@ async function judged(t, app = APP) {
 test('L-G17 runs the examples that read after a write, with the lag on first', () => {
   const t = row()
   assert.strictEqual(t.runs.length, 1)
-  assert.deepStrictEqual([t.visibility, t.needs.what, t.noteOnly], ['visible', 'key-value, document or wide-column database', true])
+  assert.deepStrictEqual([t.visibility, t.needs.what, t.noteOnly], ['visible', 'key-value, document or wide-column database, or SQL standby', true])
   assert.deepStrictEqual(t.runs[0].steps.map((s) => s.fault || s.method), ['lag', 'POST', 'GET'])
   assert.strictEqual(row({ own_writes: true }).noteOnly, undefined)
 })
@@ -355,12 +355,12 @@ return [first, has("b", QUORUM)]
   assert.deepStrictEqual(trace.response, [[true, false], false])
 })
 
-test('Cassandra: a weak write before a strong one is not missed', async () => {
+test('Cassandra: a weak write before a strong one of the same partition is not missed', async () => {
   const trace = await cqlAsk(`
 write("a", ONE)
-write("b", QUORUM)
+db.execute(SimpleStatement("INSERT INTO items (id, n) VALUES ('a', 2)", consistency_level=QUORUM))
 write("c", ONE)
-return [has("a", QUORUM), has("b", QUORUM), has("c", QUORUM)]
+return [has("a", QUORUM), len(db.execute(SimpleStatement("SELECT n FROM items WHERE id = 'a'", consistency_level=QUORUM)).all()) == 2, has("c", QUORUM)]
 `)
   assert.deepStrictEqual(trace.response, [true, true, false])
 })
@@ -612,12 +612,231 @@ def get():
     return testResult(row(), runTest({ runtime, setup, model: null }, row()))
   }
   const standby = app('standby', 'standby = sql("db", target_session_attrs="prefer-standby")')
-  const skip = 'A read right after a write may be old: your design has no key-value, document or wide-column database'
+  const skip = 'A read right after a write may be old: your design has no key-value, document or wide-column database, or SQL standby'
   assert.deepStrictEqual([run(app('db'), 1).status, run(app('db'), 1).summary], ['skip', skip])
   assert.strictEqual(run(standby, 0).status, 'skip')
   const noted = run(standby, 1)
   assert.strictEqual(noted.status, 'pass')
   assert.match(noted.note, /status 404.*leave out target_session_attrs/)
+})
+
+// ---- review of PR 289 -----------------------------------------------------------------------------------------
+test('a ReadPreference object, shared by every world, cannot be changed', async () => {
+  const body = `
+out = []
+for change in (lambda: setattr(ReadPreference.SECONDARY, "mongos_mode", "primary"), lambda: setattr(ReadPreference.SECONDARY, "other", 1)):
+    try:
+        change()
+        out.append("changed")
+    except AttributeError:
+        out.append("refused")
+return out
+`
+  assert.deepStrictEqual((await docsAsk(body, 2)).response, ['refused', 'refused'])
+  const [plain, objects] = (await docsAsk(EVERY_PREFERENCE, 2)).response
+  assert.deepStrictEqual([plain, objects[2]], [[true, 1], [false, 0]])
+})
+
+const PAIRS = 'CREATE TABLE items (id text, n int, v text, PRIMARY KEY (id, n));\nCREATE TABLE other (id text PRIMARY KEY, v text);'
+
+test('Cassandra: a strong write to another partition or table does not bring a weak one up to date', async () => {
+  const trace = await cqlAsk(`
+def other(key):
+    db.execute(SimpleStatement("INSERT INTO other (id, v) VALUES (%s, 'x')", consistency_level=QUORUM), (key,))
+write("a", ONE)
+write("b", QUORUM)
+other("a")
+first = [has("a", QUORUM), has("b", QUORUM), has("a")]
+write("c", QUORUM)
+write("c", ONE)
+db.execute(SimpleStatement("DELETE FROM items WHERE id = %s", consistency_level=ONE), ("b",))
+return first + [has("c", QUORUM), has("b", QUORUM), has("b", ALL)]
+`, { parts: [K.cqlPart('db', PAIRS)] })
+  // c: the QUORUM write is seen; b: deleted at ONE, so a QUORUM read may still find it
+  assert.deepStrictEqual(trace.response, [false, true, true, true, true, false])
+})
+
+test('a write that raises is not kept: no read is behind it', async () => {
+  const cass = await cqlAsk(`
+write("a")
+try:
+    db.execute("INSERT INTO items (id, n, v) VALUES (%s, 'no', 'x')", ("z",))
+except InvalidRequest:
+    pass
+return has("a", ONE)
+`)
+  assert.strictEqual(cass.response, false)
+  const seed = { module: 'app', function: 'seed' }
+  const later = async (prelude, parts, part) => {
+    const trace = await ask('return fail_then_read()', { parts, prelude, calls: [{ actions: [{ part, action: 'lag' }] }, seed, { advance_ms: 1001 }] })
+    return [trace.response, olds(trace)]
+  }
+  assert.deepStrictEqual(await later(`from katta import cql, ConsistencyLevel, SimpleStatement, InvalidRequest
+db = cql("db")
+def seed():
+    db.execute("INSERT INTO items (id, n) VALUES ('a', 1)")
+def fail_then_read():
+    try:
+        db.execute("INSERT INTO items (id, n) VALUES ('z', 'no')")
+    except InvalidRequest:
+        pass
+    return db.execute(SimpleStatement("SELECT n FROM items WHERE id = 'a'", consistency_level=ConsistencyLevel.ONE)).one() is None
+`, [K.cqlPart('db', PAIRS)], 'db'), [false, 0])
+  assert.deepStrictEqual(await later(`from katta import kv
+t = kv("links")
+def seed():
+    t.put_item(Item={"id": "a"})
+def fail_then_read():
+    try:
+        t.put_item(Item={"id": "a"}, ConditionExpression="attribute_not_exists(id)")
+    except Exception:
+        pass
+    return "Item" not in t.get_item(Key={"id": "a"})
+`, [store()], 'store'), [false, 0])
+  assert.deepStrictEqual(await later(`from katta import docs, ReadPreference
+users = docs("users", readPreference="secondary")
+def seed():
+    users.insert_one({"_id": "a"})
+def fail_then_read():
+    try:
+        users.insert_one({"_id": "a"})
+    except Exception:
+        pass
+    return users.find_one({"_id": "a"}) is None
+`, mongo(1), 'db'), [false, 0])
+  // an ordered insert_many that fails half done did write
+  const half = await docsAsk(`
+users.insert_one({"_id": "a"})
+try:
+    users.insert_many([{"_id": "b"}, {"_id": "a"}])
+except Exception:
+    pass
+return users.with_options(read_preference=ReadPreference.SECONDARY).count_documents({})
+`, 1)
+  assert.strictEqual(half.response, 0)
+  const sqlFailed = await pgAsk(`
+with db.transaction():
+    add("z")
+    raise Rollback()
+return seen(standby)
+`, { prelude: `${PG}from katta import Rollback\n` })
+  assert.deepStrictEqual([sqlFailed.response, olds(sqlFailed)], [[], 0])
+})
+
+test('Cosmos DB: a read given a write\'s session token sees that write and all before it', async () => {
+  const other = `${AZ}
+def read(key, token=None):
+    try:
+        orders.read_item(key, partition_key="ann", **({"session_token": token} if token else {}))
+        return True
+    except exceptions.CosmosResourceNotFoundError:
+        return False
+def last():
+    return orders.client_connection.last_response_headers["x-ms-session-token"]
+def handle(tokens):
+    one, two, gone = tokens
+    listed = lambda token: len(list(orders.query_items("SELECT * FROM c", partition_key="ann", session_token=token)))
+    return [read("o1"), read("o1", one), read("o2", one), read("o2", two), listed(two), read("o1", gone),
+            len(orders.read_items([("o2", "ann")], session_token=two)), len(list(orders.read_all_items(session_token=one)))]
+`
+  const code = `${AZ}
+from other import handle as reads
+def put(key):
+    return orders.create_item({"id": key, "userId": "ann"}).get_response_headers()["x-ms-session-token"]
+def handle():
+    one, two = put("o1"), put("o2")
+    orders.delete_item("o1", partition_key="ann")
+    return reads([one, two, orders.client_connection.last_response_headers["x-ms-session-token"]])
+`
+  const { result } = await K.runWorld({ code, extraFiles: { 'other.py': other }, parts: cosmos(), calls: [{ actions: [{ part: 'db', action: 'lag' }] }, { module: 'app', function: 'handle' }] })
+  assert.ok(result.ok, JSON.stringify(result.violations))
+  assert.strictEqual(result.traces.at(-1).error, null, JSON.stringify(result.traces.at(-1).error))
+  // called in the writer's own session here, so every read is new; the reads from another copy are below
+  assert.deepStrictEqual(result.traces.at(-1).response, [false, false, true, true, 1, false, 1, 1])
+  const split = await K.runWorld({
+    code: `${AZ}
+def handle():
+    a = orders.create_item({"id": "o1", "userId": "ann"}).get_response_headers()["x-ms-session-token"]
+    b = orders.create_item({"id": "o2", "userId": "ann"}).get_response_headers()["x-ms-session-token"]
+    orders.delete_item("o1", partition_key="ann")
+    return [a, b, orders.client_connection.last_response_headers["x-ms-session-token"]]
+`,
+    extraFiles: { 'other.py': `${other.replace('def handle(tokens):', 'def check(tokens):')}\nfrom app import handle as write\n` },
+    parts: cosmos(), calls: [{ actions: [{ part: 'db', action: 'lag' }] }, { module: 'app', function: 'handle' }, { module: 'other', function: 'check', args: [['0:-1#1', '0:-1#2', '0:-1#3']] }],
+  })
+  assert.ok(split.result.ok, JSON.stringify(split.result.violations))
+  assert.deepStrictEqual(split.result.traces.at(-2).response, ['0:-1#1', '0:-1#2', '0:-1#3'])
+  // no token: nothing yet; o1's token: o1 only; o2's: both, though the delete is newer; the delete's: o1 is gone
+  assert.deepStrictEqual(split.result.traces.at(-1).response, [false, true, false, true, 2, false, 1, 1])
+})
+
+// ---- a note only where a read was old ---------------------------------------------------------------------------
+const two = (path) => ({ id: `L-S-x-${path}`, atOnceIndex: null, endpoints: [], steps: [send('POST', '/items', 201), send('GET', path, 200)] })
+const both = ['/broken', '/items'].map((p) => ({ ...two(p), python: pythonSteps(two(p).steps) }))
+const BROKEN = `${APP}
+@router.get("/broken")
+def broken():
+    t.get_item(Key={"id": "a"}, ConsistentRead=True)
+    raise HTTPException(500)
+`
+
+async function judgedBoth(examples, ownWrites) {
+  const runtime = await K.getPythonRuntime()
+  const settings = ownWrites ? { 'L-G17': { reason: 'x', own_writes: true } } : {}
+  const endpoints = ['/items', '/broken'].map((path) => ({ title: path, method: 'GET', path, called_by: ['u'], response: { status: 200 } }))
+  const t = genericTests({ problem: { endpoints: [] }, lld: { generic: { settings, skips: [] } }, visible: examples, endpoints: {}, seed: 1, hasModel: false, errors: [] }).find((x) => x.id === 'L-G17')
+  const setup = {
+    seed: 1, latency: K.loadLatencyTable(), files: { 'app.py': BROKEN }, parts: [{ name: 'app', kind: 'server', file: 'app.py', copies: 2, arrows: ['store'] }, store()],
+    frontdoor: { endpoints: [{ title: 'Add', method: 'POST', path: '/items', called_by: ['u'], response: { status: 201 } }, ...endpoints], callers: { u: { enter: 'app' } }, caller_names: {} },
+  }
+  return testResult(t, runTest({ runtime, setup, model: null }, t))
+}
+
+test('a plain bug with no old read gives no note; the note comes from the run that read old data', async () => {
+  const plain = await judgedBoth([both[0]])
+  assert.deepStrictEqual([plain.status, plain.note], ['pass', undefined])
+  assert.match((await judgedBoth(both)).note, /L-S-x-\/items, step 2: status 404/)
+  const failed = await judgedBoth([both[0]], true)
+  assert.strictEqual(failed.status, 'fail')
+})
+
+test('the host is told of an old read, also one made in a race', async () => {
+  const runtime = await K.getPythonRuntime()
+  const app = `${APP}
+@router.put("/items")
+def touch():
+    t.put_item(Item={"id": "b"})
+    t.get_item(Key={"id": "b"})
+    return {}
+`
+  const setup = {
+    seed: 1, latency: K.loadLatencyTable(), files: { 'app.py': app }, parts: [{ name: 'app', kind: 'server', file: 'app.py', copies: 2, arrows: ['store'] }, store()],
+    frontdoor: { endpoints: [{ title: 'Put', method: 'PUT', path: '/items', called_by: ['u'], response: { status: 200 } }], callers: { u: { enter: 'app' } }, caller_names: {} },
+  }
+  const put = { send: { method: 'PUT', path: '/items' } }
+  const lag = { actions: [{ part: 'store', action: 'lag' }] }
+  assert.strictEqual(runtime.runTest({ ...setup, steps: [put] }).old_read, undefined)
+  assert.strictEqual(runtime.runTest({ ...setup, steps: [lag, put] }).old_read, true)
+  const raced = runtime.runTest({ ...setup, steps: [lag, { at_once: [put, put] }] })
+  const schedules = raced.steps.at(-1).at_once.schedules
+  assert.ok(schedules.length && schedules.every((x) => x.old_read), JSON.stringify(raced.steps.at(-1).at_once))
+})
+
+test('SQL: a target_session_attrs value built at run time is judged, also first connected inside a transaction', async () => {
+  const code = `from katta import sql
+db = sql("db")
+
+def handle():
+    with db.transaction():
+        db.execute("INSERT INTO items (id, n) VALUES ('a', 1)")
+        standby = sql("db", target_session_attrs="-".join(["prefer", "standby"]))
+        return standby.execute("SELECT count(*) FROM items").fetchone()[0]
+`
+  const trace = (await K.runWorld({ code, parts: [pg(1)], calls: [SQL_LAG, { module: 'app', function: 'handle' }] })).result.traces.at(-1)
+  assert.deepStrictEqual([trace.error, trace.response, olds(trace)], [null, 0, 0])
+  const { mayBeOld } = require('../judge2/lld/transformers/old_reads')
+  assert.strictEqual(mayBeOld(pg(1), { 'app.py': code }), true)
+  assert.strictEqual(mayBeOld(pg(1), { 'app.py': '# target_session_attrs="standby"\n' }), false)
 })
 
 // ---- three wrong designs that only L-G17 catches --------------------------------------------------------------------

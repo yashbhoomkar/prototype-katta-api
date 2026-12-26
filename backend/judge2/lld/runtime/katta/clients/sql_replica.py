@@ -15,9 +15,9 @@ _PRIMARY = (None, "any", "primary", "read-write")   # "any" goes to the first ho
 _STANDBY = {"standby": "server is not in hot standby mode", "read-only": "session is not read-only",
             "prefer-standby": None}   # value -> libpq's words when there is no standby (None: take the primary)
 # Why read from the files: the committed data must be kept from before the first connection, which may be made inside a
-# transaction. The same two patterns decide in transformers/old_reads.js whether L-G17 runs
+# transaction. The setting's name is enough: its value may be built at run time. The same rule decides in
+# transformers/old_reads.js whether L-G17 runs
 _SETTING = re.compile(r"target_session_attrs")
-_VALUE = re.compile(r"""["'](prefer-standby|standby|read-only)["']""")
 # Why dropped: the starter's notes name the setting in comments, which asks for nothing
 _COMMENT = re.compile(r"^\s*#.*$", re.M)
 
@@ -26,7 +26,7 @@ def make_sql_replica_client(world, files):
     """The `sql` function of one world; `files`: the design's sources by path."""
     primary_sql = make_sql_client(world)
     code = [_COMMENT.sub("", text) for path, text in files.items() if path.endswith(".py")]
-    if any(_SETTING.search(t) for t in code) and any(_VALUE.search(t) for t in code):
+    if any(_SETTING.search(t) for t in code):
         for name in world.part_names("sql-database"):
             world.part(name).arm()
 

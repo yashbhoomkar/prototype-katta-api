@@ -221,6 +221,9 @@ class World:
         # to pause it there or answer it from its record; only calls made by the request itself (depth 0) are switch
         # points, since a call made inside a part (a server running another handler) belongs to that part's step.
         self.race_hook = None
+        # Why kept for the whole world: L-G17 notes a failure only when some read was old, and the traces the host gets
+        # do not hold every read (a worker's is in none of them)
+        self.old_read = False
         self._call_depth = 0
         # Why a reader depth (L6 part 2): when a request enters through main.py, the reader's code runs inside a server
         # part, two or three calls deep; its own part calls are then the switch points. The depth of the OUTERMOST
@@ -880,6 +883,7 @@ class World:
                     hop.operation = ctx.operation
                 if ctx.detail is not None:
                     hop.detail = ctx.detail
+                    self.old_read = self.old_read or bool(ctx.detail.get("old"))
                     # Why (L6): a part with copies says which one served (server.py's detail "copy"), so the trace
                     # reads `link_server` copy 2, the copy that really ran the handler.
                     copy = ctx.detail.get("copy") if isinstance(ctx.detail, dict) else None

@@ -106,14 +106,17 @@ class SqlReplicaPart(Lagging, SqlPart):
     def _sync(self):
         """Renew the copy when committed data changed; with the lag on, the old one is what a late standby still has.
         Why after every call and not at each place that commits: autocommit writes, COMMITs and a race's commits all
-        end here. Why a change that was rolled back does no harm: the kept copy then holds the same rows."""
+        end here. Why compared: SQLite counts rows that were then rolled back too, and that is no write a standby could be
+        behind."""
         if not self._wanted or self._db.in_transaction:
             return
         if self._shadow is not None and self._db.total_changes == self._seen:
             return
-        if self._shadow is not None:
+        fresh = self._copy()
+        # Why compared only with the lag on: nothing is kept without it
+        if self._shadow is not None and self._lag_ms and list(fresh.iterdump()) != list(self._shadow.iterdump()):
             self.remember(self._clock.epoch_ms, None)
-        self._shadow, self._seen = self._copy(), self._db.total_changes
+        self._shadow, self._seen = fresh, self._db.total_changes
 
     # Why the copy: `remember` asks for the data as it was before the write that has just been seen
     def copy_state(self):
