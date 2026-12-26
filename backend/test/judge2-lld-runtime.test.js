@@ -5,7 +5,7 @@ const assert = require('node:assert')
 const fs = require('fs')
 const path = require('path')
 const { runOne, getPythonRuntime } = require('./judge2LldKit')
-const { RUNTIME_DIR, RUNTIME_FILES } = require('../judge2/lld/runtime/files')
+const { RUNTIME_DIR, RUNTIME_FILES, FOREIGN_FILES } = require('../judge2/lld/runtime/files')
 const { getPythonRuntime: again } = require('../judge2/lld/env/pyodideNode')
 
 let rt
@@ -22,7 +22,9 @@ test('the runtime file list matches the .py files on disk', () => {
     }
   }
   walk(path.join(RUNTIME_DIR, 'katta'))
-  assert.deepStrictEqual([...onDisk].sort(), [...RUNTIME_FILES].sort())
+  assert.deepStrictEqual([...onDisk].sort(), [...RUNTIME_FILES, ...FOREIGN_FILES].sort())
+  // Why: whoever writes Python must not download what only compiled programs need
+  assert.deepStrictEqual(RUNTIME_FILES.filter((f) => f.startsWith('katta/foreign/')), [])
 })
 
 // Why: loading Pyodide takes seconds; a second caller must get the same loaded runtime, not start another load.

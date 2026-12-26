@@ -12,14 +12,16 @@ const JS_HEAP_MB = 512
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isLldJob = (job) => isObject(job) && job.kind === 'lld'
 const validLldJob = (job) => isLldJob(job) && isObject(job.data) && isObject(job.data.problem) && isObject(job.data.lld) &&
-  isObject(job.canvas) && isObject(job.files)
+  isObject(job.canvas) && isObject(job.files) &&
+  // Why checked: a job for a language this release does not know must fail loudly, not be judged as Python
+  (job.language === undefined || job.language === 'python' || (job.language === 'cpp' && isObject(job.programs)))
 
 // Why a whole result and not only a word: the reader's screen reads one shape for every verdict
 const limitResult = (verdict) => ({ verdict, stage: 'limit', testsVersion: null, results: [], endpoints: {}, parts: {}, errors: [] })
 // Why `stage` and no verdict: the API retries it once and then says Judge Error, never a pass
 const FAILED = Object.freeze({ stage: 'judge_error' })
 
-// job: { kind: 'lld', data, canvas, files }. Resolves with the redacted LldResult, or { stage: 'bad_job' | 'judge_error' }.
+// job: { kind: 'lld', data, canvas, files, language?, programs? }. Resolves with the redacted LldResult, or { stage: 'bad_job' | 'judge_error' }.
 // signal: an AbortSignal, so a caller that went away frees the runner at once.
 function runLldJob(job, { backstopMs = limits.BACKSTOP_MS, loadMs = limits.LOAD_BACKSTOP_MS, signal, workerFile = WORKER } = {}) {
   if (!validLldJob(job)) return Promise.resolve({ stage: 'bad_job' })

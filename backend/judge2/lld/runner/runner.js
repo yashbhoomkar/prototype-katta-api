@@ -4,7 +4,7 @@
 // Why every test runs even after one fails: the result shows each endpoint as passed, failed or not tested and every
 // visible failure; the verdict is still the first failing stage (verdict/verdict.js). Decided by Claude, owner to
 // confirm (the Submit time budget may later stop at the first failing stage).
-const { buildDesign } = require('../build/build')
+const { buildDesign, sourcesOf } = require('../build/build')
 const { checkWiring } = require('../wiring/wiring')
 const { getKind } = require('../tests')
 const { testResult } = require('../tests/result')
@@ -27,8 +27,7 @@ function endpointStatus(endpoints, results) {
 // The run_world setup of a built design. Why the same files, parts and front door as the build: the tests must judge
 // exactly the world stages 1 and 2 checked (build/build.js hands the Python sources to checkDesign the same way).
 function worldSetup(built, latency, seed) {
-  const files = Object.fromEntries(Object.entries(built.workspace.python).map(([p, m]) => [p, m.source]))
-  return { seed, files, parts: built.parts, latency, frontdoor: built.frontdoor }
+  return { seed, files: sourcesOf(built.workspace), parts: built.parts, latency, frontdoor: built.frontdoor }
 }
 
 // suite: runner/suite.js; built: a buildDesign result that built and wired; runtime: the PythonRuntime; latency: the
@@ -55,8 +54,10 @@ function runSuite({ suite, built, runtime, latency, include = 'visible' }) {
 // The whole judge as far as L8 goes: build, wiring, then the tests. canvas, files: the reader's (build/build.js).
 // Why one function: the calibration and the Submit route ask "what is this design's result?", and the first failing
 // stage must stop the later ones (a design that does not build cannot be run).
-async function judgeDesign({ canvas, files, suite, runtime, latency, include = 'visible' }) {
-  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
+async function judgeDesign({ canvas, files, suite, runtime, latency, include = 'visible', language = 'python', programs = {} }) {
+  // Why before the build: building a world starts the programs
+  if (language !== 'python') runtime.addPrograms(programs)
+  const built = await buildDesign({ canvas, files, language, programs, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
   const frame = { testsVersion: suite.testsVersion, results: [], endpoints: endpointStatus(suite.endpoints, []), parts: built.files }
   if (!built.ok) return { verdict: 'Compile Error', stage: 'build', ...frame, errors: built.errors }
   const wiring = checkWiring(built)

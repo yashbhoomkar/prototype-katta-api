@@ -29,6 +29,7 @@ function fileKind(path) {
   if (path.endsWith('.yaml') || path.endsWith('.yml')) return 'yaml'
   if (path.endsWith('.sql')) return 'sql'
   if (path.endsWith('.cql')) return 'cql'
+  if (path.endsWith('.cpp') || path.endsWith('.h')) return 'cpp'
   return 'other'
 }
 
@@ -98,9 +99,9 @@ function yamlConfig(path, text) {
 
 // files: { path: text }. runtime: { parseFiles(files) } (the PythonRuntime). Returns the Workspace:
 // { ok, python: {path: {moduleName, source}}, config: {path: {data, lines}}, sql: {path: {dialect, statements}},
-//   other: [path], errors: [{ kind, verdict, file, line, column, message, rule? }] }
+//   cpp: {path: text}, other: [path], errors: [{ kind, verdict, file, line, column, message, rule? }] }
 async function loadWorkspace(files, { runtime }) {
-  const workspace = { ok: true, python: {}, config: {}, sql: {}, other: [], errors: [] }
+  const workspace = { ok: true, python: {}, config: {}, sql: {}, cpp: {}, other: [], errors: [] }
   const addError = (e) => workspace.errors.push(e)
   const paths = Object.keys(files)
 
@@ -139,6 +140,9 @@ async function loadWorkspace(files, { runtime }) {
       const { statements, errors } = splitStatements(text)
       errors.forEach((e) => addError({ kind: 'sql', verdict: 'Compile Error', file: path, ...e }))
       workspace.sql[path] = { dialect: kind, statements }
+    } else if (kind === 'cpp') {
+      // Why nothing is checked here: the compiler has read it already, and the judge runs what the compiler made of it
+      workspace.cpp[path] = text
     } else {
       workspace.other.push(path)
     }

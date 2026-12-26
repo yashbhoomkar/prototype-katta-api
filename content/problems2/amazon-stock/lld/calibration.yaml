@@ -97,3 +97,5 @@ expected:
   wrong/stock-added: { verdict: "Wrong Answer", fails: [L-S-ams-09, L-G04, L-G06, L-G11, L-G12, L-G16] }
   wrong/takes-the-rest: { verdict: "Wrong Answer", fails: [L-S-ams-02, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G16] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ams-05, L-G04, L-G06, L-G11, L-G12, L-G08, L-G16] }
+  # Only in C++ (languages/cpp): the shown solution without its transaction, so two sales of one product cross.
+  wrong/sql-no-lock@cpp: { base: correct/sql-stock-lock, verdict: "Wrong Answer", fails: [L-S-ams-06, L-S-ams-07, L-G08, L-G10] }

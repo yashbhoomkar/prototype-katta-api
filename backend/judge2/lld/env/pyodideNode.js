@@ -48,7 +48,31 @@ function readAnswer(call) {
 // to destroy, and the same calls work in the browser.
 class PythonRuntime {
   constructor(pyodide) {
+    this._pyodide = pyodide
+    this._host = null
     this._entry = pyodide.pyimport('katta.entry')
+  }
+
+  // Makes this runtime able to run compiled programs. sources: { path: text } of runtime/files.js FOREIGN_FILES; host: a
+  // ForeignHost (foreign/host.js). Why both are given: a browser fetches them only when a reader chose C++, and Node
+  // reads them from disk (env/foreignNode.js).
+  enableForeign({ sources, host }) {
+    if (this._host) return
+    for (const [rel, text] of Object.entries(sources)) {
+      const target = `${RUNTIME_ROOT}/${rel}`
+      this._pyodide.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
+      this._pyodide.FS.writeFile(target, text)
+    }
+    this._pyodide.registerJsModule('katta_host', host)
+    // Why: Python remembers which folders it has seen, and this one is new
+    this._pyodide.runPython('import importlib; importlib.invalidate_caches()')
+    this._host = host
+  }
+
+  // The compiled programs of the next design, { file: { hash, wasm (base64) } }.
+  addPrograms(programs) {
+    if (!this._host) throw new Error('this runtime was not made ready for compiled programs')
+    this._host.add(programs)
   }
 
   // Runs the reader's code in a fresh World: { seed, files: {path: text}, parts: [{name, kind, ...file contents}],
