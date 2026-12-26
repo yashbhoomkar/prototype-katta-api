@@ -61,15 +61,19 @@ async function judgeBoth(lane, job) {
   return { node, runner, nodeMs: middle - started, runnerMs: Date.now() - middle }
 }
 
+// The designs of one problem that the i-th of n parts judges.
+// Why every n-th and not two blocks: each part then has its share of the slow designs
+const partOf = (names, [i, n], before) => names.filter((_, k) => (before + k) % n === i - 1)
+
 // -> { ok, rows: [{ name, verdict, expected, same, seconds, problems }], problems: [problem-wide differences] }
 // only: design names to judge (tests); part: [i, n] judges the i-th of n parts (CI, one step each). The witness check
-// reads every expectation either way.
-async function calibrate(slug, { root = DEFAULT_ROOT, jobs = defaultJobs(), only = null, part = [1, 1] } = {}) {
+// reads every expectation either way. before: how many designs the problems before this one have, so that the parts go on
+// counting: started anew for each problem, the first part would get a design of every problem and the last one almost none.
+async function calibrate(slug, { root = DEFAULT_ROOT, jobs = defaultJobs(), only = null, part = [1, 1], before = 0 } = {}) {
   const problem = createLldProblems({ root }).load(slug)
   if (!problem) throw new Error(`${slug} has no LLD files`)
   const designs = loadDesigns(slug, { root })
-  // Why every n-th and not two blocks: each part then has its share of the slow designs
-  const names = only || designs.names.filter((_, k) => k % part[1] === part[0] - 1)
+  const names = only || partOf(designs.names, part, before)
   const rows = new Array(names.length)
   let next = 0
   const lanes = Array.from({ length: Math.max(1, Math.min(jobs, names.length)) }, openLane)
@@ -93,7 +97,7 @@ async function calibrate(slug, { root = DEFAULT_ROOT, jobs = defaultJobs(), only
   }
   const whole = witnessProblems(designs.expected, [...problem.data.visible, ...problem.data.hidden], problem.data.lld)
   for (const name of Object.keys(designs.expected)) if (!designs.names.includes(name)) whole.push(`calibration.yaml expects ${name}, which is not a design`)
-  return { ok: !whole.length && rows.every((r) => !r.problems.length), rows, problems: whole }
+  return { ok: !whole.length && rows.every((r) => !r.problems.length), rows, problems: whole, designs: designs.names.length }
 }
 
-module.exports = { calibrate, defaultJobs }
+module.exports = { calibrate, partOf, defaultJobs }

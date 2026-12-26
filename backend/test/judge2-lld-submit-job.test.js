@@ -8,7 +8,7 @@ const { runJob } = require('../judge/runner/job')
 const { createRunnerServer } = require('../judge/runner/server')
 const { callRunner } = require('../services/runnerClient')
 const { runLldJob } = require('../judge2/lld/submit/runner/job')
-const { calibrate } = require('../judge2/lld/calibrate/calibrate')
+const { calibrate, partOf } = require('../judge2/lld/calibrate/calibrate')
 const { prepareSuite } = require('../judge2/lld/runner/suite')
 const { judgeDesign } = require('../judge2/lld/runner/runner')
 const { getPythonRuntime, loadLatencyTable } = require('./judge2LldKit')
@@ -140,4 +140,15 @@ test('calibrate: Node and the runner\'s worker give identical results', async ()
     ['correct/sql-unique-catch', 'Accepted', true, []], ['wrong/slow-health-check', 'Wrong Answer', true, []],
   ])
   assert.equal(out.ok, true)
+})
+
+// Why: a design in no part would never be judged in CI, and one part with most of them makes CI slow
+test('the parts of a calibration judge every design once and have equally many', () => {
+  const problems = [['a', 'b', 'c', 'd', 'e'], ['f'], ['g', 'h', 'i', 'j'], ['k', 'l']]
+  const parts = [1, 2, 3].map((i) => {
+    let before = 0
+    return problems.flatMap((names) => { const mine = partOf(names, [i, 3], before); before += names.length; return mine })
+  })
+  assert.deepEqual(parts.flat().sort(), problems.flat())
+  assert.deepEqual(parts.map((p) => p.length), [4, 4, 4])
 })
