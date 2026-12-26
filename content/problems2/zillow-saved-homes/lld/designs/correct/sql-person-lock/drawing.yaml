@@ -1,5 +1,6 @@
 # drawing.yaml -- the sizes this sample is judged on. A reader sets them on the canvas; this is not a file of theirs.
 # Why these: both judges accept them, so one drawing passes both; every store has a copy that can take over.
-lb: { nodes: 7 }
+# Why this many balancer nodes: one moves 62.5 MB a second, answers included.
+lb: { nodes: 9 }
 saved_server: { copies: 294 }
 saved_db: { shards: 16, replicas: 1 }

@@ -2,8 +2,9 @@
 # Why these: the sizes of the HLD drawing without a search engine (hld/designs/correct/database-search.yaml), so one design
 # passes both judges. Its 78 servers are drawn as 2 groups of 39 here (3 of 26 there): this judge's drawing has two server
 # parts. Why 20 replicas: the HLD judge needs them for word searches; 2 cache nodes, so one lost node leaves one.
+# Why this many database nodes: reads and writes use the same machine, and every copy replays the writes.
 lb: { nodes: 3 }
 api_a: { copies: 39 }
 api_b: { copies: 39 }
 search_cache: { nodes: 2 }
-listings_db: { replicas: 20 }
+listings_db: { shards: 5, replicas: 20 }
