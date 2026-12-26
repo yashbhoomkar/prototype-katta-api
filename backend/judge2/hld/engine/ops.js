@@ -9,6 +9,9 @@
 // ms; an object store GET is tens of ms) and are Claude's choice, owner to confirm. Reading rule: the
 // numbers are deliberately round, so a reader can check them; they are not measurements.
 
+// Why two byte flags: a limit is written in MB a second or in Gbps, and the demand must be in the same unit (`megabytes`,
+// `gigabits`). A `*bytes` op is the second limit of a call that moves data (costs/ adds the row); it has no time of its own.
+const NET = Object.freeze({ limit: 'network_gbps', ms: 0, gigabits: true })
 // Why `keyed`: a kind whose data is split by key over its units (cache nodes, table partitions) puts ONE key on ONE unit, so a hot
 // key loads that unit alone (22 section 5, "per-key or per-partition limits"). A SQL or document store serves a hot row from any
 // replica and writes it on its single primary anyway, so it is not keyed here.
@@ -24,10 +27,12 @@ const KIND_OPS = Object.freeze({
   // Why a `bytes` op: a balancer node also moves only so many bytes a second, the same second limit the LLD judge checks
   load_balancer: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 1 }, bytes: { limit: 'throughput_mb_s', ms: 0, megabytes: true } } },
   api_gateway: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 5 } } },
-  cdn: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 } } },
+  // Why `bytes`: a CDN also sends only so many Gbps, and big answers reach that before the request limit
+  cdn: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 }, bytes: { limit: 'bandwidth_gbps', ms: 0, gigabits: true } } },
   function: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 20 } } },
-  server: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 } } },
-  worker: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 } } },
+  // Why `bytes` on server and worker: each copy has one network card, whatever its request rate
+  server: { keyed: false, ops: { '*': { limit: 'requests_per_second', ms: 10 }, bytes: NET } },
+  worker: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 }, bytes: NET } },
   // a cache's gets and sets share one operations budget per node
   cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 } } },
   sql_database: {
@@ -58,14 +63,23 @@ const KIND_OPS = Object.freeze({
   pubsub: { keyed: false, ops: { '*': { limit: 'publish_messages_per_second', ms: 10 } } },
   event_stream: {
     keyed: true,
-    ops: { read: { limit: 'read_records_per_second', ms: 10 }, write: { limit: 'write_records_per_second', ms: 10 } },
+    // Why the byte ops: a partition takes 1 MB/s in and gives 2 MB/s out (read is shared by all consumers), so big records
+    // fill it long before 1,000 records a second do
+    ops: {
+      read: { limit: 'read_records_per_second', ms: 10 }, write: { limit: 'write_records_per_second', ms: 10 },
+      read_bytes: { limit: 'read_mb_per_second', ms: 0, megabytes: true }, write_bytes: { limit: 'write_mb_per_second', ms: 0, megabytes: true },
+    },
   },
   object_storage: {
     keyed: false,
     ops: { read: { limit: 'reads_per_second', ms: 30 }, write: { limit: 'writes_per_second', ms: 50 } },
   },
   // Why `read` too: a row may let a search engine or a database answer (hld.yaml `or: [db]`), and a table has no `query`
-  search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 }, read: { limit: 'queries_per_second', ms: 30 } } },
+  // Why `index` spends the query limit: adding a document runs on the same nodes as a query. The only other request limit
+  // (managed_search_requests_per_second) is for the calls that manage the service, and no provider states an indexing rate per unit.
+  search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 }, read: { limit: 'queries_per_second', ms: 30 }, index: { limit: 'queries_per_second', ms: 30 } } },
+  // Why `*`: the only work a scheduler does is start runs, whatever the row calls it
+  scheduler: { keyed: false, ops: { '*': { limit: 'invocations_per_second', ms: 10 } } },
   // one push to the gateway, to one connection or to a group
   realtime_gateway: { keyed: false, ops: { '*': { limit: 'outbound_messages_per_second', ms: 5 } } },
   // Why no `*`: each channel has its own rate, so an op that names none is reported as not modelled rather than guessed
@@ -126,6 +140,8 @@ function unitsFor(capKind, op, bytes) {
   const entry = opFor(capKind, op)
   // Why no rounding: a limit in MB a second is spent by the bytes themselves
   if (entry?.megabytes) return (bytes ?? 0) / 1e6
+  // Why 125e6: 1 Gbps is 1,000 Mbit/s, which is 125 MB a second
+  if (entry?.gigabits) return (bytes ?? 0) / 125e6
   const unitBytes = entry?.unitBytes
   return bytes && unitBytes ? Math.ceil(bytes / unitBytes) : 1
 }

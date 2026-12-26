@@ -8,7 +8,7 @@ const assert = require('node:assert')
 const { computePaths } = require('../judge2/hld/route')
 const { computeCosts, costsFor } = require('../judge2/hld/costs')
 const { GENERIC_RULES, REQUIREMENT_RULES, runGenericRules } = require('../judge2/hld/shape')
-const { tinySpec, client, server, part, arrows, design, BOTH } = require('./judge2-hld-kit')
+const { capacity, tinySpec, client, server, part, arrows, design, BOTH } = require('./judge2-hld-kit')
 
 const GET = 'GET /items/{id}'
 const POST = 'POST /items'
@@ -18,7 +18,7 @@ const RULE = Object.fromEntries([...GENERIC_RULES, ...Object.values(REQUIREMENT_
 function check(ruleId, d, { spec = tinySpec(), params = {} } = {}) {
   const paths = computePaths(spec, d)
   const costs = computeCosts(spec, d, paths)
-  return RULE[ruleId].check(d, spec, { paths, costs }, params)
+  return RULE[ruleId].check(d, spec, { paths, costs, capacity }, params)
 }
 const codes = (findings) => findings.map((f) => f.code)
 
@@ -50,8 +50,8 @@ test('H-G03: a row with `or` accepts either kind, a row without it still needs i
 
 // Intent: the generic rules come in the order the reader sees them, and only the unused-part rule is a warning; the four requirement
 // rules are filed by name so a test row can find them
-test('the registry holds H-G01 to H-G05 and the warning in order, and the four requirement rules by name', () => {
-  assert.deepStrictEqual(GENERIC_RULES.map((r) => r.id), ['H-G01', 'H-G02', 'H-G03', 'H-G04', 'H-G05', 'H-Q5'])
+test('the registry holds H-G01 to H-G05, H-G18 and the warning in order, and the four requirement rules by name', () => {
+  assert.deepStrictEqual(GENERIC_RULES.map((r) => r.id), ['H-G01', 'H-G02', 'H-G03', 'H-G04', 'H-G05', 'H-G18', 'H-Q5'])
   assert.deepStrictEqual(GENERIC_RULES.filter((r) => r.severity === 'warning').map((r) => r.id), ['H-Q5'])
   assert.deepStrictEqual(Object.keys(REQUIREMENT_RULES).sort(), ['atomic_write', 'durable_async', 'durable_write', 'fanout_within'])
   for (const r of [...GENERIC_RULES, ...Object.values(REQUIREMENT_RULES)]) assert.ok(typeof r.check === 'function' && r.title && r.why, r.id)
@@ -59,7 +59,7 @@ test('the registry holds H-G01 to H-G05 and the warning in order, and the four r
 
 // Intent: a complete drawing passes every shape rule with no finding at all (a rule that complained about a good drawing would be a Design Error)
 test('a complete drawing has no finding from any generic rule', () => {
-  for (const { rule, findings } of runGenericRules(good(), tinySpec(), (() => { const d = good(); const paths = computePaths(tinySpec(), d); return { paths, costs: computeCosts(tinySpec(), d, paths) } })())) {
+  for (const { rule, findings } of runGenericRules(good(), tinySpec(), (() => { const d = good(); const paths = computePaths(tinySpec(), d); return { paths, costs: computeCosts(tinySpec(), d, paths), capacity } })())) {
     assert.deepStrictEqual(findings, [], rule.id)
   }
 })
@@ -157,7 +157,7 @@ test('costs: a request that waits for its queue counts the message, the reader a
   const spec = tinySpec()
   const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', 'queue'), part('w', 'worker'), part('db', 'sql-database')], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], ['q', 'w'], ['w', 'db']))
   const post = costsFor(computeCosts(spec, d, computePaths(spec, d)), POST)
-  assert.deepStrictEqual(post.rows.filter((r) => ['q', 'w', 'db'].includes(r.part)).map((r) => [r.part, r.op, r.count, r.later ?? false]), [['db', 'write', 1, false], ['q', 'write', 1, false], ['w', 'handle', 1, false]])
+  assert.deepStrictEqual(post.rows.filter((r) => ['q', 'w', 'db'].includes(r.part) && !r.volume).map((r) => [r.part, r.op, r.count, r.later ?? false]), [['db', 'write', 1, false], ['q', 'write', 1, false], ['w', 'handle', 1, false]])
   assert.deepStrictEqual(post.missing, [])
 })
 

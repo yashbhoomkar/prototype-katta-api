@@ -10,7 +10,11 @@ const EPS = 1e-9
 const STORE_ROLES = new Set(['db', 'object_store', 'search'])
 
 // Why words: the limit's name is the capacity table's key ("reads_per_second"), which is not something a reader should have to decode
-const limitWords = (limit) => (limit === 'throughput_mb_s' ? 'bytes a second' : String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' '))
+const BYTE_WORDS = Object.freeze({
+  throughput_mb_s: 'bytes a second', network_gbps: 'network bytes a second', bandwidth_gbps: 'bytes a second',
+  write_mb_per_second: 'bytes written a second', read_mb_per_second: 'bytes read a second',
+})
+const limitWords = (limit) => BYTE_WORDS[limit] ?? String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' ')
 
 // Why no percentage for what is gone: a part (or a shard of a split database) with no unit left can do nothing, and the busy
 // figure the engine gives it is only its cap ("100,000 %"), which tells the reader nothing

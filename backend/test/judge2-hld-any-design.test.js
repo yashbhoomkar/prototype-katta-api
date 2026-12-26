@@ -40,7 +40,7 @@ const behindServer = (parts, wires) => design(
 )
 const db = (sizes = { replicas: 1 }, zone = null) => part('db', 'sql-database', sizes, zone)
 const push = () => part('ext', 'external-service')
-const writeRows = (spec, d) => costsFor(computeCosts(spec, d, computePaths(spec, d)), POST).rows.filter((r) => r.part !== 'lb').map((r) => [r.part, r.op, r.later ?? false])
+const writeRows = (spec, d) => costsFor(computeCosts(spec, d, computePaths(spec, d)), POST).rows.filter((r) => r.part !== 'lb' && !r.volume).map((r) => [r.part, r.op, r.later ?? false])
 
 // Why: a queue and a worker are one way to do later work, not a requirement; doing it at once meets the same promise
 test('later work may be done by the server before it answers, and then counts in the request', () => {
