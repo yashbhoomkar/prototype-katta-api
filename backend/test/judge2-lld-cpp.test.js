@@ -51,6 +51,8 @@ void setup(Router& app) {
   app.get("/zero", []() -> Json { return 5 / static_cast<int>(kept.size()); });
   app.get("/null", []() -> Json { const Item* none = kept.empty() ? nullptr : new Item(); return none->name; });
   app.get("/index", []() -> Json { std::vector<int> v{1}; return v[kept.size() + 3]; });
+  app.get("/front", []() -> Json { std::vector<Item> pages; if (kept.size() > 9) pages.push_back({}); return pages.front().name; });
+  app.get("/nothing", []() -> Json { std::optional<std::string> missing; if (kept.size() > 9) missing = "x"; return *missing; });
   app.get("/nan", []() -> Json { return {{"average", 0.0 / static_cast<double>(kept.size())}}; });
   app.get("/refusenan", []() -> Json { throw HttpError(400, 0.0 / static_cast<double>(kept.size())); });
   app.get("/exit", []() -> Json { std::exit(0); });
@@ -125,7 +127,7 @@ def show(owner: str, limit: int = 10, after: str | None = None):
 const MISTAKES = [
   ['/toofew', 'ProgrammingError', '"only one"'], ['/throw', 'std::runtime_error', null], ['/throwint', 'int', null], ['/loop', 'TimeLimitExceeded', null],
   ['/deep', 'RecursionLimitExceeded', null], ['/memory', 'MemoryLimitExceeded', null], ['/overflow', 'IntegerOverflow', 'n += '], ['/zero', 'DivisionByZero', '5 / '],
-  ['/null', 'NullPointer', 'none->name'], ['/index', 'LibraryCheck', null], ['/exit', 'ProgramExit', null],
+  ['/null', 'NullPointer', 'none->name'], ['/index', 'LibraryCheck', 'v[kept'], ['/front', 'LibraryCheck', 'pages.front'], ['/nothing', 'LibraryCheck', '*missing'], ['/exit', 'ProgramExit', null],
 ]
 test('every mistake ends its own request with a 500, and the server goes on', { skip }, async () => {
   for (const [path, kind, text] of MISTAKES) {
