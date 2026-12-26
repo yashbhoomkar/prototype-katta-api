@@ -325,6 +325,7 @@ class RaceTransactions(Transactions):
         with self._scratch():
             view = self._as_seen(tx, committed)
             self._put(view)
+            self._put(dict.fromkeys(self._skipped(key, translated)))  # as if they were not there
             seen = self._rows()
             locked, reading = self._locked_by_clauses(translated, binding)
             self._db.execute("DELETE FROM temp.katta_touched")
@@ -341,6 +342,8 @@ class RaceTransactions(Transactions):
             held = (wanted & (other.locks | other.readers)) | (strong & other.shared) | (parents & other.strong)
             held |= set(reading) & other.locks
             if held:
+                if any(locked.get(row) == "nowait" or reading.get(row) == "nowait" for row in held):
+                    raise LockNotAvailable("could not obtain lock on row in relation")
                 self.race.wait(self, key, holder, held)
             theirs = {row: value for row, value in other.changes.items() if value is not None and row not in changed}
             clash = self._clashes([view, changed], theirs, inserted)
@@ -362,6 +365,19 @@ class RaceTransactions(Transactions):
         tx.shared.update(parents)
         tx.readers.update(reading)
         return reply
+
+    # Why by the clause: a FOR SHARE reader skips only rows locked for a change, a FOR UPDATE one every locked row
+    def _skipped(self, key, translated):
+        hidden = set()
+        for wait, probe, share in translated.locks:
+            if wait != "skip":
+                continue
+            tables = {self._names.get(table) for table, _ in probe[2]}
+            for holder, other in self.open.items():
+                if holder != key:
+                    rows = other.locks if share else other.locks | other.shared | other.readers
+                    hidden.update(row for row in rows if row[0] in tables)
+        return hidden
 
     # Why: `_put` takes changes against the committed rows, and the transaction sees its snapshot under its own
     def _as_seen(self, tx, committed):

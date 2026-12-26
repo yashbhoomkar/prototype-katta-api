@@ -30,7 +30,7 @@ class Translated:
     """The analysed form of one statement text (immutable after creation, shared by every call with that text)."""
 
     __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads", "targets", "hints", "lists",
-                 "out", "distinct_on", "upsert", "extra")
+                 "out", "distinct_on", "upsert", "extra", "by_value")
 
     # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
     #   change it later
@@ -54,6 +54,7 @@ class Translated:
         self.lists = typed.lists if typed else ()
         self.out = typed.out if typed else None
         self.distinct_on = typed.distinct_on if typed else None
+        self.by_value = typed.by_value if typed else False
         self.upsert = typed.upsert if typed else False
         self.extra = extra  # what a transaction statement names: a level, a savepoint, a lock
 
@@ -550,7 +551,15 @@ def _casts_to_date(sig):
     return found
 
 
-def translate_statement(text, params_given, schema_file, not_null=frozenset(), dates=None, catalog=None):
+def _by_placeholder(values, names, style):
+    """The call's parameters in the order of the placeholders; empty when they do not fit (binding then says why)."""
+    try:
+        return [values[n] for n in names] if style == "named" else list(values or ())
+    except (KeyError, TypeError, IndexError):
+        return []
+
+
+def translate_statement(text, params_given, schema_file, not_null=frozenset(), dates=None, catalog=None, values=()):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
     sig = significant(tokens)
@@ -608,7 +617,7 @@ def translate_statement(text, params_given, schema_file, not_null=frozenset(), d
     reads = kind != "select" and (any(t.up == "SELECT" for t in sig) or (kind == "update" and "FROM" in top))
     typed = None
     if catalog is not None:
-        typed = Typer(sig, catalog)
+        typed = Typer(sig, catalog, _by_placeholder(values, names, style))
         try:
             typed.statement()
         except (Bail, IndexError, ValueError):

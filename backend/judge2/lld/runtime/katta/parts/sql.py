@@ -121,6 +121,12 @@ def _map_sqlite_error(err):
     return ProgrammingError(msg)
 
 
+# Why the types only: two calls with values of the same types translate alike
+def _kinds(params):
+    values = params.values() if hasattr(params, "values") else params or ()
+    return tuple(type(v).__name__ for v in values)
+
+
 # Why a factory: the scale is the column's, and it is what makes 1.5 read back as Decimal('1.50')
 def _to_numeric(scale):
     return lambda v: None if v is None else round_numeric(v, scale)
@@ -270,7 +276,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             raise self._refused()
         try:
             self._udf_error = None
-            prepared = self._prepare(query, params is not None, typed)
+            prepared = self._prepare(query, params is not None, typed, params)
             kind = prepared.translated.kind
             ctx.operation = kind.upper()
             binding = self._bind(prepared.translated, params)
@@ -529,7 +535,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             return
         query, params = args
         try:
-            prepared = self._prepare(query, params is not None)
+            prepared = self._prepare(query, params is not None, params=params)
             self._txs.take_read(key, prepared)
         except Exception:  # noqa: BLE001 - a statement that cannot be read fails when it is made, with its own error
             pass
@@ -564,15 +570,22 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         return approx_bytes(request.args[1]) + approx_bytes(reply["rows"] if reply else None)
 
     # ---- statements -------------------------------------------------------------------------------------------
-    def _prepare(self, query, params_given, typed=True):
+    def _prepare(self, query, params_given, typed=True, params=None):
         typed = typed and self._typed
         key = (query, params_given, typed)
         prepared = self._cache.get(key)
+        # Why the types in the key then: `at - %s` translates one way for a datetime and another for a timedelta
+        if prepared is not None and prepared.translated.by_value:
+            key = (*key, _kinds(params))
+            prepared = self._cache.get(key)
         if prepared is None:
             prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null, self._dates,
-                                                    self._catalog if typed else None))
+                                                    self._catalog if typed else None, params))
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
+            if prepared.translated.by_value and len(key) == 3:
+                self._cache[key] = prepared   # says that this text goes by its values
+                key = (*key, _kinds(params))
             self._cache[key] = prepared
         return prepared
 

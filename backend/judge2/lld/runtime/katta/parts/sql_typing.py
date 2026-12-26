@@ -10,6 +10,8 @@ parser does not touch reaches SQLite as the reader wrote it. A statement it cann
 untyped, as before this file existed. An expression whose type is unknown is never checked, so no error is made up.
 """
 
+import datetime
+
 from ..errors import (CardinalityViolation, GroupingError, InvalidColumnReference, SqlSyntaxError, UndefinedFunction,
                       DatatypeMismatch, ProgrammingError)
 from .sql_lex import tokenize
@@ -46,7 +48,8 @@ def _said(kind):
 
 
 def _family(kind):
-    return "number" if kind in _NUMBERS else "time" if kind in _TIMES else kind
+    # Why "avg" too: the type AVG and a NUMERIC division answer with, kept apart only for the digits they are shown with
+    return "number" if kind in _NUMBERS + ("avg",) else "time" if kind in _TIMES else kind
 
 
 class Node:
@@ -98,7 +101,9 @@ def _column_of(kind):
 class Typer:
     """Parses one statement. `sig`: its significant tokens; `catalog`: {table: {columns, pk, serial}}."""
 
-    def __init__(self, sig, catalog):
+    def __init__(self, sig, catalog, values=()):
+        self.values = values     # the call's parameters, by placeholder
+        self.by_value = False    # the translation depended on one, so it holds only for values of the same types
         self.sig = sig
         self.catalog = catalog
         self.n = len(sig)
@@ -153,6 +158,25 @@ class Typer:
     def set(self, i, text):
         self.text[i] = text
 
+    # Why by value: psycopg sends a parameter's type with it, and `at - %s` is an interval or a time by that type
+    def time_operand(self, node, other, op):
+        """The type of a placeholder or literal added to or taken from a time of type `other`."""
+        value = node.literal
+        if node.param is not None:
+            self.by_value = True
+            value = self.values[node.param] if node.param < len(self.values) else None
+        if isinstance(value, datetime.timedelta):
+            return "interval"
+        if isinstance(value, datetime.datetime):
+            return "ts" if other == "ts" else "tstz"
+        if isinstance(value, datetime.date):
+            return "date"
+        if other == "date":
+            # A bare literal beside `date -` is a date; a number or an unknown parameter is a number of days
+            return "date" if op == "-" and isinstance(value, str) else "int"
+        # Why: PostgreSQL reads an untyped text after `time -` as a time, and after `time +` as an interval
+        return other if op == "-" and isinstance(value, str) else "interval"
+
     # ---- types --------------------------------------------------------------------------------------------------
     def untyped(self, node):
         return node.param is not None or node.literal is not None
@@ -161,6 +185,8 @@ class Typer:
         """Give a placeholder or string literal the type of the place it is in (PostgreSQL's "unknown" type)."""
         if kind is None or kind == "null":
             return
+        if kind == "avg":
+            kind, scale = "numeric", None  # a value in an average's place is a NUMERIC
         if node.param is not None:
             self.hints[node.param] = (kind, scale, mode)
         elif node.literal is not None:
@@ -203,7 +229,7 @@ class Typer:
                     or (node.t in ("json", "text") and kind == "json") or (kind in _TIMES and node.t in _TIMES))
             if not fine:
                 raise DatatypeMismatch(f"column is of type {_said(kind)} but expression is of type {_said(node.t)}")
-            if kind in ("int", "bigint") and node.t in ("numeric", "float"):
+            if kind in ("int", "bigint") and node.t in ("numeric", "float", "avg"):
                 self.call(node, "katta_int")
         if kind == "date" and node.t != "date":
             self.call(node, "katta_day")
@@ -226,6 +252,8 @@ class Typer:
             raise DatatypeMismatch(f"types {' and '.join(sorted(_said(k) for k in kinds))} cannot be matched")
         if "float" in kinds:
             kind, scale = "float", None
+        elif "avg" in kinds:
+            kind, scale = "avg", None
         elif "numeric" in kinds:
             kind, scales = "numeric", [x.scale for x in typed if x.t == "numeric"]
             scale = None if None in scales else max(scales)
@@ -579,7 +607,7 @@ class Typer:
                 return None, None
             if self.untyped(first):
                 raise UndefinedFunction(f"function {name.lower()}(unknown) is not unique")
-            if first.t not in (None, "null", "interval") + _NUMBERS:
+            if first.t not in (None, "null", "interval", "avg") + _NUMBERS:
                 raise UndefinedFunction(f"function {name.lower()}({_said(first.t)}) does not exist")
             if first.t == "float":
                 return "float", None
@@ -792,8 +820,8 @@ class Typer:
         # Why first: a placeholder or literal takes the other side's type, which for a time is an interval or a number
         for a, b in ((left, right), (right, left)):
             if self.untyped(a) and not self.untyped(b):
-                if b.t == "date" and op in "+-":
-                    self.adopt(a, "date" if op == "-" and a.literal is not None else "int", None, "assign")
+                if b.t in _TIMES and op in "+-":
+                    self.adopt(a, self.time_operand(a, b.t, op), None, "assign")
                 elif b.t in ("ts", "tstz"):
                     self.adopt(a, "interval", None, "assign")
                 elif b.t == "interval" and op in "+-":
@@ -843,10 +871,12 @@ class Typer:
                 node.t = "interval"
                 return node
             raise no
-        if l not in _NUMBERS or r not in _NUMBERS:
+        if _family(l) != "number" or _family(r) != "number":
             raise no
         if "float" in (l, r):
             node.t = "float"
+        elif "avg" in (l, r) and op != "/":
+            node.t = "avg"  # not rounded: an average has more digits than the other side's scale
         elif "numeric" in (l, r) or "avg" in (l, r):
             node.t = "numeric"
             scales = [left.scale if l == "numeric" else 0, right.scale if r == "numeric" else 0]
@@ -877,11 +907,12 @@ class Typer:
             if not self.take(","):
                 return
 
-    def query(self, outer):
+    def query(self, outer, top=False):
         """A SELECT with its set operations, ORDER BY, LIMIT and OFFSET. Returns [(name, type, scale)] or None."""
         scope = Scope(outer)
         if self.take("WITH"):
             self.with_list(scope)
+        first = self.i
         out, core = self.core(scope)
         while self.up() in ("UNION", "INTERSECT", "EXCEPT"):
             self.i += 1
@@ -891,6 +922,7 @@ class Typer:
             if out is None or other is None or len(out) != len(other):
                 out = None
         names = [name for name, _, _ in out or ()]
+        after_order = self.i
         if self.up() == "ORDER":
             self.i += 1
             self.need("BY")
@@ -902,6 +934,7 @@ class Typer:
                 self.order_terms(core["scope"], names)
                 self.refs.pop()
                 core["order"] = (at, self.i)
+        after_order = self.i
         limits = {}
         while self.up() in ("LIMIT", "OFFSET"):
             word = self.up().lower()
@@ -922,7 +955,10 @@ class Typer:
         if core is not None:
             self.check_groups(core)
             if core["distinct_on"]:
-                self.finish_distinct(core, limits)
+                if top:
+                    self.finish_distinct(core, limits)
+                else:
+                    self.nest_distinct(core, first, out, after_order)
         return out
 
     def with_list(self, scope):
@@ -1203,6 +1239,60 @@ class Typer:
                 self.set(node.a, "-1")
         self.distinct_on = (len(keys), after.get("limit"), after.get("offset"))
 
+    def nest_distinct(self, core, first, out, end):
+        """DISTINCT ON in a subquery or CTE: the rows are numbered within each key, and a query around keeps the first.
+        Why not as at the top: what is outside it must already see the thinned rows."""
+        distinct = core["distinct_on"]
+        if not out or len({name for name, _, _ in out}) != len(out):
+            raise SqlSyntaxError("DISTINCT ON in a subquery needs its columns to have different names here")
+        def written(a, b):
+            if any(t.kind in ("ppos", "pname") or j in self.text or j in self.before or j in self.after
+                   for j, t in enumerate(self.sig[a:b], a)):
+                raise SqlSyntaxError("DISTINCT ON in a subquery takes plain columns in ON (...) and ORDER BY here")
+            return " ".join(t.text for t in self.sig[a:b])
+
+        for node, alias in core["items"]:
+            if alias is None and node.star is None:
+                self.after[node.b] = self.after.get(node.b, "") + f' AS "{node.name}"'
+        partition = ", ".join(written(k.a, k.b + 1) for k in distinct["keys"])
+        for j in range(distinct["start"], distinct["keys"][-1].b + 2):
+            self.set(j, "")  # DISTINCT ON (...) itself
+        aliases = {alias: node for node, alias in core["items"] if alias}
+        terms = []
+        if core["order"]:
+            start, stop = core["order"]
+            depth, a = 0, start
+            for j in range(start, stop + 1):
+                text = self.sig[j].text if j < stop else ","
+                depth += 1 if text == "(" else -1 if text == ")" else 0
+                if text != "," or depth:
+                    continue
+                b = a + 1
+                while b < j and self.sig[b].up not in ("ASC", "DESC", "NULLS"):
+                    b += 1
+                node = aliases.get(self.sig[a].text.lower()) if b == a + 1 else None
+                term = written(node.a, node.b + 1) if node else written(a, b)
+                terms.append((term, " ".join(t.text for t in self.sig[b:j])))
+                a = j + 1
+            for j in range(start - 2, stop):  # the query's own ORDER BY moves outside
+                self.set(j, "")
+                self.before.pop(j, None)
+                self.after.pop(j, None)
+        hidden = [f"{term} AS katta_o{i}" for i, (term, _) in enumerate(terms)]
+        window = " ORDER BY " + ", ".join(f"{t} {way}" for t, way in terms) if terms else ""
+        hidden.append(f"ROW_NUMBER() OVER (PARTITION BY {partition}{window}) AS katta_rn")
+        last = distinct["items_end"] - 1
+        self.after[last] = self.after.get(last, "") + "".join(f", {h}" for h in hidden)
+        names = ", ".join(f'"{name}"' for name, _, _ in out)
+        self.before[first] = f"SELECT {names} FROM (" + self.before.get(first, "")
+        close = ") WHERE katta_rn = 1"
+        if terms:
+            close += " ORDER BY " + ", ".join(f"katta_o{i} {way}" for i, (_, way) in enumerate(terms))
+        if end < self.n:
+            self.before[end] = f"{close} " + self.before.get(end, "")
+        else:
+            self.after[end - 1] = self.after.get(end - 1, "") + close
+
     # ---- writes -------------------------------------------------------------------------------------------------
     def target(self, scope):
         """The table a write names, added to the scope; (name, catalog entry, alias)."""
@@ -1302,7 +1392,11 @@ class Typer:
             wrapped = self.up() == "("
             if wrapped or self.up() == "WITH":
                 self.query(outer)
-                serial = None
+                if serial:
+                    # Why around the query: its rows get their number outside it, whatever it is made of
+                    self.before[start] = f"SELECT *{number} FROM (" + self.before.get(start, "")
+                    self.after[self.i - 1] = self.after.get(self.i - 1, "") + ") WHERE true"
+                    serial = None
             else:
                 out, core = self.core(Scope(outer))
                 if core is None:
@@ -1384,7 +1478,7 @@ class Typer:
             self.with_list(outer)
         verb = self.up()
         if verb in ("SELECT", "("):
-            self.out = self.query(outer)
+            self.out = self.query(outer, top=True)
         elif verb == "INSERT":
             self.insert(outer)
         elif verb == "UPDATE":

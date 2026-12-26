@@ -15,6 +15,18 @@ from .cache_values import score_text, to_int
 _OOM = "command not allowed when used memory > 'maxmemory'."
 
 
+def _queued_bytes(args):
+    total = 0
+    for a in args:
+        if isinstance(a, (list, tuple)):
+            total += _queued_bytes(a)
+        elif isinstance(a, dict):
+            total += _queued_bytes([x for pair in a.items() for x in pair])
+        else:
+            total += len(str(a).encode("utf-8", "surrogateescape"))
+    return total
+
+
 class BatchCommands:
     """EXEC, PIPELINE, WATCH, EVAL, EVALSHA and SCRIPT."""
 
@@ -45,15 +57,16 @@ class BatchCommands:
         """MULTI ... EXEC: None (and nothing done) when a watched key changed, else every command, none in between."""
         if any(self._versions.get(key, 0) != version for key, version in watched.items()):
             return None
-        incoming = 0
+        incoming, writes = 0, False
         for number, (op, args, _) in enumerate(commands):
             # Why before anything runs: a command Redis cannot queue makes it discard the whole transaction
             problem = self._queue_error(op, args)
             if problem is not None:
                 return [(number, ResponseError(problem))]
             if self._is_write(op):
-                incoming += self._incoming(args)
-        if self.maxmemory and incoming:
+                # Why every argument, small ones too: the whole queue is in Redis' memory until EXEC runs it
+                writes, incoming = True, incoming + _queued_bytes(args)
+        if self.maxmemory and writes:
             self._make_room(False, incoming)
             if self.used + incoming > self.maxmemory:
                 self._stats["oom_errors"] += 1
@@ -121,7 +134,13 @@ class BatchCommands:
                 self._script_keys.extend(args[:1])
                 self._script_ops += 1
                 self._script_wrote |= self._is_write(op)
-                return (_to_lua(wire_reply(text[0], self._execute(op, args, kwargs, check_memory=False))),)
+                reply = self._execute(op, args, kwargs, check_memory=False)
+                # Why the stored text: Redis answers these with its 17-decimal text, which a double would lengthen
+                if op == "INCRBYFLOAT":
+                    reply = self._data[args[0]].value
+                elif op == "HINCRBYFLOAT":
+                    reply = self._data[args[0]].value[args[1]]
+                return (_to_lua(wire_reply(text[0], reply)),)
             except ResponseError as error:
                 message = str(error)
                 # Why the code word: inside Lua an error carries it (ERR, WRONGTYPE, OOM)
