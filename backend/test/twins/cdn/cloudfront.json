@@ -1,0 +1,313 @@
+[
+ {
+  "name": "cookies outside the key: Set-Cookie is removed even for the first viewer",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Cookies.html",
+  "sentence": "CloudFront removes cookies before forwarding requests to your origin, and removes Set-Cookie headers from responses before returning responses to your viewers.",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30",
+     "Set-Cookie": "s=1"
+    }
+   ],
+   [
+    "GET",
+    "/a"
+   ],
+   [
+    "GET",
+    "/a"
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    null
+   ],
+   [
+    200,
+    1,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "cookies in the key: Set-Cookie is cached and sent to later viewers",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Cookies.html",
+  "sentence": "CloudFront also caches the Set-Cookie headers with the object returned from the origin, and sends those Set-Cookie headers to viewers on all cache hits.",
+  "behavior": {
+   "cache_key": {
+    "cookies": [
+     "a"
+    ]
+   }
+  },
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30",
+     "Set-Cookie": "s=1"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Cookie": "a=1"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Cookie": "a=1"
+    }
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    "s=1"
+   ],
+   [
+    200,
+    1,
+    "s=1"
+   ]
+  ]
+ },
+ {
+  "name": "what the key leaves out does not reach the origin",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cache-key-understand-cache-policy.html",
+  "sentence": "The URL query strings, headers and cookies that are not included in the cache key are not included in origin requests.",
+  "behavior": {
+   "cache_key": {}
+  },
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    }
+   ],
+   [
+    "GET",
+    "/a?x=1",
+    {
+     "Cookie": "a=1; b=2",
+     "Accept-Language": "fr",
+     "User-Agent": "me"
+    }
+   ],
+   [
+    "seen",
+    [
+     "query",
+     "cookie",
+     "language",
+     "agent"
+    ]
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    null
+   ],
+   {
+    "query": {},
+    "cookie": null,
+    "language": null,
+    "agent": "Amazon CloudFront"
+   }
+  ]
+ },
+ {
+  "name": "what the key names does reach the origin",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cache-key-understand-cache-policy.html",
+  "sentence": "All query strings in viewer requests are included in the cache key and are also automatically included in origin requests.",
+  "behavior": {
+   "cache_key": {
+    "query_strings": [
+     "x"
+    ],
+    "cookies": [
+     "a"
+    ],
+    "headers": [
+     "Accept-Language"
+    ]
+   }
+  },
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    }
+   ],
+   [
+    "GET",
+    "/a?x=1&y=2",
+    {
+     "Cookie": "a=1; b=2",
+     "Accept-Language": "fr"
+    }
+   ],
+   [
+    "seen",
+    [
+     "query",
+     "cookie",
+     "language"
+    ]
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    null
+   ],
+   {
+    "query": {
+     "x": "1"
+    },
+    "cookie": "a=1",
+    "language": "fr"
+   }
+  ]
+ },
+ {
+  "name": "Authorization is removed from a cached GET",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html",
+  "sentence": "GET and HEAD requests - CloudFront removes the Authorization header field before forwarding the request to your origin.",
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Authorization": "Bearer a"
+    }
+   ],
+   [
+    "seen",
+    [
+     "authorization"
+    ]
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Authorization": "Bearer b"
+    }
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    null
+   ],
+   {
+    "authorization": null
+   },
+   [
+    200,
+    1,
+    null
+   ]
+  ]
+ },
+ {
+  "name": "Authorization in the key gives each caller their own copy",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html",
+  "sentence": "If you forward the Authorization header to your origin, you can then configure your origin server to request client authentication",
+  "behavior": {
+   "cache_key": {
+    "headers": [
+     "Authorization"
+    ]
+   }
+  },
+  "steps": [
+   [
+    "origin",
+    {
+     "Cache-Control": "max-age=30"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Authorization": "a"
+    }
+   ],
+   [
+    "seen",
+    [
+     "authorization"
+    ]
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Authorization": "b"
+    }
+   ],
+   [
+    "GET",
+    "/a",
+    {
+     "Authorization": "a"
+    }
+   ]
+  ],
+  "expect": [
+   null,
+   [
+    200,
+    1,
+    null
+   ],
+   {
+    "authorization": "a"
+   },
+   [
+    200,
+    2,
+    null
+   ],
+   [
+    200,
+    1,
+    null
+   ]
+  ]
+ }
+]

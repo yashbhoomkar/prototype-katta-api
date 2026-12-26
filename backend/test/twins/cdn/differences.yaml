@@ -1,0 +1,17 @@
+# CDN: where ours differs from Varnish 7.7 (varnish.json). Ours copies CloudFront, which documents each of these.
+cdn:
+- case: an answer that sets a cookie
+  steps: [1, 2]
+  kind: on_purpose
+  real: Varnish does not store it and passes the cookie on
+  ours: CloudFront removes Set-Cookie when the key holds no cookie, and keeps the object (cloudfront.json)
+- case: an answer that varies by a header
+  steps: [2]
+  kind: on_purpose
+  real: Varnish keeps one copy per value of the Vary header
+  ours: CloudFront keys by the cache policy only; a header outside it does not even reach the origin
+- case: a request with a cookie
+  steps: [2]
+  kind: on_purpose
+  real: Varnish's built-in rules pass every request with a Cookie to the origin
+  ours: CloudFront removes a cookie the key does not name and serves the copy
