@@ -2,7 +2,7 @@
 // Why this file exists: every copy of a server or worker keeps connections open to its database or cache, and a big app tier can
 // pass what one node takes long before requests a second does. The judge has no connection pooler part, so a correct drawing
 // could not fix a failure: this only writes a NOTE (40-REALISTIC-COMPONENTS.md, batch C). No test, verdict, stage or cost reads it.
-const { capacityOf } = require('./capacity')
+const { partCapacity } = require('./capacity')
 
 // Why 10: the default of common connection pools, so it is what an app keeps when nobody tunes it: HikariCP `maximumPoolSize`
 // 10 (https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby) and node-postgres `max` 10
@@ -47,7 +47,7 @@ function connectionNotes(design, capacity) {
   const notes = []
   for (const [target, callers] of callersByTarget(design)) {
     // Why null is skipped: a kind without max_connections (a key-value table, a queue) is not reached over kept connections
-    const limit = target.capKind === null ? null : capacityOf(capacity, target.capKind, 'max_connections', target.sizes)
+    const limit = target.capKind === null ? null : partCapacity(capacity, target, 'max_connections')
     if (limit === null) continue
     const copies = callers.reduce((sum, c) => sum + c.units, 0)
     const total = copies * POOL_PER_COPY

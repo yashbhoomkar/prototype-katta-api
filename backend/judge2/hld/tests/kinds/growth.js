@@ -7,7 +7,7 @@
 // have no documented size ceiling, so they fit; the test then reports "no ceiling" for it instead of staying silent.
 // Every store is judged against ALL the data: the drawing does not say which store holds which entity, and the cautious reading is
 // the one that cannot pass a store that is too small. A problem where two stores split the data says so in hld.yaml (a generic skip).
-const { capacityOf } = require('../../load')
+const { partCapacity } = require('../../load/capacity')
 const { pass, fail, skip } = require('../outcome')
 
 // Why these units: the capacity file states sizes in TiB (2^40 bytes, the cloud docs' tebibytes) and GB (10^9, the docs' gigabytes)
@@ -42,7 +42,7 @@ module.exports = {
         stores.push({ part: p.id, capacityBytes: null, fits: true })
         continue
       }
-      const cap = capacityOf(ctx.capacity, p.capKind, row.limit, p.sizes)
+      const cap = partCapacity(ctx.capacity, p, row.limit)
       stores.push({ part: p.id, capacityBytes: cap.total * row.bytes, fits: bytes <= cap.total * row.bytes })
     }
     const view = { horizonDays: data.horizonDays, bytes, stores }

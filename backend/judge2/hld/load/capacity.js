@@ -25,6 +25,74 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // of a burst bucket); the unit text always starts with its measure, so the first word is a cheap, readable test.
 const measureOf = (unitText) => String(unitText).split(/[\s(]/)[0]
 
+// Why one reader for both files: a service's limit must pass the same checks as a kind's, or a typo there would silently scale a
+// limit by the default. `seen` holds the names already read in this list. Returns null when the entry has no name to go by.
+function readLimit(l, lw, seen, problems) {
+  if (!isObject(l) || typeof l.name !== 'string') {
+    problems.add(lw, 'expected an object with a name')
+    return null
+  }
+  if (Object.hasOwn(seen, l.name)) problems.add(lw, `limit "${l.name}" is listed twice`)
+  if (typeof l.value !== 'number' || !Number.isFinite(l.value) || l.value <= 0) problems.add(`${lw}.value`, 'expected a positive number')
+  if (typeof l.unit !== 'string') problems.add(`${lw}.unit`, 'is required text')
+  if (!SCOPES.includes(l.scope)) problems.add(`${lw}.scope`, `expected one of ${SCOPES.join(', ')}`)
+  if (l.scales_with !== undefined) {
+    if (!SCALES_WITH.includes(l.scales_with)) problems.add(`${lw}.scales_with`, `expected one of ${SCALES_WITH.join(', ')}`)
+    // a fixed ceiling does not grow with anything, so naming a size there is a mistake worth stopping on
+    if (l.scope !== 'unit') problems.add(`${lw}.scales_with`, 'only a limit with scope unit can scale with a size')
+  }
+  if (l.shared_pool !== undefined) {
+    if (typeof l.shared_pool !== 'string') problems.add(`${lw}.shared_pool`, 'expected a pool id')
+    // a pool is one budget for the whole drawing; a per-unit or per-part limit has no such budget to share
+    else if (!SHARED_SCOPES.includes(l.scope)) problems.add(`${lw}.shared_pool`, 'only an account or namespace limit can join a pool')
+  } else if (l.pool_budget !== undefined) problems.add(`${lw}.pool_budget`, 'needs a shared_pool')
+  // Why a flag and not a number: some managed stores add capacity by themselves, so the value is one slice of many
+  if (l.grows_with_load !== undefined && (l.grows_with_load !== true || l.scope !== 'unit')) problems.add(`${lw}.grows_with_load`, 'expected true, on a limit with scope unit')
+  // Why: a limit may hold higher for a short time (a node's network credits). A burst that is not above the value, or has no
+  // length, would silently change nothing or never end
+  const b = l.burst
+  if (b !== undefined && !(isObject(b) && typeof b.value === 'number' && Number.isFinite(b.value) && b.value > l.value && typeof b.for_at_most_s === 'number' && b.for_at_most_s > 0)) {
+    problems.add(`${lw}.burst`, 'expected { value: a number above the limit value, for_at_most_s: a positive number }')
+  }
+  const sharedPool = typeof l.shared_pool === 'string' && SHARED_SCOPES.includes(l.scope) ? l.shared_pool : null
+  return {
+    ...(isObject(b) && { burst: { value: b.value, forAtMostS: b.for_at_most_s } }),
+    grows: l.grows_with_load === true,
+    name: l.name,
+    value: l.value,
+    unit: l.unit,
+    scope: l.scope,
+    scalesWith: l.scales_with ?? null,
+    sharedPool,
+    poolBudget: sharedPool === null ? null : (l.pool_budget ?? DEFAULT_BUDGET),
+    estimate: l.estimate === true,
+  }
+}
+
+// Why: collects who draws from a pool; `owner` names the kind (and service) for the error message and the member list
+function joinPool(poolMembers, limit, owner) {
+  const pool = (poolMembers[limit.sharedPool] ??= {})
+  ;(pool[limit.poolBudget] ??= []).push({ ...owner, limit: limit.name, value: limit.value, measure: measureOf(limit.unit) })
+}
+
+// Why the lowest value: a shared budget can be no larger than what its smallest member documents
+function settlePools(poolMembers, problems) {
+  const pools = {}
+  for (const [poolId, budgets] of Object.entries(poolMembers)) {
+    pools[poolId] = {}
+    for (const [budget, members] of Object.entries(budgets)) {
+      if (new Set(members.map((m) => m.measure)).size > 1) {
+        problems.add(`pools.${poolId}.${budget}`, `members are measured differently (${[...new Set(members.map((m) => m.measure))].join(', ')}); name a pool_budget for each`)
+      }
+      pools[poolId][budget] = {
+        value: Math.min(...members.map((m) => m.value)),
+        members: members.map(({ value, measure, ...m }) => m),
+      }
+    }
+  }
+  return pools
+}
+
 // Why this builder: validate once at load (22 section 8: parameters are checked when the problem loads, not mid-run), then
 // hand out a frozen object. Every problem is collected, so the author of capacity.yaml sees them all in one run.
 function buildCapacity(doc) {
@@ -63,50 +131,10 @@ function buildCapacity(doc) {
 
     const limits = {}
     for (const [i, l] of raw.limits.entries()) {
-      const lw = `${where}.limits[${i}]`
-      if (!isObject(l) || typeof l.name !== 'string') {
-        problems.add(lw, 'expected an object with a name')
-        continue
-      }
-      if (Object.hasOwn(limits, l.name)) problems.add(lw, `limit "${l.name}" is listed twice`)
-      if (typeof l.value !== 'number' || !Number.isFinite(l.value) || l.value <= 0) problems.add(`${lw}.value`, 'expected a positive number')
-      if (typeof l.unit !== 'string') problems.add(`${lw}.unit`, 'is required text')
-      if (!SCOPES.includes(l.scope)) problems.add(`${lw}.scope`, `expected one of ${SCOPES.join(', ')}`)
-      if (l.scales_with !== undefined) {
-        if (!SCALES_WITH.includes(l.scales_with)) problems.add(`${lw}.scales_with`, `expected one of ${SCALES_WITH.join(', ')}`)
-        // a fixed ceiling does not grow with anything, so naming a size there is a mistake worth stopping on
-        if (l.scope !== 'unit') problems.add(`${lw}.scales_with`, 'only a limit with scope unit can scale with a size')
-      }
-      if (l.shared_pool !== undefined) {
-        if (typeof l.shared_pool !== 'string') problems.add(`${lw}.shared_pool`, 'expected a pool id')
-        // a pool is one budget for the whole drawing; a per-unit or per-part limit has no such budget to share
-        else if (!SHARED_SCOPES.includes(l.scope)) problems.add(`${lw}.shared_pool`, 'only an account or namespace limit can join a pool')
-        else {
-          const budget = l.pool_budget ?? DEFAULT_BUDGET
-          const pool = (poolMembers[l.shared_pool] ??= {})
-          ;(pool[budget] ??= []).push({ kind: kindId, limit: l.name, value: l.value, measure: measureOf(l.unit) })
-        }
-      } else if (l.pool_budget !== undefined) problems.add(`${lw}.pool_budget`, 'needs a shared_pool')
-      // Why a flag and not a number: some managed stores add capacity by themselves, so the value is one slice of many
-      if (l.grows_with_load !== undefined && (l.grows_with_load !== true || l.scope !== 'unit')) problems.add(`${lw}.grows_with_load`, 'expected true, on a limit with scope unit')
-      // Why: a limit may hold higher for a short time (a node's network credits). A burst that is not above the value, or has no
-      // length, would silently change nothing or never end
-      const b = l.burst
-      if (b !== undefined && !(isObject(b) && typeof b.value === 'number' && Number.isFinite(b.value) && b.value > l.value && typeof b.for_at_most_s === 'number' && b.for_at_most_s > 0)) {
-        problems.add(`${lw}.burst`, 'expected { value: a number above the limit value, for_at_most_s: a positive number }')
-      }
-      limits[l.name] = {
-        ...(isObject(b) && { burst: { value: b.value, forAtMostS: b.for_at_most_s } }),
-        grows: l.grows_with_load === true,
-        name: l.name,
-        value: l.value,
-        unit: l.unit,
-        scope: l.scope,
-        scalesWith: l.scales_with ?? null,
-        sharedPool: l.shared_pool ?? null,
-        poolBudget: l.shared_pool === undefined ? null : (l.pool_budget ?? DEFAULT_BUDGET),
-        estimate: l.estimate === true,
-      }
+      const limit = readLimit(l, `${where}.limits[${i}]`, limits, problems)
+      if (limit === null) continue
+      limits[limit.name] = limit
+      if (limit.sharedPool !== null) joinPool(poolMembers, limit, { kind: kindId })
     }
     kinds[kindId] = {
       id: kindId,
@@ -123,19 +151,7 @@ function buildCapacity(doc) {
 
   // Why after the kinds: a pool's value is the lowest among members that may sit in different kinds, so it can only be
   // settled once every kind has been read.
-  const pools = {}
-  for (const [poolId, budgets] of Object.entries(poolMembers)) {
-    pools[poolId] = {}
-    for (const [budget, members] of Object.entries(budgets)) {
-      if (new Set(members.map((m) => m.measure)).size > 1) {
-        problems.add(`pools.${poolId}.${budget}`, `members are measured differently (${[...new Set(members.map((m) => m.measure))].join(', ')}); name a pool_budget for each`)
-      }
-      pools[poolId][budget] = {
-        value: Math.min(...members.map((m) => m.value)),
-        members: members.map((m) => ({ kind: m.kind, limit: m.limit })),
-      }
-    }
-  }
+  const pools = settlePools(poolMembers, problems)
 
   problems.throwIfAny()
   return deepFreeze({ version: doc.version, kinds, byCanvasKind, pools })
@@ -145,6 +161,12 @@ function buildCapacity(doc) {
 // and keeps the capacity id, so no later step guesses at spellings. null means "the judge has no numbers for this kind".
 function capacityKindOf(capacity, canvasKind) {
   return Object.hasOwn(capacity.byCanvasKind, canvasKind) ? capacity.byCanvasKind[canvasKind] : null
+}
+
+// Why a helper: every reader of a part's limit needs the same three fields of the part, and leaving one out (the service) would
+// silently judge a named service by the kind's number
+function partCapacity(capacity, part, limitName, options) {
+  return capacityOf(capacity, part.capKind, limitName, part.sizes, { ...options, service: part.service })
 }
 
 // Why one function for "how many units": the same part has a different count for different limits (a search unit's queries/s
@@ -184,6 +206,13 @@ function shardsOf(capacity, kindId, sizes) {
   return capacity.kinds[kindId]?.unitsFrom === 'shards_with_replicas' ? (sizes.shards ?? 1) : 1
 }
 
+// Why one lookup: a part that stands for a named cloud service reads that service's limits, a basic part its kind's. The kind is
+// checked too, so a service id never changes the numbers of a part of another kind.
+function limitsOf(capacity, kindId, service) {
+  const own = service === undefined ? undefined : capacity.services?.[service]
+  return own?.kind === kindId ? own.limits : capacity.kinds[kindId].limits
+}
+
 // Why this is the one place that applies `scope`: demand is compared with what the part can do, and "can do" differs by scope.
 //   unit       -> value x units (units from scales_with or the kind)
 //   shard      -> value x shards: a ceiling of one primary, and every shard has its own (1 shard: the same as `part`)
@@ -192,14 +221,14 @@ function shardsOf(capacity, kindId, sizes) {
 //                         the engine adds up the demand of all parts with that key before comparing
 // Returns null for a limit the file does not have, so a caller can tell "no number" from "zero".
 // `lastsS`: how long the load lasts, for a load known to end. Left out, the load is steady and only the sustained value counts.
-function capacityOf(capacity, kindId, limitName, sizes, { lastsS } = {}) {
+function capacityOf(capacity, kindId, limitName, sizes, { lastsS, service } = {}) {
   if (!Object.hasOwn(capacity.kinds, kindId)) return null
-  const limits = capacity.kinds[kindId].limits
+  const limits = limitsOf(capacity, kindId, service)
   if (!Object.hasOwn(limits, limitName)) return null
   let l = limits[limitName]
   // Why the unit text changes too: a reader must not be told a burst figure is the sustained one
   if (l.burst && lastsS !== undefined && lastsS <= l.burst.forAtMostS) l = { ...l, value: l.burst.value, unit: l.unit.replace('sustained', 'burst') }
-  const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value, ...(l.grows && { grows: true }) }
+  const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value, ...(l.grows && { grows: true }), ...(l.unlimited && { unlimited: true }) }
   if (l.scope === 'unit') {
     const units = unitsFor(capacity, kindId, sizes, l.scalesWith)
     // Why `everyShard`: a limit that only copies raise is spent on every shard by every call (a search looks in all of them),
@@ -213,7 +242,8 @@ function capacityOf(capacity, kindId, limitName, sizes, { lastsS } = {}) {
     const budget = capacity.pools[l.sharedPool][l.poolBudget]
     return { ...base, units: null, total: budget.value, shareKey: `pool:${l.sharedPool}:${l.poolBudget}` }
   }
-  return { ...base, units: null, total: l.value, shareKey: `${l.scope}:${kindId}.${l.name}` }
+  // Why the service in the key: a service's own quota is not the budget of another vendor's service of the same kind
+  return { ...base, units: null, total: l.value, shareKey: `${l.scope}:${l.service ?? kindId}.${l.name}` }
 }
 
-module.exports = { buildCapacity, capacityKindOf, unitsFor, shardsOf, capacityOf, ROLES }
+module.exports = { buildCapacity, capacityKindOf, unitsFor, shardsOf, capacityOf, partCapacity, limitsOf, readLimit, joinPool, settlePools, measureOf, ROLES }

@@ -8,7 +8,7 @@
 // It is split in two so the timeline engine (phase H5) can reuse the per-part maths: `analyseLoad` does 1 to 3 and nothing about
 // time; `runSteady` adds 4 and the endpoint figures. It knows no test, no verdict and no kind by name: kinds are rows of ops.js.
 const { deepFreeze } = require('../load/freeze')
-const { capacityOf, shardsOf } = require('../load/capacity')
+const { partCapacity, limitsOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
 const { opFor, isKeyed, sharesNode, EXTERNAL_MS } = require('./ops')
@@ -75,17 +75,22 @@ function certainHitSpec(spec) {
 // its share of the account's cap.
 function functionUnits(design, capacity, removed) {
   const eff = new Map()
-  let total = 0
+  // Why by share key: each cloud service with its own account quota is its own budget; basic functions all share one
+  const accounts = new Map() // shareKey -> { total asked, the account's cap, the part ids }
   for (const p of design.parts) {
     if (p.capKind !== 'function') continue
-    const perFunction = capacityOf(capacity, 'function', 'max_environments', p.sizes).total
+    const perFunction = partCapacity(capacity, p, 'max_environments').total
     const e = Math.min(Math.max(0, p.units - (removed[p.id] ?? 0)), perFunction)
     eff.set(p.id, e)
-    total += e
+    const account = partCapacity(capacity, p, 'account_max_environments')
+    const a = accounts.get(account.shareKey) ?? accounts.set(account.shareKey, { total: 0, cap: account.total, ids: [] }).get(account.shareKey)
+    a.total += e
+    a.ids.push(p.id)
   }
-  const account = eff.size > 0 ? capacityOf(capacity, 'function', 'account_max_environments', {}).total : 0
-  const scale = total > account ? account / total : 1
-  return new Map([...eff].map(([id, e]) => [id, e * scale]))
+  for (const { total, cap, ids } of accounts.values()) {
+    if (total > cap) for (const id of ids) eff.set(id, eff.get(id) * (cap / total))
+  }
+  return eff
 }
 
 // Why: a partition of a stream is read by one worker of a group at a time, so workers beyond the partitions wait and add
@@ -176,7 +181,7 @@ function analyseLoad(input, scenario) {
       let g = entry === null ? undefined : groups.get(entry.limit)
       if (!g) {
         // capacity.yaml is read once per (part, limit), not once per op
-        const cap = entry === null ? null : capacityOf(capacity, part.capKind, entry.limit, part.sizes, { lastsS: sc.lastsS })
+        const cap = entry === null ? null : partCapacity(capacity, part, entry.limit, { lastsS: sc.lastsS })
         if (cap === null) {
           unmodelled.push({ part: part.id, op: s.op })
           continue
@@ -186,7 +191,7 @@ function analyseLoad(input, scenario) {
         if (cap.scope === 'unit') {
           // Why a share for a limit that follows partitions (search indexing): every copy of a shard does its work, so the count
           // of shards is what carries it, and losing a node costs the same share of that as of the part's nodes
-          const byShards = capacity.kinds[part.capKind].limits[entry.limit].scalesWith === 'partitions'
+          const byShards = limitsOf(capacity, part.capKind, part.service)[entry.limit].scalesWith === 'partitions'
           units = part.capKind === 'function' ? fnUnits.get(part.id) : byShards ? (cap.units * Math.max(0, part.units - removed)) / part.units : Math.max(0, cap.units - removed)
           total = cap.perUnit * Math.min(units, readers.get(part.id) ?? Infinity)
         } else total = cap.total

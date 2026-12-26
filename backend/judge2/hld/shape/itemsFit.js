@@ -1,7 +1,7 @@
 'use strict'
 // H-G18. Why this rule exists: every store, queue and gateway refuses an item over its own largest size, however little traffic it
 // gets, so a drawing that puts such an item there would fail in real life while every rate looks fine.
-const { capacityOf } = require('../load/capacity')
+const { partCapacity } = require('../load/capacity')
 const { answerBytes } = require('../costs')
 
 const KB = 1024
@@ -53,7 +53,7 @@ module.exports = {
     const findings = []
     for (const [id, { bytes, endpoint, rule }] of worst) {
       const part = byId.get(id)
-      const max = capacityOf(derived.capacity, part.capKind, rule.limit, part.sizes).total * rule.unit
+      const max = partCapacity(derived.capacity, part, rule.limit).total * rule.unit
       if (bytes > max) findings.push({ code: 'item_too_big', part: id, endpoint, message: `${endpoint}: ${part.name} is asked to take an item of ${sizeWords(bytes)}, but the most it takes is ${sizeWords(max)}. ${rule.out}` })
     }
     return findings

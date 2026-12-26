@@ -2,7 +2,7 @@
 // Why this file exists: a server copy handles only so many requests at once, and each one that waits for a slow part keeps its
 // place (40-REALISTIC-COMPONENTS.md, batch D). Little's law: places used = requests a second x seconds each is held. Both engines
 // work it out from the same list, so they agree at rest.
-const { capacityOf } = require('../load/capacity')
+const { partCapacity } = require('../load/capacity')
 const { opFor } = require('./ops')
 
 // Why a name in one place: the capacity row, the report and the messages all use it
@@ -10,7 +10,7 @@ const HELD_LIMIT = 'requests_in_progress'
 
 // Why from the file and not a kind name: a kind has places to fill when capacity.yaml gives it the limit. null when it has none
 function placesOf(capacity, part) {
-  const cap = part.capKind === null ? null : capacityOf(capacity, part.capKind, HELD_LIMIT, part.sizes)
+  const cap = part.capKind === null ? null : partCapacity(capacity, part, HELD_LIMIT)
   // Why the op `*`: its limit is the request rate that full places cap, not the second limit for bytes
   return cap === null ? null : { perUnit: cap.perUnit, requestLimit: opFor(part.capKind, '*').limit }
 }

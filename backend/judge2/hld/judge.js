@@ -5,10 +5,10 @@
 // is given, and has no clock and no randomness, so the same drawing gives the same result in both places.
 //
 // ProblemStore: { readText(path) -> Promise<string | null>, readJudgeText(name) -> Promise<string> }. readText is the problems folder
-// (`<slug>/problem.yaml`, `<slug>/hld/...`); readJudgeText gives the judge's own data files ('capacity.yaml', 'tests/generic.yaml'),
+// (`<slug>/problem.yaml`, `<slug>/hld/...`); readJudgeText gives the judge's own data files ('capacity.yaml', 'services.yaml', 'tests/generic.yaml'),
 // which the browser bundles and Node reads (load/nodeStore.js; 'prices/aws.yaml' is the hand-made price table). 'components.json' is the canvas's component list, read only for the
 // vendor id -> generic block map (aws.rds -> sql-database), so a vendor part is judged as the block it stands for. The browser's store has no hidden file, and Run never asks for one.
-const { buildCapacity, buildDesignGraph, blocksFromComponents, loadProblemSpec, parseYaml, HldLoadError } = require('./load')
+const { buildCapacity, withServices, buildDesignGraph, blocksFromComponents, loadProblemSpec, parseYaml, HldLoadError } = require('./load')
 const { buildTestPlan } = require('./tests/plan')
 const { connectionNotes } = require('./load/connectionNotes')
 const { makeContext } = require('./tests/context')
@@ -24,13 +24,14 @@ const configs = new WeakMap()
 // Why a function: the judge config (capacity table and generic tests) is the same for every drawing of a store, so it is read and parsed once per store and cached by the caller
 function loadConfig(store) {
   if (!configs.has(store)) {
-    configs.set(store, Promise.all([store.readJudgeText('capacity.yaml'), store.readJudgeText('tests/generic.yaml'), store.readJudgeText('components.json'), store.readJudgeText('prices/aws.yaml')]).then(([cap, gen, comps, priceText]) => {
-      const capacity = buildCapacity(parseYaml(cap, 'capacity.yaml'))
+    configs.set(store, Promise.all([store.readJudgeText('capacity.yaml'), store.readJudgeText('tests/generic.yaml'), store.readJudgeText('components.json'), store.readJudgeText('prices/aws.yaml'), store.readJudgeText('services.yaml')]).then(([cap, gen, comps, priceText, serviceText]) => {
+      // Why here and once: without this map a vendor kind such as aws.rds is refused as unknown (Design Error H-G00) on Submit and Run
+      const blocks = blocksFromComponents(JSON.parse(comps))
+      const capacity = withServices(buildCapacity(parseYaml(cap, 'capacity.yaml')), parseYaml(serviceText, 'services.yaml'), blocks)
       return {
         capacity,
         generic: parseYaml(gen, 'tests/generic.yaml'),
-        // Why here and once: without this map a vendor kind such as aws.rds is refused as unknown (Design Error H-G00) on Submit and Run
-        blocks: blocksFromComponents(JSON.parse(comps)),
+        blocks,
         // Why checked against the capacity kinds: a kind the judge knows must have a price row, or its parts would silently cost nothing
         prices: buildPriceTable(parseYaml(priceText, 'prices/aws.yaml'), requiredPriceKinds(capacity)),
       }
