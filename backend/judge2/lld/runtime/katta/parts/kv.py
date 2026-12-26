@@ -25,10 +25,10 @@ from ..cloud import part_provider
 from .base import Failable, Part, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
 from .kv_schema import KEY_TYPES, Partition, parse_tables
-from .kv_expr import Binding, ExpressionCache, evaluate, project
+from .kv_expr import Binding, ExpressionCache, evaluate, get_path, project, resolve_path
 from .kv_update import apply_update
 from .lag import Lagging
-from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, validation
+from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, units, validation
 from .registry import register
 
 # Why a table of what each operation may return: DynamoDB refuses any other ReturnValues with a ValidationException.
@@ -313,8 +313,16 @@ class KvPart(Part, Failable, Stateful, Lagging):
         # Why here: every write (put and update) stores through this one place, so no empty set reaches the table.
         check_no_empty_sets(item, op)
         # Why a parameter: an Azure entity may be 1 MiB (parts/kv_native.py)
-        if item_size(item) > limit:
+        size = item_size(item)
+        if size > limit:
             raise validation("Item size has exceeded the maximum allowed size", op)
+        # Why on the write: DynamoDB refuses an item whose index key has another type or is empty, so an index never
+        # holds one (GSI.html)
+        for ipk, ipk_type, isk, isk_type in table.index_keys.values():
+            for name, kind in ((ipk, ipk_type), (isk, isk_type)):
+                if name in item and (type(item[name]) is not KEY_TYPES[kind] or (kind != "N" and not item[name])):
+                    raise validation("One or more parameter values were invalid: Type mismatch or empty value for Index "
+                                     f"Key {name} Expected: {kind} Actual: {dtype(item[name])}", op)
         old = None if self._watch is None else self._find(table, pk, sk)
         if table.sk is None:
             if pk not in table.data:
@@ -395,6 +403,8 @@ class KvPart(Part, Failable, Stateful, Lagging):
         if item is None:
             return _measured(params, _ok())
         self._stats["items_returned"] += 1
+        # Why only above one unit: a small item's trace stays as it was
+        self._charge(ctx, 4096, item)
         return _measured(params, _ok({"Item": project(item, paths, b) if paths is not None else copy_out(item)}), item)
 
     # Why: PutItem: replace the whole item, after the key checks and the condition
@@ -413,6 +423,7 @@ class KvPart(Part, Failable, Stateful, Lagging):
         self._check_condition(params, old, b, op)
         b.check_unused()
         self._store(table, pk, sk, item, op)
+        self._charge(ctx, 1024, old, item)
         return _measured(params, _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None),
                          old, item)
 
@@ -432,6 +443,7 @@ class KvPart(Part, Failable, Stateful, Lagging):
         touched = apply_update(update, new, b, keys)
         b.check_unused()
         self._store(table, pk, sk, new, op)
+        self._charge(ctx, 1024, old, new)
         if rv == "NONE":
             attrs = None
         elif rv == "ALL_OLD":
@@ -440,8 +452,19 @@ class KvPart(Part, Failable, Stateful, Lagging):
             attrs = copy_out(new)
         else:
             src = new if rv == "UPDATED_NEW" else (old or {})
-            attrs = {n: copy_out(src[n]) for n in dict.fromkeys(touched) if n in src} or None
+            # Why the paths too: a list index past the end names nothing, so DynamoDB returns nothing for it
+            found = {p[0] for clause in update.values() for entry in clause
+                     for p in [resolve_path(entry if entry[0] == "path" else entry[0], b)]
+                     if not any(type(s) is int for s in p) or get_path(src, p) is not MISSING}
+            attrs = {n: copy_out(src[n]) for n in dict.fromkeys(touched) if n in src and n in found} or None
         return _measured(params, _ok({"Attributes": attrs} if attrs is not None else None), old, new)
+
+    # Why: capacity is by the item's size, so a big item loads the table more than a small one
+    @staticmethod
+    def _charge(ctx, unit, *items):
+        cost = units(max((item_size(i) for i in items if i is not None), default=0), unit)
+        if cost > 1:
+            ctx.units = cost
 
     # Why: DeleteItem: deleting a missing item is not an error in DynamoDB, so only the condition can fail
     def _delete_item(self, table, params, ctx, op):
@@ -554,6 +577,8 @@ class KvPart(Part, Failable, Stateful, Lagging):
         pk, sk_test = self._key_condition(table, self._expr("key", params["KeyConditionExpression"], op, b), b, op)
         filt = params.get("FilterExpression")
         filt = self._expr("filter", filt, op, b) if filt is not None else None
+        if filt is not None:
+            self._no_key_filter(table, filt, b, op)
         proj = params.get("ProjectionExpression")
         paths = self._expr("projection", proj, op, b) if proj is not None else None
         limit = params.get("Limit")
@@ -585,6 +610,9 @@ class KvPart(Part, Failable, Stateful, Lagging):
         out, last, more, size = self._page((get(keys[i]) for i in order), b, filt, paths, limit, select,
                                            params.get("PageBytes"), "Measure" in params)
         b.check_unused()
+        # Why by the bytes read: a Query is charged for what it reads, whatever the filter keeps
+        if units(size, 4096) > 1:
+            ctx.units = units(size, 4096)
         if more:
             # Why present whenever the limit stopped the read: DynamoDB does not look ahead to see if more remain.
             lek = {table.pk: last[table.pk]}
@@ -598,6 +626,20 @@ class KvPart(Part, Failable, Stateful, Lagging):
         if "Measure" in params:
             out["Bytes"] = size
         return _ok(out)
+
+    # Why: a filter may only test other attributes; a key belongs in the key condition (Query.FilterExpression)
+    def _no_key_filter(self, keys, node, b, op):
+        if type(node) is not tuple or not node:
+            return
+        if node[0] == "path":
+            name = b.name(node[1][0])
+            if name in (keys.pk, keys.sk):
+                raise validation("Filter Expression can only contain non-primary key attributes: Primary key "
+                                 f"attribute: {name}", op)
+            return
+        for child in node[1:] if type(node[0]) is str else node:
+            if node[0] != "const":
+                self._no_key_filter(keys, child, b, op)
 
     def _page(self, rows, b, filt, paths, limit, select, max_bytes=None, measure=False):
         """One page of a Query or Scan over `rows` (items in read order): (reply body, last item read, stopped early,

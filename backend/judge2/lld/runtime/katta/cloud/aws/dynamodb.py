@@ -12,9 +12,8 @@ import base64
 import datetime as _dt
 import json
 from decimal import DecimalException
-from math import ceil
 
-from ...parts.kv_values import DYNAMODB_CONTEXT, item_size, validation
+from ...parts.kv_values import DYNAMODB_CONTEXT, capacity, item_size, trimmed, validation
 from .. import common as shared
 from . import dynamodb_partiql as partiql, dynamodb_resource, engine
 from .errors import ClientError
@@ -78,7 +77,7 @@ def _number(text, op):
         number = None
     if number is None or not number.is_finite():
         raise _bad(op, f"The parameter cannot be converted to a numeric value: {text}")
-    return number
+    return trimmed(number)
 
 
 def _binary(data):
@@ -93,10 +92,6 @@ def values(item, op):
 def typed(item):
     """A stored item as the client returns it."""
     return {k: _typed(v) for k, v in item.items()}
-
-
-def _units(size, unit, factor=1.0):
-    return max(1, ceil(size / unit)) * factor
 
 
 def service(world):
@@ -166,19 +161,6 @@ def service(world):
                 out[name] = values(out[name], op)
         if "ExpressionAttributeNames" in out:
             out["ExpressionAttributeNames"] = dict(out["ExpressionAttributeNames"])
-        return out
-
-    def capacity(wanted, sizes, unit, factor=1.0, index=None):
-        """{table: ConsumedCapacity} of one request. `sizes` {table: [bytes of each item]}."""
-        out = []
-        for name, each in sizes.items():
-            total = sum(_units(size, unit, factor) for size in each)
-            entry = {"TableName": name, "CapacityUnits": float(total)}
-            if wanted == "INDEXES":
-                entry["Table"] = {"CapacityUnits": 0.0 if index else float(total)}
-                if index:
-                    entry["GlobalSecondaryIndexes"] = {index: {"CapacityUnits": float(total)}}
-            out.append(entry)
         return out
 
     def finish(reply):

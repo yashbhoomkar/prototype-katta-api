@@ -8,7 +8,7 @@ and nothing reaches the table. The part receives only stored values and does Dyn
 from ..errors import (ClientError, ConditionalCheckFailedException, ParamValidationError,
                       ResourceNotFoundException)
 from ..parts.kv_conditions import ConditionBase
-from ..parts.kv_values import serialize
+from ..parts.kv_values import capacity, serialize
 
 # Why per operation: botocore names the valid parameters of each operation in its message.
 _PARAMS = {
@@ -20,7 +20,11 @@ _PARAMS = {
                                                  "ReturnValuesOnConditionCheckFailure", "ReturnConsumedCapacity"}),
     "DeleteItem": ({"Key"}, {"ConditionExpression", "ExpressionAttributeNames", "ExpressionAttributeValues",
                              "ReturnValues", "ReturnValuesOnConditionCheckFailure", "ReturnConsumedCapacity"}),
-    "Query": ({"KeyConditionExpression"}, {"FilterExpression", "ProjectionExpression", "ExpressionAttributeNames",
+    "Scan": (set(), {"FilterExpression", "ProjectionExpression", "ExpressionAttributeNames", "ExpressionAttributeValues",
+                     "Limit", "ExclusiveStartKey", "Select", "ConsistentRead", "IndexName", "Segment", "TotalSegments",
+                     "ReturnConsumedCapacity"}),
+    # Why KeyConditionExpression is not required here: boto3 sends a query without it and DynamoDB refuses it
+    "Query": (set(), {"KeyConditionExpression", "FilterExpression", "ProjectionExpression", "ExpressionAttributeNames",
                                            "ExpressionAttributeValues", "Limit", "ScanIndexForward",
                                            "ExclusiveStartKey", "Select", "ConsistentRead", "IndexName",
                                            "ReturnConsumedCapacity"}),
@@ -160,25 +164,89 @@ class Table:
     def query(self, *args, **kwargs):
         return self._do("Query", args, kwargs)
 
-    # Why named refusals: these are real Table methods outside the subset (24 section 3.2 "Refused first").
+    # Why: boto3's Scan; it reads and is charged for the whole table, a 1 MB page at a time
     def scan(self, *args, **kwargs):
-        raise _refused("Scan", "scan reads the whole table; query one partition by its key instead")
+        return self._do("Scan", args, kwargs)
 
-    # Why: boto3's batch writer is outside the subset
-    def batch_writer(self, *args, **kwargs):
-        raise _refused("BatchWriteItem", "batch writes are not available; write items one at a time")
+    # Why: boto3's batch_writer, which most loading code uses
+    def batch_writer(self, overwrite_by_pkeys=None):
+        return BatchWriter(self._send, self.table_name, overwrite_by_pkeys)
+
+
+class BatchWriter:
+    """boto3's batch_writer: keeps the writes and sends them 25 at a time, the rest when the block ends."""
+
+    __slots__ = ("_send", "_name", "_keys", "_waiting")
+
+    # Why the closure only: as Table, nothing here leads to the part
+    def __init__(self, send, name, keys):
+        self._send, self._name, self._keys, self._waiting = send, name, keys, []
+
+    # Why: boto3's two writes of a batch
+    def put_item(self, Item):
+        self._add("Put", Item)
+
+    def delete_item(self, Key):
+        self._add("Delete", Key)
+
+    def _add(self, kind, value):
+        stored = _pack(kind, {"Item" if kind == "Put" else "Key": value})
+        stored = stored["Item" if kind == "Put" else "Key"]
+        if self._keys:
+            # Why: a later write of the same key replaces the one still waiting, as boto3 does
+            this = [stored.get(k) for k in self._keys]
+            self._waiting = [w for w in self._waiting if [w[1].get(k) for k in self._keys] != this]
+        self._waiting.append((kind, stored))
+        if len(self._waiting) >= 25:
+            self._flush()
+
+    def _flush(self):
+        batch, self._waiting = self._waiting[:25], self._waiting[25:]
+        self._send("ddb.BatchWriteItem", {"RequestItems": {self._name: batch}})
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        while self._waiting:
+            self._flush()
+        return False
 
 
 # Why: boto3's error for positional arguments names the Python method
 _METHOD = {"PutItem": "put_item", "GetItem": "get_item", "UpdateItem": "update_item", "DeleteItem": "delete_item",
-           "Query": "query"}
+           "Query": "query", "Scan": "scan"}
 
 
-# Why: one shape for every refused method: a ValidationException naming what to do instead
-def _refused(op, why):
-    return ClientError({"Error": {"Code": "ValidationException",
-                                  "Message": f"{op} is not available in the simulated key-value store: {why}"},
-                        "ResponseMetadata": {"HTTPStatusCode": 400}}, op)
+# Why: the send of one table: what boto3 does around the request (page size, ConsumedCapacity, the error's Item)
+def _request(call, name, op, params):
+    wanted = params.pop("ReturnConsumedCapacity", "NONE")
+    if wanted != "NONE":
+        params["Measure"] = True
+    road = op
+    if op in ("Query", "Scan"):
+        # Why 1 MB: where a page ends (Query.Pagination)
+        params["PageBytes"] = 1024 * 1024
+        if op == "Scan" or params.get("IndexName") is not None:
+            road = f"ddb.{op}"
+        elif "KeyConditionExpression" not in params:
+            raise ClientError({"Error": {"Code": "ValidationException", "Message": "Either the KeyConditions or "
+                                         "KeyConditionExpression parameter must be specified in the request."},
+                               "ResponseMetadata": {"HTTPStatusCode": 400}}, op)
+    try:
+        reply = call(road, params)
+    except ClientError as err:
+        # Why typed: boto3's resource does not convert the item inside an error, it stays {"S": ...}
+        if "Item" in err.response:
+            from ..cloud.aws.types import _typed
+            err.response["Item"] = {k: _typed(v) for k, v in err.response["Item"].items()}
+        raise
+    if wanted != "NONE" and "Bytes" in reply:
+        write = op in ("PutItem", "UpdateItem", "DeleteItem")
+        factor = 1.0 if write or params.get("ConsistentRead") else 0.5
+        reply["ConsumedCapacity"] = capacity(wanted, {name: [reply.pop("Bytes")]}, 1024 if write else 4096, factor,
+                                             params.get("IndexName"))[0]
+    return reply
 
 
 def make_kv_client(world):
@@ -208,8 +276,9 @@ def make_kv_client(world):
                                              "Message": f"table {name!r} is declared in two key-value parts "
                                                         f"({', '.join(found)}); rename one"},
                                    "ResponseMetadata": {"HTTPStatusCode": 400}}, op)
-            params["TableName"] = name
-            return world.call_part(found[0], op, (params,))
+            if op != "ddb.BatchWriteItem":
+                params["TableName"] = name
+            return _request(lambda road, body: world.call_part(found[0], road, (body,)), name, op, params)
 
         return Table(send, name)
 
