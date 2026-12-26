@@ -26,10 +26,11 @@ const KIND = Object.freeze({
 const CLIENTS = Object.freeze({
   'sql-database': {
     call: 'sql',
-    rows: (v) => [
+    rows: (v, name) => [
       [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", ("a1", "Asha")).rowcount`, '1 if stored, 0 if the id is taken'],
       [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).fetchone()`, 'a tuple: row[0], row[1]; None if no row'],
       [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
+      [`sql("${name}", target_session_attrs="prefer-standby").execute("SELECT id FROM items").fetchall()`, 'reads only; with replicas it may be old (test L-G17)'],
     ],
     tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
     // Why both lists: a reader must not learn at run time which time functions there are
@@ -346,7 +347,7 @@ const scaled = (part) => {
     // Why apart for documents: pymongo's readPreference can ask a replica, which may be behind
     ...(sizes?.replicas > 0 ? [block === 'document-database'
       ? 'Replicas: they serve a read that has a secondary readPreference, which may be old (test L-G17); without one a read after a write still sees it here.'
-      : 'Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
+      : 'Replicas: they serve a connection made with target_session_attrs="prefer-standby", which may be old (test L-G17); without one a read after a write still sees it here.'] : []),
   ]
 }
 

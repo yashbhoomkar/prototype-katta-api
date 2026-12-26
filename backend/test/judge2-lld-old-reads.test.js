@@ -441,7 +441,186 @@ test('a note names the way that fits the part', () => {
   assert.doesNotMatch(note('key-value-store', 'azure.table-storage'), /ConsistentRead/)
 })
 
-// ---- two wrong designs that only L-G17 catches --------------------------------------------------------------------
+// ---- SQL: only a connection that asks for a standby reads old (libpq's target_session_attrs) ------------------------
+const SCHEMA = 'CREATE TABLE items (id TEXT PRIMARY KEY, n INT);'
+const pg = (replicas, more = {}) => ({ ...K.sqlPart('db', SCHEMA), sizes: replicas ? { replicas } : {}, ...more })
+const SQL_LAG = { actions: [{ part: 'db', action: 'lag' }] }
+const PG = `from katta import sql, Error, OperationalError, InternalError, InFailedSqlTransaction
+db = sql("db")
+standby = sql("db", target_session_attrs="prefer-standby")
+def add(key):
+    db.execute("INSERT INTO items (id, n) VALUES (%s, 1)", (key,))
+def seen(c):
+    return [r[0] for r in c.execute("SELECT id FROM items ORDER BY id").fetchall()]
+def refused(call):
+    try:
+        call()
+    except Error as e:
+        return [type(e).__name__, e.sqlstate, str(e)]
+`
+const pgAsk = (body, { replicas = 1, part, ...more } = {}) => ask(body, { parts: [part || pg(replicas)], calls: [SQL_LAG], prelude: PG, ...more })
+const olds = (trace) => trace.hops.filter((h) => h.detail && h.detail.old).length
+
+test('SQL: a standby is a moment behind; a plain connection and every word for the primary read the newest', async () => {
+  const trace = await pgAsk(`
+add("a")
+return [seen(db)] + [seen(sql("db", target_session_attrs=v)) for v in (None, "any", "primary", "read-write", "prefer-standby", "standby", "read-only")]
+`)
+  assert.deepStrictEqual(trace.response, [['a'], ['a'], ['a'], ['a'], ['a'], [], [], []])
+  assert.strictEqual(olds(trace), 3)
+})
+
+test('SQL: a wrong target_session_attrs fails at connect as libpq does', async () => {
+  const trace = await pgAsk('return [refused(lambda: sql("db", target_session_attrs=v)) for v in ("replica", 1)]')
+  assert.deepStrictEqual(trace.response, ['replica', 1].map((v) => ['OperationalError', null, `connection failed: invalid target_session_attrs value: "${v}"`]))
+})
+
+test('SQL without a replica: prefer-standby is the primary and never old; standby and read-only find no server', async () => {
+  const trace = await ask(`
+add("a")
+return [seen(standby), standby.execute("INSERT INTO items (id) VALUES ('b')").rowcount] + [refused(lambda: sql("db", target_session_attrs=v))[2] for v in ("standby", "read-only")]
+`, { parts: [pg(0)], calls: [SQL_LAG], prelude: PG })
+  const lead = 'connection failed: connection to server for "db" failed: '
+  assert.deepStrictEqual(trace.response, [['a'], 1, `${lead}server is not in hot standby mode`, `${lead}session is not read-only`])
+  assert.ok(trace.hops.every((h) => !h.detail || (!('old' in h.detail) && !('standby' in h.detail))))
+})
+
+test('SQL: a standby refuses every write and FOR UPDATE with 25006, and its transaction holds nothing on the primary', async () => {
+  const trace = await pgAsk(`
+writes = ["INSERT INTO items (id) VALUES ('x')", "UPDATE items SET n = 2", "DELETE FROM items", "SELECT id FROM items FOR UPDATE"]
+out = [refused(lambda: standby.execute(q))[1:] for q in writes]
+with standby.transaction():
+    first = seen(standby)
+    add("a")
+    second = seen(standby)
+standby.execute("BEGIN")
+failed = refused(lambda: standby.execute("DELETE FROM items"))[0]
+after = refused(lambda: seen(standby))[0]
+standby.execute("ROLLBACK")
+return [out, [first, second], failed, after, seen(db), seen(standby)]
+`, { calls: [] })
+  const [writes, reads, failed, after, primary, again] = trace.response
+  assert.deepStrictEqual(writes, ['INSERT', 'UPDATE', 'DELETE', 'SELECT FOR UPDATE'].map((w) => ['25006', `cannot execute ${w} in a read-only transaction`]))
+  // two reads of one standby transaction both work, and the second sees what was committed between them
+  assert.deepStrictEqual([reads, failed, after, primary, again], [[[], ['a']], 'ReadOnlySqlTransaction', 'InFailedSqlTransaction', ['a'], ['a']])
+})
+
+for (const [what, calls, committed] of [['on', [SQL_LAG], []], ['off', [], ['a']]]) {
+  test(`SQL: a standby never shows uncommitted rows, lag ${what}, and the primary's transaction is not disturbed`, async () => {
+    const trace = await pgAsk(`
+add("a")
+with db.transaction():
+    add("b")
+    during = seen(standby)
+    with standby.transaction():
+        again = seen(standby)
+    add("c")
+    mine = seen(db)
+return [during, again, mine, seen(db), seen(standby)]
+`, { calls })
+    assert.deepStrictEqual(trace.response, [committed, committed, ['a', 'b', 'c'], ['a', 'b', 'c'], what === 'on' ? [] : ['a', 'b', 'c']])
+    assert.ok(trace.hops.some((h) => h.operation === 'COMMIT' && !h.detail.standby))
+  })
+}
+
+test('SQL in a race: a standby never shows another request\'s uncommitted rows', async () => {
+  const runtime = await K.getPythonRuntime()
+  const code = `from katta import sql, Rollback
+db = sql("db")
+standby = sql("db", target_session_attrs="prefer-standby")
+def write():
+    with db.transaction():
+        db.execute("INSERT INTO items (id, n) VALUES ('a', 1)")
+        db.execute("SELECT n FROM items WHERE id = 'a'")
+        raise Rollback()
+def read():
+    return [len(standby.execute("SELECT id FROM items").fetchall()) for _ in range(3)]
+`
+  const result = runtime.runRace({ seed: 3, latency: K.loadLatencyTable(), files: { 'app.py': code }, parts: [pg(1)], setup: [],
+    requests: [{ module: 'app', function: 'write' }, { module: 'app', function: 'read' }] })
+  assert.ok(result.ok, JSON.stringify(result))
+  assert.ok(result.schedules.length > 1)
+  for (const s of result.schedules) assert.deepStrictEqual(s.responses.map((r) => r.error ?? r.response), [null, [0, 0, 0]], s.label)
+})
+
+test('SQL: the lag passes with the clock, reads the state before the earliest commit within it, and off it is not behind', async () => {
+  const more = { extraFiles: { 'other.py': `${PG}\ndef a():\n    add("a")\ndef b():\n    with db.transaction():\n        add("b")\ndef c():\n    add("c")\n` } }
+  const call = (name) => ({ module: 'other', function: name })
+  const calls = [SQL_LAG, call('a'), { advance_ms: 700 }, call('b'), call('c')]
+  assert.deepStrictEqual((await pgAsk('return seen(standby)', { ...more, calls })).response, [])
+  assert.deepStrictEqual((await pgAsk('return seen(standby)', { ...more, calls: [...calls, { advance_ms: 400 }] })).response, ['a'])
+  const later = await pgAsk('return seen(standby)', { ...more, calls: [...calls, { advance_ms: 1001 }] })
+  assert.deepStrictEqual([later.response, olds(later)], [['a', 'b', 'c'], 0])
+  const off = await pgAsk('return seen(standby)', { ...more, calls: [call('a'), call('b')] })
+  assert.deepStrictEqual([off.response, olds(off)], [['a', 'b'], 0])
+})
+
+test('SQL: a flush empties the standby too, and a killed database has no standby', async () => {
+  const seed = { module: 'app', function: 'seed' }
+  const extra = `${PG}def seed():\n    add("a")\n`
+  const flushed = await ask('return seen(standby)', { parts: [pg(1)], calls: [SQL_LAG, seed, { actions: [{ part: 'db', action: 'flush' }] }], prelude: extra })
+  assert.deepStrictEqual([flushed.response, olds(flushed)], [[], 0])
+  const down = await ask('return [refused(lambda: seen(standby))[0], refused(lambda: seen(db))[0]]', { parts: [pg(1)], calls: [{ actions: [{ part: 'db', action: 'kill' }] }], prelude: PG })
+  assert.deepStrictEqual(down.response, ['OperationalError', 'OperationalError'])
+})
+
+test('SQL: a transaction left open on a standby ends with its request', async () => {
+  const trace = await pgAsk('standby.execute("BEGIN")\nreturn seen(standby)', { calls: [] })
+  assert.deepStrictEqual(trace.hops.at(-1).operation, 'ROLLBACK')
+})
+
+test('SQL: Spanner is never behind', async () => {
+  const trace = await pgAsk('add("a")\nreturn seen(standby)', { part: pg(1, { component: 'gcp.spanner' }) })
+  assert.deepStrictEqual([trace.response, olds(trace)], [['a'], 0])
+})
+
+test('the data warehouse has no standby and no lag', async () => {
+  const { result } = await K.runWorld({
+    code: 'from katta import warehouse\nw = warehouse("w")\n\ndef handle():\n    w.load_rows("events", [{"name": "view"}])\n    return len(w.query("SELECT name FROM events"))\n',
+    parts: [K.warehousePart('w', 'CREATE TABLE events (name TEXT);')],
+  })
+  assert.ok(result.ok, JSON.stringify(result.violations))
+  assert.deepStrictEqual(result.traces.at(-1).response, 1)
+  const lagged = await K.runWorld({ code: 'def handle():\n    return 1\n', parts: [K.warehousePart('w', 'CREATE TABLE events (name TEXT);')], calls: [{ actions: [{ part: 'w', action: 'lag' }] }] })
+  assert.match(lagged.result.action_results[0].error, /cannot lag/)
+})
+
+test('L-G17 runs for a SQL database only when the design reads its standby, and the note then says so', async () => {
+  const runtime = await K.getPythonRuntime()
+  const app = (read, note = '') => `from katta import APIRouter, sql, HTTPException
+router = APIRouter()
+db = sql("db")
+# sql("db", target_session_attrs="prefer-standby") reads from a replica
+${note}
+
+@router.post("/items", status_code=201)
+def add():
+    db.execute("INSERT INTO items (id) VALUES ('a')")
+    return {}
+
+@router.get("/items")
+def get():
+    if not ${read}.execute("SELECT id FROM items").fetchone():
+        raise HTTPException(404)
+    return {}
+`
+  const run = (code, replicas) => {
+    const setup = {
+      seed: 1, latency: K.loadLatencyTable(), files: { 'app.py': code }, parts: [{ name: 'app', kind: 'server', file: 'app.py', copies: 2, arrows: ['db'] }, pg(replicas)],
+      frontdoor: { endpoints: [{ title: 'Add', method: 'POST', path: '/items', called_by: ['u'], response: { status: 201 } }, { title: 'Get', method: 'GET', path: '/items', called_by: ['u'], response: { status: 200 } }], callers: { u: { enter: 'app' } }, caller_names: {} },
+    }
+    return testResult(row(), runTest({ runtime, setup, model: null }, row()))
+  }
+  const standby = app('standby', 'standby = sql("db", target_session_attrs="prefer-standby")')
+  const skip = 'A read right after a write may be old: your design has no key-value, document or wide-column database'
+  assert.deepStrictEqual([run(app('db'), 1).status, run(app('db'), 1).summary], ['skip', skip])
+  assert.strictEqual(run(standby, 0).status, 'skip')
+  const noted = run(standby, 1)
+  assert.strictEqual(noted.status, 'pass')
+  assert.match(noted.note, /status 404.*leave out target_session_attrs/)
+})
+
+// ---- three wrong designs that only L-G17 catches --------------------------------------------------------------------
 // Why here and not in content/: content is frozen. Each is a correct design with one line made weaker, judged by the
 // whole suite of its problem with L-G17 made to fail (own_writes: true, set here on a copy of lld.yaml's data)
 const fs = require('node:fs')
@@ -477,6 +656,9 @@ for (const [what, slug, name, edit] of [
   ['wide-column reads at ConsistencyLevel.ONE', 'chat-message-store', 'correct/wide-column-three-tables',
     (files) => replaced('chat_server.py', '        return session.execute(statement, values)\n', '        if statement.startswith("SELECT"):\n            statement = SimpleStatement(statement, consistency_level=ConsistencyLevel.ONE)\n        return session.execute(statement, values)\n', 1)(
       replaced('chat_server.py', 'from katta import DriverException, NoHostAvailable\n', 'from katta import ConsistencyLevel, DriverException, NoHostAvailable, SimpleStatement\n', 1)(files))],
+  ['a SQL read from the standby', 'playstation-order', 'correct/sql-unique-key',
+    (files) => replaced('order_server.py', 'row = db.execute("SELECT product_ids', 'row = standby.execute("SELECT product_ids', 1)(
+      replaced('order_server.py', 'db = sql("order_db")\n', 'db = sql("order_db")\nstandby = sql("order_db", target_session_attrs="prefer-standby")\n', 1)(files))],
 ]) {
   test(`${slug}: ${what} fails L-G17 and no other test`, async () => {
     assert.deepStrictEqual(await judgeWithPromise(slug, name), { verdict: 'Accepted', failed: [] })

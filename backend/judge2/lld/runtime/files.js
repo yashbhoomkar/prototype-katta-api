@@ -38,6 +38,8 @@ const RUNTIME_FILES = [
   'katta/parts/kv.py',
   // Why before the parts that use it: what a read that may be old answers from (fault `lag`)
   'katta/parts/lag.py',
+  // Why after sql.py and lag.py: the SQL simulator with a standby, built on both
+  'katta/parts/sql_replica.py',
   // a table's changes sent to an event stream the store has an arrow to
   'katta/parts/change_feed.py',
   'katta/parts/docs_bson.py',
@@ -187,6 +189,8 @@ const RUNTIME_FILES = [
   'katta/parts/pubsub_native.py',
   'katta/clients/__init__.py',
   'katta/clients/sql.py',
+  // Why after sql.py: it wraps that client, for libpq's target_session_attrs
+  'katta/clients/sql_replica.py',
   'katta/clients/redis.py',
   'katta/clients/kv.py',
   'katta/clients/docs.py',

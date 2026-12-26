@@ -32,7 +32,7 @@ from .clients.mlmodel import make_ml_client
 from .clients.monitoring import make_monitoring_client
 from .clients.warehouse import make_warehouse_client
 from .cloud import part_provider
-from .clients.sql import make_sql_client
+from .clients.sql_replica import make_sql_replica_client
 from .clients.queue import make_queue_client
 from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
@@ -263,7 +263,7 @@ class World:
             if wire is not None:
                 wire(network)
                 self._ticking.append(part)
-        self.sandbox.bind_public("sql", make_sql_client(self))
+        self.sandbox.bind_public("sql", make_sql_replica_client(self, files))
         self.sandbox.bind_public("redis", make_redis_client(self))
         self.sandbox.bind_public("kv", make_kv_client(self))
         docs, docs_helpers = make_docs_client(self)
@@ -500,6 +500,10 @@ class World:
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
         return self._parts.get(name)
+
+    # Why public: the SQL client arms every database of the drawing (clients/sql_replica.py)
+    def part_names(self, kind):
+        return [n for n in self._parts if self.has_part(n, kind)]
 
     # Why public: the timeline delivers only to parts whose handler file was loaded
     def has_code(self, name):

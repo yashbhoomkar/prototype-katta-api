@@ -66,6 +66,14 @@ kinds:
         why: "Engine capacity for INSERT/UPDATE by key with one secondary index."
         reasoning: "Each commit needs a WAL flush that concurrent commits share, plus dirty page writes; about 1.5 storage operations per commit against the volume baseline of 3,000 IOPS gives about 2,000 per second. The gp3 baseline IOPS is the official bound."
     latency:
+      old_read_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html
+        read: "2026-12-26"
+        estimate: true
+        why: "How far behind a read that may be old is, under the lag fault (L-G17): a bad but normal moment."
+        reasoning: "Replica lag is usually much less than 100 ms and grows with the write rate; one second is taken as a bad moment."
       failover_s:
         value: 30
         unit: "s"
