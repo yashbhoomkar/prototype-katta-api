@@ -37,6 +37,10 @@ from .sandbox.errors import RaceSignal, SandboxLimitError
 
 _MISSING = object()
 
+# Memory that does not lie in Python (a compiled program, katta/foreign/bridge.py): type -> (save(obj), restore(obj, saved)).
+# Why a table others fill in: a world of Python code then never loads anything of theirs.
+FOREIGN = {}
+
 # Why a set of types that hold no references: most values are numbers and strings, and skipping them first keeps the
 # walk proportional to the reader's containers, not to every value in them.
 _ATOMIC = frozenset({int, float, complex, str, bytes, bool, type(None), range, type(Ellipsis), type(NotImplemented)})
@@ -313,6 +317,10 @@ class MemorySnapshot:
         children = []
         # Why `issubclass(type(obj), ...)` everywhere below: see the module text (no `__class__` lookups).
         kind = type(obj)
+        if kind in FOREIGN:
+            save, restore = FOREIGN[kind]
+            self._save(restore, obj, save(obj))
+            return children
         if issubclass(kind, types.ModuleType):
             if id(obj) in self._module_ids:
                 module_dict = obj.__dict__

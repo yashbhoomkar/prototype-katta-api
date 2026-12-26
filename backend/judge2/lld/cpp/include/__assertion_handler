@@ -1,0 +1,7 @@
+// libc++ includes a file of this name wherever it checks something ("vector[] index out of bounds"), and asks every
+// vendor to bring their own. Why ours: the standard one stops the program without saying what was wrong.
+#pragma once
+
+extern "C" [[noreturn]] void katta_library_check(const char* message) noexcept;
+
+#define _LIBCPP_ASSERTION_HANDLER(message) ::katta_library_check(message)

@@ -627,6 +627,14 @@ def _check_calls(world, specs, sources, found):
             for caller in parts:
                 found.need(caller, target, path, line, f"{how}({name!r}) in {caller}", col)
         _check_task_targets(world, path, sources[path], scanned[path][0], found)
+    # A compiled program lists the clients it makes (katta/foreign/loader.py), so there is nothing to scan
+    for caller, client, name, file, line in world.foreign_clients:
+        target, why = resolve[client](name)
+        what = f"{client.capitalize()} {name!r}"
+        if target is None:
+            found.add(file, line, f"{what}: {why}")
+        else:
+            found.need(caller, target, file, line, f"{what} in {caller}")
 
 
 def _check_task_targets(world, path, source, calls, found):

@@ -28,6 +28,7 @@ const TEST_FILES = ['tests.visible.yaml', 'tests.hidden.yaml']
 const MIN_CORRECT_DESIGNS = 3
 // Why these file kinds: a design is a folder of the reader's files (21 section 4.1: .py app code, .sql schema, .yaml
 // configuration, .cql wide-column) plus the README that says why it is correct or wrong.
+const CPP_FILE_RE = /^[a-z][a-z0-9_]*\.(cpp|h)$/
 const DESIGN_FILE_RE = /^([a-z][a-z0-9_]*\.(py|sql|yaml|cql)|README)$/
 // Why from generic.yaml: it lists the generic tests that exist
 const GENERIC_IDS = new Set(GENERIC.map((g) => g.id))
@@ -362,6 +363,7 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   if (!fs.existsSync(path.join(lldDir, 'model.py'))) errors.push({ file: rel('lld/model.py'), line: null, message: 'is missing; the race and random tests need the behaviour model' })
 
   const designs = readDesigns(lldDir, rel, errors)
+  checkCppDesigns(lldDir, rel, errors)
   // Why also lld.yaml's: a generic test has no row of its own, so its witnesses are named there (23 section 8, rule 1)
   const witnesses = lld && lld.data ? genericWitnesses(lld, designs, errors) : []
   if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors, witnesses)
@@ -492,6 +494,23 @@ function readDesigns(lldDir, rel, errors) {
     errors.push({ file: rel('lld/designs/correct/'), line: null, message: `has ${out.correct.length} designs; at least ${MIN_CORRECT_DESIGNS} different correct designs are needed` })
   }
   return out
+}
+
+// The same designs in C++ (languages/cpp/<group>/<name>/, calibrate/designs.js): code files only, and at least one right
+// and one wrong. Why both: only then has it been shown that a right C++ design passes and a wrong one is caught.
+function checkCppDesigns(lldDir, rel, errors) {
+  const dir = path.join(lldDir, 'languages', 'cpp')
+  if (!fs.existsSync(dir)) return
+  for (const group of ['correct', 'wrong']) {
+    const label = `lld/languages/cpp/${group}/`
+    const names = fs.existsSync(path.join(dir, group)) ? fs.readdirSync(path.join(dir, group)).sort() : []
+    if (!names.length) errors.push({ file: rel(label), line: null, message: 'has no design' })
+    for (const name of names) {
+      const files = fs.readdirSync(path.join(dir, group, name))
+      for (const f of files) if (!CPP_FILE_RE.test(f)) errors.push({ file: rel(`${label}${name}/${f}`), line: null, message: 'is not a C++ file (.cpp, .h); tables and settings are those of the Python design' })
+      if (!files.some((f) => f.endsWith('.cpp'))) errors.push({ file: rel(`${label}${name}/`), line: null, message: 'has no code (.cpp)' })
+    }
+  }
 }
 
 // The rules over all tests: ids, retired ids, witnesses, endpoints and captures.

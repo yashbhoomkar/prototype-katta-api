@@ -67,6 +67,13 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       # exact versions from the lockfile
       - run: npm ci
+      # the C++ compiler of the LLD judge: the tests refuse to run without it. One fixed version with its checksum
+      # (judge2/lld/cpp/toolchain.js), kept in the cache so a deploy does not download its 300 MB each time
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: backend/.cpp-toolchain
+          key: cpp-${{ runner.os }}-${{ hashFiles('backend/judge2/lld/cpp/toolchain.js') }}
+      - run: npm run cpp:install
       # the full test suite, including article validation
       - run: npm test
       # catches a syntax error in the entry file

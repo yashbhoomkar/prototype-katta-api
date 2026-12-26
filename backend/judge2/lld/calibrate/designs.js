@@ -10,6 +10,8 @@ const YAML = require('yaml')
 const DRAWING = 'drawing.yaml'
 const NOT_UPLOADED = new Set(['README', DRAWING])
 
+const CPP = '@cpp'
+
 const readYaml = (file) => YAML.parse(fs.readFileSync(file, 'utf8'))
 
 // -> { design(name, edit), listed(group), names, sized(name), expected, defaultFiles }
@@ -20,10 +22,27 @@ function loadDesigns(slug, { root }) {
   const dir = path.join(lld, 'designs')
   // Why sorted: the same order on every machine
   const listed = (group) => fs.readdirSync(path.join(dir, group)).sort()
-  const sized = (name) => fs.existsSync(path.join(dir, name, DRAWING))
+  const sized = (name) => fs.existsSync(path.join(dir, baseOf(name), DRAWING))
 
-  // { canvas, files } of one design folder ("correct/<name>"), `edit` changing its files
+  // The C++ designs: languages/cpp/<group>/<name>/ holds code files only. Its tables and its drawing are those of the
+  // Python design of the same name, so the two differ in nothing but the language. Why "@cpp" in the name: the table and
+  // calibration.yaml then tell the two apart.
+  const cppDir = path.join(lld, 'languages', 'cpp')
+  const listedCpp = (group) => (fs.existsSync(path.join(cppDir, group)) ? fs.readdirSync(path.join(cppDir, group)).sort().map((n) => `${group}/${n}${CPP}`) : [])
+  const expected = spec.expected || {}
+  // Why `base`: a C++ design with a flaw no Python design has says whose tables and drawing it uses
+  const baseOf = (name) => (expected[name] && expected[name].base) || name.replace(CPP, '')
+
+  // { canvas, files, language } of one design ("correct/<name>", or "correct/<name>@cpp"), `edit` changing its files
   function design(name, edit = (f) => f) {
+    if (name.endsWith(CPP)) {
+      const base = design(baseOf(name))
+      const files = Object.fromEntries(Object.entries(base.files).filter(([f]) => !f.endsWith('.py')))
+      const own = path.join(cppDir, name.replace(CPP, ''))
+      for (const f of fs.readdirSync(own)) files[f] = fs.readFileSync(path.join(own, f), 'utf8')
+      const parts = base.canvas.parts.map((p) => (p.file && p.file.endsWith('.py') ? { ...p, file: p.file.replace(/\.py$/, '.cpp') } : p))
+      return { canvas: { ...base.canvas, parts }, files: edit(files), language: 'cpp' }
+    }
     const folder = path.join(dir, name)
     const files = { ...drawing.files }
     for (const f of fs.readdirSync(folder)) if (!NOT_UPLOADED.has(f)) files[f] = fs.readFileSync(path.join(folder, f), 'utf8')
@@ -43,11 +62,13 @@ function loadDesigns(slug, { root }) {
     const ids = new Set(parts.map((p) => p.id))
     const arrows = [...drawing.arrows.map(([from, to]) => ({ from, to })),
       ...optional.flatMap((o) => o.from.filter((id) => ids.has(id)).map((from) => ({ from, to: o.part.id })))]
-    return { canvas: { parts, arrows }, files: edit(files) }
+    return { canvas: { parts, arrows }, files: edit(files), language: 'python' }
   }
 
-  const names = ['correct', 'wrong'].flatMap((group) => listed(group).map((n) => `${group}/${n}`))
-  return { design, listed, names, sized, dir, expected: spec.expected || {}, defaultFiles: drawing.files }
+  const names = ['correct', 'wrong'].flatMap((group) => [...listed(group).map((n) => `${group}/${n}`), ...listedCpp(group)])
+  // Why the Python design's when it has none of its own: the same flaw must fail the same tests in both languages
+  const expectedOf = (name) => expected[name] || expected[baseOf(name)]
+  return { design, listed, names, sized, dir, expected, expectedOf, defaultFiles: drawing.files }
 }
 
 module.exports = { loadDesigns }

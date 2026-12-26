@@ -15,6 +15,7 @@ const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= 
 
 // Why the extensions of workspace.js fileKind: any other file is never read, so it has no reason to be stored
 const EXTENSIONS = /\.(py|yaml|yml|sql|cql)$/
+const CPP_EXTENSIONS = /\.(cpp|h|yaml|yml|sql|cql)$/
 
 // Why scalars and short lists of text only: no setting is deeper, and nothing nested reaches the Python world
 const settingValue = (v) => typeof v === 'boolean' || Number.isFinite(v) || optionalText(v, 200) ||
@@ -63,14 +64,15 @@ function checkCanvas(canvas) {
 }
 
 // -> { files: { path: text } } or { error }
-function checkFiles(files) {
+function checkFiles(files, language = 'python') {
+  const extensions = language === 'cpp' ? CPP_EXTENSIONS : EXTENSIONS
   if (!isObject(files)) return { error: 'files must be an object of name to text' }
   const names = Object.keys(files)
   if (names.length > limits.MAX_FILES) return { error: `more than ${limits.MAX_FILES} files` }
   let total = 0
   for (const name of names) {
     // Why the name is not echoed back: it is the reader's text of any length
-    if (name.length > limits.MAX_NAME || pathError(name) || !EXTENSIONS.test(name)) return { error: 'a file name is not allowed (.py, .yaml, .sql or .cql, inside the project)' }
+    if (name.length > limits.MAX_NAME || pathError(name) || !extensions.test(name)) return { error: `a file name is not allowed (${language === 'cpp' ? '.cpp, .h' : '.py'}, .yaml, .sql or .cql, inside the project)` }
     if (typeof files[name] !== 'string') return { error: 'every file must be text' }
     const bytes = Buffer.byteLength(files[name], 'utf8')
     total += bytes
