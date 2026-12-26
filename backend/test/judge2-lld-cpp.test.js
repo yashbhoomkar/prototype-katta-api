@@ -305,7 +305,44 @@ test('more copies than fit rest as what they changed, and keep it', { skip }, as
   const message = (path) => JSON.stringify({ route: path, path: [], query: {} })
   for (const id of ids) assert.strictEqual(host.start(id, 1e6)[0], '+')
   for (let round = 1; round <= 2; round++) for (const id of ids) assert.match(host.run(id, message(1), 1e6), new RegExp(`"hits":${round}\\b`))
-  assert.ok([...host.copies.values()].filter((c) => c.copy).length <= 64)
+  assert.ok([...host.copies.values()].filter((c) => c.copy).length <= 12)
   // Why this number: a server of 2,600 copies must stay inside the limit of all copies together
-  assert.ok(host.bytes() / ids.length < 192 * 1024 * 1024 / 3000 + 64 * 524288 / ids.length, `${host.bytes()} bytes`)
+  assert.ok(host.bytes() / ids.length < 192 * 1024 * 1024 / 3000 + 12 * 524288 / ids.length, `${host.bytes()} bytes`)
+})
+
+// Why: a browser sets aside gigabytes of addresses for each memory, so one Chrome tab had room for 59 and the reader's right code answered 500.
+// The stand-in refuses as that browser did, by what the host holds
+test('a browser with room for few memories runs every copy of two programs, and they keep what they know', { skip }, async () => {
+  const two = await Promise.all([SERVER, `${SERVER}\nint more = 1;\n`].map((text) => compile(text)))
+  const host = new ForeignHost()
+  const held = () => [...host.copies.values()].filter((c) => c.copy).length + [...host.programs.values()].reduce((sum, p) => sum + p.idle.length, 0)
+  const Real = WebAssembly.Instance
+  let room = 3
+  let refused = 0
+  let most = 0
+  WebAssembly.Instance = function (...args) {
+    if (held() >= room) { refused++; throw new RangeError('WebAssembly.Instance(): Out of memory: Cannot allocate Wasm memory for new instance') }
+    return new Real(...args)
+  }
+  try {
+    for (const made of two) host.add(made.programs)
+    host.connect(() => null, () => {})
+    const ids = Array.from({ length: 60 }, (_, i) => host.open(two[i % 2].programs[FILE].hash))
+    const count = JSON.stringify({ route: 1, path: [], query: {} })
+    const rounds = (from, to) => { for (let round = from; round <= to; round++) for (const id of ids) { assert.match(host.run(id, count, 1e6), new RegExp(`"hits":${round}\\b`)); most = Math.max(most, held()) } }
+    for (const id of ids) assert.strictEqual(host.start(id, 1e6)[0], '+')
+    rounds(1, 2)
+    assert.ok(refused > 0)
+    // and with room enough it stays at its own number
+    room = Infinity
+    rounds(3, 4)
+    assert.ok(most <= 12, `${most} instances`)
+    // the next Run starts with nothing of this one, but for copies that are still open
+    for (const id of ids) host.close(id)
+    assert.ok(held() > 0)
+    host.add(two[0].programs)
+    assert.equal(held(), 0)
+  } finally {
+    WebAssembly.Instance = Real
+  }
 })
