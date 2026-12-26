@@ -1,0 +1,409 @@
+{
+  "section": "aws",
+  "slug": "aws-protection",
+  "group": "safe",
+  "no": "AWS // 19",
+  "tag": "PROTECTION",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "WAF and Shield",
+  "dek": "Bad traffic comes in two kinds. The first is a flood of junk that fills the line. Shield Standard stops it, it is free, and it is already on. The second kind looks like normal requests, for example a script that tries stolen passwords. For that you add WAF, at the edge, before the requests reach you.",
+  "sources": [
+    {
+      "label": "Shield Standard",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html"
+    },
+    {
+      "label": "Kinds of attack",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html"
+    },
+    {
+      "label": "Shield Advanced",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-capabilities.html"
+    },
+    {
+      "label": "WAF: how it works",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works.html"
+    },
+    {
+      "label": "WAF: where you can use it",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/how-aws-waf-works-resources.html"
+    },
+    {
+      "label": "WAF: limits",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html"
+    },
+    {
+      "label": "WAF: Count, Block and the others",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-action.html"
+    },
+    {
+      "label": "WAF: Challenge",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-captcha-and-challenge.html"
+    },
+    {
+      "label": "WAF: limits by rate",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html"
+    },
+    {
+      "label": "WAF: why limits by rate can be late",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-caveats.html"
+    },
+    {
+      "label": "WAF: big requests",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-oversize-request-components.html"
+    },
+    {
+      "label": "WAF: testing rules",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/web-acl-testing.html"
+    },
+    {
+      "label": "WAF: stolen passwords",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-atp.html"
+    },
+    {
+      "label": "WAF: logs",
+      "url": "https://docs.aws.amazon.com/waf/latest/developerguide/logging.html"
+    },
+    {
+      "label": "CloudFront: a private load balancer",
+      "url": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html"
+    },
+    {
+      "label": "Security groups",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html"
+    },
+    {
+      "label": "Network ACLs",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/nacl-basics.html"
+    },
+    {
+      "label": "Network Firewall",
+      "url": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html"
+    },
+    {
+      "label": "WAF: prices",
+      "url": "https://aws.amazon.com/waf/pricing/"
+    },
+    {
+      "label": "Shield: prices",
+      "url": "https://aws.amazon.com/shield/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "Every request is correct, and the login is down"
+    },
+    {
+      "t": "p",
+      "x": "At 20:00 nobody can sign in to FoodApp. The servers are at 100%. But the number of orders is normal."
+    },
+    {
+      "t": "p",
+      "x": "Somebody has a list of 2 million stolen passwords from another site. A script tries them all at FoodApp, 500 a second."
+    },
+    {
+      "t": "p",
+      "x": "Checking one password takes 0.1 seconds of processor time. That is on purpose, because a slow check makes guessing hard. So the script needs 500 × 0.1 = 50 processors. The sign-in service has 16."
+    },
+    {
+      "t": "p",
+      "x": "Each request is a correct one: right address, right form, wrong password. No packet is broken, so the free protection of AWS sees nothing strange. This needs something that reads the request."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Shield Standard",
+          "Stops floods of junk packets",
+          "Always. It is on by itself and free.",
+          "You think it also stops bad requests"
+        ],
+        [
+          "WAF",
+          "Reads each web request and lets it in or stops it",
+          "Anything public: a site, an API, a sign-in",
+          "The traffic isn't web traffic"
+        ],
+        [
+          "Shield Advanced",
+          "People at AWS who help in an attack, and money back for part of the bill",
+          "An hour of being down costs more than its price",
+          "You are small. It costs $3,000 a month."
+        ],
+        [
+          "Security group",
+          "A list of who may connect to a machine",
+          "Always, on everything",
+          "You want to stop one bad address. It can only allow."
+        ],
+        [
+          "Network Firewall",
+          "Checks all traffic of your private network",
+          "A bank or a law asks what goes out of your network",
+          "You only have a website"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Each one looks at something different. Shield looks at packets. WAF looks at the text of the request. A security group looks only at the address and the port. So one can't replace another."
+    },
+    {
+      "t": "h2",
+      "x": "Start with WAF at the edge"
+    },
+    {
+      "t": "fig",
+      "id": "aws-protection-layers",
+      "cap": "Three things arrive at CloudFront: a flood of junk packets, a script that tries passwords, and Arjun's order. Shield stops the first, WAF stops the second, and Arjun's order goes on to the load balancer. A direct way to the load balancer is closed."
+    },
+    {
+      "t": "p",
+      "x": "Put CloudFront in front of FoodApp, and WAF on CloudFront. A bad request then stops far away from your servers. Start with four rules:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The ready list of common attacks that AWS keeps up to date.",
+        "A limit for each address on the whole site, high enough that no person reaches it.",
+        "A much lower limit for the sign-in page.",
+        "A limit on the size of a request."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "First set each rule to `Count`. It then only counts what it would stop. Look at the list for a few days. When there are no real customers in it, change it to `Block`."
+    },
+    {
+      "t": "p",
+      "x": "Change this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "You have no CloudFront",
+          "WAF on the load balancer, or on a REST API in API Gateway"
+        ],
+        [
+          "Your API is an HTTP API in API Gateway",
+          "It can't have WAF. Put CloudFront in front."
+        ],
+        [
+          "Your traffic isn't web traffic, for example a game",
+          "A Network Load Balancer with Shield. WAF can't read it."
+        ],
+        [
+          "You must stop one address on the network",
+          "A network ACL. It can say no, a security group can't."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The hour of the stolen passwords"
+    },
+    {
+      "t": "p",
+      "x": "2,000,000 passwords at 500 a second take 4,000 seconds. That is 67 minutes."
+    },
+    {
+      "t": "p",
+      "x": "You already have one rule: 100 requests in five minutes from one address. It stops nothing. Why?"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The script uses 2,000 addresses.",
+        "500 ÷ 2,000 = 0.25 requests a second from each address.",
+        "In five minutes that is 75. The limit is 100. So each address looks like a normal person."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Now add a rule only for the sign-in page: 20 in five minutes. No person signs in 20 times in five minutes. All 2,000 addresses are above it, and WAF stops them, usually in less than 30 seconds."
+    },
+    {
+      "t": "p",
+      "x": "But look at the other side too. An office with 300 people can have one address for everybody. At 09:00 thirty of them sign in, and WAF stops them as well. So don't block at 20. Use `Challenge`: WAF gives the browser a small task. A real browser solves it, and the person sees nothing. A simple script can't. Test it with your phone app first, because an app isn't a browser and fails the task."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "WAF reads the first 8 KB of a request at a load balancer, 16 KB at CloudFront",
+          "The rest goes in unread, unless you stop big requests. You can raise it to 64 KB."
+        ],
+        [
+          "100,000 requests a second for one set of rules at a load balancer",
+          "Enough for nearly everybody. AWS can raise it."
+        ],
+        [
+          "10 limits by rate in one set of rules",
+          "You can't have one for every page. Choose the expensive ones."
+        ],
+        [
+          "A limit by rate can be late, usually by less than 30 seconds, sometimes minutes",
+          "It is good against an attack. It is bad as \"exactly 100 calls a day for each customer\"."
+        ],
+        [
+          "The lowest limit: 10 requests in one to ten minutes",
+          "You can be strict with a sign-in page"
+        ],
+        [
+          "One set of rules for each load balancer",
+          "Different needs for two sites mean two sets"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Exact limits for each customer belong in your API: API Gateway, or a counter in your cache."
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The attacker goes around it. WAF is on CloudFront, but the load balancer has a public address too. Then WAF sees nothing. Put the load balancer in the private network and let only CloudFront reach it. This is called a `VPC origin`.",
+        "Real customers are stopped. A new rule went directly to `Block`. Start with `Count`.",
+        "The bad part is after the first 8 KB. Add a rule that stops requests which are too big, and make it the first rule.",
+        "The load balancer can't reach WAF. Then it answers with error 500 and lets nobody in. That is the safe way. If selling is more important to you, set `waf.fail_open.enabled`, and everybody comes in without a check.",
+        "All customers have the same address. There is another proxy in front, and WAF counts the address of the proxy. Tell the rule to use the forwarded address.",
+        "After an attack you know nothing. WAF keeps only a few examples for three hours. Switch on the full logs before you need them."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "WAF: $5 a month for a set of rules, $1 a month for each rule, $0.60 for a million requests.",
+        "From 1 February 2027 the rules cost nothing more. You pay $0.01 an hour for each thing you protect, about $7.30 a month, and the same $0.60 for a million requests.",
+        "Shield Standard: free. Security groups: free.",
+        "Shield Advanced: $3,000 a month, for at least one year, plus a price for the data that goes out."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "FoodApp gets 2,000 requests a second. That is 5,184 million a month × $0.60 = $3,110. The rules cost less than $10. So the requests are the bill, and a picture is a request too."
+    },
+    {
+      "t": "p",
+      "x": "What does an attack cost? 30,000 requests a second for one hour are 108 million requests. That is $65, and you pay it for requests that WAF stopped too."
+    },
+    {
+      "t": "p",
+      "x": "One thing can make the bill jump: the ready rules against stolen passwords. They cost about $1 for 1,000 checks. On the sign-in page only, that can be fine. On the whole site, one busy hour of FoodApp is 7.2 million requests."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The service isn't public. Only your own services call it. A security group is enough.",
+        "Your site is only files in S3 behind CloudFront. There is no sign-in and no database to attack.",
+        "Shield Advanced: nearly nobody needs it at the start. Shield Standard and WAF stop most attacks."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Shield Standard stops junk floods at the edge, and it is already there. WAF on CloudFront stops bad requests, with a strict limit on sign-in. The load balancer is private, so nobody goes around it.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not stop them in my own service?",
+          "Then each bad request already costs you a connection and processor time."
+        ],
+        [
+          "Does WAF make my code safe?",
+          "No. It stops known tricks. Your code must still check its input."
+        ],
+        [
+          "Is WAF my rate limiter?",
+          "Against attacks, yes. For exact limits by customer, no. It counts late."
+        ],
+        [
+          "The attacker has 100,000 addresses.",
+          "A limit by address is weak then. Challenge every sign-in, and limit tries for each account too."
+        ],
+        [
+          "What if WAF is down?",
+          "At a load balancer, requests get an error, unless I choose to let them in."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "\"Shield protects us\", for a script that sends correct requests.",
+        "WAF on CloudFront, and a load balancer that is open to everybody.",
+        "One low limit for each address, and a whole office is locked out.",
+        "A box called \"Firewall\" with no word about what it stops."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Shield is for packets, WAF is for requests, a security group is for who may connect.",
+        "`Count` first, `Block` later.",
+        "Close the way around."
+      ]
+    }
+  ]
+}
