@@ -255,3 +255,19 @@ test('a Submit is compiled before the Runs that wait', async () => {
   assert.deepEqual(order, ['srv.cpp', Object.keys(sourcesOf(CPP).files)[0], 'run.cpp'])
   assert.ok(createLldProblems().load(SLUG))
 })
+
+// ---- the unit ---------------------------------------------------------------------------------------------------------
+
+// Intent: a line lost from the unit would open a wall quietly; CI attacks the running unit (compiler/wallCheck.js), this names the line
+test('the unit: an empty file system with only these holes, no network, and every wall of the runner', () => {
+  const unit = (name) => fs.readFileSync(path.join(__dirname, '..', '..', 'ops', name), 'utf8').split('\n').filter((l) => /^[A-Za-z]+=/.test(l))
+  const ours = unit('syscode-judge-compiler.service')
+  const of = (key) => ours.filter((l) => l.startsWith(`${key}=`)).map((l) => l.slice(key.length + 1))
+  assert.deepEqual(of('TemporaryFileSystem'), ['/:ro', '/tmp:rw,size=64M,mode=1777'])
+  assert.deepEqual(of('BindReadOnlyPaths'), ['/usr', '-/lib', '-/lib64', '/var/lib/prototype-syscode/cpp', '/opt/prototype-syscode/backend/compiler', '/opt/prototype-syscode/backend/judge2/lld/cpp', '/opt/prototype-syscode/backend/judge/runner'])
+  assert.deepEqual(of('BindPaths'), ['/run/syscode-judge-compiler', '/var/cache/syscode-judge-compiler'])
+  assert.deepEqual([of('PrivateNetwork'), of('MemoryMax'), of('EnvironmentFile')], [['yes'], ['400M'], []])
+  // the runner's walls, but for what names, sizes or places a unit
+  const own = /^(Description|After|Type|ExecStart|User|Group|UMask|Environment|RuntimeDirectory|RuntimeDirectoryMode|MemoryMax|MemorySwapMax|CPUQuota|TasksMax|LimitFSIZE|Restart|RestartSec|PrivateTmp|InaccessiblePaths|ReadOnlyPaths|WantedBy)=/
+  assert.deepEqual(unit('syscode-judge-runner@.service').filter((l) => !own.test(l) && !ours.includes(l)), [])
+})
