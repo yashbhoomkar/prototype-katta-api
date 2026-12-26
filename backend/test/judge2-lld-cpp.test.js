@@ -78,9 +78,9 @@ test('a compiled server answers: values, headers, no body, redirects, refusals, 
   assert.deepStrictEqual([header.status_code, header.body, header.headers['x-kind']], [202, { ok: true }, 'a'])
   assert.deepStrictEqual([moved.status_code, moved.headers.location], [302, 'https://a.example/'])
   assert.deepStrictEqual([refused.status_code, refused.body, refused.headers['retry-after']], [418, { error: 'teapot' }, '3'])
-  // Why the last: the database gives a computed truth back as 1 or 0, and get<bool> must still read it
   // Why 1, 1, 2: two copies take turns and share nothing, as two processes
   assert.deepStrictEqual(rest.slice(0, 3).map((r) => r.body.hits), [1, 1, 2])
+  // Why the last: the database gives a computed truth back as 1 or 0, and get<bool> must still read it
   assert.deepStrictEqual(rest.slice(4).map((r) => r.body), [{ text: '50% of $1' }, 'caught', [true, false]])
   assert.ok(JSON.stringify(out).includes('two'), 'what it printed is in the log')
 })
