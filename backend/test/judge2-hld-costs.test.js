@@ -38,7 +38,7 @@ test('walk-through: a read costs a cache get, 0.1 of a database read and 0.1 of 
   const costs = run(spec, walkthrough())
   const get = costsFor(costs, GET)
   // hit ratio 0.8: a miss is 1 - 0.8 = 0.2 of the reads
-  assert.deepStrictEqual(get.rows.map((r) => [r.part, r.op, r.count, r.source]), [
+  assert.deepStrictEqual(get.rows.filter((r) => !r.volume).map((r) => [r.part, r.op, r.count, r.source]), [
     ['srv', 'handle', 1, 'declared'],
     ['cache', 'get', 1, 'declared'],
     ['db', 'read', 0.2, 'declared'],
@@ -47,7 +47,7 @@ test('walk-through: a read costs a cache get, 0.1 of a database read and 0.1 of 
   ])
   assert.deepStrictEqual([get.originShare, get.missing, get.skipped], [1, [], []])
   // a write: handled once, written once, no cache work (the problem's rows for it have none)
-  assert.deepStrictEqual(costsFor(costs, POST).rows.map((r) => [r.part, r.op, r.count]), [['srv', 'handle', 1], ['db', 'write', 1], ['lb', 'forward', 1]])
+  assert.deepStrictEqual(costsFor(costs, POST).rows.filter((r) => !r.volume).map((r) => [r.part, r.op, r.count]), [['srv', 'handle', 1], ['db', 'write', 1], ['lb', 'forward', 1]])
 })
 
 // Intent: demand is the rate times the counts; this is the arithmetic the engine does in H4
@@ -324,6 +324,7 @@ test('request units round up: exactly a unit is 1, one byte over is 2, for reads
   assert.deepStrictEqual([unitsFor('sql_database', 'read', 1e6), unitsFor('object_storage', 'write', 1e6), unitsFor('key_value_store', 'scan', 1e6), unitsFor(null, 'read', 1e6)], [1, 1, 1, 1])
 })
 
+// Why the byte rows are left out here and in the walk-through: their work is in bytes (judge2-hld-bytes.test.js)
 // Intent: only the limit's work changes; the calls (which latency and loss read) stay, and a row with no size is as before
 test('a sized row adds work on a key-value store and leaves the calls, and no size leaves both alone', () => {
   const big = run(sized(10240), withStore('key-value-store'))
@@ -332,8 +333,8 @@ test('a sized row adds work on a key-value store and leaves the calls, and no si
   assert.deepStrictEqual([rowOf(big, POST, 'db', 'write').count, rowOf(big, POST, 'db', 'write').work], [1, 10])
   // the server's own rows have no size
   assert.strictEqual(rowOf(big, GET, 'srv', 'handle').work, 1)
-  for (const c of run(tinySpec(), withStore('key-value-store'))) for (const r of c.rows) assert.strictEqual(r.work, r.count)
-  for (const c of run(sized(10240), withStore('sql-database'))) for (const r of c.rows) assert.strictEqual(r.work, r.count)
+  for (const c of run(tinySpec(), withStore('key-value-store'))) for (const r of c.rows.filter((x) => !x.volume)) assert.strictEqual(r.work, r.count)
+  for (const c of run(sized(10240), withStore('sql-database'))) for (const r of c.rows.filter((x) => !x.volume)) assert.strictEqual(r.work, r.count)
 })
 
 // Intent: two rows of one (part, op) with different sizes each keep their own units, not the first row's

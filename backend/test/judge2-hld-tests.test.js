@@ -73,7 +73,7 @@ test('generic.yaml: H-G06 to H-G17 once each, every row valid for its kind', asy
   const spec = await loadProblemSpec(store, 'url-shortener')
   // buildTestPlan throws on any bad row, so building it proves every row is valid
   const plan = buildTestPlan({ spec, generic: doc, mode: 'submit' })
-  assert.strictEqual(plan.filter((e) => e.layer === 'generic').length, 5 + 12)
+  assert.strictEqual(plan.filter((e) => e.layer === 'generic').length, 6 + 12) // six shape rules: H-G01 to H-G05 and H-G18
   assert.deepStrictEqual(doc.tests.filter((t) => t.shown === 'hidden').map((t) => t.id), ['H-G08', 'H-G10', 'H-G13', 'H-G15', 'H-G16'])
   for (const t of doc.tests) assert.ok(t.why.length > 10 && t.title, t.id)
 })
@@ -305,8 +305,8 @@ test('chaos: H-G14 passes when a replica can be promoted in time and fails when 
 
 // Why a read-heavy tiny problem: reads are 99 % of the traffic and the store's reads are its limit, with 10^10 records so a flushed cache
 // takes minutes to refill (the tiny problem's own 10^4 records refill in a second, which would hide the flush). By hand, with the cache
-// absorbing 80 % of reads, the store is about 20 % busy at 10,000 a second and 40 % at 20,000: 5 x slower (H-G15) or 5 x the misses
-// (H-G16) is 100 % at 10,000 and 200 % at 20,000.
+// absorbing 80 % of reads, a store node (reads and writes on the one machine) is 18 % busy at 6,000 a second and 60 % at 20,000:
+// 5 x slower (H-G15) is 89 % and 298 %; with every read missing (H-G16) it is 65 % and 218 %.
 const readHeavy = (peak) => (p) => {
   p.traffic.peak_rps = peak
   p.caps = { copies: 800, replicas: 5, nodes: 100, shards: 40 }
@@ -321,7 +321,7 @@ const readHeavyDesign = () => ({
 
 // Intent: slow database: the busiest store 5 x slower for the whole minute; a store with spare room rides it out, one without does not
 test('chaos: H-G15 fails a store that cannot run 5 x slower, and passes one with room', async () => {
-  const ok = judgeDesign(await prep({ mutate: readHeavy(10000) }), readHeavyDesign())
+  const ok = judgeDesign(await prep({ mutate: readHeavy(6000) }), readHeavyDesign())
   assert.strictEqual(byId(ok, 'H-G15').status, 'pass')
   const bad = judgeDesign(await prep({ mutate: readHeavy(20000) }), readHeavyDesign())
   assert.strictEqual(byId(bad, 'H-G15').status, 'fail')
@@ -334,7 +334,7 @@ test('chaos: H-G16 fails when the store behind the cache cannot take the misses,
   const bad = judgeDesign(await prep({ mutate: readHeavy(20000) }), readHeavyDesign())
   assert.strictEqual(byId(bad, 'H-G16').status, 'fail')
   assert.strictEqual(byId(bad, 'H-G06').status, 'pass')
-  assert.strictEqual(byId(judgeDesign(await prep({ mutate: readHeavy(10000) }), readHeavyDesign()), 'H-G16').status, 'pass')
+  assert.strictEqual(byId(judgeDesign(await prep({ mutate: readHeavy(6000) }), readHeavyDesign()), 'H-G16').status, 'pass')
 })
 
 // Intent: a target that the drawing has no part for is a skip, not a pass (no cache means nothing to empty is handled by the fault; no db role means skip)
@@ -509,7 +509,7 @@ const burst = (multiplier, forS = 10) => ({ burst: { at: 5, forS, multiplier, en
 test('later rows: they land behind the queue, for both arrow directions and for a function as the reader', async () => {
   for (const o of [{}, { backwards: true }, { reader: 'function', workers: 30 }]) {
     const ctx = await contextOf(laterDrawing(o))
-    const rows = ctx.costs.find((c) => c.endpoint === POST_KEY).rows.filter((r) => ['w', 'db'].includes(r.part))
+    const rows = ctx.costs.find((c) => c.endpoint === POST_KEY).rows.filter((r) => ['w', 'db'].includes(r.part) && !r.volume)
     assert.deepStrictEqual(rows.map((r) => [r.part, r.op, r.count, r.later]), [['w', 'process', 1, true], ['db', 'write', 1, true]], JSON.stringify(o))
     assert.strictEqual(byId(judgeDesign(await prep({ mutate: laterProblem() }), laterDrawing(o)), 'H-G03').status, 'pass')
   }
