@@ -25,7 +25,7 @@ import math
 from collections import deque
 
 from .base import NotWiredError, PartConfigError, ms_to_us
-from .front import Cfg, HttpPart, methods_of
+from .front import Cfg, HttpPart, Probed, methods_of
 from .http_types import DEFAULT_CLIENT_IP, error_response
 from .registry import register
 
@@ -187,7 +187,7 @@ def parse_waf(config, lines):
 
 
 @register("waf")
-class WafPart(HttpPart):
+class WafPart(Probed, HttpPart):
     """Kind `waf`. Failable: a killed firewall refuses connections (AWS answers 500 when the web ACL fails, not
     simulated here: 24 section 18.4)."""
 

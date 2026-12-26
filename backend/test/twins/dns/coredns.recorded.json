@@ -1,0 +1,70 @@
+{
+ "product": "CoreDNS",
+ "cases": {
+  "a name, in any case of letters": [
+   [
+    "NOERROR",
+    "one",
+    60
+   ],
+   [
+    "NOERROR",
+    "one",
+    60
+   ]
+  ],
+  "a name that does not exist": [
+   [
+    "NXDOMAIN",
+    null,
+    null
+   ]
+  ],
+  "a wildcard answers for names that are not there": [
+   [
+    "NOERROR",
+    "one",
+    60
+   ],
+   [
+    "NOERROR",
+    "two",
+    60
+   ],
+   [
+    "NOERROR",
+    "one",
+    60
+   ]
+  ],
+  "a wildcard does not cover a name that has records below it": [
+   [
+    "NOERROR",
+    "one",
+    60
+   ],
+   [
+    "NOERROR",
+    "two",
+    60
+   ],
+   [
+    "NXDOMAIN",
+    null,
+    null
+   ]
+  ],
+  "a CNAME is followed and the shortest TTL wins": [
+   [
+    "NOERROR",
+    "one",
+    30
+   ],
+   [
+    "NOERROR",
+    "one",
+    300
+   ]
+  ]
+ }
+}

@@ -31,7 +31,7 @@ import re
 from fractions import Fraction
 
 from .base import ms_to_us
-from .front import Cfg, HttpPart, forwarded
+from .front import Cfg, HttpPart, Probed, forwarded
 from .http_types import METHODS, ConnectionClosed, ConnectRefused, NoAnswer, error_response
 from .registry import register
 
@@ -160,7 +160,7 @@ def _b64(seg):
 
 
 @register("api-gateway")
-class GatewayPart(HttpPart):
+class GatewayPart(Probed, HttpPart):
     """Kind `api-gateway`. Failable: killing it refuses every connection."""
 
     # Why built at load: route lookups are a dict for literal paths and a short ordered list for templated ones.

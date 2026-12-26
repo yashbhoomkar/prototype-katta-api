@@ -9,8 +9,8 @@ fake. A part that was never wired behaves like one with no arrow: nothing is lis
 
 import re
 
-from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us, approx_bytes
-from .http_types import DEFAULT_CLIENT_IP, FORWARDER_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer
+from .base import CallContext, Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us, approx_bytes
+from .http_types import DEFAULT_CLIENT_IP, FORWARDER_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer, TransportSignal
 
 
 class Network:
@@ -137,6 +137,20 @@ class HttpPart(Part, Failable):
     # Why: a copy, so the meter cannot change the part's counters
     def stats(self):
         return {**self._stats, "status": dict(self._stats["status"])}
+
+
+class Probed:
+    """A front part's answer to a health check (a DNS check, or another balancer in front): the request goes through
+    the part like any other, so a balancer with nothing healthy behind it fails the check and failover happens."""
+
+    def probe(self, copy, path, timeout_ms):
+        if self.down:
+            return None
+        self.tick(self._clock.now_ms)
+        try:
+            return self.serve(HttpRequest("GET", path), CallContext(self._clock, self._rand), {}).status_code
+        except TransportSignal:
+            return None
 
 
 class Scriptable:

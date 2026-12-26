@@ -1,0 +1,62 @@
+[
+ {
+  "name": "failover moves when every server behind the first load balancer is dead",
+  "source": "docs",
+  "lb": true,
+  "link": "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-determining-health-of-endpoints.html",
+  "sentence": "HTTP and HTTPS health checks - Route 53 must be able to establish a TCP connection with the endpoint within four seconds. In addition, the endpoint must respond with an HTTP status code of 2xx or 3xx within two seconds after connecting.",
+  "records": [
+   {
+    "name": "api",
+    "type": "ALIAS",
+    "target": "lb1",
+    "ttl_seconds": 10,
+    "routing": {
+     "policy": "failover",
+     "role": "primary",
+     "health_check": {
+      "path": "/health",
+      "interval_seconds": 10,
+      "failure_threshold": 3
+     }
+    }
+   },
+   {
+    "name": "api",
+    "type": "ALIAS",
+    "target": "lb2",
+    "ttl_seconds": 10,
+    "routing": {
+     "policy": "failover",
+     "role": "secondary"
+    }
+   }
+  ],
+  "steps": [
+   "api.example.test",
+   [
+    "kill",
+    "lb1"
+   ],
+   [
+    "wait",
+    45
+   ],
+   "api.example.test"
+  ],
+  "expect": [
+   [
+    "NOERROR",
+    "lb1",
+    10
+   ],
+   null,
+   null,
+   [
+    "NOERROR",
+    "lb2",
+    10
+   ]
+  ]
+ }
+]

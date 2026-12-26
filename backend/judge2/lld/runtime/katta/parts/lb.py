@@ -22,7 +22,7 @@ import binascii
 import email.utils
 
 from .base import PartConfigError, config_line, ms_to_us
-from .front import (Cfg, HealthChecks, HttpPart, compile_glob, forwarded, methods_of, parse_success_codes)
+from .front import (Cfg, HealthChecks, HttpPart, Probed, compile_glob, forwarded, methods_of, parse_success_codes)
 from .http_types import ConnectionClosed, ConnectRefused, NoAnswer, Response, error_response
 from .registry import register
 
@@ -202,7 +202,7 @@ def parse_lb(config, lines, groups_check):
 
 
 @register("load-balancer")
-class LoadBalancerPart(HttpPart):
+class LoadBalancerPart(Probed, HttpPart):
     """Kind `load-balancer` (layer 7, ALB-shaped). Failable: killing it refuses every connection."""
 
     # Why the whole file is checked here: a broken rule stops the world with its line before any request runs.

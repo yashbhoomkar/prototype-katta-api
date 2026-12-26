@@ -1,0 +1,96 @@
+[
+ {
+  "name": "a name, in any case of letters",
+  "records": [
+   {
+    "name": "api",
+    "type": "A",
+    "target": "one",
+    "ttl_seconds": 60
+   }
+  ],
+  "steps": [
+   "api.example.test",
+   "API.example.test"
+  ]
+ },
+ {
+  "name": "a name that does not exist",
+  "records": [
+   {
+    "name": "api",
+    "type": "A",
+    "target": "one",
+    "ttl_seconds": 60
+   }
+  ],
+  "steps": [
+   "other.example.test"
+  ]
+ },
+ {
+  "name": "a wildcard answers for names that are not there",
+  "records": [
+   {
+    "name": "*",
+    "type": "A",
+    "target": "one",
+    "ttl_seconds": 60
+   },
+   {
+    "name": "api",
+    "type": "A",
+    "target": "two",
+    "ttl_seconds": 60
+   }
+  ],
+  "steps": [
+   "shop.example.test",
+   "api.example.test",
+   "a.b.example.test"
+  ]
+ },
+ {
+  "name": "a wildcard does not cover a name that has records below it",
+  "records": [
+   {
+    "name": "*",
+    "type": "A",
+    "target": "one",
+    "ttl_seconds": 60
+   },
+   {
+    "name": "x.api",
+    "type": "A",
+    "target": "two",
+    "ttl_seconds": 60
+   }
+  ],
+  "steps": [
+   "api.example.test",
+   "x.api.example.test",
+   "y.api.example.test"
+  ]
+ },
+ {
+  "name": "a CNAME is followed and the shortest TTL wins",
+  "records": [
+   {
+    "name": "www",
+    "type": "CNAME",
+    "target": "api",
+    "ttl_seconds": 30
+   },
+   {
+    "name": "api",
+    "type": "A",
+    "target": "one",
+    "ttl_seconds": 300
+   }
+  ],
+  "steps": [
+   "www.example.test",
+   "api.example.test"
+  ]
+ }
+]

@@ -24,7 +24,7 @@ The file is `<name>.yaml` (24 section 17.5):
 import email.utils
 
 from .base import ms_to_us, Purgeable
-from .front import Cfg, HttpPart, compile_glob, forwarded
+from .front import Cfg, HttpPart, Probed, compile_glob, forwarded
 from .http_types import ConnectionClosed, ConnectRefused, NoAnswer, Response, error_response
 from .registry import register
 
@@ -142,7 +142,7 @@ def parse_cdn(config, lines, check_target):
 
 
 @register("cdn")
-class CdnPart(HttpPart, Purgeable):
+class CdnPart(Probed, HttpPart, Purgeable):
     """Kind `cdn`. Failable: killing it refuses every connection. The cache lives at the edge, so a restart keeps it."""
 
     # Why everything is read at load: the request path is one pattern scan over a few behaviours and one dict lookup.
