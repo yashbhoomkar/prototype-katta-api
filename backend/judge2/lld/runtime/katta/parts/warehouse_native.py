@@ -16,11 +16,11 @@ _LOAD = WarehousePart._do_load_rows
 class WarehouseNative:
     """Added to WarehousePart; uses its `_do_query`."""
 
-    def _do_load_rows(self, ctx, table, rows, streaming=None):
+    def _do_load_rows(self, ctx, table, rows, streaming=None, typed=False):
         """`load_rows`, or with `streaming` = (skip invalid, ignore unknown) BigQuery's streaming insert: a row with a
         column the table lacks is reported by its index, and without `skip invalid` it stops the others."""
         if streaming is None:
-            return _LOAD(self, ctx, table, rows)
+            return _LOAD(self, ctx, table, rows, None, typed)
         skip, ignore = streaming
         known = set(self._columns.get(table, ()))
         if not known:

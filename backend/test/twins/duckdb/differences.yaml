@@ -1,0 +1,19 @@
+# Where our data warehouse differs from DuckDB, by case and step numbers. Kinds: bug, missing, on_purpose.
+# Ours answers as PostgreSQL and Redshift do where DuckDB differs. Not in the cases: NUMERIC columns are refused in a
+# warehouse file, and the cloud libraries (BigQuery, Athena) keep the plain dialect.
+duckdb:
+  - case: nulls and order
+    steps: [1]
+    kind: on_purpose
+    real: ORDER BY ... DESC puts null last
+    ours: null first, as PostgreSQL and Redshift order it
+  - case: time
+    steps: [2, 4]
+    kind: on_purpose
+    real: extract() gives a whole number; parameters are written ?
+    ours: "extract() gives a NUMERIC, as PostgreSQL 14 and later; parameters are written %s, as psycopg writes them"
+  - case: windows
+    steps: [3, 4]
+    kind: missing
+    real: approx_count_distinct() and percentile_cont() answer
+    ours: refused, the function does not exist

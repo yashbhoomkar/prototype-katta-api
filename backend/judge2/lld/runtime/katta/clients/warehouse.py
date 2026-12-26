@@ -21,11 +21,14 @@ class WarehouseClient:
                 isinstance(r, dict) and all(isinstance(k, str) for k in r) for r in rows):
             raise refusal("ValidationException", "rows must be a non-empty list of dicts", "LoadRows")
         # Why copied: the call is kept for traces and replays, and the reader may change theirs afterwards
-        return self._call("load_rows", text(table, "LoadRows", "table"), [dict(r) for r in rows])
+        # Why None, True: not a streaming insert, and typed as the queries are, so a stored time compares as a time
+        return self._call("load_rows", text(table, "LoadRows", "table"), [dict(r) for r in rows], None, True)
 
     def query(self, sql, params=None):
         reply = self._call("query", text(sql, "Query", "sql"),
-                           list(params) if isinstance(params, (list, tuple)) else params)
+                           list(params) if isinstance(params, (list, tuple)) else params,
+                           # Why True: this client answers as PostgreSQL does (dates, GROUP BY), see the part
+                           True)
         result = QueryResult(reply["rows"])
         result.total_bytes_processed = reply["total_bytes_processed"]
         return result

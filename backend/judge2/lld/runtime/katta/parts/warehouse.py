@@ -52,7 +52,7 @@ class WarehousePart(ManagedPart):
         sql_env = env.__class__(env.clock, env.rand, {"read_ms": lat["query_ms"], "write_ms": lat["load_ms"],
                                                       "timeout_ms": _TIMEOUT_US // 1000, "refused_ms": 1},
                                 env.datetime_cls, env.date_cls)
-        self._sql = SqlPart(name, {**spec, "typed": False}, sql_env)
+        self._sql = SqlPart(name, {**spec, "typed": True}, sql_env)
         self._columns = {t: [r[1] for r in self._sql._db.execute(f'PRAGMA table_info("{t}")')]
                          for t in self._sql._tables}
         self._bytes = {t: dict.fromkeys(cols, 0) for t, cols in self._columns.items()}
@@ -66,12 +66,13 @@ class WarehousePart(ManagedPart):
         ctx.operation, ctx.detail = request.op, None   # not a SQL database's statement: the meter prices it as its own
         return reply
 
-    def _run(self, query, params):
-        """One statement on the engine. Why its own clock record: the engine's time is replaced by this part's."""
+    def _run(self, query, params, typed=False):
+        """One statement on the engine. `typed`: PostgreSQL's types, dates and GROUP BY rule, for `warehouse()`; the
+        cloud libraries keep the plain dialect, which takes their own SQL. Why its own clock record: the engine's time is replaced by this part's."""
         from .base import CallContext
-        return self._sql.statement(query, params, ALONE, CallContext(self._clock, None))
+        return self._sql.statement(query, params, ALONE, CallContext(self._clock, None), typed=typed)
 
-    def _do_load_rows(self, ctx, table, rows):
+    def _do_load_rows(self, ctx, table, rows, streaming=None, typed=False):
         columns = self._columns.get(table)
         if columns is None:
             raise refusal("ResourceNotFoundException", f"there is no table {table!r} in {self.name}.sql", "LoadRows")
@@ -90,7 +91,7 @@ class WarehousePart(ManagedPart):
                 for at in range(0, len(group), _CHUNK):
                     part = group[at:at + _CHUNK]
                     self._run(f'INSERT INTO {table} ({", ".join(names)}) VALUES {", ".join([one] * len(part))}',
-                              [row[c] for row in part for c in names])
+                              [row[c] for row in part for c in names], typed)
         except Exception:
             db.execute("ROLLBACK TO katta_load")
             db.execute("RELEASE katta_load")
@@ -110,17 +111,17 @@ class WarehousePart(ManagedPart):
         return sum(size for table, columns in self._bytes.items() if table.lower() in words
                    for column, size in columns.items() if star or column.lower() in words)
 
-    def _do_query(self, ctx, query, params):
+    def _do_query(self, ctx, query, params, typed=False):
         # Why the translated kind too, before anything runs: `WITH ... DELETE` starts like a query and writes
         if not _QUERY.match(_TEXT.sub(" ", query)) or \
-                self._sql._prepare(query, params is not None).translated.kind != "select":
+                self._sql._prepare(query, params is not None, typed).translated.kind != "select":
             raise refusal("ValidationException", "a warehouse query is a SELECT; rows go in with load_rows", "Query")
         scanned = self._scanned(query)
         ctx.latency_us += round(scanned * 1_000_000 / self._lat["scan_bytes_per_s"])
         if ctx.latency_us > _TIMEOUT_US:
             ctx.latency_us = _TIMEOUT_US
             raise ReadTimeoutError(f"https://{self.name}.amazonaws.com")
-        reply = self._run(query, params)
+        reply = self._run(query, params, typed)
         self._stats["queries"] += 1
         self._stats["bytes_scanned"] += scanned
         return {"rows": [dict(zip(reply["columns"], row)) for row in reply["rows"]], "columns": list(reply["columns"]),
