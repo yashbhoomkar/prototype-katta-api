@@ -1,0 +1,23 @@
+# Where our coordination service differs from etcd 3.5 through python-etcd3, by case and step numbers.
+# Kinds: bug, missing, on_purpose.
+etcd:
+  - case: one key written twice in a transaction
+    steps: [1, 2, 4]
+    kind: on_purpose
+    real: the library lets grpc's own _InactiveRpcError through (etcd answered INVALID_ARGUMENT)
+    ours: python-etcd3's InvalidArgumentError with etcd's message, which reader code can catch by name
+  - case: leases
+    steps: [15, 16]
+    kind: on_purpose
+    real: _InactiveRpcError (etcd answered NOT_FOUND, "requested lease not found")
+    ours: InvalidArgumentError with etcd's message
+  - case: a lease runs out
+    steps: [4]
+    kind: on_purpose
+    real: _InactiveRpcError (NOT_FOUND)
+    ours: InvalidArgumentError with etcd's message
+  - case: lock
+    steps: [4]
+    kind: on_purpose
+    real: acquire(timeout=0) raises TypeError, a fault of python-etcd3 0.12 with current tenacity
+    ours: False, what the library documents

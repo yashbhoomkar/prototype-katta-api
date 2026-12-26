@@ -19,6 +19,8 @@ from .registry import register
 
 # Why these: the quorum sizes etcd's FAQ recommends; an even count costs a member and survives no more failures
 _MEMBERS = (3, 5)
+# Why 2: what etcd 3.5 grants for ttl=1 with its default election timeout (recorded, test/twins/etcd)
+_LEASE_MIN_S = 2
 
 
 @register("coordination-service")
@@ -131,12 +133,17 @@ class CoordinationPart(Part, Failable, Stateful):
     def _grant(self, ctx, ttl):
         if type(ttl) is not int or ttl < 1:
             raise InvalidArgumentError("a lease's ttl is a whole number of seconds, at least 1")
+        # Why at least 2: etcd grants no lease shorter than one and a half election timeouts
+        ttl = max(ttl, _LEASE_MIN_S)
         self._next_lease += 1
         self._leases[self._next_lease] = [ttl * 1000, self._clock.now_ms + ttl * 1000, set()]
         return self._next_lease
 
     def _refresh(self, ctx, lid):
-        lease = self._lease(lid)
+        lease = self._leases.get(lid)
+        # Why no error: etcd answers a keep-alive of a lease that is gone with a time to live of 0
+        if lease is None:
+            return 0
         lease[1] = self._clock.now_ms + lease[0]
         return lease[0] // 1000
 
@@ -233,6 +240,18 @@ class CoordinationPart(Part, Failable, Stateful):
 
     def _txn(self, ctx, compare, success, failure):
         """All the comparisons, then one branch, at one revision. Why checked first: a refused branch changes nothing."""
+        # Why both branches are checked, before the comparisons: etcd refuses a transaction that writes one key twice
+        # in a branch (a put twice, or a put and a delete of it), whichever branch would have run
+        for ops in (success, failure):
+            put = set()
+            for op in ops:
+                if op[0] == "put":
+                    if op[1] in put:
+                        raise InvalidArgumentError("etcdserver: duplicate key given in txn request")
+                    put.add(op[1])
+            if any(op[0] == "delete" and (op[1] in put or (op[2] and any(k.startswith(op[1]) for k in put)))
+                   for op in ops):
+                raise InvalidArgumentError("etcdserver: duplicate key given in txn request")
         passed = all(self._holds(t) for t in compare)
         branch = success if passed else failure
         for op in branch:

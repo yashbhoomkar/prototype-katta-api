@@ -69,7 +69,7 @@ class DeleteResponse:
 
 
 class Compare:
-    """One test of a transaction: `client.transactions.Version("k") == 3`."""
+    """One test of a transaction: `client.transactions.version("k") == 3`."""
 
     __slots__ = ("_target", "_key", "test")
 
@@ -111,26 +111,29 @@ class Transactions:
 
     __slots__ = ()
 
-    def Value(self, key):
+    def value(self, key):
         return Compare("value", key)
 
-    def Version(self, key):
+    def version(self, key):
         return Compare("version", key)
 
-    def Create(self, key):
+    def create(self, key):
         return Compare("create", key)
 
-    def Mod(self, key):
+    def mod(self, key):
         return Compare("mod", key)
 
-    def Put(self, key, value, lease=None):
+    def put(self, key, value, lease=None):
         return Op(("put", _key(key), _value(value), _lease_id(lease)))
 
-    def Get(self, key):
+    def get(self, key):
         return Op(("get", _key(key)))
 
-    def Delete(self, key):
+    def delete(self, key):
         return Op(("delete", _key(key), False))
+
+    # Why both spellings: python-etcd3 names these in lower case; code written here before used the class names
+    Value, Version, Create, Mod, Put, Get, Delete = value, version, create, mod, put, get, delete
 
 
 class Lease:
@@ -202,8 +205,8 @@ class Lock:
         """True if this holder still had the lock; never takes it from a new holder."""
         if self._token is None:
             return False
-        held, _ = self._client.transaction([self._client.transactions.Value(self.key) == self._token],
-                                           [self._client.transactions.Delete(self.key)], [])
+        held, _ = self._client.transaction([self._client.transactions.value(self.key) == self._token],
+                                           [self._client.transactions.delete(self.key)], [])
         self._token = None
         return held
 
@@ -310,24 +313,24 @@ class CoordinationClient:
         tests = []
         for c in compare:
             if not isinstance(c, Compare) or c.test is None:
-                raise InvalidArgumentError('compare holds tests such as client.transactions.Version("k") == 1')
+                raise InvalidArgumentError('compare holds tests such as client.transactions.version("k") == 1')
             tests.append(c.test)
         branches = []
         for ops in (success, failure):
             if any(not isinstance(o, Op) for o in ops or ()):
-                raise InvalidArgumentError("success and failure hold client.transactions.Put, Get or Delete")
+                raise InvalidArgumentError("success and failure hold client.transactions.put, get or delete")
             branches.append([o.spec for o in ops or ()])
         passed, replies = self._call("txn", tests, *branches)
         return passed, [[_pair(row) for row in r] if isinstance(r, list) else r for r in replies]
 
     def put_if_not_exists(self, key, value, lease=None):
-        return self.transaction([self.transactions.Version(key) == 0],
-                                [self.transactions.Put(key, value, lease)])[0]
+        return self.transaction([self.transactions.version(key) == 0],
+                                [self.transactions.put(key, value, lease)])[0]
 
     def replace(self, key, initial_value, new_value):
         """Compare-and-set on the value: True if it was `initial_value` and is now `new_value`."""
-        return self.transaction([self.transactions.Value(key) == initial_value],
-                                [self.transactions.Put(key, new_value)])[0]
+        return self.transaction([self.transactions.value(key) == initial_value],
+                                [self.transactions.put(key, new_value)])[0]
 
     def lease(self, ttl):
         return Lease(self._call, self._call("lease_grant", ttl), ttl)
