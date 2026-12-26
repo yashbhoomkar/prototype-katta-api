@@ -8,7 +8,11 @@ const { runTimeline } = require('../judge2/hld/engine/timeline')
 const { FAULTS } = require('../judge2/hld/faults')
 const underBusy = require('../judge2/hld/checks/underBusy')
 const { costsFor } = require('../judge2/hld/costs')
-const { tinySpec, client, server, part, arrows, design, inputOf, near } = require('./judge2-hld-kit')
+const { tinySpec, client, server, part, arrows, design, inputOf, near, capacity } = require('./judge2-hld-kit')
+const { buildCapacity, capacityOf } = require('../judge2/hld/load/capacity')
+const { parseYaml } = require('../judge2/hld/load')
+const { makeContext } = require('../judge2/hld/tests/context')
+const { KINDS } = require('../judge2/hld/tests/registry')
 
 const GET = 'GET /items/{id}'
 const POST = 'POST /items'
@@ -87,4 +91,57 @@ test('the message names bandwidth in plain words', () => {
   assert.match(reason, /c is 186 % busy \(network bytes a second\)/)
   assert.match(reason, /lb is \d+ % busy \(bytes a second\)/)
   assert.match(reason, /the limit is 100 %/)
+})
+
+// Why 4 cache nodes, 80 servers and no load balancer: a hot key leaves ONE cache node, and only that node should be near a limit
+const hotDrawing = () => design(
+  [client('u', 'user'), client('a', 'admin'), server('s', 80), part('c', 'cache', { nodes: 4 }), part('db', 'sql-database')],
+  arrows(['u', 's'], ['a', 's'], ['s', 'c'], ['s', 'db'])
+)
+// Why the other checks are loosened: only "a part is over 100 % busy" should decide these verdicts
+const hotKeyRun = (multiplier, minutes) => KINDS.hot_key.run(
+  makeContext({ spec: spec(100000), design: hotDrawing(), capacity }),
+  { endpoint: GET, share: 1, multiplier, max_busy: 1, p99_within_target: false, max_error_rate: 1, ...(minutes !== undefined && { minutes }) }
+).status
+
+// Intent: by hand, 2,700 reads x 100,000 bytes of one key are 2.16 Gbps on one node: over the sustained 0.93, under the burst 5
+test('H-G10: a spike of five minutes may use the burst rate of a cache node', () => {
+  assert.strictEqual(hotKeyRun(3, 5), 'pass')
+  assert.strictEqual(hotKeyRun(3), 'fail')
+})
+
+// Intent: the burst is for a short spike only, and it is a ceiling too: 9,000 reads are 7.2 Gbps
+test('a longer spike or a bigger one does not fit the burst rate', () => {
+  assert.strictEqual(hotKeyRun(3, 6), 'fail')
+  assert.strictEqual(hotKeyRun(10, 5), 'fail')
+})
+
+// Intent: a timed burst uses it too. By hand: 0.864 Gbps in steady use, about 2.6 Gbps while three times the traffic lasts
+test('a traffic burst of five minutes may use the burst rate', () => {
+  const ctx = makeContext({ spec: spec(100000), design: drawing(), capacity })
+  ctx.timeline = ((inner) => (scenario, options) => {
+    const report = inner(scenario, options)
+    const net = report.parts.find((p) => p.id === 'c').groups.find((g) => g.limit === 'network_gbps')
+    assert.ok(near(Math.max(...net.capacity), 5), String(Math.max(...net.capacity)))
+    return report
+  })(ctx.timeline.bind(ctx))
+  KINDS.burst.run(ctx, { multiplier: 3, start_s: 10, duration_s: 30, recover_within_s: 0 })
+})
+
+// Intent: Peak has no length, so it stays on the sustained rate
+test('the peak is judged on the sustained rate, as before', () => {
+  const g = groupsOf(spec(200000), 'c')
+  assert.ok(near(g.get('network_gbps').capacity ?? g.get('network_gbps').total, 0.93))
+  assert.match(g.get('network_gbps').unit, /sustained/)
+  assert.ok(!capacityOf(capacity, 'cache', 'network_gbps', {}, { lastsS: 60 }).unit.includes('sustained'))
+})
+
+// Intent: a burst that is not above the sustained value, or has no length, is a mistake in capacity.yaml
+test('the loader refuses a burst that is not above the value', () => {
+  const doc = () => parseYaml(require('../judge2/hld/browserData')['capacity.yaml'], 'capacity.yaml')
+  for (const burst of [{ value: 0.5, for_at_most_s: 300 }, { value: 0.93, for_at_most_s: 300 }, { value: 5, for_at_most_s: 0 }]) {
+    const d = doc()
+    d.kinds.cache.limits.find((l) => l.name === 'network_gbps').burst = burst
+    assert.throws(() => buildCapacity(d), (e) => JSON.stringify(e.problems ?? e.message).includes('burst'))
+  }
 })

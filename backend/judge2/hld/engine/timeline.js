@@ -157,7 +157,7 @@ function runTimeline(input, scenario, options) {
     const extra = (costsHi1.find((h) => h.endpoint === c.endpoint)?.rows ?? []).filter((r) => !have.has(r.part + SEP + r.op))
     return extra.length === 0 ? c : { ...c, rows: [...c.rows, ...extra] }
   })
-  const structure = analyseLoad({ spec: spec0, design, paths, costs: costsUnion, capacity }, { multiplier: 1 })
+  const structure = analyseLoad({ spec: spec0, design, paths, costs: costsUnion, capacity }, { multiplier: 1, lastsS: sc.lastsS })
 
   const P = new Map()
   const partList = []

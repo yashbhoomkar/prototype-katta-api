@@ -89,7 +89,14 @@ function buildCapacity(doc) {
       } else if (l.pool_budget !== undefined) problems.add(`${lw}.pool_budget`, 'needs a shared_pool')
       // Why a flag and not a number: some managed stores add capacity by themselves, so the value is one slice of many
       if (l.grows_with_load !== undefined && (l.grows_with_load !== true || l.scope !== 'unit')) problems.add(`${lw}.grows_with_load`, 'expected true, on a limit with scope unit')
+      // Why: a limit may hold higher for a short time (a node's network credits). A burst that is not above the value, or has no
+      // length, would silently change nothing or never end
+      const b = l.burst
+      if (b !== undefined && !(isObject(b) && typeof b.value === 'number' && Number.isFinite(b.value) && b.value > l.value && typeof b.for_at_most_s === 'number' && b.for_at_most_s > 0)) {
+        problems.add(`${lw}.burst`, 'expected { value: a number above the limit value, for_at_most_s: a positive number }')
+      }
       limits[l.name] = {
+        ...(isObject(b) && { burst: { value: b.value, forAtMostS: b.for_at_most_s } }),
         grows: l.grows_with_load === true,
         name: l.name,
         value: l.value,
@@ -184,11 +191,14 @@ function shardsOf(capacity, kindId, sizes) {
 //   account, namespace -> value (or the lowest of its pool budget), one budget shared by every part with the same `shareKey`;
 //                         the engine adds up the demand of all parts with that key before comparing
 // Returns null for a limit the file does not have, so a caller can tell "no number" from "zero".
-function capacityOf(capacity, kindId, limitName, sizes) {
+// `lastsS`: how long the load lasts, for a load known to end. Left out, the load is steady and only the sustained value counts.
+function capacityOf(capacity, kindId, limitName, sizes, { lastsS } = {}) {
   if (!Object.hasOwn(capacity.kinds, kindId)) return null
   const limits = capacity.kinds[kindId].limits
   if (!Object.hasOwn(limits, limitName)) return null
-  const l = limits[limitName]
+  let l = limits[limitName]
+  // Why the unit text changes too: a reader must not be told a burst figure is the sustained one
+  if (l.burst && lastsS !== undefined && lastsS <= l.burst.forAtMostS) l = { ...l, value: l.burst.value, unit: l.unit.replace('sustained', 'burst') }
   const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value, ...(l.grows && { grows: true }) }
   if (l.scope === 'unit') {
     const units = unitsFor(capacity, kindId, sizes, l.scalesWith)
