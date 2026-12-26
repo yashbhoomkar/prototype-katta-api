@@ -1,0 +1,8 @@
+{"product": "cassandra 5.0.9", "cases": {
+  "ttl-insert": ["ok", {"columns": ["url"], "rows": [["u"]]}, {"columns": ["url"], "rows": []}],
+  "ttl-one-cell": ["ok", "ok", {"columns": ["code", "hits", "owner", "url"], "rows": [["a", null, "o", null]]}, "ok", {"columns": ["code", "hits", "owner", "url"], "rows": []}],
+  "ttl-rewrite": ["ok", "ok", "ok", "ok", {"columns": ["url"], "rows": [["u"]]}, {"columns": ["code", "hits", "owner", "url"], "rows": [["b", null, null, null]]}],
+  "ttl-default": ["ok", "ok", "ok", {"columns": ["v"], "rows": []}, {"columns": ["v"], "rows": [["long"]]}, {"columns": ["v"], "rows": [["forever"]]}],
+  "ttl-bad": [{"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"A TTL must be greater or equal to 0, but was -1\""}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"ttl is too large. requested (630720001) maximum (630720000)\""}, {"error": "SyntaxException", "message": "<Error from server: code=2000 [Syntax error in CQL query] message=\"line 1:50 no viable alternative at input '5' (...VALUES ('a') USING TTL [']...)\">"}],
+  "ttl-function": ["ok", "ok", {"columns": ["ttl(url)"], "rows": [[100]]}, {"columns": ["ttl(url)"], "rows": [[null]]}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"Cannot use selection function ttl on PRIMARY KEY part code\""}]
+}}

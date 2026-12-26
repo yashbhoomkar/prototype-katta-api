@@ -11,9 +11,9 @@ import re
 from .base import PartConfigError, config_line
 
 # Why these types: the mapping types of 24 section 7.5; any other is refused at its line rather than guessed at.
-TYPES = frozenset({"text", "keyword", "integer", "float", "date", "boolean", "geo_point"})
+TYPES = frozenset({"text", "keyword", "integer", "long", "float", "double", "date", "boolean", "geo_point"})
 # Why: the types whose values are exact terms (term, terms, range, sort); text is analyzed, geo_point is stored only
-EXACT = frozenset({"keyword", "integer", "float", "date", "boolean"})
+EXACT = frozenset({"keyword", "integer", "long", "float", "double", "date", "boolean"})
 # Why OpenSearch's index name rule (lowercase, no leading -, _ or +, none of \ / * ? " < > | , # : or a space): a name
 # the real cluster refuses must be refused at load.
 _INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,254}$")
@@ -27,10 +27,15 @@ SEARCHED = "\x00searched"
 # Why: OpenSearch time units for refresh_interval, as milliseconds
 _UNITS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
 _INTERVAL = re.compile(r"^(\d+)(ms|s|m|h|d)$")
-# Why this pattern for the standard analyzer: Unicode word runs, keeping inner apostrophes and dots ("don't", "4.1")
-# and underscores, then lowercased. It approximates Lucene's UAX#29 tokenizer closely enough for names, cuisines and
-# tags; it is not byte-for-byte the same tokenizer (no 255-character split, no emoji rules).
-_TOKEN = re.compile(r"\w+(?:['.]\w+)*")
+# Why this pattern for the standard analyzer (the word rules of UAX#29 as Lucene applies them, checked against
+# OpenSearch): a dot, colon or apostrophe joins two letters ("node.js", "key:value", "don't"), a dot, comma or
+# apostrophe joins two digits ("4.1", "1,000"), "a1.b2" splits; each Chinese character and Japanese hiragana is a word
+# of its own, a katakana run is one; an emoji is a word.
+_CJK = "\u3040-\u309f\u3400-\u9fff\uf900-\ufaff"
+_KANA = "\u30a0-\u30ff"
+_TOKEN = re.compile(rf"[{_CJK}]|[{_KANA}]+|[\U0001F300-\U0001FAFF]"
+                    rf"|(?:(?![{_CJK}{_KANA}])\w)+(?:(?:(?<=[^\W\d])[.:'\u2019\u00b7](?=[^\W\d])"
+                    rf"|(?<=\d)[.,;'\u2019](?=\d))(?:(?![{_CJK}{_KANA}])\w)+)*")
 # Why: dates are compared as epoch milliseconds
 _EPOCH = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
 
@@ -237,6 +242,15 @@ def exact_value(ftype, value):
     Why Python floats: OpenSearch's float is 32-bit, so 4.1 can miss an exact match there; the simulator keeps 64-bit
     values, a difference explained in the panel rather than simulated.
     """
+    if ftype == "long":
+        # Why its own range: integer is 32-bit, long 64-bit; both cut a fraction off
+        number = exact_value("double", value)
+        number = value if type(value) is int else int(number)
+        if not -2**63 <= number < 2**63:
+            raise BadValue(value)
+        return number
+    if ftype == "double":
+        return exact_value("float", value)
     if ftype == "keyword":
         if isinstance(value, bool):
             return "true" if value else "false"

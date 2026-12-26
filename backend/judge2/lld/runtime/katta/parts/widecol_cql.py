@@ -8,15 +8,17 @@ Parsed statements are plain tuples and dicts, cached per text by the part, so a 
 parsed once.
 """
 
+import re
+
 from .base import PartConfigError
 from .sql_lex import tokenize
 
 # Why exactly these: 24 section 5.2's type list (varchar is CQL's own alias of text). Collections, counters and the
 # rest are refused with a message naming them.
-TYPES = frozenset({"text", "varchar", "ascii", "int", "bigint", "boolean", "double", "timestamp", "uuid", "timeuuid", "blob"})
+TYPES = frozenset({"text", "varchar", "ascii", "int", "bigint", "boolean", "double", "timestamp", "uuid", "timeuuid", "blob",
+                   "counter"})
 # Why: real CQL types outside the subset, each with what to use instead
-_REFUSED_TYPES = {"list": "collection columns (list)", "set": "collection columns (set)", "map": "collection columns (map)",
-                  "frozen": "frozen collections", "counter": "counter columns", "tuple": "tuple columns",
+_REFUSED_TYPES = {"frozen": "frozen collections", "tuple": "tuple columns",
                   "decimal": "decimal (use bigint in the smallest unit, e.g. cents)", "varint": "varint (use bigint)",
                   "float": "float (use double)", "smallint": "smallint (use int)", "tinyint": "tinyint (use int)",
                   "date": "date (use timestamp)", "time": "time (use bigint)", "duration": "duration", "inet": "inet"}
@@ -26,8 +28,6 @@ MAX_TTL = 630_720_000
 
 # Why a message per refused statement: "syntax error" teaches nothing; the reader should learn what the subset has.
 _REFUSED_STATEMENTS = {
-    "BATCH": "batches are not available; send each statement on its own",
-    "BEGIN": "batches are not available; send each statement on its own",
     "TRUNCATE": "TRUNCATE is not available",
     "ALTER": "schema changes belong in the .cql file",
     "DROP": "schema changes belong in the .cql file",
@@ -35,15 +35,21 @@ _REFUSED_STATEMENTS = {
     "GRANT": "users and permissions are not simulated", "REVOKE": "users and permissions are not simulated",
 }
 
+# Why: an unquoted uuid is a literal in CQL, but the shared tokenizer would cut it at the hyphens; strings are matched
+# first so that a uuid inside one stays as it is
+_UUID_LITERAL = re.compile(r"('(?:[^']|'')*')|\b([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\b")
+
 
 class CqlError(Exception):
     """A statement or schema error; the part turns it into InvalidRequest (or PartConfigError for the file)."""
 
     # Why a line: a schema error names the line of the .cql file; a statement error has no file.
-    def __init__(self, message, line=None):
+    # Why `syntax`: the driver raises SyntaxException for text it cannot parse and InvalidRequest for the rest
+    def __init__(self, message, line=None, syntax=False):
         super().__init__(message)
         self.message = message
         self.line = line
+        self.syntax = syntax
 
 
 class _Toks:
@@ -79,7 +85,8 @@ class _Toks:
     # Why: Cassandra's own syntax-error wording, with the token it stopped at
     def fail(self, message=None):
         t = self.peek()
-        raise CqlError(message or f"line {self.line()}: no viable alternative at input '{t.text if t else '<EOF>'}'", self.line())
+        raise CqlError(message or f"line {self.line()}: no viable alternative at input '{t.text if t else '<EOF>'}'", self.line(),
+                       syntax=message is None)
 
     # Why: consume one token, optionally insisting on its text
     def take(self, text=None):
@@ -133,6 +140,9 @@ def parse_schema(statements, file, bigtable=False):
     for st in statements:
         t = _Toks(st["text"], st["line"])
         try:
+            if t.word() == "CREATE" and t.word(1) == "INDEX":
+                _create_index(t, tables)
+                continue
             if t.word() != "CREATE" or t.word(1) != "TABLE":
                 what = " ".join(w for w in (t.word(), t.word(1)) if w) or "this statement"
                 raise CqlError(f"{what} is not available in {file}: the file holds CREATE TABLE statements only "
@@ -144,6 +154,26 @@ def parse_schema(statements, file, bigtable=False):
             raise PartConfigError(f"table {table['name']!r} is created twice", st["line"])
         tables[table["name"]] = table
     return tables
+
+
+# Why: CREATE INDEX lets a query restrict that column without ALLOW FILTERING, as a secondary index does
+def _create_index(t, tables):
+    t.take("CREATE")
+    t.take("INDEX")
+    if t.accept("IF"):
+        t.take("NOT")
+        t.take("EXISTS")
+    if t.word() != "ON":
+        t.name()
+    t.take("ON")
+    name = _qualified(t)
+    t.take("(")
+    column = t.name()
+    t.take(")")
+    t.done()
+    if name not in tables or column not in tables[name]["columns"]:
+        raise CqlError(f"the index names {name}.{column}, which is not a column of a table created above it", t.line())
+    tables[name].setdefault("indexed", []).append(column)
 
 
 # Why: one CREATE TABLE, shared by the file and by a CREATE sent from code
@@ -232,6 +262,10 @@ def parse_create_table(t, bigtable=False):
             if not t.accept("AND"):
                 break
     t.done()
+    counters = [c for c, kind in columns.items() if kind == "counter"]
+    # Why: Cassandra's rule, a table is either all counters or has none
+    if counters and len(counters) + len(partition) + len(clustering) != len(columns):
+        raise CqlError(f"table {name!r} mixes counter columns with other columns", t.line())
     return {"name": name, "columns": columns, "order": order, "partition": partition, "clustering": clustering,
             "desc": desc, "default_ttl": default_ttl, **({"families": families} if families else {})}
 
@@ -277,6 +311,17 @@ def _pk_clause(t):
 def _type(t):
     line = t.line()
     word = t.name()
+    if word in ("set", "list", "map") and t.accept("<"):
+        inner = [_type(t)]
+        if word == "map":
+            t.take(",")
+            inner.append(_type(t))
+        # Why: a nested collection must be frozen in Cassandra, and frozen is outside the subset
+        if any("<" in k or k == "counter" for k in inner):
+            raise CqlError("collections of collections or of counters are not available", line)
+        if not t.accept(">"):
+            t.take(">>")
+        return f"{word}<{','.join(inner)}>"
     if word in _REFUSED_TYPES:
         raise CqlError(f"{_REFUSED_TYPES[word]} are not available; the types are {', '.join(sorted(TYPES))}"
                        if word in ("list", "set", "map", "frozen", "tuple") else
@@ -327,6 +372,22 @@ def _term(t, params):
     if tok.kind in ("ppos", "pname", "qmark"):
         t.i += 1
         return params.marker(tok)
+    # Why: a prepared statement may name its markers, `:user_id`, and take a dict
+    if tok.text == ":" and params.style == "qmark" and t.peek(1) is not None and t.peek(1).kind == "word":
+        t.i += 1
+        name = t.take().text.lower()
+        params.count += 1
+        params.names.append(name)
+        return ("param", name)
+    if t.word() == "TOKEN" and t.peek(1) is not None and t.peek(1).text == "(":
+        t.i += 2
+        inner = [_term(t, params)]
+        while t.accept(","):
+            inner.append(_term(t, params))
+        t.take(")")
+        return ("token", tuple(inner))
+    if tok.text in ("{", "["):
+        return _collection(t, params)
     if tok.kind == "string":
         t.i += 1
         return ("lit", tok.text[1:-1].replace("''", "'"))
@@ -344,6 +405,11 @@ def _term(t, params):
     if w == "NULL":
         t.i += 1
         return ("lit", None)
+    if w == "UUID_LITERAL":
+        t.i += 2
+        inner = t.take().text[1:-1]
+        t.take(")")
+        return ("uuid", inner)
     if w in ("NOW", "UUID", "CURRENTTIMESTAMP", "TOTIMESTAMP") and t.peek(1) is not None and t.peek(1).text == "(":
         t.i += 2
         if w == "TOTIMESTAMP":
@@ -360,27 +426,62 @@ def _term(t, params):
     t.fail()
 
 
-# Why: the relations of the subset (IN and CONTAINS are refused with their own messages)
+# Why: {a, b}, [a, b] and {k: v} are the literals of set, list and map columns
+def _collection(t, params):
+    opening = t.take().text
+    closing = "}" if opening == "{" else "]"
+    items, pairs = [], []
+    while not t.accept(closing):
+        items.append(_term(t, params))
+        if opening == "{" and t.accept(":"):
+            pairs.append((items.pop(), _term(t, params)))
+        if not t.accept(","):
+            t.take(closing)
+            break
+    if pairs:
+        return ("map", tuple(pairs))
+    return ("set" if opening == "{" else "list", tuple(items))
+
+
+# Why: the relations of the subset (CONTAINS is refused with its own message)
 _OPS = frozenset({"=", "<", "<=", ">", ">=", "!="})
 
 
 def _relations(t, params, allow_ne=False):
-    """`a = 1 AND b > 2 ...` as [(column, op, term)]."""
+    """`a = 1 AND b IN (..) ...` as [(column, op, term)]; the column of token(a, b) is ("token", names)."""
     out = []
     while True:
         col = t.name()
+        if col == "token" and t.accept("("):
+            names = [t.name()]
+            while t.accept(","):
+                names.append(t.name())
+            t.take(")")
+            col = ("token", tuple(names))
         tok = t.take()
         op = tok.text
-        if op == "<>" or (op == "!=" and not allow_ne):
-            raise CqlError(f"Unsupported \"!=\" relation: {col} != ...")
-        if op not in _OPS:
-            if tok.kind == "word" and tok.up == "IN":
-                raise CqlError("IN restrictions are not available; send one query per value")
-            if tok.kind == "word" and tok.up == "CONTAINS":
-                raise CqlError("CONTAINS needs a secondary index, which is not available")
-            t.i -= 1
-            t.fail()
-        out.append((col, op, _term(t, params)))
+        if tok.kind == "word" and tok.up == "IN":
+            nxt = t.peek()
+            if nxt is not None and nxt.text == "(":
+                t.take()
+                terms = []
+                while not t.accept(")"):
+                    terms.append(_term(t, params))
+                    if not t.accept(","):
+                        t.take(")")
+                        break
+                out.append((col, "IN", ("list", tuple(terms))))
+            else:
+                out.append((col, "IN", _term(t, params)))
+        else:
+            if op == "<>" or (op == "!=" and not allow_ne):
+                raise CqlError(f"Unsupported \"!=\" relation: {col} != ...")
+            if op not in _OPS:
+                if tok.kind == "word" and tok.up == "CONTAINS":
+                    raise CqlError("CONTAINS on a collection is not available in the simulated cluster")
+                t.i -= 1
+                t.fail()
+            out.append((col, op, _term(t, params)))
         if not t.accept("AND"):
             return out
 
@@ -403,9 +504,19 @@ def _condition(t, params):
 
 def parse_statement(text, prepared):
     """One statement as a dict: {kind, table, ...} plus the placeholder count and style."""
-    t = _Toks(text, 1)
+    t = _Toks(_UUID_LITERAL.sub(lambda m: m.group(1) or f"uuid_literal('{m.group(2)}')", text), 1)
     params = _Params(prepared)
+    st = _statement(t, params)
+    t.done()
+    st["params"] = params
+    return st
+
+
+# Why its own function: a BEGIN BATCH holds several statements that share one list of placeholders
+def _statement(t, params):
     w = t.word()
+    if w == "BEGIN":
+        return _batch(t, params)
     if w in _REFUSED_STATEMENTS:
         raise CqlError(f"{w} is not available: {_REFUSED_STATEMENTS[w]}")
     if w == "SELECT":
@@ -419,39 +530,47 @@ def parse_statement(text, prepared):
     elif w == "CREATE":
         if t.word(1) != "TABLE":
             raise CqlError(f"CREATE {t.word(1) or ''} is not available: the schema is the .cql file".replace("  ", " "))
-        st = {"kind": "CREATE", "table": parse_create_table(t)["name"]}
+        exists = t.word(2) == "IF"
+        st = {"kind": "CREATE", "table": parse_create_table(t)["name"], "if_not_exists": exists}
     else:
         t.fail()
-    t.done()
-    st["params"] = params
     return st
 
 
-# Why: SELECT of the subset: columns, * or COUNT(*), WHERE, ORDER BY, LIMIT
+# Why: BEGIN [UNLOGGED|COUNTER] BATCH one; two; APPLY BATCH
+def _batch(t, params):
+    t.take("BEGIN")
+    if t.word() in ("UNLOGGED", "COUNTER"):
+        t.take()
+    t.take("BATCH")
+    statements = []
+    while not t.accept("APPLY"):
+        if t.word() not in ("INSERT", "UPDATE", "DELETE"):
+            raise CqlError("Invalid statement in batch: only UPDATE, INSERT and DELETE statements are allowed.")
+        statements.append(_statement(t, params))
+        t.accept(";")
+    t.take("BATCH")
+    return {"kind": "BATCH", "table": statements[0]["table"] if statements else None, "statements": statements}
+
+
+# Why: SELECT: columns, aliases, aggregates, TTL(), WHERE, GROUP BY, ORDER BY, LIMIT, ALLOW FILTERING
 def _select(t, params):
     t.take("SELECT")
-    if t.word() == "DISTINCT":
-        raise CqlError("SELECT DISTINCT is not available")
-    if t.accept("*"):
-        cols = None
-    elif t.word() == "COUNT" and t.peek(1) is not None and t.peek(1).text == "(":
-        t.take()
-        t.take("(")
-        if not (t.accept("*") or t.accept("1")):
-            t.fail()
-        t.take(")")
-        cols = "count"
-    else:
-        cols = [t.name()]
+    distinct = t.accept("DISTINCT")
+    cols = None
+    if not t.accept("*"):
+        cols = [_selector(t)]
         while t.accept(","):
-            if t.word() in ("COUNT", "SUM", "AVG", "MIN", "MAX") or (t.peek(1) is not None and t.peek(1).text == "("):
-                raise CqlError("aggregates other than COUNT(*) and functions in SELECT are not available")
-            cols.append(t.name())
-        if t.peek() is not None and t.peek().text == "(":
-            raise CqlError("functions in SELECT (TTL, WRITETIME, aggregates) are not available")
+            cols.append(_selector(t))
     t.take("FROM")
     table = _qualified(t)
     where = _relations(t, params) if t.accept("WHERE") else []
+    group = []
+    if t.accept("GROUP"):
+        t.take("BY")
+        group = [t.name()]
+        while t.accept(","):
+            group.append(t.name())
     order = None
     if t.accept("ORDER"):
         t.take("BY")
@@ -464,15 +583,36 @@ def _select(t, params):
             order.append((col, d != "DESC"))
             if not t.accept(","):
                 break
-    if t.word() == "GROUP":
-        raise CqlError("GROUP BY is not available")
     limit = None
     if t.accept("LIMIT"):
         limit = _term(t, params)
-    if t.word() == "ALLOW":
-        raise CqlError("ALLOW FILTERING is not available: query by the partition key (and clustering columns), "
-                       "or model a second table for this access pattern")
-    return {"kind": "SELECT", "table": table, "columns": cols, "where": where, "order": order, "limit": limit}
+    filtering = False
+    if t.accept("ALLOW"):
+        t.take("FILTERING")
+        filtering = True
+    return {"kind": "SELECT", "table": table, "columns": cols, "where": where, "order": order, "limit": limit,
+            "distinct": distinct, "group": group, "filtering": filtering}
+
+
+# Why the name is built here: it is what the driver calls the result column when no alias is given
+def _selector(t):
+    name = t.name()
+    fn = column = None
+    if t.accept("("):
+        fn = name
+        if fn not in ("count", "sum", "min", "max", "avg", "ttl"):
+            raise CqlError(f"the function {fn}() in SELECT is not available")
+        if fn == "count" and (t.accept("*") or t.accept("1")):
+            name = "count"
+        else:
+            column = t.name()
+            name = f"ttl({column})" if fn == "ttl" else f"system.{fn}({column})"
+        t.take(")")
+    else:
+        column = name
+    if t.accept("AS"):
+        name = t.name()
+    return {"fn": fn, "column": column, "name": name}
 
 
 # Why: INSERT with IF NOT EXISTS and USING TTL in either order, as CQL allows
@@ -499,7 +639,7 @@ def _insert(t, params):
         raise CqlError("Multiple definitions found for a column")
     if_not_exists = False
     ttl = None
-    while t.peek() is not None and t.peek().kind != "semi":
+    while t.peek() is not None and t.peek().kind != "semi" and t.word() != "APPLY":
         if t.word() == "IF":
             t.take("IF")
             t.take("NOT")
@@ -521,10 +661,25 @@ def _update(t, params):
     sets = []
     while True:
         col = t.name()
-        t.take("=")
-        if t.peek(1) is not None and t.peek(1).text in ("+", "-") and t.peek().kind in ("word", "qident"):
-            raise CqlError("counter and collection updates (col = col + ...) are not available")
-        sets.append((col, _term(t, params)))
+        if t.accept("["):
+            key = _term(t, params)
+            t.take("]")
+            t.take("=")
+            sets.append((col, _term(t, params), "key", key))
+        else:
+            t.take("=")
+            if t.word() is not None and t.peek(1) is not None and t.peek(1).text in ("+", "-") and t.peek().text.lower() == col:
+                t.take()
+                how = "add" if t.take().text == "+" else "remove"
+                sets.append((col, _term(t, params), how, None))
+            else:
+                term = _term(t, params)
+                if t.accept("+"):
+                    if t.name() != col:
+                        t.fail()
+                    sets.append((col, term, "prepend", None))
+                else:
+                    sets.append((col, term, "set", None))
         if not t.accept(","):
             break
     t.take("WHERE")
@@ -538,11 +693,15 @@ def _update(t, params):
 # Why: DELETE [columns] FROM ... WHERE ... [IF ...]
 def _delete(t, params):
     t.take("DELETE")
-    cols = []
+    cols, keys = [], {}
     if t.word() != "FROM":
-        cols = [t.name()]
-        while t.accept(","):
+        while True:
             cols.append(t.name())
+            if t.accept("["):
+                keys[cols[-1]] = _term(t, params)
+                t.take("]")
+            if not t.accept(","):
+                break
     t.take("FROM")
     table = _qualified(t)
     if t.word() == "USING":
@@ -552,4 +711,4 @@ def _delete(t, params):
     cond = None
     if t.accept("IF"):
         cond = _condition(t, params)
-    return {"kind": "DELETE", "table": table, "columns": cols, "where": where, "if": cond}
+    return {"kind": "DELETE", "table": table, "columns": cols, "keys": keys, "where": where, "if": cond}

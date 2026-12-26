@@ -1,0 +1,6 @@
+{"product": "cassandra 5.0.9", "cases": {
+  "batch-text": ["ok", {"columns": ["p", "c", "v", "w"], "rows": [["a", 1, "x", null], ["b", 1, null, 5]]}, "ok", {"columns": ["v"], "rows": [["y"]]}],
+  "batch-object": ["ok", {"columns": ["p", "v"], "rows": [["a", "x"], ["b", "y"]]}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"Invalid statement in batch: only UPDATE, INSERT and DELETE statements are allowed.\""}],
+  "batch-bad-statement": [{"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"Some clustering keys are missing: c\""}, {"columns": ["p", "c", "v", "w"], "rows": []}],
+  "batch-lwt": [{"columns": ["[applied]"], "rows": [[true]]}, {"columns": ["[applied]", "p", "c", "v", "w"], "rows": [[false, "a", 1, "x", null]]}, {"columns": ["c", "v"], "rows": [[1, "x"], [2, "y"]]}, {"error": "InvalidRequest", "message": "Error from server: code=2200 [Invalid query] message=\"Batch with conditions cannot span multiple partitions\""}]
+}}
