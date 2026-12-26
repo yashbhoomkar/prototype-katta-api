@@ -26,8 +26,8 @@ class Row {
   Row(std::shared_ptr<const std::vector<std::string>> columns, Json::Array values)
       : columns_(std::move(columns)), values_(std::move(values)) {}
 
-  template <class T> T get(std::string_view column) const { return (*this)[column].template get<T>(); }
-  template <class T> T get(int column) const { return (*this)[column].template get<T>(); }
+  template <class T> T get(std::string_view column) const { return read<T>((*this)[column]); }
+  template <class T> T get(int column) const { return read<T>((*this)[column]); }
   const Json& operator[](std::string_view column) const;
   const Json& operator[](const char* column) const { return (*this)[std::string_view(column)]; }
   const Json& operator[](int column) const;
@@ -38,6 +38,14 @@ class Row {
   static std::vector<Row> all(const Json& reply);
 
  private:
+  // Why 0 and 1 are taken as a bool: the simulator stores a BOOLEAN so, and gives the number back when two tables have a
+  // column of one name, or for an expression such as `left_count > 0`
+  template <class T> static T read(const Json& value) {
+    if constexpr (std::is_same_v<T, bool>) {
+      if (value.is_integer()) return value.template get<long long>() != 0;
+    }
+    return value.template get<T>();
+  }
   // Why shared: a thousand rows have one list of names
   std::shared_ptr<const std::vector<std::string>> columns_;
   Json::Array values_;
