@@ -477,11 +477,11 @@ services:
     # Why: one Bigtable node does far more than one partition of the basic table
     limits:
       - name: reads_per_second
-        value: 17000
-        unit: "row reads/s per SSD node (1 KB rows)"
+        value: 4250
+        unit: "reads/s of up to 4 KB per SSD node"
         scope: unit
         estimate: true
-        basis: "Google gives this as \"up to\"; real rows and keys may give less."
+        basis: "17,000 rows of 1 KB, divided by 4: the engine charges this kind's reads in units of 4 KB (engine/ops.js). Google gives it as \"up to\"."
         sources:
           - { url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 17,000 rows per second reads, assuming 1 KB rows." }
       - name: writes_per_second
