@@ -91,6 +91,21 @@ function openModule(bytes) {
   return module
 }
 
+// The reason a program gave for its end, with the reader's line where the program did not know it: a check inside the
+// standard library (cpp/lines.js). Why from an Error's stack: it is the only place that tells where a program stands.
+// Why no line is fine: a browser that words its stack differently (Safari) still shows the reason itself.
+function withLine(reason, lines) {
+  if (!lines || !reason.includes('"LibraryCheck"')) return reason
+  // Why 6: an engine gives the place of the call or the one after it, and a call is six bytes
+  for (const [, hex] of String(new Error().stack).matchAll(/:0x([0-9a-f]+)/g)) {
+    for (let at = parseInt(hex, 16), back = 0; back <= 6; back++) {
+      const found = lines[at - back]
+      if (found) return JSON.stringify({ ...JSON.parse(reason), file: found[0], line: found[1] })
+    }
+  }
+  return reason
+}
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -120,7 +135,7 @@ class Copy {
           if (this.answer) new Uint8Array(this.memory.buffer).set(this.answer, at)
           this.answer = null
         },
-        note: (at, size) => { this.reason = text(at, size) },
+        note: (at, size) => { this.reason = withLine(text(at, size), program.lines) },
         log: (at, size) => {
           try { this.host.print(text(at, size)) } catch { /* what is printed must not decide how a request ends */ }
         },
@@ -209,7 +224,7 @@ const stopped = (kind, message) => `-${JSON.stringify({ kind, message: message |
 // JavaScript's reaches the reader's side.
 class ForeignHost {
   constructor() {
-    this.programs = new Map() // hash -> { module, image, fresh, idle: instances not in use }
+    this.programs = new Map() // hash -> { module, lines (cpp/lines.js), image, fresh, idle: instances not in use }
     // number -> { program, copy: its instance or null while it rests, saved: what it rests as, busy: runs in progress },
     // the one used last at the end
     this.copies = new Map()
@@ -219,13 +234,13 @@ class ForeignHost {
     this.print = () => {}
   }
 
-  // programs: { file: { hash, wasm (base64) } } as the compiler gives them. Throws when one is not allowed.
+  // programs: { file: { hash, wasm (base64), lines } } as the compiler gives them. Throws when one is not allowed.
   add(programs) {
-    for (const { hash, wasm } of Object.values(programs)) {
+    for (const { hash, wasm, lines } of Object.values(programs)) {
       const known = this.programs.get(hash)
       // Why put back at the end: the oldest is dropped first, and one in use is not old
       this.programs.delete(hash)
-      this.programs.set(hash, known || this.program(openModule(fromBase64(wasm))))
+      this.programs.set(hash, known || this.program(openModule(fromBase64(wasm)), lines))
     }
     for (const hash of this.programs.keys()) {
       if (this.programs.size <= MAX_PROGRAMS) break
@@ -234,8 +249,8 @@ class ForeignHost {
   }
 
   // image: the memory saves are compared with, at first that of an instance nothing has run in; fresh: that moment saved
-  program(module) {
-    const program = { module, image: new Int32Array(0), fresh: null, idle: [] }
+  program(module, lines = null) {
+    const program = { module, lines, image: new Int32Array(0), fresh: null, idle: [] }
     const first = new Copy(this, program)
     program.image = new Int32Array(first.memory.buffer).slice()
     program.fresh = first.save()

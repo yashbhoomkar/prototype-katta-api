@@ -17,11 +17,11 @@ from pyodide.ffi import create_proxy
 from .. import race_memory
 from ..sandbox.errors import RaceSignal, ReaderError, TimeLimitExceeded
 from ..sandbox.limits import Limits
-from .clients import CALLS, KINDS, plain
+from .clients import CALLS, METHODS, call_method, error_kinds, plain
 
-# Why five: a branch is counted, not a line, and a line of C++ has a few of them; a design far over Python's limit of
-# lines is then also over this one
-STEPS_PER_STATEMENT = 5
+# Why so many: a branch is counted and not a line, and here the insides of std::set or a sort count too, which in Python
+# are one line. Ten million branches take about 25 ms, so a loop that never ends is still stopped at once.
+STEPS_PER_STATEMENT = 50
 # Why: as large as the largest answer a request may give; a program that sends more is not asking a question
 MAX_TEXT = 1024 * 1024
 # Why these names of errors get today's records: verdict.js knows a limit by its kind
@@ -56,8 +56,7 @@ def _answer(text):
             raise NotAvailable(f"a call may send at most {MAX_TEXT // 1024} KiB")
         out = json.dumps({"ok": run.program.asked(json.loads(text))}, default=plain, allow_nan=False)
     except Exception as err:  # noqa: BLE001 - every error of a part is the program's to catch
-        kinds = [c.__name__ for c in type(err).__mro__ if c not in (Exception, BaseException, object)]
-        out = json.dumps({"error": {"kind": type(err).__name__, "kinds": kinds, "message": str(err)}})
+        out = json.dumps({"error": {"kind": type(err).__name__, "kinds": error_kinds(err), "message": str(err)}})
     except BaseException as err:  # noqa: BLE001 - a limit or a pause: it ends the run, and goes on from run()
         run.stopped = err
         return None
@@ -168,7 +167,7 @@ class ForeignProgram:
         if (client, part) not in self._clients:
             raise NotAvailable(f"{client} {part!r} was not declared at the top of the file")
         does = CALLS.get(client, {}).get(op)
-        if does is None:
+        if does is None and op not in METHODS.get(client, ()):
             raise NotAvailable(f"{client} has no operation {op!r}")
         world = self.world
         file, line = question.get("file"), question.get("line")
@@ -178,6 +177,8 @@ class ForeignProgram:
             world.current_trace.record_line(file, line)
         previous, world.reader_at = world.reader_at, at
         try:
+            if does is None:
+                return plain(call_method(world, client, part, op, args))
             return plain(does(lambda name, values: world.call_part(part, name, values), args))
         finally:
             world.reader_at = previous
@@ -197,6 +198,9 @@ class ForeignProgram:
             return None
         if op == "random" and value <= 4096:
             return world.rand.stream("program").randbytes(value).hex()
+        # Why Python's own stream: a description's example can hold an id made by secrets.token_urlsafe, and random_id must give the same one
+        if op == "token" and value <= 4096:
+            return world.rand.token_urlsafe(value)
         raise NotAvailable(f"the world has no operation {op!r}")
 
     # ---- its process ------------------------------------------------------------------------------------------------

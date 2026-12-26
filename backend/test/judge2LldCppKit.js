@@ -14,7 +14,9 @@ const compiled = new Map()
 async function compile(files) {
   const given = typeof files === 'string' ? { [FILE]: files } : files
   const key = JSON.stringify(given)
-  if (!compiled.has(key)) compiled.set(key, compileDesign({ files: given, parts: [FILE] }))
+  // Why only these: a helper file belongs to the part whose file includes it
+  const parts = Object.keys(given).filter((name) => name === FILE || name === 'w.cpp')
+  if (!compiled.has(key)) compiled.set(key, compileDesign({ files: given, parts }))
   return compiled.get(key)
 }
 
