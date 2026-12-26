@@ -1,0 +1,50 @@
+[
+ {
+  "name": "a number must be E.164 and one bad entry of a batch fails alone",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/sns/latest/api/API_PublishBatch.html",
+  "sentence": "The result of publishing each message is reported individually in the response.",
+  "parts": {
+   "p": [
+    "notification",
+    {}
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "send_batch",
+    "args": [
+     [
+      [
+       "sms",
+       {
+        "to": "+919800000000",
+        "body": "a"
+       }
+      ],
+      [
+       "sms",
+       {
+        "to": "98000",
+        "body": "b"
+       }
+      ]
+     ]
+    ],
+    "pick": [
+     "Successful.0.Id",
+     "Failed.0.Id",
+     "Failed.0.Code"
+    ]
+   }
+  ],
+  "expect": [
+   [
+    "0",
+    "1",
+    "InvalidParameter"
+   ]
+  ]
+ }
+]

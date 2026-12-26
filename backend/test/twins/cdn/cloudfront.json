@@ -88,7 +88,7 @@
   "name": "what the key leaves out does not reach the origin",
   "source": "docs",
   "link": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cache-key-understand-cache-policy.html",
-  "sentence": "The URL query strings, headers and cookies that are not included in the cache key are not included in origin requests.",
+  "sentence": "The cookies in viewer requests are not included in the cache key and are not automatically included in origin requests.",
   "behavior": {
    "cache_key": {}
   },

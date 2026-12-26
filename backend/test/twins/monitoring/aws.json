@@ -2,8 +2,8 @@
  {
   "name": "an alarm needs data, fires only above the threshold, and leaves it when the data ages",
   "source": "docs",
-  "link": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/AlarmThatSendsEmail.html",
-  "sentence": "INSUFFICIENT_DATA - The alarm has just started, the metric is not available, or not enough data is available for the metric to determine the alarm state.",
+  "link": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html",
+  "sentence": "INSUFFICIENT_DATA \u2013 The alarm has just started, the metric is not available, or not enough data is available for the metric to determine the alarm state.",
   "parts": {
    "p": [
     "monitoring",
@@ -95,6 +95,943 @@
    null,
    [
     "INSUFFICIENT_DATA"
+   ]
+  ]
+ },
+ {
+  "name": "p99 sees the slow requests an average hides",
+  "source": "docs",
+  "link": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Statistics-definitions.html",
+  "sentence": "p95 is the 95th percentile and means that 95 percent of the data within the period is lower than this value",
+  "parts": {
+   "p": [
+    "monitoring",
+    {
+     "alarms": {
+      "a": {
+       "metric": "ms",
+       "stat": "p99",
+       "above": 500
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     10
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     900
+    ]
+   },
+   {
+    "part": "p",
+    "op": "put_metric",
+    "args": [
+     "ms",
+     900
+    ]
+   },
+   {
+    "part": "p",
+    "op": "alarm_state",
+    "args": [
+     "a"
+    ],
+    "pick": [
+     ""
+    ]
+   }
+  ],
+  "expect": [
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   "ok",
+   [
+    "ALARM"
    ]
   ]
  }

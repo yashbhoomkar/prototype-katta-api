@@ -68,11 +68,17 @@ def run(case):
         sim.add(kind, name, config)
         # Why: the world hands a part the datetime class readers see; a part alone has none
         sim.parts[name]._datetime = __import__("datetime").datetime
+        if hasattr(sim.parts[name], "_cause"):
+            sim.parts[name]._cause = type("NoCause", (), {"ids": None})()
     out, raw = [], []
     fill = lambda a: dig(raw[int(a[1:].split(".")[0])], a.split(".", 1)[1]) if isinstance(a, str) and a[:1] == "$" else a
     for step in case["steps"]:
         got = None
-        if "wait" in step:
+        if "do" in step:
+            # Why apart from op: what a test or the world does to a part (a client connects, a task is reported)
+            got = getattr(sim.parts[step["part"]], step["do"])(*[fill(a) for a in step.get("args", [])])
+            out.append([dig(got, p) for p in step["pick"]] if "pick" in step else "ok")
+        elif "wait" in step:
             sim.advance(step["wait"] * 1000)
             out.append(None)
         else:

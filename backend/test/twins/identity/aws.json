@@ -150,8 +150,8 @@
  {
   "name": "a user name is taken once and a wrong password is refused",
   "source": "docs",
-  "link": "https://docs.aws.amazon.com/cognito/latest/developerguide/signing-up-users-in-your-app.html",
-  "sentence": "UsernameExistsException",
+  "link": "https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_SignUp.html",
+  "sentence": "This exception is thrown when Amazon Cognito encounters a user name that already exists in the user pool.",
   "parts": {
    "p": [
     "identity",

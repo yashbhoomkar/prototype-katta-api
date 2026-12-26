@@ -161,7 +161,7 @@
   ],
   "source": "docs",
   "link": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html",
-  "sentence": "HealthCheckIntervalSeconds ... The default is 30 seconds. HealthyThresholdCount ... The default is 5. UnhealthyThresholdCount ... The default is 2.",
+  "sentence": "The default is 30 seconds if the target type is instance or ip ... The default is 5. ... The default is 2.",
   "expect": [
    null,
    null,
