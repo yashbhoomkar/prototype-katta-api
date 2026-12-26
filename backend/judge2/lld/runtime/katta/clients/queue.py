@@ -14,31 +14,34 @@ from ..parts.queue import QUEUE_URL_PREFIX, find_queues
 
 # Why per operation (required, optional): botocore names the valid parameters of each operation in its message.
 _PARAMS = {
-    "SendMessage": ({"MessageBody"}, {"QueueUrl", "DelaySeconds", "MessageGroupId", "MessageDeduplicationId"}),
+    "SendMessage": ({"MessageBody"}, {"QueueUrl", "DelaySeconds", "MessageGroupId", "MessageDeduplicationId",
+                                      "MessageAttributes"}),
     "ReceiveMessage": (set(), {"QueueUrl", "MaxNumberOfMessages", "WaitTimeSeconds", "VisibilityTimeout",
                                "AttributeNames", "MessageSystemAttributeNames", "MessageAttributeNames"}),
     "DeleteMessage": ({"ReceiptHandle"}, {"QueueUrl"}),
     "ChangeMessageVisibility": ({"ReceiptHandle", "VisibilityTimeout"}, {"QueueUrl"}),
+    "SendMessageBatch": ({"Entries"}, {"QueueUrl"}),
+    "DeleteMessageBatch": ({"Entries"}, {"QueueUrl"}),
+    "ChangeMessageVisibilityBatch": ({"Entries"}, {"QueueUrl"}),
+    "PurgeQueue": (set(), {"QueueUrl"}),
+    "GetQueueUrl": ({"QueueName"}, {"QueueOwnerAWSAccountId"}),
+    "GetQueueAttributes": (set(), {"QueueUrl", "AttributeNames"}),
 }
+# Why per batch operation: botocore requires these keys of every entry
+_ENTRY_KEYS = {"SendMessageBatch": ("Id", "MessageBody"), "DeleteMessageBatch": ("Id", "ReceiptHandle"),
+               "ChangeMessageVisibilityBatch": ("Id", "ReceiptHandle")}
 # Why a type per parameter: botocore's model gives each one; a wrong type is a ParamValidationError before sending.
 _INTS = frozenset({"DelaySeconds", "MaxNumberOfMessages", "WaitTimeSeconds", "VisibilityTimeout"})
 _LISTS = frozenset({"AttributeNames", "MessageSystemAttributeNames", "MessageAttributeNames"})
-# Why the receive count is the one system attribute: 24 8.2 keeps only ApproximateReceiveCount in the subset.
-_ATTRIBUTE = "ApproximateReceiveCount"
-
 # Why refused by name (24 8.2 "Refused"): real parameters outside the subset must say "not available here".
 _REFUSED_PARAMS = {
-    "MessageAttributes": "message attributes", "MessageSystemAttributes": "message system attributes",
+    "MessageSystemAttributes": "message system attributes",
     "ReceiveRequestAttemptId": "receive request attempt ids",
 }
 # Why refused by name: real client methods outside the subset; an AttributeError would read as a typo.
 _REFUSED_METHODS = {
-    "send_message_batch": "batch send (send one message at a time)",
-    "delete_message_batch": "batch delete (delete one message at a time)",
-    "change_message_visibility_batch": "batch visibility changes", "purge_queue": "purging a queue",
     "create_queue": "creating queues (declare them in the .yaml file)", "delete_queue": "deleting queues",
-    "list_queues": "listing queues", "get_queue_url": "queue URLs by name (use queue(name).url)",
-    "get_queue_attributes": "queue attributes (the settings are in the .yaml file)",
+    "list_queues": "listing queues",
     "set_queue_attributes": "changing queue attributes (edit the .yaml file)",
     "start_message_move_task": "redrive (moving messages back from a dead-letter queue)",
     "list_dead_letter_source_queues": "dead-letter source listings", "tag_queue": "queue tags",
@@ -77,6 +80,15 @@ def _check(op, kwargs):
         if k in _INTS:
             if not isinstance(v, int) or isinstance(v, bool):
                 problems.append(_bad_type(k, v, "<class 'int'>"))
+        elif k == "Entries":
+            if not isinstance(v, (list, tuple)) or not all(isinstance(x, dict) for x in v):
+                problems.append(_bad_type(k, v, "<class 'list'>, <class 'tuple'> of dict"))
+            else:
+                problems.extend(f'Missing required parameter in Entries[{n}]: "{key}"'
+                                for n, x in enumerate(v) for key in _ENTRY_KEYS[op] if key not in x)
+        elif k == "MessageAttributes":
+            if not isinstance(v, dict):
+                problems.append(_bad_type(k, v, "<class 'dict'>"))
         elif k in _LISTS:
             if not isinstance(v, (list, tuple)) or not all(type(x) is str for x in v):
                 problems.append(_bad_type(k, v, "<class 'list'>, <class 'tuple'> of str"))
@@ -85,16 +97,6 @@ def _check(op, kwargs):
         out[k] = v
     if problems:
         raise ParamValidationError("\n".join(problems))
-    for k in ("AttributeNames", "MessageSystemAttributeNames"):
-        names = out.pop(k, ())
-        for a in names:
-            if a != _ATTRIBUTE:
-                raise _unsupported(op, f"the message attribute {a!r} (only {_ATTRIBUTE} is available)")
-        if names:
-            out["WantReceiveCount"] = True
-    # Why accepted and dropped: no message ever carries attributes here, so asking for them changes nothing, exactly
-    # as against a real queue whose messages have none.
-    out.pop("MessageAttributeNames", None)
     return out
 
 
@@ -133,23 +135,72 @@ class SQS:
         params = _check(op, kwargs)
         url = params.pop("QueueUrl", None)
         # Why the last path segment: a queue URL ends with the queue's name, which is how SQS itself reads it.
-        return self._send(op, url.rsplit("/", 1)[-1] if url else self.queue_name, params)
+        name = url.rsplit("/", 1)[-1] if url else self.queue_name
+        return name, params
 
-    # Why: SQS SendMessage (MessageGroupId and MessageDeduplicationId on a FIFO queue)
+    # Why: SQS SendMessage (MessageGroupId and MessageDeduplicationId on a FIFO queue, message attributes)
     def send_message(self, *args, **kwargs):
-        return self._do("SendMessage", "send_message", args, kwargs)
+        name, params = self._do("SendMessage", "send_message", args, kwargs)
+        if not params.get("MessageAttributes"):
+            params.pop("MessageAttributes", None)
+            return self._send("SendMessage", name, params)
+        # Why imported here: only a design that uses attributes loads the AWS library's checks and digests
+        from ..cloud.aws.sqs import message
+        body, digests = message(params)
+        return {**self._send("SendMessage", name, body), **digests}
 
-    # Why: SQS ReceiveMessage (short or long poll, a visibility timeout per call)
+    # Why: SQS ReceiveMessage (short or long poll, a visibility timeout per call, attributes asked for by name)
     def receive_message(self, *args, **kwargs):
-        return self._do("ReceiveMessage", "receive_message", args, kwargs)
+        name, params = self._do("ReceiveMessage", "receive_message", args, kwargs)
+        system = [*params.pop("AttributeNames", ()), *params.pop("MessageSystemAttributeNames", ())]
+        custom = params.pop("MessageAttributeNames", ())
+        # Why the light path for the count alone: it is what a retry check asks for, and needs no library
+        if custom or any(a != "ApproximateReceiveCount" for a in system):
+            from ..cloud.aws.sqs import received
+            return received(self._send("ReceiveMessage", name, {**params, "Full": True}), system, custom)
+        if system:
+            params["WantReceiveCount"] = True
+        return self._send("ReceiveMessage", name, params)
 
     # Why: SQS DeleteMessage by the receipt handle of the latest receive
     def delete_message(self, *args, **kwargs):
-        return self._do("DeleteMessage", "delete_message", args, kwargs)
+        name, params = self._do("DeleteMessage", "delete_message", args, kwargs)
+        return self._send("DeleteMessage", name, params)
 
     # Why: SQS ChangeMessageVisibility, to extend a lease while still working or release a message (0)
     def change_message_visibility(self, *args, **kwargs):
-        return self._do("ChangeMessageVisibility", "change_message_visibility", args, kwargs)
+        name, params = self._do("ChangeMessageVisibility", "change_message_visibility", args, kwargs)
+        return self._send("ChangeMessageVisibility", name, params)
+
+    # Why one helper: the three batch calls differ only in which function of the AWS library shapes them
+    def _batch(self, op, method, shape, args, kwargs):
+        name, params = self._do(op, method, args, kwargs)
+        from ..cloud.aws import sqs
+        return getattr(sqs, shape)(lambda part_op, body: self._send(part_op, name, body), params["Entries"])
+
+    def send_message_batch(self, *args, **kwargs):
+        return self._batch("SendMessageBatch", "send_message_batch", "send_batch", args, kwargs)
+
+    def delete_message_batch(self, *args, **kwargs):
+        return self._batch("DeleteMessageBatch", "delete_message_batch", "delete_batch", args, kwargs)
+
+    def change_message_visibility_batch(self, *args, **kwargs):
+        return self._batch("ChangeMessageVisibilityBatch", "change_message_visibility_batch", "visibility_batch",
+                           args, kwargs)
+
+    def purge_queue(self, *args, **kwargs):
+        name, _ = self._do("PurgeQueue", "purge_queue", args, kwargs)
+        return self._send("sqs.Purge", name, {})
+
+    def get_queue_url(self, *args, **kwargs):
+        _, params = self._do("GetQueueUrl", "get_queue_url", args, kwargs)
+        reply = self._send("sqs.Queue", params["QueueName"], {})
+        return {"QueueUrl": QUEUE_URL_PREFIX + params["QueueName"], **reply}
+
+    def get_queue_attributes(self, *args, **kwargs):
+        name, params = self._do("GetQueueAttributes", "get_queue_attributes", args, kwargs)
+        from ..cloud.aws.sqs import queue_attributes
+        return queue_attributes(self._send("sqs.Attributes", name, {}), params.get("AttributeNames", ()))
 
 
 def _refused_method(method, what):

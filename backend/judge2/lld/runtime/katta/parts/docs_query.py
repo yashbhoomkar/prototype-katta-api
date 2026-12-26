@@ -4,12 +4,16 @@
 Why its own file: docs.py is the store and its indexes; the language is a separate, pure concern (no state), and
 keeping it apart keeps both files readable and under the size the owner set.
 
-The subset: filter operators $eq $ne $gt $gte $lt $lte $in $nin $and $or $not $exists; update operators $set $unset
-$inc $push $setOnInsert. Anything else is refused with the server's own error and code.
+The filter operators of _FIELD_OPS plus $and $or $nor $expr, checked against MongoDB 8 by test/twins/mongodb; the
+update operators are applied by docs_update.py. Anything else is refused with the server's own error and code.
 """
+
+import math
+import re
 
 from ..errors import OperationFailure, WriteError
 from .docs_bson import copy_out, equal, rank, sort_key
+from .docs_expr import evaluate, truthy
 
 # Why: a missing field is not None (None is BSON null, which exists)
 _MISSING = object()
@@ -17,9 +21,18 @@ _MISSING = object()
 # Why: one table for the four ordering operators, so each is one dict lookup
 _CMP = {"$gt": lambda c: c > 0, "$gte": lambda c: c >= 0, "$lt": lambda c: c < 0, "$lte": lambda c: c <= 0}
 # Why: the filter operators of 24 section 4.2; any other is the server's 'unknown operator'
-_FIELD_OPS = frozenset({"$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not"})
+_FIELD_OPS = frozenset({"$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$regex",
+                        "$options", "$all", "$size", "$elemMatch", "$type", "$mod"})
+# Why: the top-level operators that hold filters, and the one that holds an expression
+_LOGIC = ("$and", "$or", "$nor")
+# Why: the aliases and numbers $type takes, against this simulator's type ranks ("int" and "double" split by Python type)
+_TYPES = {"double": "double", 1: "double", "string": "string", 2: "string", "object": "object", 3: "object",
+          "array": "array", 4: "array", "binData": "binData", 5: "binData", "objectId": "objectId", 7: "objectId",
+          "bool": "bool", 8: "bool", "date": "date", 9: "date", "null": "null", 10: "null", "int": "int", 16: "int",
+          "long": "int", 18: "int"}
 # Why: the update operators of 24 section 4.2; any other is the server's 'Unknown modifier'
-UPDATE_OPS = frozenset({"$set", "$unset", "$inc", "$push", "$setOnInsert"})
+UPDATE_OPS = frozenset({"$set", "$unset", "$inc", "$push", "$setOnInsert", "$addToSet", "$pull", "$pullAll", "$pop",
+                        "$min", "$max", "$mul", "$rename", "$currentDate"})
 
 
 def bad_query(message, code=2):
@@ -91,9 +104,41 @@ def _field_matches(doc, path, cond):
     if not is_operator_doc(cond):
         return _eq(vals, cond)
     for op, arg in cond.items():
-        if not _op_matches(vals, op, arg, path):
+        # Why here: $options belongs to the $regex beside it
+        if op == "$options":
+            continue
+        if op == "$regex":
+            if not _regex_matches(vals, arg, cond.get("$options", "")):
+                return False
+        elif not _op_matches(vals, op, arg, path):
             return False
     return True
+
+
+# Why: a regular expression only ever matches text; an array matches when one of its elements does
+def _regex_matches(vals, pattern, options):
+    flags = 0
+    for letter, flag in (("i", re.IGNORECASE), ("m", re.MULTILINE), ("s", re.DOTALL), ("x", re.VERBOSE)):
+        if letter in options:
+            flags |= flag
+    try:
+        compiled = re.compile(pattern, flags)
+    except (re.error, TypeError):
+        raise bad_query(f"Regular expression is invalid: {pattern!r}", 51091) from None
+    return any(type(v) is str and compiled.search(v) is not None for v in vals)
+
+
+# Why: the server's type names; "number" covers both numeric types
+def _is_type(v, wanted):
+    name = _type_name(v)
+    return name in ("int", "double") if wanted == "number" else name == _TYPES.get(wanted)
+
+
+# Why: $elemMatch needs ONE element that passes every condition, unlike dotted paths
+def _element_matches(element, cond):
+    if is_operator_doc(cond) and next(iter(cond)) not in _LOGIC:
+        return _field_matches({"v": element}, "v", cond)
+    return type(element) is dict and matches(element, cond)
 
 
 # Why: equality against every value the path reaches (an array matches by element)
@@ -111,6 +156,9 @@ def _op_matches(vals, op, arg, path):
     if op == "$ne":
         return not _eq(vals, arg)
     if op in _CMP:
+        # Why: {$gte: null} and {$lte: null} find what {f: null} finds, the missing field too
+        if arg is None and op in ("$gte", "$lte"):
+            return _eq(vals, None)
         test = _CMP[op]
         for v in vals:
             c = _compare(v, arg)
@@ -124,6 +172,29 @@ def _op_matches(vals, op, arg, path):
         return hit if op == "$in" else not hit
     if op == "$exists":
         return bool(vals) == bool(arg)
+    if op == "$all":
+        if type(arg) is not list:
+            raise bad_query("$all needs an array")
+        return bool(arg) and all(_eq(vals, a) for a in arg)
+    if op == "$size":
+        if type(arg) is not int:
+            raise bad_query("Failed to parse $size. Expected a number")
+        return any(type(v) is list and len(v) == arg for v in vals)
+    if op == "$elemMatch":
+        if type(arg) is not dict:
+            raise bad_query("$elemMatch needs an Object")
+        return any(type(v) is list and any(_element_matches(x, arg) for x in v) for v in vals)
+    if op == "$type":
+        wanted = arg if type(arg) is list else [arg]
+        for w in wanted:
+            if w != "number" and w not in _TYPES:
+                raise bad_query(f"Unknown type name alias: {w}")
+        return any(_is_type(v, w) for v in vals for w in wanted)
+    if op == "$mod":
+        if type(arg) is not list or len(arg) != 2:
+            raise bad_query("malformed mod, needs to be an array of 2 numbers")
+        # Why fmod: the server keeps the sign of the dividend, Python's % does not
+        return any(type(v) in (int, float) and math.fmod(int(v), int(arg[0])) == int(arg[1]) for v in vals)
     if op == "$not":
         if not is_operator_doc(arg):
             raise bad_query("$not needs a regex or a document")
@@ -132,13 +203,16 @@ def _op_matches(vals, op, arg, path):
 
 
 def matches(doc, filt):
-    """True when `doc` passes the filter (top-level $and/$or and per-field conditions, all ANDed)."""
+    """True when `doc` passes the filter (top-level $and/$or/$nor/$expr and per-field conditions, all ANDed)."""
     for key, cond in filt.items():
-        if key == "$and" or key == "$or":
+        if key in _LOGIC:
             if type(cond) is not list or not cond:
                 raise bad_query(f"{key} argument must be a non-empty array")
             hits = (matches(doc, c) for c in cond)
-            if not (all(hits) if key == "$and" else any(hits)):
+            if not (all(hits) if key == "$and" else any(hits) == (key == "$or")):
+                return False
+        elif key == "$expr":
+            if not truthy(evaluate(cond, doc)):
                 return False
         elif key.startswith("$"):
             raise bad_query(f"unknown top level operator: {key}")
@@ -150,13 +224,15 @@ def matches(doc, filt):
 def check_filter(filt):
     """Refuse an unknown operator even when no document is examined (the server parses the filter first)."""
     for key, cond in filt.items():
-        if key in ("$and", "$or"):
+        if key in _LOGIC:
             if type(cond) is not list or not cond:
                 raise bad_query(f"{key} argument must be a non-empty array")
             for c in cond:
                 if type(c) is not dict:
                     raise bad_query(f"{key} argument's entries must be objects")
                 check_filter(c)
+        elif key == "$expr":
+            continue
         elif key.startswith("$"):
             raise bad_query(f"unknown top level operator: {key}")
         elif is_operator_doc(cond):
@@ -228,14 +304,14 @@ def check_update(update):
                                "specified as an array", 9)
         if type(fields) is not dict:
             raise _write_error(f"Modifiers operate on fields but we found type {type(fields).__name__} instead.", 9)
-        for path in fields:
-            if path == "_id" or path.startswith("_id."):
-                if op != "$setOnInsert":
-                    raise _write_error("Performing an update on the path '_id' would modify the immutable field '_id'", 66)
-            for other in paths:
-                if other == path or other.startswith(path + ".") or path.startswith(other + "."):
-                    raise _write_error(f"Updating the path '{path}' would create a conflict at '{other}'", 40)
-            paths[path] = op
+        for path, arg in fields.items():
+            # Why the target too: a rename writes its new name
+            targets = [path, arg] if op == "$rename" and type(arg) is str else [path]
+            for target in targets:
+                for other in paths:
+                    if other == target or other.startswith(target + ".") or target.startswith(other + "."):
+                        raise _write_error(f"Updating the path '{target}' would create a conflict at '{other}'", 40)
+                paths[target] = op
 
 
 def _parent(doc, path, create):
@@ -285,73 +361,6 @@ def _get(container, last):
     return container.get(last, _MISSING)
 
 
-def apply_update(doc, update, inserting):
-    """Apply an update document to `doc` in place; True when anything changed (pymongo's modified_count).
-
-    Why `inserting`: $setOnInsert only acts when an upsert creates the document.
-    """
-    changed = False
-    doc_id = doc.get("_id")
-    for op, fields in update.items():
-        if op == "$setOnInsert" and not inserting:
-            continue
-        for path, arg in fields.items():
-            if op in ("$set", "$setOnInsert"):
-                parent, last = _parent(doc, path, True)
-                old = _get(parent, last)
-                if old is _MISSING or not equal(old, arg) or rank(old) != rank(arg):
-                    _put(parent, last, copy_out(arg))
-                    changed = True
-            elif op == "$unset":
-                parent, last = _parent(doc, path, False)
-                if parent is not None and _get(parent, last) is not _MISSING:
-                    if type(parent) is list:
-                        parent[int(last)] = None  # Why: $unset on an array element sets it to null, keeping positions
-                    else:
-                        del parent[last]
-                    changed = True
-            elif op == "$inc":
-                if type(arg) not in (int, float):
-                    raise _write_error(f"Cannot increment with non-numeric argument: {{{path}: {arg!r}}}", 14)
-                parent, last = _parent(doc, path, True)
-                old = _get(parent, last)
-                if old is _MISSING:
-                    _put(parent, last, arg)
-                    changed = True
-                elif type(old) not in (int, float):
-                    raise _write_error(f"Cannot apply $inc to a value of non-numeric type. {{_id: {doc_id!r}}} has the "
-                                       f"field '{last}' of non-numeric type {_type_name(old)}", 14)
-                elif arg != 0 or type(old) is not type(old + arg):
-                    _put(parent, last, old + arg)
-                    changed = True
-            else:  # $push
-                items = [arg]
-                if type(arg) is dict and "$each" in arg:
-                    if type(arg["$each"]) is not list:
-                        raise _write_error(f"The argument to $each in $push must be an array but it was of type: "
-                                           f"{_type_name(arg['$each'])}", 2)
-                    items = arg["$each"]
-                parent, last = _parent(doc, path, True)
-                old = _get(parent, last)
-                if old is _MISSING:
-                    _put(parent, last, [copy_out(x) for x in items])
-                elif type(old) is not list:
-                    raise _write_error(f"The field '{last}' must be an array but is of type {_type_name(old)} in document "
-                                       f"{{_id: {doc_id!r}}}", 2)
-                else:
-                    old.extend(copy_out(x) for x in items)
-                # Why here: $slice keeps a pushed list short; ignored, a right design's list grew and its count was wrong
-                keep = arg.get("$slice") if type(arg) is dict and "$each" in arg else None
-                if type(keep) is int:
-                    held = _get(parent, last)
-                    kept = held[keep:] if keep < 0 else held[:keep]
-                    # Why: an empty $each with $slice is how a list is only trimmed; unmarked, the trim was not saved
-                    changed = changed or len(kept) < len(held)
-                    _put(parent, last, kept)
-                changed = changed or bool(items) or old is _MISSING
-    return changed
-
-
 # Why: the server names BSON types in its errors; the message must match
 def _type_name(v):
     return {1: "null", 2: "double" if type(v) is float else "int", 3: "string", 4: "object", 5: "array", 6: "binData",
@@ -372,6 +381,9 @@ def upsert_seed(filt):
                 value = cond
             elif "$eq" in cond:
                 value = cond["$eq"]
+            # Why: the server also takes the only value of a one-item $in
+            elif type(cond.get("$in")) is list and len(cond["$in"]) == 1:
+                value = cond["$in"][0]
             else:
                 continue
             parent, last = _parent(doc, key, True)
@@ -386,8 +398,13 @@ def check_projection(projection):
     if projection is None:
         return None
     keep_id = True
-    include, exclude = [], []
+    include, exclude, slices = [], [], {}
     for field, flag in projection.items():
+        if type(flag) is dict:
+            if set(flag) != {"$slice"} or type(flag["$slice"]) not in (int, list):
+                raise bad_query(f"Unsupported projection operator on '{field}': only $slice is available here")
+            slices[field] = flag["$slice"]
+            continue
         on = bool(flag)
         if field == "_id":
             keep_id = on
@@ -397,15 +414,29 @@ def check_projection(projection):
             exclude.append(field)
     if include and exclude:
         raise bad_query(f"Cannot do exclusion on field {exclude[0]} in inclusion projection", 31254)
-    return ("include", include, keep_id) if include or (keep_id and not exclude and projection.get("_id")) \
-        else ("exclude", exclude, keep_id)
+    mode = "include" if include or (keep_id and not exclude and type(projection.get("_id")) is not dict
+                                    and projection.get("_id")) else "exclude"
+    return mode, include if mode == "include" else exclude, keep_id, slices
 
 
 def project(doc, spec):
     """A copy of `doc` shaped by a checked projection."""
     if spec is None:
         return copy_out(doc)
-    mode, fields, keep_id = spec
+    mode, fields, keep_id, slices = spec
+    if slices:
+        # Why after the rest: $slice only shortens a list the projection already returns
+        out = project(doc, (mode, fields + list(slices) if mode == "include" else fields, keep_id, {}))
+        for field, keep in slices.items():
+            parent, last = _parent(out, field, False)
+            if type(parent) is dict and type(parent.get(last)) is list:
+                held = parent[last]
+                if type(keep) is int:
+                    parent[last] = held[keep:] if keep < 0 else held[:keep]
+                else:
+                    start = max(len(held) + keep[0], 0) if keep[0] < 0 else keep[0]
+                    parent[last] = held[start:start + keep[1]]
+        return out
     if mode == "include":
         out = {}
         if keep_id and "_id" in doc:
@@ -436,7 +467,10 @@ def sort_docs(docs, spec):
             v = get_path(d, field)
             if v is _MISSING:
                 return (1,)
-            if type(v) is list and v:
+            # Why (0,): the server sorts an empty array before null and missing
+            if type(v) is list and not v:
+                return (0,)
+            if type(v) is list:
                 keys = [sort_key(x) for x in v]
                 return min(keys) if up else max(keys)
             return sort_key(v)

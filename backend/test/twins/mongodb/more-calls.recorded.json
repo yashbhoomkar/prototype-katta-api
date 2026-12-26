@@ -1,0 +1,12 @@
+{
+  "version": "MongoDB 8.3.18",
+  "cases": {
+    "replace one": [{"inserted": 1}, {"matched": 1, "modified": 1, "upserted": null}, {"matched": 1, "modified": 1, "upserted": null}, {"_id": 1, "n": 1}, {"matched": 0, "modified": 0, "upserted": null}, {"matched": 0, "modified": 0, "upserted": 2}, {"error": "WriteError", "code": 66}, {"error": "ValueError"}, 2],
+    "find one and delete or replace": [{"inserted": [1, 2]}, {"_id": 2, "p": 1}, null, {"_id": 1, "p": 2}, {"_id": 1, "p": 6}, [{"_id": 1, "p": 6}]],
+    "distinct and estimate": [{"inserted": [1, 2, 3, 4, 5]}, ["x", "y", "z"], ["b"], [], 5],
+    "aggregate group": [{"inserted": [1, 2, 3]}, [{"_id": "a", "t": 7, "n": 2, "hi": 4, "lo": 3, "m": {"float": "3.5"}, "all": [3, 4], "first": 3, "last": 4}, {"_id": "b", "t": 5, "n": 1, "hi": 5, "lo": 5, "m": {"float": "5.0"}, "all": [5], "first": 5, "last": 5}], [{"_id": null, "t": 7}], [], [{"v": 4}], [{"n": 3}], [], [{"_id": "a", "n": 2}, {"_id": "b", "n": 1}], {"error": "OperationFailure", "code": 40324}],
+    "aggregate unwind lookup": [{"inserted": [1, 2, 3]}, {"inserted": 10}, [{"_id": 1, "t": "a"}, {"_id": 1, "t": "b"}], [{"_id": 1, "t": ["a", "b"], "o": [{"_id": 10, "item": 1}]}, {"_id": 2, "t": [], "o": []}, {"_id": 3, "o": []}], [{"_id": 1, "k": 1}, {"_id": 2, "k": 2}, {"_id": 3, "k": 3}]],
+    "bulk write": [{"inserted": [1]}, {"inserted": 1, "matched": 1, "modified": 1, "deleted": 1, "upserted": 0}, [{"_id": 1, "n": 2}]],
+    "drop": [{"inserted": [1]}, null, 0, {"inserted": 1}]
+  }
+}

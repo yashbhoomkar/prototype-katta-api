@@ -337,6 +337,12 @@ class ResourceNotFoundException(ClientError):
 class PyMongoError(Exception):
     """pymongo.errors.PyMongoError: the base of every driver error, so `except PyMongoError` catches them all."""
 
+    # Why: the labels a server puts on an error; "TransientTransactionError" says the whole transaction may be retried
+    labels = ()
+
+    def has_error_label(self, label):
+        return label in self.labels
+
 
 # Why: the base of "could not reach the server"; a retry loop is written against it
 class ConnectionFailure(PyMongoError):

@@ -1,0 +1,24 @@
+# Where our queue differs from ElasticMQ / RabbitMQ (test/judge2-lld-twins-queues.test.js). Real answers: the
+# *.recorded.json files. steps: the case's steps that differ, counted from 0 without the waits. All are on_purpose:
+# there is no local SQS, and where ElasticMQ and Amazon's documentation differ the documentation is followed.
+# [api] = https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference
+- {case: a returned job goes first again, steps: [4], kind: on_purpose,
+   real: "RabbitMQ requeues a lost worker's message at its old place", ours: "a standard SQS queue promises no order"}
+- {case: send and receive, steps: [2], kind: on_purpose,
+   real: "ElasticMQ answers Messages: []", ours: "SQS leaves the key out of an empty receive ([api]/API_ReceiveMessage.html)"}
+- {case: empty receive has no Messages key, steps: [0, 1], kind: on_purpose,
+   real: "ElasticMQ answers Messages: []", ours: "no Messages key, so reading it raises KeyError ([api]/API_ReceiveMessage.html)"}
+- {case: delete, steps: [3, 4], kind: on_purpose,
+   real: "ElasticMQ refuses a second delete with ReceiptHandleIsInvalid, and answers Messages: []",
+   ours: "SQS accepts an old handle ([api]/API_DeleteMessage.html); no Messages key"}
+- {case: old handle does not delete, steps: [3], kind: on_purpose,
+   real: "ElasticMQ refuses an old handle", ours: "the request succeeds and deletes nothing ([api]/API_DeleteMessage.html)"}
+- {case: change visibility, steps: [9], kind: on_purpose,
+   real: "ElasticMQ: ReceiptHandleIsInvalid for a deleted message",
+   ours: "InvalidParameterValue, 'Message does not exist or is not available for visibility timeout change' ([api]/API_ChangeMessageVisibility.html)"}
+- {case: parameter checks, steps: [3, 4, 5, 6], kind: on_purpose,
+   real: "ElasticMQ: InvalidAttributeValue", ours: "SQS: InvalidParameterValue, and MissingParameter for an empty body ([api]/API_SendMessage.html)"}
+- {case: batch send, steps: [2], kind: on_purpose,
+   real: "ElasticMQ takes an empty batch", ours: "EmptyBatchRequest ([api]/API_SendMessageBatch.html)"}
+- {case: batch delete and visibility, steps: [6], kind: on_purpose,
+   real: "ElasticMQ sends an empty Successful list beside Failed", ours: "an empty list is left out, as the SDK shows it"}

@@ -1,0 +1,9 @@
+{
+  "version": "MongoDB 8.3.18",
+  "cases": {
+    "document sizes": [1, {"error": "DocumentTooLarge"}, {"error": "WriteError", "code": 10334}, 1],
+    "document over one megabyte": [1],
+    "nulls and missing in unique": ["e_1", {"inserted": 1}, {"error": "DuplicateKeyError", "code": 11000}],
+    "multikey unique": ["t_1", {"inserted": 1}, {"error": "DuplicateKeyError", "code": 11000}, {"inserted": 3}]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": "RabbitMQ 4",
+  "cases": {
+    "an unacknowledged job is not given to another worker": [null, "j1", null],
+    "a job comes back when its worker dies": [null, "j1", null, "j1", true, null, null],
+    "two workers share the jobs": [null, null, "j1", "j2", null],
+    "a topic gives each subscriber a copy": [null, "e1", "e1", null, null, "e2", "e2"],
+    "a returned job goes first again": [null, null, "j1", null, "j1"]
+  }
+}
