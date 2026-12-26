@@ -73,7 +73,11 @@ test('records put with boto3 are read back from the shard their key is on, by it
 def handle():
     k = boto3.client("kinesis")
     one = k.put_record(StreamName="clicks", Data=b"a", PartitionKey="u1")
-    many = k.put_records(StreamName="clicks", Records=[{"Data": "b", "PartitionKey": "u1"}, {"Data": b"x" * 2000000, "PartitionKey": "u1"}])
+    many = k.put_records(StreamName="clicks", Records=[{"Data": "b", "PartitionKey": "u1"}])
+    try:
+        k.put_records(StreamName="clicks", Records=[{"Data": b"x" * 2000000, "PartitionKey": "u1"}])
+    except ClientError as e:
+        refused = e.response["Error"]["Code"]
     time.sleep(1)
     it = k.get_shard_iterator(StreamName="clicks", ShardId=one["ShardId"], ShardIteratorType="TRIM_HORIZON")["ShardIterator"]
     got = k.get_records(ShardIterator=it, Limit=1)
@@ -86,9 +90,9 @@ def handle():
         missing = True
     return [many["FailedRecordCount"], [x["Data"].decode() for x in got["Records"] + more["Records"]], got["Records"][0]["PartitionKey"],
             [x["Data"].decode() for x in k.get_records(ShardIterator=after["ShardIterator"])["Records"]],
-            k.get_records(ShardIterator=latest["ShardIterator"])["Records"], k.describe_stream_summary(StreamName="clicks")["StreamDescriptionSummary"]["OpenShardCount"], missing]
+            k.get_records(ShardIterator=latest["ShardIterator"])["Records"], k.describe_stream_summary(StreamName="clicks")["StreamDescriptionSummary"]["OpenShardCount"], missing, refused]
 `, [stream()])
-  assert.deepStrictEqual(r, [1, ['a', 'b'], 'u1', ['b'], [], 2, true])
+  assert.deepStrictEqual(r, [0, ['a', 'b'], 'u1', ['b'], [], 2, true, 'ValidationException'])
 })
 
 // Why: a facade that delivered or priced differently would make a design pass or fail by the client it chose
