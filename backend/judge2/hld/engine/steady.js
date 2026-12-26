@@ -179,7 +179,10 @@ function analyseLoad(input, scenario) {
         let total
         let units = null
         if (cap.scope === 'unit') {
-          units = part.capKind === 'function' ? fnUnits.get(part.id) : Math.max(0, cap.units - removed)
+          // Why a share for a limit that follows partitions (search indexing): every copy of a shard does its work, so the count
+          // of shards is what carries it, and losing a node costs the same share of that as of the part's nodes
+          const byShards = capacity.kinds[part.capKind].limits[entry.limit].scalesWith === 'partitions'
+          units = part.capKind === 'function' ? fnUnits.get(part.id) : byShards ? (cap.units * Math.max(0, part.units - removed)) / part.units : Math.max(0, cap.units - removed)
           total = cap.perUnit * Math.min(units, readers.get(part.id) ?? Infinity)
         } else total = cap.total
         g = {
@@ -357,6 +360,24 @@ function shardGroup(g, alive, demand) {
 // partition's excess falls on the hot endpoint alone; the larger of the two is that endpoint's loss in this group.
 const dropFor = (group, endpoint, hotEp) => Math.max(group.dropFraction, endpoint === hotEp ? group.hotDropFraction : 0)
 
+// Why its own function, shared with the timeline: a call passes each stage once. Its bytes are a second limit of the same part,
+// not a second visit, so a lost unit or a full network card is not counted twice: the larger of the two losses is kept.
+function keptShare(lossOf, byteLossOf) {
+  let keep = 1
+  const callLoss = new Map()
+  for (const [stage, loss] of lossOf) {
+    const l = Math.min(1, loss)
+    keep *= 1 - l
+    const kind = stage.slice(0, stage.indexOf(':'))
+    callLoss.set(kind, Math.max(callLoss.get(kind) ?? 0, l))
+  }
+  for (const [stage, loss] of byteLossOf) {
+    const call = callLoss.get(stage.slice(0, stage.indexOf(':'))) ?? 0
+    if (loss > call) keep *= (1 - Math.min(1, loss)) / (1 - call)
+  }
+  return keep
+}
+
 // Why cached on the group: the same group answers for every op and endpoint that spends it, and Erlang C loops over c.
 // The wait of the hot unit is a queue of one (M/M/1): the hot key is served by one unit, so the copies do not help it.
 function waitMs(group, endpoint, sc) {
@@ -420,6 +441,7 @@ function runSteady(input, scenario) {
     // gets): a request goes to ONE of the parts in it, so their losses ADD, each weighted by the share of requests it takes.
     // Different stages are visited one after the other, so their keep shares MULTIPLY.
     const lossOf = new Map()
+    const byteLossOf = new Map()
     // each part's own time on this endpoint: the sum of its rows that at least 1 % of requests reach (a branch fewer requests
     // take cannot set the p99); every row is one call, so it costs the hop, the part's unloaded p99 (ops.js) and the queue wait
     const own = new Map()
@@ -436,7 +458,8 @@ function runSteady(input, scenario) {
       // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
-      lossOf.set(hit.stage, (lossOf.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
+      const losses = row.volume ? byteLossOf : lossOf
+      losses.set(hit.stage, (losses.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
       // Why not `volume`: the balancer's time is already counted by its call
       if (row.count >= TAIL && !row.volume) {
         const ms = (HOP_MS + hit.ms + waitMs(hit.group, ep.key, sc)) * Math.max(1, Math.ceil(row.count - 1e-9))
@@ -451,8 +474,7 @@ function runSteady(input, scenario) {
 
     const rate = load.rateOf.get(ep.key)
     // an endpoint no part serves has no route at all: every request fails (the shape rules report why, in phase H6)
-    let survive = 1
-    for (const loss of lossOf.values()) survive *= 1 - Math.min(1, loss)
+    const survive = keptShare(lossOf, byteLossOf)
     const errorRate = path.serving.length === 0 ? 1 : Math.max(0, 1 - survive)
     return {
       key: ep.key,
@@ -519,4 +541,4 @@ function runSteady(input, scenario) {
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
-module.exports = { analyseLoad, runSteady, busier, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
+module.exports = { analyseLoad, runSteady, keptShare, busier, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }

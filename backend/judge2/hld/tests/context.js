@@ -27,7 +27,8 @@ function makeContext({ spec, design, capacity }) {
     costs,
     input,
     // `derived` is what the shape rules take (they never run the engine)
-    derived: { paths, costs },
+    // Why the capacity too: the item size rule reads each kind's largest item from it
+    derived: { paths, costs, capacity },
     // Why memoised: H-G06, H-G07 and H-G14's "busiest store" all start from the peak
     steady(scenario) {
       const k = keyOf(scenario)

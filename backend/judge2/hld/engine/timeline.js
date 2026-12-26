@@ -44,7 +44,7 @@ const { deepFreeze } = require('../load/freeze')
 const { HIT_RATIO_RE, hiddenValue, hasLaterWork, r12 } = require('../load/problemSpec')
 const { computePaths } = require('../route')
 const { computeCosts, warmthCaps } = require('../costs')
-const { analyseLoad, normalizeScenario, slowestRouteMs, slicesFor, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
+const { analyseLoad, normalizeScenario, slowestRouteMs, slicesFor, HOP_MS, BUSY_CAP, DOWN_WAIT_MS, keptShare } = require('./steady')
 const { opFor, sharesNode, EXTERNAL_MS } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
@@ -937,6 +937,7 @@ function runTimeline(input, scenario, options) {
     // 4. endpoints: error rate (losses of every stage), p99 along the path, and the failed attempts that come back as retries
     for (const e of eps) {
       const lossOf = new Map()
+      const byteLossOf = new Map()
       const own = new Map()
       for (const r of e.rows) {
         // Why later rows are left out: the caller has its answer, so they add no time and no errors
@@ -947,15 +948,15 @@ function runTimeline(input, scenario, options) {
           continue
         }
         const f = fOf[r.gi]
-        lossOf.set(r.stage, (lossOf.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
+        const losses = r.volume ? byteLossOf : lossOf
+        losses.set(r.stage, (losses.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
         // Why not `volume`: as steady.js, the balancer's time is already counted by its call
         if (r.count >= TAIL && !r.volume) {
           const ms = (HOP_MS + r.ms * P.get(r.part).slow + waitOf[r.gi]) * Math.max(1, Math.ceil(r.count - 1e-9))
           own.set(r.part, (own.get(r.part) ?? 0) + ms)
         }
       }
-      let survive = 1
-      for (const loss of lossOf.values()) survive *= 1 - Math.min(1, loss)
+      const survive = keptShare(lossOf, byteLossOf)
       const err = e.path.serving.length === 0 ? 1 : Math.max(0, 1 - survive)
       e.err[i] = err
       e.rate.push(r12(e.attempts))

@@ -73,7 +73,7 @@ function buildTestPlan({ spec, generic, visibleRows = [], hiddenRows = [], mode 
   const rows = isObject(generic) && Array.isArray(generic.tests) ? generic.tests : []
   if (rows.length === 0) problems.add('tests/generic.yaml', 'expected a non-empty list under `tests`')
   const genericIds = new Set(rows.map((r) => r?.id))
-  for (const id of overrides.keys()) if (!genericIds.has(id)) problems.add(`hld.yaml generic.${id}`, 'is not a generic test of the judge (H-G01 to H-G05 are shape rules and cannot be changed)')
+  for (const id of overrides.keys()) if (!genericIds.has(id)) problems.add(`hld.yaml generic.${id}`, 'is not a generic test of the judge (H-G01 to H-G05 and H-G18 are shape rules and cannot be changed)')
   for (const [i, row] of rows.entries()) {
     const where = `tests/generic.yaml tests[${i}]`
     if (!isObject(row) || !ID_GENERIC.test(row.id ?? '') || typeof row.title !== 'string' || typeof row.why !== 'string' || row.why === '') {
