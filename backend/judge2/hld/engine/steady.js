@@ -373,7 +373,9 @@ function keptShare(lossOf, byteLossOf) {
   }
   for (const [stage, loss] of byteLossOf) {
     const call = callLoss.get(stage.slice(0, stage.indexOf(':'))) ?? 0
-    if (loss > call) keep *= (1 - Math.min(1, loss)) / (1 - call)
+    // Capped before the comparison: summed shares can round to just over 1, and a full loss of both would divide 0 by 0
+    const l = Math.min(1, loss)
+    if (l > call) keep *= (1 - l) / (1 - call)
   }
   return keep
 }

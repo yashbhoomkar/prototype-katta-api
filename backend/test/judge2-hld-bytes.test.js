@@ -126,3 +126,10 @@ test('a search node is as busy as its searches and its indexing together', () =>
   assert.ok(near(busy(1), 2.5625))
   assert.ok(near(busy(2), 2.125))
 })
+
+// Why: the shares of several dead parts can sum to just over 1, and the error rate must then be 1, never NaN
+test('a part that is fully down loses everything, even when its shares round over 1', () => {
+  const { keptShare } = require('../judge2/hld/engine/steady')
+  const over = 1.000000000001
+  assert.equal(keptShare(new Map([['server:a', over]]), new Map([['server:b', over]])), 0)
+})
