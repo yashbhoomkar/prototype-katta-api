@@ -1,0 +1,16 @@
+[
+ {"name": "publish-pull-ack", "steps": ["send('a','b')", ["g = pull()", "data(g)"], "ack(g)", "data(pull())"]},
+ {"name": "message-fields", "steps": [["f = pub.publish(TOPIC, b'x', kind='k', n='1')", "isinstance(f.result(timeout=10), str)"], ["g = pull()", "[g[0].message.data, sorted(dict(g[0].message.attributes).items()), g[0].message.ordering_key, g[0].message.message_id == f.result(), g[0].message.publish_time is not None, g[0].delivery_attempt, isinstance(g[0].ack_id, str)]"]]},
+ {"name": "fan-out", "subs": [{"name": "one"}, {"name": "two"}], "steps": ["send('a')", "data(pull('one'))", "data(pull('two'))"]},
+ {"name": "ack-deadline", "steps": ["send('a')", ["g = pull()", "data(g)"], "data(pull())", "time.sleep(11)", ["h = pull()", "data(h)"], "ack(h)", "data(pull())"]},
+ {"name": "nack", "steps": ["send('a')", ["g = pull()", "data(g)"], "nack(g)", ["h = pull()", "data(h)"], "nack(h, 600)", "data(pull())", "nack(h, 601)"]},
+ {"name": "late-ack", "steps": ["send('a')", ["g = pull()", "data(g)"], "time.sleep(11)", "ack(g)", "data(pull())"]},
+ {"name": "ack-twice", "steps": ["send('a')", ["g = pull()", "data(g)"], "ack(g)", "ack(g)", "sub.acknowledge(request={'subscription': S('reader'), 'ack_ids': []})", "sub.acknowledge(request={'subscription': S('reader'), 'ack_ids': ['nonsense']})"]},
+ {"name": "max-messages", "steps": ["send('a','b','c')", "len(pull(n=2))", "len(pull(n=10))", "pull(n=0)"]},
+ {"name": "bad-publish", "steps": ["pub.publish(TOPIC, 'text')", "pub.publish(TOPIC, b'a', n=1)", "pub.publish(TOPIC, b'').result(timeout=10)", "isinstance(pub.publish(TOPIC, b'', a='1').result(timeout=10), str)", "pub.publish(TOPIC, b'x'*11000000).result(timeout=20)", "pub.publish(NOTOPIC, b'a').result(timeout=10)"]},
+ {"name": "missing-subscription", "steps": ["pull('nobody')", "sub.acknowledge(request={'subscription': S('nobody'), 'ack_ids': ['x']})"]},
+ {"name": "filter", "subs": [{"name": "paid", "filter": {"kind": "paid"}}, {"name": "all"}], "steps": ["send('a', kind='paid')", "send('b', kind='free')", "send('c')", "data(pull('paid'))", "data(pull('all'))"]},
+ {"name": "ordering", "subs": [{"name": "reader", "ordering": true}], "steps": ["send('1','2','3', ordering_key='k')", ["g = pull()", "[[m.message.data, m.message.ordering_key] for m in g]"], "nack(g[:1])", ["h = pull()", "[m.message.data for m in h]"], "ack(h)", "data(pull())"]},
+ {"name": "dead-letter", "subs": [{"name": "reader", "dead": 5}], "steps": ["send('a')", ["seen = []\nfor i in range(7):\n    g = pull()\n    seen.append([(m.message.data.decode(), m.delivery_attempt) for m in g])\n    if g:\n        nack(g)", "out"], ["d = pull('graveyard')", "[m.message.data for m in d]"], "sorted(d[0].message.attributes)"]},
+ {"name": "streaming", "steps": ["send('a','b','c')", ["got = []\ndef cb(message):\n    got.append(message.data.decode())\n    message.ack()\nf = sub.subscribe(S('reader'), callback=cb)\ntry:\n    f.result(timeout=5)\nexcept TimeoutError:\n    f.cancel()", "sorted(got)"], "data(pull())"]}
+]

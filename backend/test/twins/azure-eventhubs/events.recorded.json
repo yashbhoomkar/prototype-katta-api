@@ -1,0 +1,12 @@
+{"recorded_with": "Azure Event Hubs emulator (mcr.microsoft.com/azure-messaging/eventhubs-emulator) with azure-eventhub 5.15", "cases": {
+  "order-and-replay": [1, null, ["a", "b", "c"], ["a", "b", "c"], [], []],
+  "positions": [1, null, [0, 2, false], true, -1, ["a", "b", "c"], 0, ["c"]],
+  "checkpoint": [1, null, 1, ["a", "b", "c"], ["c"], ["a", "b", "c"], ["c"]],
+  "partition-key": [1, null, null, [[], ["a", "b", "c"]]],
+  "event-fields": [1, 1, [["{\"n\": 1}", {"n": 1}, [["b'kind'", {"bytes": "x"}], ["b'n'", 2]], "application/json", "m1", 0, null, "0", "$Default", true]]],
+  "batches": [1, 1, null, [["a", "b"], ["c", "d"], ["e"]]],
+  "send-forms": [1, 1, 1, ["one", "two", "three"], null, null, {"error": "ConnectError"}, null],
+  "sizes": [1, 1, {"error": "ValueError"}, 0, {"error": "ValueError"}, {"error": "ValueError"}, {"error": "EventDataSendError"}, {"error": "ValueError"}],
+  "properties": [1, [["0", "1", "2"]], ["0", "1", "2"], {"error": "ConnectError"}],
+  "missing-hub": [1, {"error": "ConnectionLostError"}, {"error": "ConnectError"}]
+}}

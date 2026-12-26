@@ -1,0 +1,22 @@
+# Where our azure-blob client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-blob:
+  - case: ranges
+    steps: [3]
+    kind: on_purpose
+    real: "Azurite answers empty bytes"
+    ours: "416 InvalidRange: the service's answer to a range that starts at or past the end (Get Blob)"
+  - case: copy
+    steps: [4]
+    kind: on_purpose
+    real: "404 BlobNotFound"
+    ours: "404 CannotVerifyCopySource, the service's code for a copy source it cannot read"
+  - case: container-client
+    steps: [5]
+    kind: on_purpose
+    real: "create_container is a call of the program; ResourceExistsError ContainerAlreadyExists"
+    ours: "a management call: refused, saying where containers are declared"
+  - case: tier
+    steps: [5]
+    kind: on_purpose
+    real: "Azurite makes an archived blob Hot at once"
+    ours: "stays Archive with a rehydration pending: the service takes hours to rehydrate"

@@ -1,0 +1,12 @@
+{"recorded_with": "fake-gcs-server (fsouza/fake-gcs-server) with google-cloud-storage 3.18", "cases": {
+  "upload-download": [1, null, {"bytes": "hello"}, "hello", [5, "text/plain", true, true, 1], true],
+  "missing": [false, {"error": "NotFound"}, {"error": "NotFound"}, {"error": "NotFound"}, null, {"error": "NotFound"}, {"error": "NotFound"}, {"error": "NotFound"}, {"error": "NotFound"}],
+  "overwrite-and-preconditions": [1, null, {"error": "PreconditionFailed"}, 1, null, {"error": "PreconditionFailed"}, null, {"error": "NotFound"}, {"error": "PreconditionFailed"}, {"error": "NotFound"}],
+  "ranges": [1, null, {"bytes": "234"}, {"bytes": "789"}, {"bytes": "012"}, {"bytes": "89"}, {"error": "RequestRangeNotSatisfiable"}],
+  "metadata": [1, 1, [{"k": "v"}, "application/json", 1], 1, {"j": "w", "k": "v"}, "no-store"],
+  "listing": [1, ["a", "b/1", "b/2", "b/c/3", "d"], ["b/1", "b/2", "b/c/3"], [["a", "d"], ["b/"]], [["b/1", "b/2"], ["b/c/"]], ["a", "b/1"], [["a", "b/1"], ["b/2", "b/c/3"], ["d"]]],
+  "copy-rename": [1, null, "copy", {"bytes": "a"}, "moved", false, {"bytes": "a"}, {"error": "NotFound"}],
+  "compose": [1, {"bytes": "ab"}, {"error": "InternalServerError"}],
+  "delete-many": [1, {"error": "NotFound"}, 1, []],
+  "file-api": [1, 1, ["l1", "l2"], ["l1\n", "l2\n"]]
+}}

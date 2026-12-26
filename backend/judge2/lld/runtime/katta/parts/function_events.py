@@ -31,19 +31,27 @@ _RESPONSE_KEYS = frozenset({"statusCode", "headers", "body", "isBase64Encoded"})
 
 
 class LambdaContext:
-    """The handler's `context`: `aws_request_id` and `get_remaining_time_in_millis()` only (Decision 11).
+    """The handler's `context`: the request id, the time left and the facts of the function (Decision 11)."""
 
-    Why only these two: they are what idempotent and deadline-aware code needs; `function_name` and
-    `memory_limit_in_mb` are skipped at first (24 12.3), and an attribute that is not there fails loudly.
-    """
-
-    __slots__ = ("aws_request_id", "_clock", "_deadline_ms")
+    __slots__ = ("aws_request_id", "_clock", "_deadline_ms", "function_name")
+    # Why fixed: the judge has one version, one log stream and no memory setting; 128 MB is Lambda's default
+    function_version, memory_limit_in_mb, log_stream_name = "$LATEST", "128", "katta"
 
     # Why the clock and a deadline (not a number): the remaining time must shrink as nested calls move the clock.
-    def __init__(self, request_id, clock, deadline_ms):
+    def __init__(self, request_id, clock, deadline_ms, function_name="function"):
         self.aws_request_id = request_id
         self._clock = clock
         self._deadline_ms = deadline_ms
+        self.function_name = function_name
+
+    # Why: code logs these or builds its own ARN from them
+    @property
+    def invoked_function_arn(self):
+        return f"arn:aws:lambda:us-east-1:000000000000:function:{self.function_name}"
+
+    @property
+    def log_group_name(self):
+        return f"/aws/lambda/{self.function_name}"
 
     # Why never negative: Lambda's value bottoms out at 0 when the run is past its deadline.
     def get_remaining_time_in_millis(self):

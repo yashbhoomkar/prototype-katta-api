@@ -1,0 +1,17 @@
+# Where our aws-stepfunctions client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+aws-stepfunctions:
+  - case: bad-input
+    steps: [2, 4]
+    kind: on_purpose
+    real: "Step Functions Local gives no error or cause for a failed execution"
+    ours: "error and cause, as DescribeExecution of the service returns them"
+  - case: fail-state
+    steps: [1]
+    kind: on_purpose
+    real: "Step Functions Local gives no error or cause for a failed execution"
+    ours: "error and cause, as DescribeExecution of the service returns them"
+  - case: result-paths
+    steps: [1]
+    kind: on_purpose
+    real: "Step Functions Local gives no error or cause for a failed execution"
+    ours: "error and cause, as DescribeExecution of the service returns them"

@@ -47,6 +47,9 @@ def translate(err):
     """A part's error as the Spanner client raises it."""
     name = type(err).__name__
     cls = _ERRORS.get(name, errors.InvalidArgument)
+    # Why apart: a value of the wrong type for its column is Spanner's FailedPrecondition, not a malformed request
+    if "value in" in str(err) and str(err).startswith("invalid input syntax: cannot store"):
+        cls = errors.FailedPrecondition
     return cls(str(err))
 
 

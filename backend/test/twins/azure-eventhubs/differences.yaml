@@ -1,0 +1,7 @@
+# Where our azure-eventhubs client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-eventhubs:
+  - case: missing-hub
+    steps: [1]
+    kind: on_purpose
+    real: "ConnectionLostError from the emulator"
+    ours: "ConnectError, what the service answers to a hub that does not exist"

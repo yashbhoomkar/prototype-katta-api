@@ -1,0 +1,13 @@
+{"recorded_with": "Google Cloud Spanner emulator (cloud-spanner-emulator) with google-cloud-spanner 3.72", "cases": {
+  "insert-read": [3, [["a", "u1", 3], ["c", "u3", null]], [["a", 3], ["b", 5], ["c", null]], [["u2"]]],
+  "duplicate": [1, {"error": "AlreadyExists"}, {"error": "AlreadyExists"}, [["a"]], {"error": "AlreadyExists"}],
+  "mutations": [1, {"error": "NotFound"}, 1, 1, 1, [["a", "m", 9]], 1, [["a", "r", null]], {"error": "FailedPrecondition"}, {"error": "FailedPrecondition"}, {"error": "FailedPrecondition"}],
+  "delete": [1, 1, [[0]]],
+  "params": [3, [["u1"]], [["u1"]], {"error": "InvalidArgument"}, [["u1"], ["u2"]], [["a"], ["c"]]],
+  "sql": [3, [[3, 8, 3]], [["c"], ["a"], ["b"]], [["b"], ["a"], ["c"]], [["b"]], [[2.5]], [["au1"]], [], {"error": "InvalidArgument"}, {"error": "InvalidArgument"}, {"error": "InvalidArgument"}],
+  "one": [3, ["u1"], {"error": "NotFound"}, null],
+  "snapshot-once": [{"error": "ValueError"}, [[1], [2]]],
+  "transaction": [1, 1, [["a", "u", 2]], 1, [["a", "u", 12]], [["a"], ["k"]], [["a"], ["k"]], {"error": "ValueError"}, [[3]]],
+  "dml-without-where": [1, {"error": "InvalidArgument"}, {"error": "InvalidArgument"}, {"error": "InvalidArgument"}],
+  "interleaved-keys": [1, [["a", 2, true], ["a", 1, false], ["b", 1, null]], [["a", 1], ["a", 2]], [["a", 1], ["a", 2]]]
+}}

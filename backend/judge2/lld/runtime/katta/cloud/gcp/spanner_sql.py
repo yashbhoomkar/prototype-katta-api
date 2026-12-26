@@ -243,7 +243,9 @@ class _Translator:
                      "COUNTIF": (1, "COUNT(CASE WHEN {0} THEN 1 END)"), "IF": (3, "iif({0}, {1}, {2})"),
                      "MOD": (2, "(({0}) % ({1}))"), "DIV": (2, "CAST(({0}) / ({1}) AS BIGINT)"),
                      "SAFE_DIVIDE": (2, "(CASE WHEN ({1}) = 0 THEN NULL ELSE ({0}) * 1.0 / ({1}) END)"),
-                     "CHAR_LENGTH": (1, "length({0})"), "STRPOS": (2, "instr({0}, {1})")}.get(name)
+                     "CHAR_LENGTH": (1, "length({0})"), "STRPOS": (2, "instr({0}, {1})"),
+                     # Why rewritten: GoogleSQL's CONCAT is NULL when any part is, unlike the part's (PostgreSQL's)
+                     "CONCAT": (len(args), "(" + " || ".join(f"{{{k}}}" for k in range(len(args))) + ")")}.get(name)
         if rewritten is None:
             out.append(t.text)
             return i + 1

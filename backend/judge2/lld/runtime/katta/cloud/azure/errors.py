@@ -111,7 +111,9 @@ def translate(err):
     if code == "ServiceUnavailable":
         # Why renamed: a storage account that cannot serve (down, throttled) answers 503 ServerBusy
         code, message = "ServerBusy", "The server is busy."
-    return error(status, code, message)
+    # Why before the status: azure-storage's error step raises a failed condition as ResourceModifiedError, on a read
+    # that answers 304 too
+    return error(status, code, message, ResourceModifiedError if code == "ConditionNotMet" else None)
 
 
 # ---- Service Bus (azure.servicebus.exceptions, 7.15.0) ----------------------------------------------------------

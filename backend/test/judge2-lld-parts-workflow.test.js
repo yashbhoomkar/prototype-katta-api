@@ -25,7 +25,7 @@ test('start is idempotent by name; a task, a wait and the history', async () => 
   assert.equal(again, 'ExecutionAlreadyExists')
   assert.deepEqual(mid, ['RUNNING', null])
   assert.deepEqual(end, ['SUCCEEDED', '{"id":1,"sent":{"id":1}}'])
-  assert.deepEqual(events, ['ExecutionStarted', 'TaskStateEntered', 'TaskScheduled', 'TaskSucceeded', 'WaitStateEntered', 'SucceedStateEntered', 'ExecutionSucceeded'])
+  assert.deepEqual(events, ['ExecutionStarted', 'TaskStateEntered', 'TaskScheduled', 'TaskSucceeded', 'TaskStateExited', 'WaitStateEntered', 'WaitStateExited', 'SucceedStateEntered', 'SucceedStateExited', 'ExecutionSucceeded'])
   assert.deepEqual(got, ['{"id":1}'])
 })
 

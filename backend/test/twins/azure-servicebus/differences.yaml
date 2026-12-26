@@ -1,0 +1,7 @@
+# Where our azure-servicebus client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-servicebus:
+  - case: cancel-scheduled
+    steps: [5, 6]
+    kind: on_purpose
+    real: "the emulator still delivers a cancelled scheduled message and takes a second cancel"
+    ours: "a cancelled message never arrives, a second cancel is MessageNotFoundError (the documented behaviour)"

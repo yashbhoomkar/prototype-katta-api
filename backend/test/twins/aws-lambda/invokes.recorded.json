@@ -1,0 +1,10 @@
+{"recorded_with": "AWS Lambda Python 3.13 runtime image (amazon/aws-lambda-python:3.13, Runtime Interface Emulator)", "cases": {
+  "return-values": [null, "s", 1.5, [1, 2], {"1": "a"}, {"statusCode": 200, "body": "x"}],
+  "event-types": [["dict", {"a": 1}], ["list", [1, 2]], ["str", "text"], ["int", 5], ["NoneType", null]],
+  "exceptions": [["ValueError", "bad n"], ["Sold", "gone"], ["KeyError", "'x'"], ["RuntimeError", ""], "ok"],
+  "unserializable": [["Runtime.MarshalError", "Unable to marshal response: Object of type date is not JSON serializable"], ["Runtime.MarshalError", "Unable to marshal response: Object of type set is not JSON serializable"], 1.5, {"error": "JSONDecodeError"}, "NaN"],
+  "warm-state": [1, 2, 3],
+  "context": [["$LATEST", "3008", true, 36, true]],
+  "response-too-large": [1000, {"error": "HTTPError"}],
+  "no-default-arguments": [["TypeError", "lambda_handler() takes 1 positional argument but 2 were given"]]
+}}

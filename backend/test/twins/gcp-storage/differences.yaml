@@ -1,0 +1,12 @@
+# Where our gcp-storage client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+gcp-storage:
+  - case: overwrite-and-preconditions
+    steps: [6, 7, 8, 9]
+    kind: on_purpose
+    real: "fake-gcs-server deletes despite if_generation_match of an old generation, and the steps after follow from that"
+    ours: "412 PreconditionFailed, and the object stays (Request preconditions)"
+  - case: compose
+    steps: [2]
+    kind: on_purpose
+    real: "fake-gcs-server answers 500 to a compose of a missing source"
+    ours: "404 NotFound"

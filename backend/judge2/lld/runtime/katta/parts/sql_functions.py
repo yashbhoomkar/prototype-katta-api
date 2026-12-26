@@ -206,6 +206,9 @@ def install(db, fail):
     add("katta_greatest", -1, lambda *v: max((x for x in v if x is not None), default=None), nulls=True)
     add("katta_least", -1, lambda *v: min((x for x in v if x is not None), default=None), nulls=True)
 
+    # Why NULLs skipped: PostgreSQL's concat() ignores them; it writes a boolean as t or f
+    add("concat", -1, lambda *v: "".join(str(x) for x in v if x is not None), nulls=True)
+
     def jget(doc, key):
         found, value = json_path(doc, key)
         return json.dumps(value) if found else None

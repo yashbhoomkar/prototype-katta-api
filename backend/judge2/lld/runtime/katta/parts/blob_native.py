@@ -193,6 +193,7 @@ class BlobNative:
             raise self.fail(op, "InvalidBlobType", "The blob type is invalid for this operation.", 409)
         if params.get("Append") and old is not None:
             return self._append(bucket, key, old, body, params, op)
+        self._tag_count(params.get("Tags"), op)
         native = {"type": kind, "settings": params.get("Settings") or {}, "tags": params.get("Tags") or {},
                   "tier": params.get("Tier")}
         if kind == "PageBlob":
@@ -207,6 +208,11 @@ class BlobNative:
         self.p._stats["bytes_written"] += len(body)
         return self.written(obj, content_md5=None, request_server_encrypted=True)
 
+    # Why: "Manage blob index tags": at most 10 on a blob
+    def _tag_count(self, tags, op):
+        if tags and len(tags) > 10:
+            raise self.fail(op, "TagsTooLarge", "The tags specified exceed the maximum permitted number of tags.", 400)
+
     def props(self, name, obj, container, snapshot=None):
         """Everything a properties or listing answer is made from."""
         native = self.info(obj)
@@ -216,7 +222,7 @@ class BlobNative:
                 "last_modified": obj.last_modified, "size": len(obj.body), "content_type": obj.content_type,
                 "metadata": dict(obj.metadata), "settings": dict(native.get("settings") or {}),
                 "type": native.get("type", "BlockBlob"), "tags": dict(native.get("tags") or {}),
-                "tier": native.get("tier"), "sequence": native.get("sequence"), "sealed": native.get("sealed"),
+                "tier": native.get("tier"), "archive_status": native.get("archive_status"), "sequence": native.get("sequence"), "sealed": native.get("sealed"),
                 "appends": native.get("appends"), "copy": dict(native.get("copy") or {}),
                 "lease": (state, None if held is None or state != "leased" else
                           "infinite" if held[1] < 0 else "fixed")}
@@ -227,6 +233,8 @@ class BlobNative:
         ctx.detail = {"bucket": bucket.name, "key": key, "found": key in bucket.objects}
         obj = self.find_blob(bucket, params, op)
         self.check(bucket, key, obj, params.get("Cond"), op, write=False)
+        if self.info(obj).get("tier") == "Archive":
+            raise self.fail(op, "BlobArchived", "This operation is not permitted on an archived blob.", 409)
         start, length = params.get("Offset"), params.get("Length")
         body = obj.body
         if start is not None:
@@ -302,6 +310,9 @@ class BlobNative:
         ctx.detail = {"bucket": bucket.name, "key": key, "size": len(data)}
         self.check(bucket, key, bucket.objects.get(key), params.get("Cond"), op)
         held = self.staged.setdefault((bucket.name, key), {})
+        if len(block) > 64:
+            raise self.fail(op, "OutOfRangeInput", "One of the request inputs is out of range: a block id is at most "
+                                                   "64 bytes.", 400)
         if len(data) > _MAX_BLOCK or (held and len(block) != len(next(iter(held)))):
             raise self.fail(op, "InvalidBlobOrBlock", "The specified blob or block content is invalid (block ids of "
                                                       "one blob have one length).", 400)
@@ -452,8 +463,13 @@ class BlobNative:
             extra = {} if "Settings" not in params else {"settings": params["Settings"]}
             obj = self.change(bucket, key, obj, content_type=params.get("ContentType"),
                               metadata=params.get("Metadata"), **extra)
+        self._tag_count(params.get("Tags"), op)
         if "Tier" in params:
-            obj.native["tier"] = params["Tier"]
+            # Why it stays archived: rehydration takes hours; until then the blob cannot be read
+            if obj.native and obj.native.get("tier") == "Archive" and params["Tier"] != "Archive":
+                obj.native["archive_status"] = f"rehydrate-pending-to-{params['Tier'].lower()}"
+            else:
+                obj.native["tier"] = params["Tier"]
         if "Tags" in params:
             obj.native["tags"] = params["Tags"]
         return self.written(obj)

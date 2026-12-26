@@ -1,0 +1,12 @@
+# Where our aws-kinesis client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+aws-kinesis:
+  - case: put-records
+    steps: [6]
+    kind: on_purpose
+    real: "kinesalite answers HTTP 413 to a body over its own limit"
+    ours: "ValidationException: a request is at most 5 MiB (PutRecords)"
+  - case: limits
+    steps: [3]
+    kind: on_purpose
+    real: "kinesalite takes 1 MiB of data plus a key"
+    ours: "ValidationException: data and partition key together are at most 1 MiB (PutRecord)"

@@ -460,7 +460,8 @@ def build(find, mine, call, others, now_ms, rand, sleep, datetime_cls, loading):
             return value
         if isinstance(value, dict):
             return {key(k): encode(v, client) for k, v in value.items()}
-        if t is list or t is tuple:
+        # Why sets too: the client writes a set as an array
+        if t is list or t is tuple or t is set or t is frozenset:
             if any(isinstance(v, (list, tuple)) for v in value):
                 raise errors.InvalidArgument("Cannot convert an array value in an array value.")
             return [encode(v, client) for v in value]
