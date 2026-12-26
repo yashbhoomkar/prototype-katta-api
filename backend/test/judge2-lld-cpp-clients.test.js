@@ -27,6 +27,7 @@ test('redis: every command with its options', { skip }, async () => {
     'r.rpush("l", "a"); r.lpush("l", "b"); r.rpush("l", "c"); r.ltrim("l", 0, 1); return Json::array({Json(r.lrange("l", 0, -1)), Json(r.lpop("l")), Json(r.rpop("l")), Json(r.rpop("l"))});',
     'r.set("k", nullptr); return 0;',
     'try { r.hget("k", "x"); } catch (const RedisError& e) { return e.kind; } return "missed";',
+    'return Json::array({Json(r.set_get("s", 1)), Json(r.set_get("s", 2, {.ex = 60})), r.ttl("s")});',
   ], [cachePart('cache1')])
   assert.deepStrictEqual(out.slice(0, 7), [
     [true, false, 'v', null, 60, -2], [6, 10, 9, true, 1, false, false], [['1', null, '2'], 2],
@@ -35,6 +36,7 @@ test('redis: every command with its options', { skip }, async () => {
   ])
   assert.match(out[7], /DataError/)
   assert.strictEqual(out[8], 'ResponseError')
+  assert.deepStrictEqual(out[9], [null, '1', 60])
 })
 
 const LINKS = `tables:
