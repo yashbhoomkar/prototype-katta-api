@@ -63,7 +63,9 @@ class BatchStatement:
         if isinstance(statement, BoundStatement):
             item = (statement.prepared_statement.query_string, statement.values, True)
         elif isinstance(statement, PreparedStatement):
-            item = (statement.query_string, tuple(parameters or ()), True)
+            # Why a dict stays one: its values are bound to the markers by name, not its keys by position
+            item = (statement.query_string, dict(parameters) if isinstance(parameters, dict) else tuple(parameters or ()),
+                    True)
         else:
             text = statement.query_string if isinstance(statement, SimpleStatement) else statement
             if not isinstance(text, str):

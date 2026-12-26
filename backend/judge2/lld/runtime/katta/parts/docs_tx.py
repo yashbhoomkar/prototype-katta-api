@@ -95,21 +95,54 @@ class DocsTransactions:
         self._tx_release(key)
         session = ctx.session.host if ctx.session else None
         with self.writing(self._clock.epoch_ms, (session, None, None)):
-            # Why deletes first: a unique value freed by this transaction may be taken by it again
-            changes = [(name, k, tx.state[name].docs.get(k) if name in tx.state else None) for name, k in tx.order]
-            for name, k, new in sorted(changes, key=lambda c: c[2] is not None):
+            changes = []
+            for name, k in tx.order:
                 col = self.collections.get(name)
                 if col is None:
                     col = self.collections[name] = Collection(name)
-                current = col.docs.get(k)
-                if new is None:
-                    if current is not None:
-                        self._drop(col, k, current)
-                elif current is None:
-                    self._put_new(col, new, checked=True)
-                else:
-                    self._replace(col, k, current, new, checked=True)
+                new = tx.state[name].docs.get(k) if name in tx.state else None
+                changes.append((col, k, col.docs.get(k), new))
+            try:
+                self._tx_check(changes)
+            except OperationFailure:
+                # Why dead: a retried commit must be told that the transaction is gone, not that it went through
+                self._dead.add(key)
+                raise
+            # Why every old entry leaves the indexes before any new one enters: two documents may swap a unique value
+            for col, k, current, _ in changes:
+                if current is not None:
+                    self._unindex(col, k, current)
+            for col, k, current, new in changes:
+                if new is not None:
+                    col.docs[k] = new
+                    self._index(col, k, new)
+                    self._track_ttl(col, k, new)
+                elif current is not None:
+                    del col.docs[k]
+                    self._expiry.remove((col.name, k))
+                    if self._stamps is not None:
+                        self._stamps.pop((col.name, k), None)
+                    if col.container is not None:
+                        col.container.forget(k)
         return None
+
+    def _tx_check(self, changes):
+        """Unique indexes against the state after the whole commit. Why before any write: a commit is all or nothing."""
+        changed = {(col.name, k) for col, k, _, _ in changes}
+        taken = set()
+        for col, k, _, new in changes:
+            if new is None:
+                continue
+            for ix in col.indexes:
+                if not ix.unique:
+                    continue
+                for value, vals in ix.unique_keys(new):
+                    holder = ix.by_key.get(value)
+                    # Why `changed`: a holder this commit rewrites or deletes is judged by what it becomes
+                    if (holder is not None and (col.name, holder) not in changed) or \
+                            (col.name, ix.name, value) in taken:
+                        self._raise_duplicate(col, ix.name, {f: v for (f, _), v in zip(ix.fields, vals)})
+                    taken.add((col.name, ix.name, value))
 
     def _tx_abort(self, ctx, number):
         key = self._tx_key(ctx, number)

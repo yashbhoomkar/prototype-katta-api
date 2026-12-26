@@ -344,7 +344,9 @@ def _page(part, st, table, selectors, source, rank, forward, limit, options, nam
             last_rank, last_sk = after
             here = rank(pk)
             if ordered:
-                behind = (sk, here) <= (last_sk, last_rank) if forward else (sk, here) >= (last_sk, last_rank)
+                # Why the rank stays ascending: a reverse sort is stable, so equal clustering values keep partition order
+                behind = (sk, here) <= (last_sk, last_rank) if forward else \
+                    sk > last_sk or (sk == last_sk and here <= last_rank)
             else:
                 behind = here < last_rank or (here == last_rank and (sk <= last_sk if forward else sk >= last_sk))
             if behind:

@@ -213,10 +213,11 @@ class ClientSession:
             raise InvalidOperation("No transaction started")
         if self._state == "aborted":
             raise InvalidOperation("Cannot call commitTransaction after calling abortTransaction")
-        again, self._state = self._state == "committed", "committed"
-        if not again:
-            for run in self._parts.values():
-                run("txn.commit", {"txn": self._number})
+        self._state = "committed"
+        # Why sent every time: after a commit that failed (AutoReconnect) the retry must reach the server; a part that
+        # has committed already answers a repeat with nothing to do
+        for run in self._parts.values():
+            run("txn.commit", {"txn": self._number})
 
     def abort_transaction(self):
         if self._state == "none":
