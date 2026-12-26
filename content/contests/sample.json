@@ -1,0 +1,10 @@
+{
+  "title": "Sample contest",
+  "start": "2026-12-26T04:00:00Z",
+  "end": "2026-12-26T06:00:00Z",
+  "pick": [
+    { "difficulty": "easy", "hld": 100, "lld": 200 },
+    { "difficulty": "medium", "hld": 200, "lld": 300 },
+    { "difficulty": "medium", "hld": 200, "lld": 300 }
+  ]
+}
