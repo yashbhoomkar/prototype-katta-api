@@ -1,0 +1,417 @@
+{
+  "section": "aws",
+  "slug": "aws-notify-people",
+  "group": "connect",
+  "no": "AWS // 16",
+  "tag": "NOTIFY PEOPLE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Email, text messages and push",
+  "dek": "SNS and SQS carry messages between programs. This article is about the last step, reaching a person: SES for email, End User Messaging for texts and push, and how one bad send can silence all of them.",
+  "sources": [
+    {
+      "label": "Amazon SES: the review process, bounces and complaints",
+      "url": "https://docs.aws.amazon.com/ses/latest/dg/faqs-enforcement.html"
+    },
+    {
+      "label": "Amazon SES: production access",
+      "url": "https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html"
+    },
+    {
+      "label": "Amazon SES: quotas",
+      "url": "https://docs.aws.amazon.com/ses/latest/dg/quotas.html"
+    },
+    {
+      "label": "Amazon SES: DMARC",
+      "url": "https://docs.aws.amazon.com/ses/latest/dg/send-email-authentication-dmarc.html"
+    },
+    {
+      "label": "Amazon SES: tenants",
+      "url": "https://docs.aws.amazon.com/ses/latest/dg/tenants.html"
+    },
+    {
+      "label": "AWS End User Messaging SMS: quotas",
+      "url": "https://docs.aws.amazon.com/sms-voice/latest/userguide/quotas.html"
+    },
+    {
+      "label": "AWS End User Messaging SMS: messages a second",
+      "url": "https://docs.aws.amazon.com/sms-voice/latest/userguide/sms-limitations-mps.html"
+    },
+    {
+      "label": "AWS End User Messaging SMS: letters in a text",
+      "url": "https://docs.aws.amazon.com/sms-voice/latest/userguide/sms-limitations-character.html"
+    },
+    {
+      "label": "AWS End User Messaging SMS: fraud protection",
+      "url": "https://docs.aws.amazon.com/sms-voice/latest/userguide/protect.html"
+    },
+    {
+      "label": "AWS End User Messaging SMS: India registration",
+      "url": "https://docs.aws.amazon.com/sms-voice/latest/userguide/registrations-sms-senderid-india.html"
+    },
+    {
+      "label": "AWS End User Messaging Push",
+      "url": "https://docs.aws.amazon.com/push-notifications/latest/userguide/what-is-service.html"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The offer email that stopped the login codes"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp wants to win back old users. On Friday at 18:00 it sends an offer to 500,000 addresses, some of them five years old. It uses the same AWS account and the same sender, `hello@foodapp.example`, as the receipts and the login codes."
+    },
+    {
+      "t": "p",
+      "x": "6 out of every 100 addresses no longer exist. That is 500,000 x 0.06 = 30,000 emails that come back. Such an email is called a bounce. SES, the AWS email service, wants the bounce rate to stay under 2%. Mail providers watch the same thing, because sending to dead addresses is what spammers do."
+    },
+    {
+      "t": "p",
+      "x": "The speed is a problem too. Say the account may send 50 emails a second. 500,000 / 50 = 10,000 seconds, which is almost 3 hours. In those hours a login code has to compete with the offers for the same 50 places."
+    },
+    {
+      "t": "p",
+      "x": "A few days later the account is placed under review. Nobody reads the notice, the next offer goes out, and AWS pauses sending. Now there are no offers, no receipts and no login codes. The offer was worth a little. The login codes were worth the whole evening."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Amazon SES",
+          "Sends email from your own domain",
+          "Receipts, login links, reports, offers",
+          "The person must see it in the next minute"
+        ],
+        [
+          "End User Messaging, push",
+          "Sends to your app on the phone, through Apple and Google",
+          "\"Your rider is here\", for people who have the app",
+          "They have no app, or they turned notifications off"
+        ],
+        [
+          "End User Messaging, SMS",
+          "Sends text messages to phone numbers",
+          "Login codes, and news that must reach a phone without the app",
+          "News that push can carry. A text costs far more"
+        ],
+        [
+          "Amazon SNS",
+          "Sends one message to many programs",
+          "Your services, and alarms to your own team",
+          "Email to customers. It has no design, no receipts, no bounce care"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Pinpoint, the older service for campaigns, is closed. Its texts and push live on as End User Messaging."
+    },
+    {
+      "t": "h2",
+      "x": "Start with SES for email and End User Messaging for the phone"
+    },
+    {
+      "t": "fig",
+      "id": "aws-notify-people-one-worker",
+      "cap": "The order service saves the order and puts one message in a queue. A small worker reads it and picks the channel. Push goes first, email carries the receipt, and a text goes only to people without the app. If a channel is down, the message waits in the queue and the order is safe."
+    },
+    {
+      "t": "p",
+      "x": "Our default: email through SES, and push and texts through End User Messaging. One small worker of your own stands in front of them."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The order service saves the order and puts one message in an SQS queue: \"order 81 is confirmed\". It doesn't send anything itself.",
+        "The worker reads the message and looks up what this person allows and which channel they have.",
+        "It sends, and it writes down \"order 81, confirmed, push, sent\". If the same message comes twice, that line stops the second one.",
+        "Bounces, complaints and failed texts come back as events. The worker marks the address as dead and doesn't use it again."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Send offers from a different subdomain than receipts, such as `offers.foodapp.example`. And give them their own queue, so a login code never stands behind half a million offers."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "The person is looking at the app right now",
+          "Your own open connection, such as a WebSocket. No notification is needed"
+        ],
+        [
+          "Only your team gets the message, like an alarm",
+          "SNS with an email subscription"
+        ],
+        [
+          "Your users live in WhatsApp",
+          "End User Messaging Social"
+        ],
+        [
+          "You send for many shops, and one of them may send badly",
+          "SES tenants, which keep the reputation of each shop apart"
+        ],
+        [
+          "A marketing team wants journeys, tests and reports",
+          "A campaign product, with SES or End User Messaging underneath"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "43,200 login codes before breakfast"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's login page takes a phone number and sends a code. Nobody has to be logged in to press the button. At 02:00 a bot finds it."
+    },
+    {
+      "t": "p",
+      "x": "It asks for 2 codes a second, for numbers in a country where FoodApp has no restaurants. Whoever runs the bot gets a part of the price of each text. This trick is called SMS pumping. By 08:00 it has asked for 2 x 3,600 x 6 = 43,200 texts."
+    },
+    {
+      "t": "p",
+      "x": "Say a text to that country costs 10 cents. That is our example, so look up the real price of each country you send to."
+    },
+    {
+      "t": "table",
+      "head": [
+        "What FoodApp had set",
+        "Texts sent",
+        "Cost by 08:00"
+      ],
+      "rows": [
+        [
+          "Nothing, and a high spending limit",
+          "43,200",
+          "$4,320"
+        ],
+        [
+          "A spending limit of $100 a month",
+          "1,000",
+          "$100, and then real users get no codes either"
+        ],
+        [
+          "Only its own countries allowed",
+          "0",
+          "$0"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The third line is a rule in SMS Protect: block every country, then allow the ones you serve. By default all countries are allowed. Keep the spending limit as well, as a second wall. Also allow only 3 codes an hour for one number, and slow down one address that asks for many numbers."
+    },
+    {
+      "t": "p",
+      "x": "A bot can use numbers in your own country too. So watch how many codes are typed in. If 1,000 were sent and 40 were used, something is wrong."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "A new SES account: 200 emails a day, 1 a second, only to addresses you verified",
+          "Ask for production access early. The first answer can take up to 96 hours"
+        ],
+        [
+          "Bounces under 2%, complaints under 0.1%",
+          "1 complaint in 1,000 emails is already the line"
+        ],
+        [
+          "50 people in one email call",
+          "Send one email to each person. Then nobody sees the others"
+        ],
+        [
+          "A new SMS account: 10 verified numbers and a limit of $1.00 a month",
+          "Ask for more weeks before launch, not on the day"
+        ],
+        [
+          "US toll-free number: 3 text parts a second. US short code: 100",
+          "30 logins a second need the short code, or a login without texts"
+        ],
+        [
+          "One text holds 160 plain letters, or 70 with one emoji or Hindi letter",
+          "A 170-letter text is two parts, and you pay for two"
+        ],
+        [
+          "India: company, sender and each template are registered first",
+          "Start with the paperwork, then write the code"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Offers ruin the receipts. Use separate subdomains, and separate queues. Stop the offers by yourself when bounces pass 1%.",
+        "Emails land in spam. Set up DKIM and DMARC on your domain, so providers can check that the email is really yours. Add an unsubscribe link to offers.",
+        "The queue delivers twice and the user gets two texts. Write down what was sent, with the order and the step as the key.",
+        "\"Your rider is here\" arrives 20 minutes later. Put a time on each message, and let the worker throw it away when it is too old.",
+        "Push says \"sent\" and nobody saw it. The person may have removed the app or turned it off. Sent to Apple or Google is not the same as read. For things that matter, show it in the app too.",
+        "The code text is slow. Let the user ask again after 30 seconds, and keep the same code, so either text works.",
+        "100,000 people get \"sale is on\" in the same minute and all open the app. Spread the send over 30 minutes."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Say 100,000 orders a day, which is 3 million a month. Each order sends one email receipt and three push messages."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "Email receipts",
+          "3 million x $0.10 for 1,000",
+          "$300"
+        ],
+        [
+          "Push messages",
+          "9 million x $1.00 for a million",
+          "$9"
+        ],
+        [
+          "The queue, about 3 calls for each message",
+          "9 million x $0.40 for a million",
+          "$3.60"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Now the same three messages as texts. Say one text costs 1 cent, which is again our example. 9 million x $0.01 = $90,000 a month. The same news by push is $9. That is why a text is the last choice and not the first."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Texts, always. A bot, a long message, or one emoji that turns one part into two.",
+        "Files attached to emails. Send a link to the invoice.",
+        "A loop that sends again and again. Limit how many messages one person can get in an hour."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read from the public price list on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "If the user is on the page, show the news on the page. If only your team needs to know, a message in your team chat or an SNS email is enough."
+    },
+    {
+      "t": "p",
+      "x": "And ask whether the message is needed at all. \"Order confirmed\" on the screen, plus a receipt by email, is enough for most people. Each extra message teaches them to turn notifications off."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"The order service puts one message in a queue, a worker checks what the user allows and sends by push first, email for receipts and texts only when nothing else can reach them, and it writes down each send so nobody gets it twice.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why a queue in front?",
+          "Email and texts are slow and can fail. The order must not wait for them"
+        ],
+        [
+          "How do you avoid sending twice?",
+          "A record for each order, step and channel, written once. The second try finds it and stops"
+        ],
+        [
+          "Can you promise exactly one text?",
+          "No. If the worker dies between sending and writing, it may send again. I make that rare and harmless"
+        ],
+        [
+          "How do offers and login codes live together?",
+          "Separate queues, separate sender domains, and codes go first"
+        ],
+        [
+          "What if the text provider is down?",
+          "Codes also go by email or by the app. Old messages are thrown away, not sent late"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Sending the email inside the order request, so a slow email service makes checkout slow.",
+        "Using SNS email for customers.",
+        "Never reading the bounces, then asking why receipts go to spam.",
+        "Leaving a \"send me a code\" button open to the whole world with no limit."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Push is cheap, email is for keeping, a text is for when nothing else works.",
+        "Receipts and offers never share a sender or a queue.",
+        "Block the countries you don't serve before you send the first text."
+      ]
+    }
+  ]
+}

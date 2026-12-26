@@ -1,0 +1,459 @@
+{
+  "section": "aws",
+  "slug": "aws-search-vectors",
+  "group": "data",
+  "no": "AWS // 12",
+  "tag": "SEARCH AND VECTORS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Search and vectors",
+  "dek": "A search box looks small and can fill a whole server. This article shows how far your own database takes you, when OpenSearch earns its place, and where S3 Vectors fits when you search by meaning.",
+  "sources": [
+    {
+      "label": "OpenSearch Service: choosing the number of shards",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/bp-sharding.html"
+    },
+    {
+      "label": "OpenSearch Service: dedicated master nodes",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-dedicatedmasternodes.html"
+    },
+    {
+      "label": "OpenSearch Service: errors and blocked writes",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/handling-errors.html"
+    },
+    {
+      "label": "OpenSearch Serverless: managing capacity",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/serverless-scaling.html"
+    },
+    {
+      "label": "OpenSearch Ingestion with Amazon RDS",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-rds.html"
+    },
+    {
+      "label": "OpenSearch Ingestion with DynamoDB",
+      "url": "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/configure-client-ddb.html"
+    },
+    {
+      "label": "RDS for PostgreSQL: extension versions",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-extensions.html"
+    },
+    {
+      "label": "Amazon S3 Vectors",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html"
+    },
+    {
+      "label": "Amazon S3 Vectors: limits",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html"
+    },
+    {
+      "label": "Amazon S3 Vectors with OpenSearch",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-opensearch.html"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The search box that filled the orders database"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's search box runs one query on RDS: find dishes where the name contains the typed letters. With 20,000 dishes it was fine. Now there are 2 million dishes, and `LIKE '%biry%'` can't use a normal index, so the database reads every row."
+    },
+    {
+      "t": "p",
+      "x": "The box also searches while you type. Someone who types \"biryani\" sends 7 searches. At 20:00, 50 people a second use the box, so that is 50 x 7 = 350 searches a second. Say each one keeps a processor busy for 0.2 seconds. That is 350 x 0.2 = 70 processors' worth of work, every second. The database `db.m7g.large` has 2."
+    },
+    {
+      "t": "p",
+      "x": "Orders live in the same database. They wait behind the searches, and people who already chose their dinner can't pay for it."
+    },
+    {
+      "t": "p",
+      "x": "Then a second complaint comes in. Someone typed \"biriyani\" and got nothing. A database looks for the letters you gave it. It doesn't know what you meant."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Your own database, with the right index",
+          "Word search and `pgvector` inside RDS for PostgreSQL",
+          "The start of nearly every product",
+          "Searches take power away from orders, or people need filters with counts and spelling help"
+        ],
+        [
+          "OpenSearch Service",
+          "A search engine on servers you size",
+          "Search is a feature by itself: typing mistakes, ranking, filters with counts, millisecond answers",
+          "It would be the only place your data lives"
+        ],
+        [
+          "OpenSearch Serverless",
+          "The same engine, sized for you in units called OCUs",
+          "Traffic comes and goes and nobody wants to size servers",
+          "You have a steady load all day. Servers cost less"
+        ],
+        [
+          "S3 Vectors",
+          "Vectors stored in S3 and searched there",
+          "Millions of vectors, asked now and then, and a tenth of a second or more is fine",
+          "The search box on your home page"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "One word to explain first. A vector is a list of numbers that stands for the meaning of a text or a picture. An AI model makes it. Texts with a close meaning get numbers that are close, so \"something warm for a cold\" can find soup, with no word in common."
+    },
+    {
+      "t": "p",
+      "x": "Kendra, AWS's ready-made company search, takes no new customers. Don't plan with it."
+    },
+    {
+      "t": "h2",
+      "x": "Start with an index in the database you have"
+    },
+    {
+      "t": "fig",
+      "id": "aws-search-vectors-copy-beside",
+      "cap": "A dish is saved in RDS. A pipeline reads each change from RDS and writes it to OpenSearch. The search box asks OpenSearch and gets dish ids. If OpenSearch stops, the search box shows popular dishes and orders go on as before."
+    },
+    {
+      "t": "p",
+      "x": "Our default: search in your own database, done properly. PostgreSQL has a word index for full words and a letter-group index for parts of words and small typing mistakes. Both answer from the index and don't read all the rows. For search by meaning, RDS for PostgreSQL has the `pgvector` extension. Also wait until the user stops typing for 300 ms. \"biryani\" is then 1 search, not 7."
+    },
+    {
+      "t": "p",
+      "x": "When you do add OpenSearch, it holds a copy:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "RDS stays the truth. The dish is saved there.",
+        "OpenSearch Ingestion reads the changes from RDS and writes them to the search index. You don't write this code. DynamoDB has the same kind of link.",
+        "The search box asks OpenSearch and gets a list of dish ids.",
+        "Price and \"is it open\" are read from the database again before the user pays."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "Search uses more of the database than orders do, even with an index and the 300 ms wait",
+          "OpenSearch Service"
+        ],
+        [
+          "People need filters with counts, like \"Vegetarian (212)\", next to ranked results",
+          "OpenSearch Service"
+        ],
+        [
+          "Searches come in short bursts and there are quiet hours",
+          "OpenSearch Serverless"
+        ],
+        [
+          "An assistant looks things up in 10 million pieces of text, a few times a minute",
+          "S3 Vectors"
+        ],
+        [
+          "Both words and meaning matter, many times a second",
+          "OpenSearch, which can do both in one query"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The evening search went read-only"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp moved search to OpenSearch: 3 servers with 100 GB of disk each. The index is 66 GB. With one copy of every part it takes 132 GB, 44 GB on each server. That looked like plenty."
+    },
+    {
+      "t": "p",
+      "x": "Then someone also sent the app's logs to the same servers, 20 GB a day. With the copy that is 40 GB a day, or 13.3 GB more on each server every day."
+    },
+    {
+      "t": "p",
+      "x": "OpenSearch stops taking writes when a server's free space goes under 20% of its disk or 20 GB, whichever is less. Here both are 20 GB. So each server can fill to 80 GB, and there were 80 - 44 = 36 GB left. 36 / 13.3 = 2.7. On the third day, at dinner, every write was refused with `ClusterBlockException`."
+    },
+    {
+      "t": "p",
+      "x": "Searches still worked, so no alarm rang. But the index was frozen. Restaurants closed and still showed as open."
+    },
+    {
+      "t": "table",
+      "head": [
+        "",
+        "FoodApp reads price and \"open\" from the index",
+        "FoodApp reads them from RDS before paying"
+      ],
+      "rows": [
+        [
+          "Restaurants that closed during the 2 hours",
+          "300",
+          "300"
+        ],
+        [
+          "Orders sent to a closed restaurant, about 4 each",
+          "1,200 refunds",
+          "0"
+        ],
+        [
+          "What the user sees",
+          "A paid order that is cancelled",
+          "\"This place just closed\" before paying"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Two rules come out of this. Logs and the product's search never share servers. And a search result is a hint, so check it against the database before money moves."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "An index starts with 5 main shards and 1 copy of each, 10 in all",
+          "Too many for a small index. Set the number yourself when you create it"
+        ],
+        [
+          "Aim for 10 to 30 GiB a shard for fast search, 30 to 50 GiB for logs",
+          "66 GiB of data x 1.1 for overhead / 30 = 2.4, so 3 shards"
+        ],
+        [
+          "Writes stop under 20% or 20 GiB of free disk",
+          "Alarm on `FreeStorageSpace` long before that"
+        ],
+        [
+          "Memory pressure above 92% for 30 minutes also stops writes",
+          "Watch `JVMMemoryPressure`. Too many shards is a common cause"
+        ],
+        [
+          "3 dedicated master nodes, never 2",
+          "They vote on who leads. With an even number a split has no winner"
+        ],
+        [
+          "S3 Vectors: up to 2 billion vectors in an index, 4,096 numbers in each",
+          "Size is not the limit you will meet"
+        ],
+        [
+          "S3 Vectors: about 100 ms when asked often, under a second when asked rarely",
+          "Fine for an assistant that takes seconds to answer, slow for a search box"
+        ],
+        [
+          "S3 Vectors: 2,500 vectors written a second to one index",
+          "10 million vectors take at least 4,000 seconds, a little over an hour"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The disk fills and writes stop. Set an alarm at 40% free. Delete old log indexes by a rule, not by hand.",
+        "One search for each letter. Wait 300 ms after the last key, and start at 3 letters.",
+        "The index is minutes old. Measure how late it is, and show an alarm when it passes a minute. Read price and stock from the database.",
+        "A change to the index's fields needs a full rebuild. Build a new index beside the old one, then move the name that the app uses (an alias) to the new one. No downtime.",
+        "OpenSearch is down. Show popular dishes from a cache, and let people open a restaurant from their last orders. Ordering must not depend on search.",
+        "Search by meaning gives strange results for names. Someone who types \"Taj Biryani House\" wants those exact words. Search by words and by meaning, then join the two lists.",
+        "You changed the AI model that makes vectors. Vectors from two models can't be compared. Make all of them again, into a new index."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's search needs 3 servers for data, 3 small masters, and disk."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "3 x `r7g.large.search` for data",
+          "3 x $0.178 x 730",
+          "$390"
+        ],
+        [
+          "3 x `m7g.medium.search` as masters",
+          "3 x $0.068 x 730",
+          "$149"
+        ],
+        [
+          "300 GB of disk",
+          "300 x $0.122",
+          "$37"
+        ],
+        [
+          "Total",
+          "All parts",
+          "$576"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "That is over three times the $169 for the orders database. The two indexes in PostgreSQL cost nothing extra but some disk, which is why they come first."
+    },
+    {
+      "t": "p",
+      "x": "Now the vectors. 10 million pieces of text, 1,024 numbers each at 4 bytes, is about 4 KB each, so 40 GB."
+    },
+    {
+      "t": "table",
+      "head": [
+        "S3 Vectors part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "Storage",
+          "40 x $0.06",
+          "$2.40"
+        ],
+        [
+          "Writing them once",
+          "40 x $0.20",
+          "$8, one time"
+        ],
+        [
+          "100,000 questions",
+          "0.1 x $2.50",
+          "$0.25"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "There is also a small price for the data each question reads, which grows with the size of the index. Check it before you ask millions of questions."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "OpenSearch Serverless that never goes quiet. One unit costs $0.24 an hour, and indexing and searching are counted apart. Two units all month is 2 x $0.24 x 730 = $350. If it can go down to zero when idle, turn that on.",
+        "Keeping logs in the search cluster for a year.",
+        "A second copy \"for safety\" of an index you can rebuild in an hour."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read from the public price list on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "If the list is short, send it to the phone and filter there. 200 dishes of one restaurant need no search engine. If people search by an order number or a phone number, that is a key, and a normal index answers it."
+    },
+    {
+      "t": "p",
+      "x": "If the data is under a few million rows and an index makes the search fast, stop there. Look again when search slows down orders."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"I start with an index in the main database, and when search needs ranking, filters and typing help at high traffic I add OpenSearch as a copy fed from the database's changes, and I still check price and stock in the database.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not only OpenSearch?",
+          "It is a copy built for finding. The truth stays in a database with transactions, and I can rebuild the index from it"
+        ],
+        [
+          "How does the index stay fresh?",
+          "A pipeline reads the database's changes. It is usually a little late, so I never take a price from it"
+        ],
+        [
+          "How many shards?",
+          "Data size x 1.1, divided by about 30 GiB. 66 GiB gives 3"
+        ],
+        [
+          "Search by words or by meaning?",
+          "Both. Words for names and codes, meaning for \"something warm\", then one joined list"
+        ],
+        [
+          "Where do you keep vectors?",
+          "`pgvector` while the data is small, OpenSearch for many fast searches, S3 Vectors for a big set that is asked rarely"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Writing to the database and to OpenSearch in the same request, with no plan for when the second one fails.",
+        "Saying `LIKE '%word%'` will be fast with an index. A normal index can't help when the start is unknown.",
+        "Adding a vector database when the user types exact names.",
+        "Forgetting what the page shows when search is down."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Start with an index, a 300 ms wait and your own database.",
+        "A search index is a copy. You can lose it and build it again.",
+        "Search finds the dish. The database decides the price."
+      ]
+    }
+  ]
+}
