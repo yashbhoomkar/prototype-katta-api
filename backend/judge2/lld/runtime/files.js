@@ -39,6 +39,7 @@ const RUNTIME_FILES = [
   'katta/parts/cache_tx.py',
   'katta/parts/cache_values.py',
   'katta/parts/cache.py',
+  'katta/parts/kv_reserved.py',
   'katta/parts/kv_values.py',
   'katta/parts/kv_expr.py',
   'katta/parts/kv_update.py',

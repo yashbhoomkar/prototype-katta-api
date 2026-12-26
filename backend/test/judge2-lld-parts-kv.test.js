@@ -179,17 +179,17 @@ def upd(expr, values=None, names=None):
     if names: kw["ExpressionAttributeNames"] = names
     return s.update_item(**kw)["Attributes"]
 def handle():
-    s.put_item(Item={"session_id": "a", "n": 5, "l": [1], "m": {"inner": {"x": 1}}, "p": "P", "q": "Q"})
+    s.put_item(Item={"session_id": "a", "n": 5, "l": [1], "m": {"deep": {"x": 1}}, "p": "P", "q": "Q"})
     out = []
     out.append(int(upd("SET n = n - :d", {":d": 2})["n"]))
     out.append(int(upd("SET c = if_not_exists(c, :z) + :one", {":z": 0, ":one": 1})["c"]))
     out.append(int(upd("SET c = if_not_exists(c, :z) + :one", {":z": 0, ":one": 1})["c"]))
     out.append([int(x) for x in upd("SET l = list_append(l, :more)", {":more": [2, 3]})["l"]])
-    out.append(int(upd("SET m.inner.x = :v, #k = :v", {":v": 9}, {"#k": "kw"})["m"]["inner"]["x"]))
+    out.append(int(upd("SET m.deep.x = :v, #k = :v", {":v": 9}, {"#k": "kw"})["m"]["deep"]["x"]))
     out.append(int(upd("ADD visits :one", {":one": 1})["visits"]))
     out.append(sorted(upd("ADD tags :t", {":t": {"a", "b"}})["tags"]))
     out.append(sorted(upd("DELETE tags :t", {":t": {"a"}})["tags"]))
-    out.append(sorted(k for k in upd("REMOVE l, m.inner")))
+    out.append(sorted(k for k in upd("REMOVE l, m.deep")))
     item = upd("SET p = q, q = p")
     out.append([item["p"], item["q"]])
     return out
@@ -205,7 +205,7 @@ def handle():
     k = {"session_id": "a"}
     out = [
         code(lambda: s.update_item(Key=k, UpdateExpression="SET hits = hits + :n", ExpressionAttributeValues={":n": 1})),
-        code(lambda: s.update_item(Key=k, UpdateExpression="SET name = name + :n", ExpressionAttributeValues={":n": 1})),
+        code(lambda: s.update_item(Key=k, UpdateExpression="SET #nm = #nm + :n", ExpressionAttributeNames={"#nm": "name"}, ExpressionAttributeValues={":n": 1})),
         code(lambda: s.update_item(Key=k, UpdateExpression="SET session_id = :n", ExpressionAttributeValues={":n": "b"})),
         code(lambda: s.update_item(Key=k, UpdateExpression="SET a = :n, a = :n", ExpressionAttributeValues={":n": 1})),
         code(lambda: s.update_item(Key=k, UpdateExpression="SET a = :n")),
@@ -243,7 +243,7 @@ def handle():
         put("begins_with(#nm, :p)", {":p": "al"}, {"#nm": "name"}), put("contains(tags, :t)", {":t": "x"}), put("contains(l, :t)", {":t": "p"}),
         put("n IN (:a, :b)", {":a": 4, ":b": 5}), put("n BETWEEN :a AND :b", {":a": 6, ":b": 9}), put("size(#nm) = :five", {":five": 5}, {"#nm": "name"}),
         put(Attr("n").gte(5) & Attr("missing").not_exists()), put(Attr("n").ne(5) | ~Attr("name").exists()), put(Attr("n").is_in([1, 2])),
-        put("missing < :v", {":v": 1}), put("missing <> :v", {":v": 1}),
+        put("absent < :v", {":v": 1}), put("absent <> :v", {":v": 1}),
     ]
 `)
   assert.deepStrictEqual(r, ['ok', 'Co', 'ok', 'Co', 'ok', 'Co', 'ok', 'Co', 'ok', 'ok', 'ok', 'ok', 'ok', 'Co', 'ok', 'ok', 'Co', 'Co', 'Co', 'ok'])
@@ -261,7 +261,7 @@ def claim(who):
                    ReturnValuesOnConditionCheckFailure="ALL_OLD")
         return [who, "won"]
     except s.meta.client.exceptions.ConditionalCheckFailedException as e:
-        return [who, "lost", e.response["Error"]["Code"], e.response["Item"]["owner"], isinstance(e, ClientError),
+        return [who, "lost", e.response["Error"]["Code"], e.response["Item"]["owner"]["S"], isinstance(e, ClientError),
                 isinstance(e, ConditionalCheckFailedException), str(e)]
 `
   const { traces } = await runWorld({ code, parts: [store()], calls: [{ module: 'app', function: 'claim', args: ['w1'] }, { module: 'app', function: 'claim', args: ['w2'] }] })
@@ -345,7 +345,7 @@ def handle():
 
 // Why: the service's own refusals (key schema, types, empty keys, item size, unknown table, refused operations) are
 // ClientErrors with DynamoDB's codes, raised from the table, not from the client.
-test('service errors: key schema, key type, empty key, 400 KB item, unknown table, scan and indexes refused', async () => {
+test('service errors: key schema, key type, empty key, 400 KB item, unknown table, unknown index', async () => {
   const r = await respond(`
 def handle():
     return [
@@ -355,7 +355,7 @@ def handle():
         code(lambda: s.put_item(Item={"session_id": ""})),
         code(lambda: s.put_item(Item={"session_id": "big", "blob": "x" * (400 * 1024)})),
         code(lambda: kv("no_such_table").get_item(Key={"id": "a"})),
-        code(lambda: s.scan()),
+        code(lambda: s.scan(Limit=1)),
         code(lambda: ev.query(KeyConditionExpression=Key("user").eq("u"), IndexName="by_kind")),
         code(lambda: ev.query(KeyConditionExpression=Key("ts").eq(1))),
         code(lambda: ev.query(KeyConditionExpression=Key("user").eq(1))),
@@ -368,7 +368,7 @@ def handle():
   assert.match(r[3], /cannot contain an empty string value. Key: session_id/)
   assert.strictEqual(r[4], 'ValidationException: Item size has exceeded the maximum allowed size')
   assert.strictEqual(r[5], 'ResourceNotFoundException: Requested resource not found: Table: no_such_table not found')
-  assert.match(r[6], /^ValidationException: Scan is not available/)
+  assert.strictEqual(r[6], 'ok')
   assert.match(r[7], /^ValidationException: The table does not have the specified index: by_kind/)
   assert.strictEqual(r[8], 'ValidationException: Query condition missed key schema element: user')
   assert.match(r[9], /Condition parameter type does not match schema type/)
