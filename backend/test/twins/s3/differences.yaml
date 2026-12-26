@@ -1,0 +1,20 @@
+# Where our object storage differs from the recorded S3-compatible server (versitygw 1.12.0), by case and step numbers.
+# Kinds: bug, missing, on_purpose. A gateway is not Amazon S3: where they differ, S3's documentation is right.
+# Not in the cases: the `blob()` client refuses copies, batch delete, ranges, delimiters, multipart and signed links
+# with NotImplemented (boto3's client through `katta.aws` has all but signed links).
+s3:
+  - case: multipart
+    steps: [5]
+    kind: on_purpose
+    real: EntityTooSmall for parts listed as 2 then 1
+    ours: "InvalidPartOrder, as S3 documents for a list not in ascending order (docs: CompleteMultipartUpload)"
+  - case: tags
+    steps: [1]
+    kind: on_purpose
+    real: the gateway returns tags sorted by key
+    ours: the order they were written; S3 documents no order
+  - case: versions
+    steps: [0]
+    kind: missing
+    real: put_bucket_versioning turns versions on
+    ours: refused; a bucket is versioned by `versioning: true` in the .yaml file, which is how this case runs
