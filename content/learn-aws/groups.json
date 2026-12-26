@@ -1,0 +1,10 @@
+[
+  ["start", "Start here", "What to ask before you pick any service."],
+  ["run", "Run your code", "Where your code runs, and who runs the machines under it."],
+  ["users", "Let users in", "How a request travels from the user to your code."],
+  ["data", "Store data", "Files, databases, caches and search."],
+  ["connect", "Connect the parts", "Queues, streams, workflows and messages to people."],
+  ["safe", "Keep it safe", "Who may do what, where secrets live, and what stops bad traffic."],
+  ["see", "See what happens", "Where to look when it is slow, broken or changed."],
+  ["analyse", "Analyse and predict", "Big questions about your data, and models."]
+]
