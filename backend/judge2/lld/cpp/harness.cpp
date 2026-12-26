@@ -393,14 +393,22 @@ template <class T> void add(Json& to, const char* name, const std::optional<T>& 
 std::optional<Json> maybe(Json value) { return value.is_null() ? std::nullopt : std::optional<Json>(std::move(value)); }
 }  // namespace
 
-bool Redis::set(const std::string& key, const Json& value, SetOptions options, Where at) const {
+static Json set_words(const SetOptions& options) {
   Json named = Json::object();
   add(named, "ex", options.ex);
   add(named, "px", options.px);
   add(named, "nx", options.nx);
   add(named, "xx", options.xx);
   add(named, "keepttl", options.keepttl);
-  return yes(ask("set", {key, value}, std::move(named), at));
+  return named;
+}
+bool Redis::set(const std::string& key, const Json& value, SetOptions options, Where at) const {
+  return yes(ask("set", {key, value}, set_words(options), at));
+}
+std::optional<std::string> Redis::set_get(const std::string& key, const Json& value, SetOptions options, Where at) const {
+  Json named = set_words(options);
+  add(named, "get", true);
+  return ask("set", {key, value}, std::move(named), at).get<std::optional<std::string>>();
 }
 std::vector<std::optional<std::string>> Redis::mget(const std::vector<std::string>& keys, Where at) const {
   return run<std::vector<std::optional<std::string>>>("mget", {Json(texts(keys))}, at);

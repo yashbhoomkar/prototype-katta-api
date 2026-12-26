@@ -41,6 +41,8 @@ class Redis : public Client {
   // ---- strings ----
   // False when nx or xx kept it from being set.
   bool set(const std::string& key, const Json& value, SetOptions options = {}, Where at = Where::current()) const;
+  // Sets it and gives back what was there before (SET with GET), in one step; nothing if the key was not there.
+  std::optional<std::string> set_get(const std::string& key, const Json& value, SetOptions options = {}, Where at = Where::current()) const;
   std::optional<std::string> get(const std::string& key, Where at = Where::current()) const { return run<std::optional<std::string>>("get", {key}, at); }
   std::vector<std::optional<std::string>> mget(const std::vector<std::string>& keys, Where at = Where::current()) const;
   // Why `del`: `delete` is a word of the language. How many keys were there.
