@@ -1,0 +1,489 @@
+{
+  "section": "aws",
+  "slug": "aws-dynamodb",
+  "group": "data",
+  "no": "AWS // 09",
+  "tag": "DYNAMODB",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "When DynamoDB is the right choice",
+  "dek": "DynamoDB is fast at one thing: you give it a key, it gives you the rows. So choose it when you can write down every question your app will ask, and each one starts from a key. Orders of one customer: yes. All orders above ₹1,000 last week, by city: no. If you can't list the questions yet, start with PostgreSQL.",
+  "sources": [
+    {
+      "label": "Amazon DynamoDB: what it is",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html"
+    },
+    {
+      "label": "Amazon DynamoDB: limits on rows, keys and transactions",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html"
+    },
+    {
+      "label": "Amazon DynamoDB: quotas",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html"
+    },
+    {
+      "label": "Amazon DynamoDB: read and write units",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html"
+    },
+    {
+      "label": "Amazon DynamoDB: on-demand",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html"
+    },
+    {
+      "label": "Amazon DynamoDB: choosing a partition key",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+    },
+    {
+      "label": "Amazon DynamoDB: busy partitions",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html"
+    },
+    {
+      "label": "Amazon DynamoDB: when one key range is too busy",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/throttling-key-range-limit-exceeded-mitigation.html"
+    },
+    {
+      "label": "Amazon DynamoDB: global secondary indexes",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html"
+    },
+    {
+      "label": "Amazon DynamoDB: reading the newest value",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html"
+    },
+    {
+      "label": "Amazon DynamoDB: scans",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Scan.html"
+    },
+    {
+      "label": "Amazon DynamoDB: answers in pages",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Query.Pagination.html"
+    },
+    {
+      "label": "Amazon DynamoDB: transactions",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html"
+    },
+    {
+      "label": "Amazon DynamoDB: errors, retries and batches",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html"
+    },
+    {
+      "label": "Amazon DynamoDB: version numbers in rows",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/BestPractices_OptimisticLocking.html"
+    },
+    {
+      "label": "Amazon DynamoDB: deleting old rows",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/TTL.html"
+    },
+    {
+      "label": "Amazon DynamoDB: point-in-time recovery",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Point-in-time-recovery.html"
+    },
+    {
+      "label": "Amazon DynamoDB: export to S3",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/S3DataExport.HowItWorks.html"
+    },
+    {
+      "label": "Amazon DynamoDB: global tables",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/V2globaltables_HowItWorks.html"
+    },
+    {
+      "label": "Amazon DynamoDB Accelerator (DAX)",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DAX.html"
+    },
+    {
+      "label": "Amazon DynamoDB prices",
+      "url": "https://aws.amazon.com/dynamodb/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "One small question that takes seven hours"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp keeps its orders in DynamoDB. Showing Arjun his orders takes a few milliseconds. Everyone is happy."
+    },
+    {
+      "t": "p",
+      "x": "Then someone in the office asks a small question: which orders last week were above ₹1,000, by city?"
+    },
+    {
+      "t": "p",
+      "x": "No key fits that question. So the code reads the whole table and throws away what it doesn't need. The table holds 500 GB. DynamoDB gives at most 1 MB per call, so that is about 512,000 calls. At 50 milliseconds each, one after the other, it takes about 7 hours."
+    },
+    {
+      "t": "p",
+      "x": "A filter doesn't help. DynamoDB reads every row first and filters after that. You pay for all of them."
+    },
+    {
+      "t": "p",
+      "x": "In PostgreSQL this is one line of SQL. DynamoDB isn't slow. It was asked the wrong kind of question."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "p",
+      "x": "First, two words. The partition key decides which group a row belongs to, such as the customer. The sort key puts the rows inside that group in order, such as the time of the order."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "DynamoDB, on-demand",
+          "A table that you read by key. No servers. You pay per read and write.",
+          "You know every lookup and each one starts from a key. Start here.",
+          "You need joins, totals, or free search"
+        ],
+        [
+          "DynamoDB, provisioned",
+          "The same table. You set the reads and writes per second and pay by the hour.",
+          "The load is steady and you can predict it",
+          "Load that jumps"
+        ],
+        [
+          "Global tables",
+          "The same table in several Regions, and you can write in all of them",
+          "Users far apart, or a Region must be able to fail",
+          "One Region is enough. You pay for every write in every Region."
+        ],
+        [
+          "DAX",
+          "A cache made for DynamoDB. It answers in microseconds.",
+          "The same rows are read again and again",
+          "You need the newest value every time"
+        ],
+        [
+          "PostgreSQL on RDS",
+          "A normal SQL database",
+          "Questions change every month, and data has many links",
+          "One table needs more writes than one server can do"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Start with one table, on-demand, and write the questions first"
+    },
+    {
+      "t": "fig",
+      "id": "aws-dynamodb-keys",
+      "cap": "The app asks for one customer's orders and gets one group of rows. The kitchen asks by restaurant, through an index: a second copy of the rows with another key."
+    },
+    {
+      "t": "p",
+      "x": "Before you create the table, write the questions down. For FoodApp's orders there are three:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The question",
+        "The key that answers it"
+      ],
+      "rows": [
+        [
+          "Show Arjun's orders, newest first",
+          "Partition key: customer. Sort key: time of the order."
+        ],
+        [
+          "Show the open orders of one restaurant",
+          "An index with the restaurant as partition key"
+        ],
+        [
+          "Show one order by its number",
+          "An index with the order number as partition key"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "An index is a second copy of the rows, sorted by another key. DynamoDB keeps it up to date for you. The copy is normally a fraction of a second behind, so never use it to check something you wrote a moment ago."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "The office wants reports and totals",
+          "Keep the table. Send a copy of the data to Redshift, or export it to S3."
+        ],
+        [
+          "People search by words, like \"paneer near me\"",
+          "Keep the table. Put a search service next to it."
+        ],
+        [
+          "Every month brings a new kind of question",
+          "PostgreSQL"
+        ],
+        [
+          "The load is flat all day and all night",
+          "Provisioned, which costs less when it is well used"
+        ],
+        [
+          "Users in two Regions both write",
+          "Global tables"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The evening one row was too popular"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp gives away 500,000 vouchers at 20:00. One row holds the number that is left. Every claim takes one away from that row."
+    },
+    {
+      "t": "p",
+      "x": "At 20:00, 2,500 people a second press the button. The table can take 40,000 writes a second, so it looks safe. But one partition, the piece of the table where a key lives, takes only 1,000 writes a second. One row can't be split over two partitions."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Time",
+        "What happens"
+      ],
+      "rows": [
+        [
+          "20:00:00",
+          "2,500 claims a second arrive for one row"
+        ],
+        [
+          "20:00:01",
+          "1,000 go through. 1,500 are refused."
+        ],
+        [
+          "20:00:02",
+          "New people come, and the refused ones try again. Now there are 4,000."
+        ],
+        [
+          "20:01",
+          "At most 60,000 vouchers are given. The other people see an error."
+        ],
+        [
+          "20:08",
+          "The last voucher goes, at best: 500,000 ÷ 1,000 = 500 seconds"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The fix is to use ten rows instead of one. Each row starts with 50,000 vouchers, and each claim picks a row at random. Now it is 2,500 ÷ 10 = 250 claims a second per row, and nobody is refused. When a row is empty, the claim tries another one."
+    },
+    {
+      "t": "p",
+      "x": "Orders don't have this problem. Each customer is a different key, so the writes spread out by themselves."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "1,000 writes and 3,000 reads a second per partition",
+          "One popular key hits this long before the table is full. Spread it over several keys."
+        ],
+        [
+          "400 KB per row",
+          "Photos and long texts go to S3. Keep only the name in the row."
+        ],
+        [
+          "40,000 reads and 40,000 writes a second per table",
+          "The normal start limit. AWS can raise it."
+        ],
+        [
+          "A new on-demand table takes 4,000 writes a second",
+          "Opening day with more than that? Warm the table up first."
+        ],
+        [
+          "On-demand takes twice your earlier peak at once",
+          "A jump bigger than that, within 30 minutes, may be refused"
+        ],
+        [
+          "1 MB per answer",
+          "A long list comes in pages. Your code must ask for the next page."
+        ],
+        [
+          "100 rows and 4 MB per transaction",
+          "Enough for an order and its payment, not for a big import"
+        ],
+        [
+          "20 indexes per table",
+          "If you need this many, you probably wanted SQL"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Reads and writes are counted in units. One write unit is up to 1 KB. One read unit is up to 4 KB. So a 3 KB row uses 3 write units each time you save it."
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One key gets too much traffic. Spread writes over several keys, and put a cache in front of popular reads.",
+        "The same order is saved twice after a retry. Write with a condition: save only if this order number doesn't exist.",
+        "Two people change the same row and one change is lost. Keep a version number in the row and write only if it is still the same.",
+        "Your code reads a row right after writing it and gets the old one. Ask for a strongly consistent read. It costs twice as much and works on the table, not on this kind of index.",
+        "A batch write says \"done\" but some rows were not saved. Look at `UnprocessedItems` in the answer and send those again.",
+        "Old rows are still there after their end date. Automatic deletion can take a few days, so your code must skip rows that have ended.",
+        "Someone deletes data by mistake. Turn on point-in-time recovery. It can go back to any second of the last 35 days, into a new table.",
+        "With global tables, two Regions change the same row at once. The later write wins, and the other one is gone. Let each customer write in one home Region."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices for US East (N. Virginia), read on 26 December 2026."
+    },
+    {
+      "t": "table",
+      "head": [
+        "What",
+        "Price"
+      ],
+      "rows": [
+        [
+          "Writes, on-demand",
+          "$0.625 for 1 million write units"
+        ],
+        [
+          "Reads, on-demand",
+          "$0.125 for 1 million read units"
+        ],
+        [
+          "Storage",
+          "$0.25 per GB a month"
+        ],
+        [
+          "Point-in-time recovery",
+          "$0.20 per GB a month"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Say FoodApp takes 1 million orders a day. A row is 2 KB, and an order is written 5 times: placed, paid, cooking, on the way, delivered. That is 1 million × 5 × 2 = 10 million write units, so $6.25 a day. If each order is also read 20 times with normal reads, that is another 10 million read units, so $1.25. Together: $7.50 a day, about $225 a month, plus storage."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Each index is written too. If all five writes also change the index, one index adds up to $6.25 a day here.",
+        "Reading the whole table. You pay for every row that was looked at.",
+        "Transactions cost double.",
+        "Global tables: you pay for each write again in every other Region."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "A young product changes its questions every week. PostgreSQL lets you ask anything, and one server does thousands of small writes a second. Start there."
+    },
+    {
+      "t": "p",
+      "x": "Move one table to DynamoDB when it has outgrown that, and only the table that is read by key. Shopping carts, sessions and order history are the usual ones. The rest can stay in SQL."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"All my lookups start from the customer or the restaurant, so I use DynamoDB with the customer as partition key and the time as sort key. One index serves the kitchen. Reports go to another store.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not PostgreSQL?",
+          "I don't need joins here, and writes spread over many keys without me splitting the database."
+        ],
+        [
+          "What is your partition key?",
+          "The customer. There are many of them, and no single one is very busy."
+        ],
+        [
+          "What if one key is very busy?",
+          "I split it into ten keys and pick one at random. When I read, I add the ten together."
+        ],
+        [
+          "How do you stop double orders?",
+          "A write with a condition: only if this order number doesn't exist."
+        ],
+        [
+          "How do you run a report?",
+          "Not on this table. I export it, and the report runs on the copy."
+        ],
+        [
+          "Is a read always the newest value?",
+          "Not by default. I ask for a strongly consistent read where it matters."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Choosing DynamoDB \"because it scales\" without naming the key.",
+        "Using the date as partition key. Today's date gets all the writes.",
+        "Reading the whole table for a list on a page.",
+        "Forgetting that an index is a little behind."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Write the questions first. If each one starts from a key, DynamoDB fits.",
+        "One partition takes 1,000 writes and 3,000 reads a second, however big the table is.",
+        "Totals, reports and search belong somewhere else."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,486 @@
+{
+  "section": "aws",
+  "slug": "aws-relational",
+  "group": "data",
+  "no": "AWS // 08",
+  "tag": "RELATIONAL",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "RDS, Aurora or DSQL: which SQL database",
+  "dek": "Start with PostgreSQL on RDS with a standby in a second zone. It carries most products for years. Move to Aurora when you need many read copies, a disk that grows by itself, or a copy in another Region. DSQL is for writing in two Regions at once, and your code must retry. Whatever you choose, count the connections: that limit is the one people hit first.",
+  "sources": [
+    {
+      "label": "Amazon RDS: a standby in a second zone",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.html"
+    },
+    {
+      "label": "Amazon RDS: how long a switch takes",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.Failover.html"
+    },
+    {
+      "label": "Amazon RDS: Multi-AZ clusters",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts.html"
+    },
+    {
+      "label": "Amazon RDS: switching a Multi-AZ cluster",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/multi-az-db-clusters-concepts-failover.html"
+    },
+    {
+      "label": "Amazon RDS: read copies",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html"
+    },
+    {
+      "label": "Amazon RDS: disks",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html"
+    },
+    {
+      "label": "Amazon RDS: a disk that grows by itself",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIOPS.Autoscaling.html"
+    },
+    {
+      "label": "Amazon RDS: limits",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html"
+    },
+    {
+      "label": "Amazon RDS: how long backups are kept",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html"
+    },
+    {
+      "label": "Amazon RDS: Extended Support",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/extended-support.html"
+    },
+    {
+      "label": "Amazon RDS: PostgreSQL versions and their end dates",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html"
+    },
+    {
+      "label": "Amazon RDS Proxy",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.html"
+    },
+    {
+      "label": "Amazon RDS Proxy: pinning",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-pinning.html"
+    },
+    {
+      "label": "Amazon Aurora: storage in three zones",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html"
+    },
+    {
+      "label": "Amazon Aurora: switching to a reader",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html"
+    },
+    {
+      "label": "Amazon Aurora: read copies",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html"
+    },
+    {
+      "label": "Amazon Aurora: PostgreSQL connections",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Managing.html"
+    },
+    {
+      "label": "Amazon Aurora: Global Database",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database.html"
+    },
+    {
+      "label": "Amazon Aurora Serverless v2: how it grows",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2.how-it-works.html"
+    },
+    {
+      "label": "Amazon Aurora Serverless v2: pausing",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html"
+    },
+    {
+      "label": "Amazon Aurora Limitless: limits",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/limitless-reqs-limits.html"
+    },
+    {
+      "label": "Amazon Aurora DSQL: limits",
+      "url": "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html"
+    },
+    {
+      "label": "Amazon Aurora DSQL: when two transactions meet",
+      "url": "https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html"
+    },
+    {
+      "label": "Amazon RDS for PostgreSQL prices",
+      "url": "https://aws.amazon.com/rds/postgresql/pricing/"
+    },
+    {
+      "label": "Amazon Aurora prices",
+      "url": "https://aws.amazon.com/rds/aurora/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "More servers, and the database stops answering"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's Orders service runs on 20 copies. Each copy keeps 20 connections to the database open. That makes 400."
+    },
+    {
+      "t": "p",
+      "x": "At dinner the service grows to 45 copies, as it should. Now 45 × 20 = 900 connections are wanted. The database has 8 GB of memory and takes about 830. The last copies get an error: \"remaining connection slots are reserved\". Every order that lands on them fails."
+    },
+    {
+      "t": "p",
+      "x": "The database was not busy. It had plenty of time left. It simply had no free place at the table."
+    },
+    {
+      "t": "p",
+      "x": "Adding servers made it worse. That is why this choice needs some numbers."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "RDS",
+          "A normal PostgreSQL, MySQL or MariaDB that AWS runs for you. It also does backups and moves to a standby.",
+          "Orders, payments, users: data with rules. Start here.",
+          "You need more writes than the biggest server can do"
+        ],
+        [
+          "RDS with Oracle, SQL Server or Db2",
+          "The same service with a bought database",
+          "You move software that needs exactly that database",
+          "You start something new"
+        ],
+        [
+          "Aurora",
+          "AWS's own database that speaks PostgreSQL or MySQL. The disk is separate from the servers and is copied to three zones.",
+          "Up to 15 read copies, quick switches, a second Region for reading",
+          "A small, quiet database, where RDS is simpler"
+        ],
+        [
+          "Aurora Serverless v2",
+          "Aurora that grows and shrinks by the second",
+          "Load that jumps, or a test system that sleeps at night",
+          "Steady load all day. A fixed server is the usual choice there."
+        ],
+        [
+          "Aurora Limitless",
+          "Aurora with the rows split over many servers",
+          "One table is too big or too busy for one server",
+          "You have not tried a bigger server yet"
+        ],
+        [
+          "Aurora DSQL",
+          "A PostgreSQL-like database without servers. You can write in two or three Regions.",
+          "Two Regions must both take writes, with no lost data",
+          "Your code can't repeat a transaction that was refused"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Start with RDS, add a standby, then a read copy"
+    },
+    {
+      "t": "fig",
+      "id": "aws-relational-standby",
+      "cap": "Orders writes to the database in zone A. Every write is also saved on the standby in zone B. Reports read from a separate copy."
+    },
+    {
+      "t": "p",
+      "x": "Two kinds of copy look alike and do different jobs:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The standby is for safety. Every write is saved on it before your code hears \"done\". You can't read from it.",
+        "A read copy is for speed. It gets the writes a little later, so it can be behind. Send reports and lists there, not the page that shows an order right after it was placed."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "RDS also has a third form, the Multi-AZ cluster. It has one server for writing and two standbys that you can read from."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "Hundreds of short-lived copies or Lambda functions open connections",
+          "RDS Proxy in front. Many callers share a few connections."
+        ],
+        [
+          "Reads need more than a few copies",
+          "Aurora, up to 15 readers on the same disk"
+        ],
+        [
+          "The load is close to zero most of the day",
+          "Aurora Serverless v2, which can pause"
+        ],
+        [
+          "Another Region must take over within minutes",
+          "Aurora Global Database"
+        ],
+        [
+          "Two Regions must write",
+          "DSQL"
+        ],
+        [
+          "You always look things up by one key, at huge scale",
+          "DynamoDB. That is another article."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The evening the database's zone went down"
+    },
+    {
+      "t": "p",
+      "x": "It is 20:00 and FoodApp takes 50 orders a second. The zone with the database loses power. What happens next was decided months ago."
+    },
+    {
+      "t": "table",
+      "head": [
+        "What you had",
+        "How long orders stop",
+        "Orders you can't take"
+      ],
+      "rows": [
+        [
+          "RDS without a standby",
+          "Until the zone is back, or until you restore a backup in another zone. Say one hour.",
+          "50 × 3,600 = 180,000"
+        ],
+        [
+          "RDS with a standby",
+          "60 to 120 seconds",
+          "50 × 120 = 6,000 at most"
+        ],
+        [
+          "RDS Multi-AZ cluster",
+          "Usually under 35 seconds",
+          "50 × 35 = 1,750"
+        ],
+        [
+          "Aurora with a reader in another zone",
+          "Usually under 60 seconds, often under 30",
+          "50 × 60 = 3,000 at most"
+        ],
+        [
+          "Aurora with one server",
+          "Until you create a new one in another zone. The data is safe.",
+          "Depends on how fast you are"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The last line surprises people. Aurora keeps your data in three zones even with one server. But data without a server takes no orders. Always add one reader."
+    },
+    {
+      "t": "p",
+      "x": "The switch is not free either. Your app must drop its old connections and look up the database's address again. If it remembers the old address, it keeps calling a dead server."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "Connections on 8 GB of memory: about 830",
+          "Copies × connections for each copy must stay below this. Twenty copies with 20 each is fine, 45 is not."
+        ],
+        [
+          "Storage on RDS: 64 TB. On Aurora: up to 256 TB.",
+          "Few products reach the first one"
+        ],
+        [
+          "Read copies: 15",
+          "Read copies never help with writes"
+        ],
+        [
+          "An RDS disk below 400 GB: 3,000 reads or writes a second",
+          "At 400 GB it becomes 12,000. A slightly bigger disk can be the cheapest fix."
+        ],
+        [
+          "Aurora readers are usually far less than 0.1 seconds behind",
+          "Still not zero. Read your own writes from the writer."
+        ],
+        [
+          "Aurora Global Database: usually less than a second behind",
+          "If a Region is lost, the last second can be lost too"
+        ],
+        [
+          "Aurora Serverless v2 wakes up in about 15 seconds",
+          "Fine for a test system, bad for Arjun"
+        ],
+        [
+          "One DSQL transaction: 3,000 rows and 5 minutes at most",
+          "Big clean-up jobs must work in small pieces"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Too many connections. Make the pool in each copy smaller, or put RDS Proxy in between. A bigger server also takes more.",
+        "The proxy does not help. If your code uses session settings or temporary tables, the proxy must keep one connection for each caller. This is called pinning.",
+        "The disk is full and the database stops. Turn on storage autoscaling and set a maximum. Still set an alarm, because one big import can be faster than the growing.",
+        "An order is missing right after it was placed. The page read from a copy that was behind. Read it from the main database.",
+        "You need yesterday's data and there is only one day of backups. Databases made with code keep one day by default. Set 7 to 35 days.",
+        "DSQL refuses a commit with error 40001. Two transactions changed the same row. This is normal there. Run the transaction again.",
+        "The bill has a new line, Extended Support. Your database version is too old. RDS for PostgreSQL 14 reaches that point on 28 February 2027."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "A small FoodApp database runs all month, which is 730 hours."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "One RDS server, `db.m7g.large`",
+          "730 × $0.168",
+          "$123"
+        ],
+        [
+          "Its disk, 400 GB",
+          "400 × $0.115",
+          "$46"
+        ],
+        [
+          "One read copy, server and disk",
+          "the same again",
+          "$169"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A standby is a second server with a second disk, so it costs about as much as the first. That is the price of 2 minutes in place of an hour."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Aurora's price for reading and writing the disk. It is about $0.20 for each million. A query without an index reads the whole table and pays for all of it. If this is over a quarter of your Aurora bill, the I/O-Optimized plan is cheaper.",
+        "A serverless database that never sleeps. One open connection or an RDS Proxy keeps it awake.",
+        "Old versions, as above. You pay for each processor, on the standby too.",
+        "Read copies nobody uses. Each one is a full server."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read between 21 and 26 December 2026. The Aurora price is from an example on AWS's page.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "A tool for ten people in your office needs one small RDS database with backups. An hour without it is not a disaster, so you can leave out the standby. You don't need Aurora because it sounds bigger."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Orders live in PostgreSQL on RDS, with a standby in another zone, so losing a zone costs a minute or two and no orders that were saved. Reports read from a copy. I keep copies times pool size under the connection limit.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Standby or read copy?",
+          "The standby is for safety and is never behind. A read copy is for speed and may be behind."
+        ],
+        [
+          "When do you choose Aurora?",
+          "When I need many readers, faster switches, or a copy in a second Region."
+        ],
+        [
+          "What if one database can't take the writes?",
+          "First a bigger server, better indexes and less data for each write. Then split the data by user or city."
+        ],
+        [
+          "Why not Lambda straight to RDS?",
+          "A thousand functions want a thousand connections. RDS Proxy lets them share."
+        ],
+        [
+          "What breaks in a switch?",
+          "Open connections. The app must connect again and retry what was not confirmed."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Read copies to fix slow writes.",
+        "\"Multi-AZ\" as an answer to slow reads. A normal standby can't be read.",
+        "No number for connections.",
+        "Aurora or DSQL without a reason that RDS can't meet."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "RDS with a standby first. Aurora when you can say why.",
+        "A standby is for safety, a read copy is for speed.",
+        "Copies × pool size must stay below the limit."
+      ]
+    }
+  ]
+}

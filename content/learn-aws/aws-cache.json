@@ -1,0 +1,472 @@
+{
+  "section": "aws",
+  "slug": "aws-cache",
+  "group": "data",
+  "no": "AWS // 11",
+  "tag": "CACHE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "ElastiCache or MemoryDB",
+  "dek": "Ask one question: if this data disappears tonight, can I build it again from somewhere else? If yes, it's a cache, so use ElastiCache with Valkey. If no, it's the main copy, so it needs a store that saves every write, such as MemoryDB. Either way, keep a second copy in another zone, and plan for the day the cache is empty.",
+  "sources": [
+    {
+      "label": "Amazon ElastiCache: what it is",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html"
+    },
+    {
+      "label": "Amazon ElastiCache: serverless or your own nodes",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.deployment.html"
+    },
+    {
+      "label": "Amazon ElastiCache: node settings and limits",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/RedisConfiguration.html"
+    },
+    {
+      "label": "Amazon ElastiCache: how serverless grows",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Scaling-serverless.html"
+    },
+    {
+      "label": "Amazon ElastiCache: engine settings",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ParameterGroups.Engine.html"
+    },
+    {
+      "label": "Amazon ElastiCache: keeping data safe",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Durability.Options.html"
+    },
+    {
+      "label": "Amazon ElastiCache: limits of keeping data",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Durability.Limitations.html"
+    },
+    {
+      "label": "Amazon ElastiCache: what happens when a node fails",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Durability.FailureScenarios.html"
+    },
+    {
+      "label": "Amazon ElastiCache: a copy that takes over",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html"
+    },
+    {
+      "label": "Amazon ElastiCache: limits",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/quota-limits.html"
+    },
+    {
+      "label": "Amazon ElastiCache: parts of a cache",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Shards.html"
+    },
+    {
+      "label": "Amazon ElastiCache: Valkey, Redis OSS or Memcached",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SelectEngine.html"
+    },
+    {
+      "label": "Amazon ElastiCache: memory",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/redis-memory-management.html"
+    },
+    {
+      "label": "Amazon ElastiCache: ways to fill a cache",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html"
+    },
+    {
+      "label": "Amazon ElastiCache: copies and parts",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Replication.Redis-RedisCluster.html"
+    },
+    {
+      "label": "Amazon ElastiCache: copies in other Regions",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Redis-Global-Datastore.html"
+    },
+    {
+      "label": "Amazon ElastiCache: node types",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html"
+    },
+    {
+      "label": "Amazon ElastiCache: finding the nodes",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/BestPractices.Clients.Redis.Discovery.html"
+    },
+    {
+      "label": "Amazon ElastiCache: time limits in the app",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/BestPractices.Clients.Redis.ClientTimeout.html"
+    },
+    {
+      "label": "Amazon MemoryDB: choosing between MemoryDB and ElastiCache",
+      "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/related-services-choose-between-memorydb-and-redis.html"
+    },
+    {
+      "label": "Amazon MemoryDB: what a reader sees",
+      "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/consistency.html"
+    },
+    {
+      "label": "Amazon MemoryDB: a copy that takes over",
+      "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/autofailover.html"
+    },
+    {
+      "label": "Amazon MemoryDB: its parts",
+      "url": "https://docs.aws.amazon.com/memorydb/latest/devguide/components.html"
+    },
+    {
+      "label": "Amazon ElastiCache prices",
+      "url": "https://aws.amazon.com/elasticache/pricing/"
+    },
+    {
+      "label": "Amazon MemoryDB prices",
+      "url": "https://aws.amazon.com/memorydb/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The cache came back, and the site went down"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's menus are read 20,000 times a second at dinner. The cache answers 95 of every 100 reads. Only 1,000 a second reach the database, which can take about 5,000."
+    },
+    {
+      "t": "p",
+      "x": "One evening the cache server is replaced. A new one starts after a few minutes, and it is empty. Now all 20,000 reads a second go to the database. That is four times what it can take."
+    },
+    {
+      "t": "p",
+      "x": "Menus are slow, and that would be bad enough. But orders live in the same database. So nobody can order either."
+    },
+    {
+      "t": "p",
+      "x": "No data was lost. The menus were always safe in the database. The cache was carrying the load, and nobody had planned for the day it stopped."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "p",
+      "x": "Redis is the name most people know. Valkey is the open version that grew out of it. Your code talks to both in the same way, and on AWS Valkey costs less."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "ElastiCache for Valkey, serverless",
+          "A cache without servers to pick. It is always in several zones.",
+          "Menus, sessions, counters: data you can build again. Start here.",
+          "The load is steady and large. Your own nodes can cost less."
+        ],
+        [
+          "ElastiCache for Valkey, with nodes",
+          "The same cache on servers that you choose",
+          "You know the size, or you need a copy in another Region",
+          "You don't want to plan sizes"
+        ],
+        [
+          "ElastiCache for Memcached",
+          "A simpler cache. It holds plain values and has no copies on other nodes.",
+          "Old software that already uses it",
+          "You start something new"
+        ],
+        [
+          "MemoryDB",
+          "It speaks the same language as Valkey, but saves every write in several zones before it says \"done\"",
+          "The data in memory is the main copy",
+          "A database holds the main copy already"
+        ],
+        [
+          "ElastiCache with durability on",
+          "Valkey 9 nodes that also save their writes",
+          "You want one service for both jobs, and you can use version 9",
+          "You want serverless, or a copy in another Region"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "DynamoDB has its own cache, DAX. The DynamoDB article covers it."
+    },
+    {
+      "t": "h2",
+      "x": "Start with ElastiCache serverless, and let the code fill it"
+    },
+    {
+      "t": "fig",
+      "id": "aws-cache-aside",
+      "cap": "The Menu service asks the cache first. If the menu isn't there, it reads the database, puts the menu in the cache, and answers."
+    },
+    {
+      "t": "p",
+      "x": "The steps are always the same:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "First, the Menu service asks the cache for the menu.",
+        "If it is there, the service answers. The database never hears about it.",
+        "If it isn't there, the service reads the database, puts the menu in the cache with an end time of, say, 10 minutes, and answers."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "When a restaurant changes its menu, the service saves it in the database and deletes the old menu from the cache. The next reader fills it again. The end time is your safety net: if a delete is ever missed, the old price lives for 10 minutes at most."
+    },
+    {
+      "t": "p",
+      "x": "When do you leave this default?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "Nothing else holds this data",
+          "MemoryDB, or a normal database"
+        ],
+        [
+          "The load is steady and the memory is well used",
+          "Nodes that you choose"
+        ],
+        [
+          "A second Region must read the same cache",
+          "Nodes with Global Datastore"
+        ],
+        [
+          "The database is not busy at all",
+          "No cache"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The evening the only node failed"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp wanted to save money and ran one node without a second copy. It takes 50 orders a second."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Time",
+        "One node",
+        "Two nodes in two zones"
+      ],
+      "rows": [
+        [
+          "20:00",
+          "The node fails. 20,000 reads a second go to the database.",
+          "The first node fails"
+        ],
+        [
+          "20:00, a few seconds later",
+          "The database takes 5,000. The other 15,000 wait or fail.",
+          "The second node takes over. It already has the menus."
+        ],
+        [
+          "20:01",
+          "Orders use the same database, so they fail too",
+          "Dinner goes on"
+        ],
+        [
+          "20:05",
+          "A new node starts, empty. Every menu is read from the database again.",
+          "A new second node is being filled"
+        ],
+        [
+          "20:06",
+          "The cache is full again and the site recovers",
+          "Nothing left to do"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Six minutes at 50 orders a second is 6 × 60 × 50 = 18,000 orders. The second node costs about $92 a month."
+    },
+    {
+      "t": "p",
+      "x": "There is one more trap at 20:05. A thousand people ask for the same popular menu, and it isn't in the cache. All thousand read it from the database at once. The fix is a short lock: the first one reads the database, the others wait a moment and then find the menu in the cache."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "p",
+      "x": "These are for one `cache.m7g.large` node, which is a common first size, and for serverless."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "About 80,000 reads or writes a second on one node",
+          "You will usually run out of memory or network first"
+        ],
+        [
+          "6.38 GB of memory, with a quarter kept free",
+          "Plan with less than 5 GB of your data per node"
+        ],
+        [
+          "About 116 MB a second of network, all day long",
+          "A 50 KB menu can be read about 2,300 times a second. Keep values small."
+        ],
+        [
+          "Up to 5 copies for reading",
+          "One very popular key can be read from several nodes"
+        ],
+        [
+          "A new serverless cache takes about 30,000 simple reads a second",
+          "It doubles every few minutes. Before a big sale, set a higher minimum an hour earlier."
+        ],
+        [
+          "512 MB for one value",
+          "Never go near it. A big value blocks the others."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The memory is full. The cache then removes keys that have an end time. If your keys have none, nothing can go, and new writes fail. Give every key an end time.",
+        "Thousands of keys end at the same second, because they were saved together. Add a few random seconds or minutes to each end time.",
+        "People see an old price. Delete the key when the data changes, and keep the end time short.",
+        "The last writes are gone after a switch to the second node. The copy runs a little behind. That is fine for a cache, and it is the reason not to keep money there.",
+        "The cache is slow, so your whole service is slow. Set a short time limit in your code, such as 100 milliseconds to connect, and go to the database if it passes.",
+        "One key gets most of the traffic. Read it from the copies too, or keep it in the service's own memory for a few seconds."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices for US East (N. Virginia), read between 21 and 26 December 2026."
+    },
+    {
+      "t": "table",
+      "head": [
+        "What",
+        "Price"
+      ],
+      "rows": [
+        [
+          "Valkey node, `cache.m7g.large`",
+          "$0.1264 an hour, about $92 a month"
+        ],
+        [
+          "Valkey serverless, data",
+          "$0.084 per GB an hour, about $61 a month"
+        ],
+        [
+          "Valkey serverless, work",
+          "$0.0023 for 1 million units. A small read of up to 1 KB is one unit."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Take 4 GB of menus and 5,000 small reads a second on average. Serverless costs 4 × $61 = $245 for the data and about $30 for the reads, so $275 a month. Two nodes cost 2 × $92 = $184. With only 200 MB of data, serverless costs about $12 for the data, and it wins easily."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Memory that nobody reads. Old keys without an end time stay for ever, and you pay for each GB.",
+        "Traffic between zones. A service in one zone that reads from a node in another pays for that.",
+        "A high minimum on serverless. You pay for it even when nobody comes.",
+        "MemoryDB can also charge for the data you write, on top of its nodes."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "If the database answers in a few milliseconds and is half asleep, a cache only adds a second place where data can be wrong. Look at the slow query first. Often an index in the database solves it."
+    },
+    {
+      "t": "p",
+      "x": "If the thing is a picture or a page that is the same for everyone, put it on a CDN. Then the request never reaches your servers."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Menus are read far more than they change, so I put ElastiCache in front of the database. The code fills it on a miss, every key has an end time, and a second node sits in another zone.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not MemoryDB?",
+          "The database has the main copy. I can lose the cache and build it again."
+        ],
+        [
+          "What happens when the cache is empty?",
+          "The database gets everything. So I keep a copy in another zone and let only one caller fill each key."
+        ],
+        [
+          "How do you keep it correct?",
+          "I delete the key when the data changes. The end time catches what I miss."
+        ],
+        [
+          "Redis or Valkey?",
+          "Valkey. The commands are the same and it costs less on AWS."
+        ],
+        [
+          "When is MemoryDB right?",
+          "When memory is the only place, such as live game scores that must not be lost."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Saying \"add Redis\" without saying what is in it and for how long.",
+        "Keeping carts or payments only in a cache.",
+        "Not saying what the database does when the cache is gone.",
+        "Putting a cache in front of a database that isn't busy."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Can you build it again? Then it's a cache. If not, it's a database.",
+        "The empty cache is the dangerous moment, not the lost data.",
+        "Every key gets an end time, with a little randomness."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,511 @@
+{
+  "section": "aws",
+  "slug": "aws-containers",
+  "group": "run",
+  "no": "AWS // 03",
+  "tag": "CONTAINERS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "ECS or EKS: who keeps your containers running",
+  "dek": "Something must start your containers, watch them and replace the dead ones. On AWS that is ECS or EKS. Start with ECS on Fargate: nothing to install, no servers and no extra price. Choose EKS when you already use Kubernetes or need tools made for it. It costs $73 a month for each cluster, and an upgrade every year.",
+  "sources": [
+    {
+      "label": "Amazon ECS: where your containers run",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/launch_types.html"
+    },
+    {
+      "label": "Amazon ECS: services",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html"
+    },
+    {
+      "label": "Amazon ECS: Managed Instances",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ManagedInstances.html"
+    },
+    {
+      "label": "Amazon ECS: Express Mode",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-overview.html"
+    },
+    {
+      "label": "Amazon ECS: ECS Anywhere",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-anywhere.html"
+    },
+    {
+      "label": "Amazon ECS: limits",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-quotas.html"
+    },
+    {
+      "label": "Amazon ECS API: how many copies during a release",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DeploymentConfiguration.html"
+    },
+    {
+      "label": "Amazon ECS API: grace period for health checks",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_CreateService.html"
+    },
+    {
+      "label": "Amazon ECS: circuit breaker",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html"
+    },
+    {
+      "label": "Amazon ECS: moving copies between zones",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-rebalancing.html"
+    },
+    {
+      "label": "Amazon ECS: growing a group of servers",
+      "url": "https://docs.aws.amazon.com/AmazonECS/latest/developerguide/asg-capacity-providers.html"
+    },
+    {
+      "label": "Amazon EKS: ways to run it",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/eks-compute.html"
+    },
+    {
+      "label": "Amazon EKS: Auto Mode",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/automode.html"
+    },
+    {
+      "label": "Amazon EKS: Fargate",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/fargate.html"
+    },
+    {
+      "label": "Amazon EKS: size of a Fargate Pod",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/fargate-pod-configuration.html"
+    },
+    {
+      "label": "Amazon EKS: life of a Kubernetes version",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html"
+    },
+    {
+      "label": "Amazon EKS: updating a cluster",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/update-cluster.html"
+    },
+    {
+      "label": "Amazon EKS: how managed machines are updated",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/managed-node-update-behavior.html"
+    },
+    {
+      "label": "Amazon EKS: how many Pods fit on a machine",
+      "url": "https://docs.aws.amazon.com/eks/latest/userguide/choosing-instance-type.html"
+    },
+    {
+      "label": "AWS App Runner: closed to new customers",
+      "url": "https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html"
+    },
+    {
+      "label": "Amazon ECS prices",
+      "url": "https://aws.amazon.com/ecs/pricing/"
+    },
+    {
+      "label": "Amazon EKS prices",
+      "url": "https://aws.amazon.com/eks/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "A dead copy, and nobody awake"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp runs Orders in containers. There are three copies on three servers. Someone started them by hand."
+    },
+    {
+      "t": "p",
+      "x": "At dinner about 167 orders come in every minute. One copy can handle 70. Three copies handle 210, so all is well."
+    },
+    {
+      "t": "p",
+      "x": "At 8:20 one server dies. Now two copies handle 140 a minute, and 27 orders a minute are too many. The person on call sees it and starts a new copy at 8:50. In those 30 minutes 27 × 30 = 810 orders were too slow or failed."
+    },
+    {
+      "t": "p",
+      "x": "Starting a copy takes about a minute. The other 29 minutes were spent on noticing."
+    },
+    {
+      "t": "p",
+      "x": "That is the job of ECS and EKS. You say \"I want three copies\". They count, all day and all night. If there are two, they start one."
+    },
+    {
+      "t": "h2",
+      "x": "Two choices, not one"
+    },
+    {
+      "t": "p",
+      "x": "People mix up two questions. Ask them one after the other."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Who counts the copies? ECS or EKS.",
+        "What machines do the copies run on? Fargate, machines that AWS manages, or your own."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "First, who counts:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "ECS",
+          "AWS's own way to run containers",
+          "You want containers to run, and AWS is your cloud",
+          "You need tools that only work with Kubernetes"
+        ],
+        [
+          "EKS",
+          "Kubernetes, with the main part run by AWS",
+          "Your team knows Kubernetes, or the software you must run needs it",
+          "Nobody has time for an upgrade every year"
+        ],
+        [
+          "ECS Express Mode",
+          "You give an image. You get a running web service with a load balancer and HTTPS.",
+          "One web app or API, today",
+          "You want to choose how a new version is released"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Then, on what:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Machines",
+        "Who looks after them",
+        "Choose it when"
+      ],
+      "rows": [
+        [
+          "Fargate",
+          "AWS. You never see them.",
+          "Always start here"
+        ],
+        [
+          "ECS Managed Instances, EKS Auto Mode",
+          "AWS starts, updates and replaces them in your account",
+          "You need a GPU, or many small copies on one big machine"
+        ],
+        [
+          "Your own EC2 servers",
+          "You",
+          "You need your own system image, or you must log in to the machine"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "If you read about App Runner: it takes no new customers since March 2026. Express Mode is what AWS offers in its place."
+    },
+    {
+      "t": "h2",
+      "x": "Start with ECS on Fargate"
+    },
+    {
+      "t": "fig",
+      "id": "aws-containers-three-copies",
+      "cap": "You want 3 copies → ECS counts → one copy dies → ECS starts another. The load balancer sends orders only to healthy copies."
+    },
+    {
+      "t": "p",
+      "x": "You write down four things: the image, the size, how many copies, and in which zones. ECS does the rest. It costs nothing by itself. You pay only for the copies."
+    },
+    {
+      "t": "p",
+      "x": "When is something else better?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "You already run Kubernetes somewhere else",
+          "EKS"
+        ],
+        [
+          "You must run software that is delivered for Kubernetes",
+          "EKS"
+        ],
+        [
+          "Your code needs a GPU",
+          "ECS Managed Instances, or EKS Auto Mode"
+        ],
+        [
+          "One helper must run on every machine",
+          "Your own servers or managed ones. Fargate can't do this."
+        ],
+        [
+          "The machines are in your own building",
+          "ECS Anywhere, for work that doesn't take traffic from the web"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How a new version goes out"
+    },
+    {
+      "t": "p",
+      "x": "This is the moment when most things break, so know it well."
+    },
+    {
+      "t": "p",
+      "x": "You run three copies of version 1 and release version 2. By default ECS may never go below 100% of the copies, and never above 200%. For three copies that means at least 3 and at most 6."
+    },
+    {
+      "t": "list",
+      "items": [
+        "ECS starts copies of version 2 next to the old ones.",
+        "It waits until the load balancer says that they are healthy.",
+        "Only then does it stop the old ones."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "If version 2 can't start, the old copies keep working. Users see nothing. But ECS will try again and again. Turn on the circuit breaker with rollback: after some failed starts, ECS gives up and goes back to version 1. For a small service that is after 3 failures."
+    },
+    {
+      "t": "p",
+      "x": "There is one catch. The breaker goes back to the last version that worked. On the first release there is none, so the release just stops."
+    },
+    {
+      "t": "h2",
+      "x": "The release that kills itself"
+    },
+    {
+      "t": "p",
+      "x": "Version 2 loads the whole menu when it starts. That takes 40 seconds. Version 1 took 5. The load balancer asks every copy \"are you well?\" every 10 seconds, and two bad answers are enough."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Second",
+        "What happens"
+      ],
+      "rows": [
+        [
+          "0",
+          "A copy of version 2 starts and loads the menu"
+        ],
+        [
+          "20",
+          "The load balancer has asked twice and got no answer. It calls the copy unhealthy."
+        ],
+        [
+          "21",
+          "ECS stops the copy and starts another one"
+        ],
+        [
+          "41",
+          "The same again"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Nothing is wrong with version 2. It only needs 20 more seconds, and it never gets them. This can go on all night."
+    },
+    {
+      "t": "p",
+      "x": "The setting is `healthCheckGracePeriodSeconds`. It tells ECS how long to ignore bad answers after a start. The default is 0. Set it to more than your slowest start, here 60."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "ECS: 5,000 services in a cluster, 5,000 copies in a service",
+          "You will not reach it"
+        ],
+        [
+          "A Fargate copy on ECS: up to 32 vCPUs",
+          "Enough for almost everything"
+        ],
+        [
+          "A Fargate copy on EKS: up to 16 vCPUs, no GPU, no Spot price",
+          "Fargate is the better fit with ECS"
+        ],
+        [
+          "A Kubernetes version on EKS: 14 months, then 12 more at a higher price",
+          "Plan one upgrade a year, for ever"
+        ],
+        [
+          "Kubernetes upgrades go one version at a time",
+          "Three versions behind means three upgrades"
+        ],
+        [
+          "A managed machine lives 14 days on ECS, 21 on EKS Auto Mode",
+          "Your copies must be able to move at any time"
+        ],
+        [
+          "Pods on one small server (m6i.large): about 29",
+          "Many tiny copies fill a server's addresses before its memory"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A pod is Kubernetes' word for one running copy."
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Copies are killed while they start. Raise the grace period, as above.",
+        "A bad version is tried for ever. Turn on the circuit breaker, with rollback.",
+        "All copies are in one zone. Give the service subnets in three zones. New ECS services also move copies back when the zones are no longer even. A service from before that setting has it off, so turn it on.",
+        "No room for new copies. With your own servers, copies stay in the state PROVISIONING until a server is free. Let ECS grow the group of servers for you, or use Fargate.",
+        "An EKS upgrade stops halfway. A copy that refuses to move for 15 minutes fails the update of its machine. Check the rules that say how many copies must stay up.",
+        "The cluster is new and the machines are old. An EKS upgrade changes the main part only. You update the machines after it, unless Auto Mode does it for you.",
+        "The bill for EKS is suddenly six times as high. The version is older than 14 months. Upgrade before that date."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has ten services with three copies each. One copy has 1 vCPU and 2 GB, about $36 a month on Fargate."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "ECS",
+        "EKS"
+      ],
+      "rows": [
+        [
+          "30 copies on Fargate",
+          "$1,080",
+          "$1,080 and a little more, because each copy needs 256 MB extra"
+        ],
+        [
+          "The part that counts copies",
+          "$0",
+          "$0.10 an hour: $73 a month for each cluster"
+        ],
+        [
+          "Three clusters: test, trial and live",
+          "$0",
+          "$219 a month"
+        ],
+        [
+          "The same three, with a version that is too old",
+          "$0",
+          "$0.60 an hour: $1,314 a month"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The $73 is not the real price of EKS. The real price is a person who knows Kubernetes and does the upgrade every year."
+    },
+    {
+      "t": "p",
+      "x": "When AWS manages the machines for you, it adds a fee. In AWS's example for Oregon it is $0.037 an hour on a server of $0.306, so about 12%."
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia where nothing else is said. Read on 26 December 2026.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "One service with a few users can run on Lambda or on one small server. Containers are worth it when you have a few services, or when a dead copy at night must fix itself."
+    },
+    {
+      "t": "p",
+      "x": "And you don't need Kubernetes to be ready for growth. ECS runs thousands of copies. Moving later is work, but your images stay the same."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"I run the services on ECS with Fargate, three copies in three zones behind a load balancer. ECS replaces dead copies and releases new versions without a gap. I would take EKS if the team already used Kubernetes, because then the yearly upgrade is worth it.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "ECS or EKS?",
+          "ECS, unless we already use Kubernetes or need a tool made for it."
+        ],
+        [
+          "What happens when a copy dies?",
+          "The load balancer stops sending to it, and ECS starts another. That takes about a minute, so I run one more copy than I need."
+        ],
+        [
+          "How do you release without downtime?",
+          "New copies start first. Old ones stop only when the new ones are healthy. If they never are, it rolls back."
+        ],
+        [
+          "Isn't ECS a trap, because only AWS has it?",
+          "The containers run anywhere. What I would write again is the settings around them."
+        ],
+        [
+          "When not Fargate?",
+          "For a GPU, for a helper on every machine, or when a large, steady load makes servers cheaper."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Kubernetes for three small services, with no reason.",
+        "Mixing up ECS and Fargate. One counts the copies. The other is where they run.",
+        "Exactly as many copies as you need, and none to spare.",
+        "No word about how a bad version is taken back."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Two questions: who counts the copies, and on what machines.",
+        "ECS on Fargate first. EKS when you already live in Kubernetes.",
+        "New copies first, old copies last, and a way back."
+      ]
+    }
+  ]
+}

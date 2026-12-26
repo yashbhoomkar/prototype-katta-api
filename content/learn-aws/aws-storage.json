@@ -1,0 +1,473 @@
+{
+  "section": "aws",
+  "slug": "aws-storage",
+  "group": "data",
+  "no": "AWS // 07",
+  "tag": "STORAGE",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "S3, EBS or EFS: where files live",
+  "dek": "Photos, receipts and backups don't belong on your server's disk, and they don't belong in your database. Put them in S3. It has no size to choose and keeps copies in three zones. A disk (EBS) is for one server, and a shared folder (EFS) is for old programs that need one. The usual mistakes cost money: every small file, every old version and every download is on the bill.",
+  "sources": [
+    {
+      "label": "Amazon S3: what it is",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html"
+    },
+    {
+      "label": "Amazon S3: how safe the data is",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/DataDurability.html"
+    },
+    {
+      "label": "Amazon S3: limits",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html"
+    },
+    {
+      "label": "Amazon S3: speed and requests a second",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html"
+    },
+    {
+      "label": "Amazon S3: uploading, whole or in parts",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html"
+    },
+    {
+      "label": "Amazon S3: presigned URLs",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html"
+    },
+    {
+      "label": "Amazon S3: versioning",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html"
+    },
+    {
+      "label": "Amazon S3: Object Lock",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html"
+    },
+    {
+      "label": "Amazon S3: copies to another bucket",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html"
+    },
+    {
+      "label": "Amazon S3: writes with a condition",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html"
+    },
+    {
+      "label": "Amazon S3: messages about new files",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html"
+    },
+    {
+      "label": "Amazon S3: storage classes",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html"
+    },
+    {
+      "label": "Amazon S3: Intelligent-Tiering",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/intelligent-tiering-overview.html"
+    },
+    {
+      "label": "Amazon S3: getting archived files back",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html"
+    },
+    {
+      "label": "Amazon S3: Express One Zone",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-one-zone.html"
+    },
+    {
+      "label": "Amazon S3: S3 Files",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-files.html"
+    },
+    {
+      "label": "Amazon EBS: disks",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volumes.html"
+    },
+    {
+      "label": "Amazon EBS: gp3",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html"
+    },
+    {
+      "label": "Amazon EBS: disks in two zones",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html"
+    },
+    {
+      "label": "Amazon EBS: snapshots",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-snapshots.html"
+    },
+    {
+      "label": "Amazon EC2: disks inside the server",
+      "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-store-lifetime.html"
+    },
+    {
+      "label": "Amazon EFS: shared folders",
+      "url": "https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html"
+    },
+    {
+      "label": "Amazon S3 prices",
+      "url": "https://aws.amazon.com/s3/pricing/"
+    },
+    {
+      "label": "Amazon EFS prices",
+      "url": "https://aws.amazon.com/efs/pricing/"
+    },
+    {
+      "label": "Amazon CloudFront prices",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The photos that vanished with a server"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp lets restaurants upload photos of their dishes. The first version saves each photo in a folder on the server. It works on day one, because there is one server."
+    },
+    {
+      "t": "p",
+      "x": "Then dinner gets busy and a second server is added. A photo goes to server 1. The next page view goes to server 2, which has never seen that photo. Half of all views show a broken picture."
+    },
+    {
+      "t": "p",
+      "x": "A week later server 1 is replaced. It held 4,000 photos on a disk inside the machine. The machine is gone, and so are the photos. Arjun orders dinner from a list of grey boxes."
+    },
+    {
+      "t": "p",
+      "x": "A file must live outside the servers, in a place that all of them can reach."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "S3",
+          "A store for whole files, called objects. You put a file in and get it back by its name, over the web.",
+          "Photos, videos, receipts, backups, logs. Start here.",
+          "You must change the middle of a file, again and again"
+        ],
+        [
+          "EBS",
+          "A disk for one server",
+          "A database that you run yourself, or a program that writes to a disk",
+          "Several servers need the same files"
+        ],
+        [
+          "EFS",
+          "A folder that many Linux servers share",
+          "An old program that expects a normal folder on every server",
+          "The files are only uploaded and downloaded. S3 is far cheaper."
+        ],
+        [
+          "S3 Files",
+          "A folder view of an S3 bucket",
+          "A program needs a folder, but the files must also stay in S3",
+          "Two programs change the same file from both sides"
+        ],
+        [
+          "FSx",
+          "A shared folder made for one kind of software: Windows, Lustre, NetApp or OpenZFS",
+          "You move such a system to AWS, or many machines must read data very fast",
+          "Everything else"
+        ],
+        [
+          "The disk inside the server",
+          "Fast space that comes free with some servers",
+          "Temporary files you can lose",
+          "Anything you want to keep. It is empty after a stop."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Start with S3, and keep only the name in the database"
+    },
+    {
+      "t": "fig",
+      "id": "aws-storage-direct-upload",
+      "cap": "The phone asks Orders for a link, then sends the photo straight to S3. The database keeps only the photo's name."
+    },
+    {
+      "t": "p",
+      "x": "The photo never passes through your servers:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The phone asks your service, \"may I upload a photo?\"",
+        "Your service checks who is asking. It answers with a presigned URL, a link that allows one upload to one name for a short time.",
+        "The phone sends the photo straight to S3.",
+        "Your database saves the name of the photo, not the photo."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Suppose 200 restaurants upload 3 MB each at the same moment. That is 600 MB which your servers never have to carry."
+    },
+    {
+      "t": "p",
+      "x": "When is something else better?"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "One program writes small changes to a file all the time",
+          "EBS, or better a real database"
+        ],
+        [
+          "Many servers need the same folder and you can't change the program",
+          "EFS"
+        ],
+        [
+          "Each read must take a few milliseconds, all from one zone",
+          "S3 Express One Zone. If that zone is lost, so are the files."
+        ],
+        [
+          "People all over the world download the files",
+          "S3 with CloudFront in front"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The night of the empty bucket"
+    },
+    {
+      "t": "p",
+      "x": "Someone cleans up old test photos. The script has a wrong name in it and deletes the real ones: 300,000 photos in four minutes."
+    },
+    {
+      "t": "p",
+      "x": "S3 did not fail. It is built to lose almost nothing: 99.999999999% of objects survive a year. But it does what you tell it to do. A delete is a delete."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Setting before that night",
+        "What happens now"
+      ],
+      "rows": [
+        [
+          "Nothing",
+          "The photos are gone. You ask 200 restaurants to send them again."
+        ],
+        [
+          "Versioning is on",
+          "A delete only hides the file. You bring back 300,000 old versions with a script."
+        ],
+        [
+          "Versioning and Object Lock",
+          "Nobody can remove the locked versions before the date you set, not even the owner of the account"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Versioning is off by default. For files that you can't make again, turn it on the day you create the bucket."
+    },
+    {
+      "t": "p",
+      "x": "A copy in another Region does not replace it. Copies follow changes, so a bad file is copied too."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "One S3 object: about 48 TB",
+          "You will not reach it"
+        ],
+        [
+          "One upload in a single request: 5 GB",
+          "Send bigger files in parts. For a video on a phone, send parts much earlier, so a lost connection costs one part."
+        ],
+        [
+          "At least 3,500 writes and 11,000 reads a second for each prefix (the start of the name)",
+          "Enough for almost everyone. S3 grows by itself, but it needs a little time."
+        ],
+        [
+          "A small file takes about 100 to 200 ms to arrive",
+          "Fine for a photo, bad for data that a page asks for 20 times"
+        ],
+        [
+          "A presigned URL lives 7 days at most",
+          "Don't save the link. Save the name and make a new link each time."
+        ],
+        [
+          "An EBS disk of type gp3: 3,000 reads or writes a second included, up to 80,000",
+          "You can buy more speed without a bigger disk"
+        ],
+        [
+          "An EBS disk normally lives in one zone",
+          "A server in another zone can't use it"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "S3 answers 503 Slow Down. You went from few requests to very many in a moment. Try again with growing pauses, and spread the names over more prefixes.",
+        "Two people save the same name. The last one wins and the first is lost, without an error. Send `If-None-Match: *` and S3 refuses to overwrite.",
+        "Your code runs twice for one upload. S3 tells you about a new file at least once, so sometimes twice. Make the work safe to repeat.",
+        "The link stops working early. A presigned URL ends when the login that made it ends, even if you asked for seven days.",
+        "The zone of the disk is down. Take regular snapshots of an EBS disk. A snapshot can be opened in any zone. There are also Multi-AZ disks now, which keep a second copy ready.",
+        "A disk made from a snapshot is slow at first. It fetches each block when it is read for the first time."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp stores 2 TB of photos and serves 20 million photo views a month. A photo is 200 KB on average."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Part",
+        "Sum",
+        "A month"
+      ],
+      "rows": [
+        [
+          "Storage in S3",
+          "2,000 GB × $0.023",
+          "$46"
+        ],
+        [
+          "20 million reads, if every view asks S3",
+          "20,000 × $0.0004",
+          "$8"
+        ],
+        [
+          "The same 2 TB in EFS",
+          "2,000 GB × $0.30",
+          "$600"
+        ],
+        [
+          "Sending 4,000 GB to phones through CloudFront",
+          "first 1,000 GB free, then 3,000 × $0.085",
+          "$255"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Look at the last line. The files are cheap to keep. Sending them is what costs. A photo of 100 KB in place of 200 KB cuts the biggest line by more than half."
+    },
+    {
+      "t": "p",
+      "x": "What makes the bill jump:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Old versions. Each version is paid for as a full file. A 10 MB file that is saved every day is 300 MB after a month. Add a rule that removes old versions.",
+        "Cheap classes for small files. Infrequent Access counts every file as at least 128 KB and at least 30 days.",
+        "Deep archive for things you need. It is very cheap to keep and takes up to 12 hours to get back."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "If you don't know how often a file is read, use Intelligent-Tiering. It moves files that nobody reads to a cheaper place, and there is no fee for reading them back. It takes a small fee for watching each file."
+    },
+    {
+      "t": "p",
+      "x": "(Prices for N. Virginia, read between 21 and 24 December 2026. Requests to CloudFront cost a little extra.)"
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "p",
+      "x": "A few hundred small icons that never change can ship with your app. A short text belongs in the database. And if your database runs on RDS, AWS already looks after its disk."
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Files go to S3, and the database keeps only their names. The phone uploads straight to S3 with a link that is valid for a few minutes, so my servers don't carry the photos. CloudFront sends them to users.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not store photos in the database?",
+          "They make it big, its backups slow and its memory full. S3 costs a fraction and scales alone."
+        ],
+        [
+          "How do you upload a 2 GB video?",
+          "In parts, straight to S3. If the connection drops, only one part is sent again."
+        ],
+        [
+          "How do you keep a file private?",
+          "The bucket is closed. Each user gets a short-lived link after a check."
+        ],
+        [
+          "What if someone deletes everything?",
+          "Versioning brings it back. For receipts, Object Lock as well."
+        ],
+        [
+          "S3 or EFS?",
+          "S3, unless a program needs a real folder. EFS costs about 13 times as much for the same data."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Files on the server's own disk, with more than one server.",
+        "Every upload goes through your service, for no reason.",
+        "Public buckets, because it was easier.",
+        "\"S3 never loses data\", so no plan for a wrong delete."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "S3 for files, a disk for one server, EFS for old programs.",
+        "The database keeps the name. The phone talks to S3.",
+        "Keeping files is cheap. Sending them is not."
+      ]
+    }
+  ]
+}

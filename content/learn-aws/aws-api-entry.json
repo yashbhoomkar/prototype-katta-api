@@ -1,0 +1,413 @@
+{
+  "section": "aws",
+  "slug": "aws-api-entry",
+  "group": "users",
+  "no": "AWS // 06",
+  "tag": "FRONT DOOR",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "API Gateway, AppSync or a load balancer",
+  "dek": "Something must stand between the internet and your API. For one normal service, a load balancer (ALB) is enough. Add API Gateway when it does a job that you would otherwise build: keys and limits for each customer, or a front for many small Lambda functions. Use AppSync when phones need GraphQL or live updates. Don't add any of them just because the drawing looks empty.",
+  "sources": [
+    {
+      "label": "API Gateway: HTTP API or REST API",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-vs-rest.html"
+    },
+    {
+      "label": "API Gateway: limits for the account",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html"
+    },
+    {
+      "label": "API Gateway: REST API limits",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html"
+    },
+    {
+      "label": "API Gateway: HTTP API limits",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html"
+    },
+    {
+      "label": "API Gateway: WebSocket limits",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html"
+    },
+    {
+      "label": "API Gateway: request limits",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html"
+    },
+    {
+      "label": "API Gateway: keys and usage plans",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-usage-plans.html"
+    },
+    {
+      "label": "API Gateway: caching",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-caching.html"
+    },
+    {
+      "label": "API Gateway: WebSocket APIs",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html"
+    },
+    {
+      "label": "API Gateway: sending to a connection",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-how-to-call-websocket-api-connections.html"
+    },
+    {
+      "label": "API Gateway: types of endpoint",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-endpoint-types.html"
+    },
+    {
+      "label": "API Gateway: private integrations",
+      "url": "https://docs.aws.amazon.com/apigateway/latest/developerguide/private-integration.html"
+    },
+    {
+      "label": "ALB: checking a login token",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-verify-jwt.html"
+    },
+    {
+      "label": "Lambda: function URL or API Gateway",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/furls-http-invoke-decision.html"
+    },
+    {
+      "label": "Lambda: function URLs",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html"
+    },
+    {
+      "label": "Lambda: retries",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/invocation-retries.html"
+    },
+    {
+      "label": "AppSync: what it is",
+      "url": "https://docs.aws.amazon.com/appsync/latest/devguide/what-is-appsync.html"
+    },
+    {
+      "label": "AppSync Events",
+      "url": "https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-welcome.html"
+    },
+    {
+      "label": "API Gateway: prices",
+      "url": "https://aws.amazon.com/api-gateway/pricing/"
+    },
+    {
+      "label": "AppSync: prices",
+      "url": "https://aws.amazon.com/appsync/pricing/"
+    },
+    {
+      "label": "Elastic Load Balancing: prices",
+      "url": "https://aws.amazon.com/elasticloadbalancing/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "One partner took down the whole app"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp opens its API to partners. One of them is a travel site that shows restaurant menus. On Monday the travel site has a bug. It asks for every menu again and again: 9,000 requests a second."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp uses one API Gateway for everything. By default, one AWS account gets 10,000 requests a second in a Region. All its APIs share that number."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's own app needs 3,000 a second at dinner. So 9,000 + 3,000 = 12,000 requests arrive, and only 10,000 fit. Each second, 2,000 are refused with error 429, which means \"too many requests\". Many of them are from hungry customers."
+    },
+    {
+      "t": "p",
+      "x": "The gateway worked. But nobody had told it that one partner may only take a small slice."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Application Load Balancer (ALB)",
+          "Spreads web requests over your servers",
+          "You have one service, or a few, on servers or containers. Start here.",
+          "You sell your API and need a key and a limit for each customer"
+        ],
+        [
+          "API Gateway, HTTP API",
+          "A simple, cheaper front for Lambda and web services. It can check login tokens.",
+          "Your API is a set of Lambda functions",
+          "You need customer keys, caching or a firewall on it"
+        ],
+        [
+          "API Gateway, REST API",
+          "The full version: keys, limits for each customer, caching, request checks",
+          "Partners use your API, and each has a plan",
+          "You need none of these. It costs 3.5 times as much for each call."
+        ],
+        [
+          "API Gateway, WebSocket API",
+          "Keeps a line open to each phone, so that you can send to it",
+          "Each message from a phone needs its own answer, like a chat or a game",
+          "One message goes to very many people"
+        ],
+        [
+          "AppSync",
+          "GraphQL and live updates, run for you",
+          "Screens need data from many places in one call, or many people watch the same thing",
+          "You have a plain API with a few paths"
+        ],
+        [
+          "Lambda function URL",
+          "A web address for one function",
+          "One webhook, one small tool",
+          "You need limits, checks or many paths"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "GraphQL is a way to ask for exactly the fields you want in one request, instead of calling five paths."
+    },
+    {
+      "t": "h2",
+      "x": "Start with an ALB"
+    },
+    {
+      "t": "fig",
+      "id": "aws-api-entry-doors",
+      "cap": "The phone app goes through the load balancer to the Orders service. Partners go through API Gateway, which checks their key and their limit, and then to the same service."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's own app talks to an ALB. It sends each path to the right service. That is all this traffic needs. The ALB can even check a login token before it passes a request on."
+    },
+    {
+      "t": "p",
+      "x": "Partners get another door: a REST API in API Gateway. Each partner has a key and a plan, for example 100 requests a second at most, and 5 million a month. Behind both doors is the same Orders service."
+    },
+    {
+      "t": "p",
+      "x": "Change this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "The whole backend is Lambda functions",
+          "HTTP API"
+        ],
+        [
+          "Partners need keys, limits and plans",
+          "REST API"
+        ],
+        [
+          "The API must be reachable only from inside your network",
+          "REST API with a private endpoint, or an internal ALB"
+        ],
+        [
+          "50,000 people watch the score of one match",
+          "AppSync Events. You publish once, and AWS sends it to everyone."
+        ],
+        [
+          "A phone shows data from six services on one screen",
+          "AppSync with GraphQL"
+        ],
+        [
+          "The answer takes longer than 30 seconds",
+          "None of them. Answer \"we're working on it\", and do the work behind a queue."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The same Monday, done right"
+    },
+    {
+      "t": "p",
+      "x": "The travel site now has its own key. Its plan allows 100 requests a second."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The bug starts, and 9,000 requests a second arrive.",
+        "API Gateway lets about 100 through. It answers 429 to the other 8,900.",
+        "FoodApp's own app comes through the ALB. It doesn't share the 10,000 at all.",
+        "The Orders service gets 3,000 + 100 = 3,100 requests a second. It hardly notices."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "One warning. AWS says that these limits are a best effort. A customer can go a little over. So use them to protect your servers, not as an exact meter for your bills."
+    },
+    {
+      "t": "p",
+      "x": "And a key only says which partner is calling. It doesn't prove it. Keys get copied into code and leak. Check who the caller is with a login token or a signature as well."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "10,000 requests a second for one account in one Region",
+          "All your APIs share it. AWS can raise it. Some newer Regions start at 2,500."
+        ],
+        [
+          "HTTP API: 30 seconds for an answer",
+          "Fixed. Longer work goes behind a queue."
+        ],
+        [
+          "REST API: 29 seconds",
+          "AWS can raise it for some types, but may lower your request limit in return"
+        ],
+        [
+          "10 MB for one request",
+          "Photos and videos go straight to S3 with a signed link"
+        ],
+        [
+          "WebSocket: 2 hours for one connection, and 10 minutes when quiet",
+          "The app must connect again by itself"
+        ],
+        [
+          "WebSocket: 500 new connections a second",
+          "If 100,000 phones reconnect at once, it takes 200 seconds. Ask for more, and let phones wait a random time."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One busy API starves the others. They share the account's limit. Set a lower limit on each path or stage.",
+        "Error 504. Your service took too long. Raising the limit hides it. Find the slow part, or move it behind a queue.",
+        "Your service gives an error, and the caller sees it. API Gateway passes it on. It doesn't call your Lambda function again for you. The app must retry, so make every order safe to send twice.",
+        "Old answers. A REST API can keep answers for 300 seconds by default when you turn its cache on. Keep prices for less time, and never keep one person's data under a shared key.",
+        "Your messages go to nobody. A phone went into a tunnel, but you still have its connection number. API Gateway answers \"gone\". Delete that number when you see this.",
+        "A cheap function gets an expensive surprise. A function URL can be open to everybody. Its only brake is how many copies of the function may run."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "HTTP API: $1.00 for a million calls.",
+        "REST API: $3.50 for a million calls.",
+        "WebSocket API: $1.00 for a million messages, and $0.25 for a million minutes of connection.",
+        "AppSync: $4.00 for a million GraphQL calls.",
+        "ALB: $0.0225 an hour, plus $0.008 an hour for each unit of work."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A small API with 1 million calls a month costs $1 on an HTTP API. An ALB costs about $16 a month before the first call. So for small APIs, the gateway wins."
+    },
+    {
+      "t": "p",
+      "x": "Now look at a busy one. 1,000 calls a second is 1,000 × 86,400 × 30 = 2,592 million a month. On an HTTP API that is more than $2,300. If each answer is about 11 KB, that is 40 GB an hour, so 40 units of work on an ALB. It costs about $16 + 40 × $0.008 × 730 = $250. Here the ALB wins by far."
+    },
+    {
+      "t": "p",
+      "x": "That is the rule for the bill: a gateway charges for each call, and an ALB charges for each hour."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One service, one app, no partners. Use the ALB, and stop there.",
+        "Two services inside your own network. They can call each other directly.",
+        "One webhook. A function URL is enough. Check the sender's signature in the function.",
+        "\"We may need keys one day.\" Add the second door on that day. The service behind it doesn't change."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Our own app comes in through a load balancer. Partners come in through API Gateway, because each needs a key and a limit. Both reach the same service, and long work goes behind a queue.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Why not API Gateway for everything?",
+          "It charges for each call, and it adds a step. Our own app needs none of its features."
+        ],
+        [
+          "Where do you stop one customer from taking everything?",
+          "At the gateway, with a limit for each key. The service is protected before it does any work."
+        ],
+        [
+          "REST API or HTTP API?",
+          "HTTP API, unless I need keys, caching or a firewall on it."
+        ],
+        [
+          "How do you send live updates?",
+          "A WebSocket for a chat. AppSync Events when one message goes to many people."
+        ],
+        [
+          "Does the gateway check who the user is?",
+          "It can check the login token. My service still checks that this order belongs to this user."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Drawing API Gateway, then a load balancer, then another gateway, with no reason for each.",
+        "Treating an API key as a login.",
+        "Uploading videos through the gateway.",
+        "Keeping a request open for two minutes while a report is made."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One plain service: ALB.",
+        "Keys, plans or many Lambda functions: API Gateway.",
+        "GraphQL, or one message to many people: AppSync."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,450 @@
+{
+  "section": "aws",
+  "slug": "aws-streams",
+  "group": "connect",
+  "no": "AWS // 14",
+  "tag": "STREAMS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "Kinesis, MSK, Firehose and Flink",
+  "dek": "A queue forgets a message once the work is done. A stream keeps it, so many readers can read it, in order, and read it again. Start with a queue. Move to Kinesis Data Streams when you need one of those three things. Use MSK when you already use Kafka, Firehose when you only want the data in S3, and Flink when you must count things as they flow.",
+  "sources": [
+    {
+      "label": "Kinesis: limits",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html"
+    },
+    {
+      "label": "Kinesis: main ideas",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/key-concepts.html"
+    },
+    {
+      "label": "Kinesis: how many shards",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/how-do-i-size-a-stream.html"
+    },
+    {
+      "label": "Kinesis: large records",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/large-records.html"
+    },
+    {
+      "label": "Kinesis: keeping data longer",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/kinesis-extended-retention.html"
+    },
+    {
+      "label": "Kinesis: readers with their own lane",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/enhanced-consumers.html"
+    },
+    {
+      "label": "Kinesis: records that come twice",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-duplicates.html"
+    },
+    {
+      "label": "Kinesis: reading after shards change",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/kinesis-using-sdk-java-after-resharding.html"
+    },
+    {
+      "label": "Kinesis: problems of readers",
+      "url": "https://docs.aws.amazon.com/streams/latest/dev/troubleshooting-consumers.html"
+    },
+    {
+      "label": "Kinesis: writing a batch",
+      "url": "https://docs.aws.amazon.com/kinesis/latest/APIReference/API_PutRecords.html"
+    },
+    {
+      "label": "Kinesis: questions and answers",
+      "url": "https://aws.amazon.com/kinesis/data-streams/faqs/"
+    },
+    {
+      "label": "Lambda with Kinesis",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/with-kinesis.html"
+    },
+    {
+      "label": "Lambda with Kinesis: settings",
+      "url": "https://docs.aws.amazon.com/lambda/latest/dg/services-kinesis-parameters.html"
+    },
+    {
+      "label": "MSK: what it is",
+      "url": "https://docs.aws.amazon.com/msk/latest/developerguide/what-is-msk.html"
+    },
+    {
+      "label": "MSK: good practice",
+      "url": "https://docs.aws.amazon.com/msk/latest/developerguide/bestpractices.html"
+    },
+    {
+      "label": "MSK: when a server fails",
+      "url": "https://docs.aws.amazon.com/msk/latest/developerguide/troubleshooting-offlinebroker-clientfailover.html"
+    },
+    {
+      "label": "Firehose: limits",
+      "url": "https://docs.aws.amazon.com/firehose/latest/dev/limits.html"
+    },
+    {
+      "label": "Firehose: retries",
+      "url": "https://docs.aws.amazon.com/firehose/latest/dev/retry.html"
+    },
+    {
+      "label": "Managed Service for Apache Flink",
+      "url": "https://docs.aws.amazon.com/managed-flink/latest/java/what-is.html"
+    },
+    {
+      "label": "Kinesis Data Streams: prices",
+      "url": "https://aws.amazon.com/kinesis/data-streams/pricing/"
+    },
+    {
+      "label": "MSK: prices",
+      "url": "https://aws.amazon.com/msk/pricing/"
+    },
+    {
+      "label": "Firehose: prices",
+      "url": "https://aws.amazon.com/firehose/pricing/"
+    },
+    {
+      "label": "Flink: prices",
+      "url": "https://aws.amazon.com/managed-service-apache-flink/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "The bug that could not be undone"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has 8,000 riders. Each rider's phone sends its location every 4 seconds. That is 2,000 locations a second."
+    },
+    {
+      "t": "p",
+      "x": "The locations go into an SQS queue. The Arrival Time service takes each one, works out when the food arrives, and deletes the message."
+    },
+    {
+      "t": "p",
+      "x": "On Tuesday at 13:00 the team ships a bug. Every arrival time is 10 minutes too early. They find it at 17:00."
+    },
+    {
+      "t": "p",
+      "x": "In four hours, 2,000 × 14,400 seconds = 28.8 million locations went through the queue. The team fixes the code in five minutes. Now they want to run those four hours again, to see how late each order really was."
+    },
+    {
+      "t": "p",
+      "x": "They can't. The queue deleted each message when it was done. That is what a queue is for."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "SQS",
+          "A queue. One message, one worker, then it is gone.",
+          "You hand over work, like \"send this email\". Start here.",
+          "You must read old messages again, or several services read the same ones"
+        ],
+        [
+          "Kinesis Data Streams",
+          "A log that AWS runs. It keeps every event for a day or more.",
+          "Many events a second, several readers, order matters, or you must read again",
+          "You only have jobs to do"
+        ],
+        [
+          "MSK",
+          "Apache Kafka, run by AWS",
+          "You already use Kafka, or need its tools",
+          "You are new to all this and have a small team"
+        ],
+        [
+          "Data Firehose",
+          "A pipe that drops events into S3 or a search store",
+          "You just want to keep the data",
+          "Somebody waits for it. It collects data first, so it is late."
+        ],
+        [
+          "Managed Service for Apache Flink",
+          "Runs code that counts and joins events while they flow",
+          "\"Orders in each area in the last 5 minutes\"",
+          "A simple worker can handle one event at a time"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "A log is like a notebook. Events are written at the end. Nobody tears out a page after reading it. Each reader has a bookmark, and moves only that bookmark."
+    },
+    {
+      "t": "p",
+      "x": "So the services do different jobs. Kinesis and MSK keep the events. Firehose copies them somewhere. Flink works on them."
+    },
+    {
+      "t": "h2",
+      "x": "Start with a queue, add a stream"
+    },
+    {
+      "t": "fig",
+      "id": "aws-stream-readers",
+      "cap": "One stream of rider locations with three readers. Each has its own bookmark. The Arrival Time reader moved its bookmark back to 13:00, and the other two didn't notice."
+    },
+    {
+      "t": "p",
+      "x": "Most work in FoodApp stays on queues: emails, invoices, refunds. Only the locations move to Kinesis, because three services read them:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The Map shows the rider to Arjun.",
+        "Arrival Time works out the minutes.",
+        "Rider Pay counts the kilometres."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Change this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "Several services need the same event once, and nobody reads it again",
+          "SNS in front of queues"
+        ],
+        [
+          "Your company already runs Kafka",
+          "MSK"
+        ],
+        [
+          "The only reader is \"put it in S3\"",
+          "Firehose, and no stream at all"
+        ],
+        [
+          "You need totals over the last few minutes, all the time",
+          "Kinesis or MSK, with Flink reading it"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The same Tuesday with a stream"
+    },
+    {
+      "t": "p",
+      "x": "Kinesis splits a stream into shards. A shard is one lane. It takes 1 MB or 1,000 events a second, whichever comes first. It gives back 2 MB a second to its readers."
+    },
+    {
+      "t": "p",
+      "x": "A location is about 200 bytes. So 2,000 a second is only 0.4 MB, but it is 2,000 events. The count decides: at least 2 shards. FoodApp takes 4, so that dinner fits too."
+    },
+    {
+      "t": "p",
+      "x": "At 17:00 the team fixes the bug. Then they move the bookmark of Arrival Time back to 13:00."
+    },
+    {
+      "t": "list",
+      "items": [
+        "There are 28.8 million locations to read again. That is 28.8 million × 200 bytes = 5.76 GB.",
+        "Four shards give 4 × 2 MB = 8 MB a second.",
+        "So it takes 5,760 ÷ 8 = 720 seconds. That is 12 minutes at best, if the code can keep up and nobody else is reading."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The Map reads too, and shares those 2 MB a second. So give Arrival Time its own lane for this. Kinesis calls it enhanced fan-out: each reader gets its own 2 MB a second from each shard."
+    },
+    {
+      "t": "h2",
+      "x": "An hour with the wrong key"
+    },
+    {
+      "t": "p",
+      "x": "Each event has a key. Kinesis uses it to pick the shard. The same key always goes to the same shard, and order is kept only inside a shard."
+    },
+    {
+      "t": "p",
+      "x": "Somebody picks the city as the key. At dinner there are 4,000 locations a second, and the team has raised the stream to 6 shards. That is room for 6,000. But half of the riders are in Bengaluru."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Bengaluru sends 2,000 a second. They all go to one shard.",
+        "That shard takes 1,000. The other 1,000 are refused.",
+        "In one hour, 1,000 × 3,600 = 3.6 million locations are refused. The other five shards are half empty."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "More shards don't help. One key can't be spread over two shards."
+    },
+    {
+      "t": "p",
+      "x": "The fix is a better key: the rider. Now 4,000 ÷ 6 is about 670 a second for each shard. Each rider's locations are still in order, and nobody needs order between two riders."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "1 MB or 1,000 events a second into one shard",
+          "Work out both. Small events hit the count first."
+        ],
+        [
+          "2 MB a second out of one shard, for all normal readers together",
+          "With three or more busy readers, give them their own lanes"
+        ],
+        [
+          "Events are kept for 24 hours",
+          "You can set up to 365 days. Set at least 7, so that a bug on Friday can be fixed on Monday."
+        ],
+        [
+          "One event: 1 MB",
+          "You can raise it to 10 MB. Better: put the file in S3 and send its name."
+        ],
+        [
+          "20 readers with their own lane",
+          "50 with one of the on-demand plans"
+        ],
+        [
+          "Firehose waits for 5 MB or 300 seconds before it writes to S3",
+          "You can lower it. But small waits make many small files."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One bad event stops a lane. A Lambda function fails on it, and by default tries again until the event is too old. Everything behind it waits. Set a number of retries, let Lambda split the batch, and send the bad event to a queue.",
+        "A reader falls behind. Nothing fails, but the map is 20 minutes late. Watch the age of the last event read. When it passes half of the time you keep events, you are close to losing data.",
+        "The same event twice. A phone sends it, hears no answer, and sends it again. Or a reader restarts and goes back to its last bookmark. Put an id in each event, and skip an id you have seen.",
+        "Part of a batch is refused. The call says \"OK\", but 3 of 500 events failed. Check the count of failures, and send only those again.",
+        "Order breaks when you add shards. Old events stay in the old shard. Read it to the end before the new ones. The Kinesis library does this for you.",
+        "On MSK, one server dies. Keep three copies in three zones, and write to at least two. The app must try again while a new leader is picked."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Kinesis with shards that you set: $0.015 an hour for each shard, and $0.014 for a million writes of up to 25 KB each.",
+        "Kinesis on demand: $0.08 for each GB in, $0.04 for each GB out, and $0.04 an hour for each stream.",
+        "MSK: a small server (kafka.m7g.large) is $0.204 an hour, plus $0.10 for each GB of disk a month. You need three.",
+        "Firehose: $0.029 for each GB. Each event counts as at least 5 KB.",
+        "Flink: $0.11 an hour for each unit (1 processor, 4 GB of memory), plus one extra unit for each app."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "FoodApp's stream for 30 days: 4 shards × $0.015 × 720 hours = $43. Writes: 2,000 a second is 5,184 million a month, × $0.014 for each million = $73. Together about $116."
+    },
+    {
+      "t": "p",
+      "x": "Three small Kafka servers cost 3 × $0.204 × 720 = $441 before disks. You pay that on a quiet day too."
+    },
+    {
+      "t": "p",
+      "x": "Look out for small events. Kinesis on demand counts every event as at least 1 KB. Our 200 bytes are billed as five times their size. So let the phone, or the service behind it, put several locations into one event. Five in one makes the writes five times cheaper."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One worker for each message. That is a queue.",
+        "Three services need an event once. Use SNS and three queues.",
+        "Ten events a second. A table called \"events\" in your database can be read again as often as you like.",
+        "\"We want live dashboards.\" Ask how live. If five minutes is fine, count with a query every five minutes."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"Jobs go on a queue. Rider locations go on a stream, because three services read them and I want to read them again after a bug. The key is the rider, so one rider stays in order and the load is spread.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "Queue or stream?",
+          "A queue forgets a message when it is done. A stream keeps it, and each reader has its own bookmark."
+        ],
+        [
+          "How many shards?",
+          "Events a second ÷ 1,000, and MB a second ÷ 1. Take the bigger one, then add room for the peak."
+        ],
+        [
+          "What is your key?",
+          "The thing that needs order, with many different values. The rider, not the city."
+        ],
+        [
+          "Kinesis or Kafka?",
+          "Kinesis for a small team on AWS. Kafka when we already know it or need its tools."
+        ],
+        [
+          "Can an event come twice?",
+          "Yes. Each event has an id, and the reader skips one that it has seen."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Drawing Kafka for a job that is \"send one email\".",
+        "Saying \"it is in order\" without saying by which key.",
+        "Picking a key with few values, like the city or the country.",
+        "Putting Firehose in front of something that a user waits for."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Work to do: a queue.",
+        "Facts to read by many, in order, or again: a stream.",
+        "The key decides both the order and the load."
+      ]
+    }
+  ]
+}

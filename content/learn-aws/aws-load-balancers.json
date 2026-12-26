@@ -1,0 +1,390 @@
+{
+  "section": "aws",
+  "slug": "aws-load-balancers",
+  "group": "users",
+  "no": "AWS // 05",
+  "tag": "BALANCERS",
+  "access": "free",
+  "date": "26 Dec 2026",
+  "title": "ALB or NLB",
+  "dek": "If your traffic is web traffic, use an Application Load Balancer (ALB). It reads each request, so it can send /orders to one service and /menu to another. Use a Network Load Balancer (NLB) when the traffic isn't web traffic, or when you need an address that never changes. Then spend your time on the health check, because that is what fails in real life.",
+  "sources": [
+    {
+      "label": "Elastic Load Balancing: how it works",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html"
+    },
+    {
+      "label": "ALB: what it is",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html"
+    },
+    {
+      "label": "ALB: listener rules",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-rules.html"
+    },
+    {
+      "label": "ALB: target groups",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html"
+    },
+    {
+      "label": "ALB: health checks",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html"
+    },
+    {
+      "label": "ALB: draining, slow start and sticky sessions",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-target-group-attributes.html"
+    },
+    {
+      "label": "ALB: timeouts and other settings",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html"
+    },
+    {
+      "label": "ALB: limits",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html"
+    },
+    {
+      "label": "ALB: Lambda as a target",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html"
+    },
+    {
+      "label": "ALB: troubleshooting",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html"
+    },
+    {
+      "label": "NLB: what it is",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/network-load-balancers.html"
+    },
+    {
+      "label": "NLB: listeners",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html"
+    },
+    {
+      "label": "NLB: target groups",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html"
+    },
+    {
+      "label": "NLB: an ALB as a target",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/application-load-balancer-target.html"
+    },
+    {
+      "label": "Gateway Load Balancer",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html"
+    },
+    {
+      "label": "Classic Load Balancer",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/classic/introduction.html"
+    },
+    {
+      "label": "Elastic Load Balancing: prices",
+      "url": "https://aws.amazon.com/elasticloadbalancing/pricing/"
+    }
+  ],
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "Every release lost some orders"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp has four servers behind a load balancer. On Friday evening the team puts out a new version. They stop the servers one at a time, so three are always working. Nothing should go wrong."
+    },
+    {
+      "t": "p",
+      "x": "But for a short time after each stop, orders fail. Why?"
+    },
+    {
+      "t": "p",
+      "x": "The load balancer asks each server \"are you well?\" every 30 seconds. It gives up on a server after 2 bad answers. So it can take about a minute to notice that a server is gone. Until then, it still counts that server in."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp gets 40 orders a second. One in four goes to the stopped server: 10 a second. In 60 seconds that is 600 failed orders. With four servers to replace, it is 2,400."
+    },
+    {
+      "t": "p",
+      "x": "The load balancer did what it was told. Nobody had told it that the server was about to leave."
+    },
+    {
+      "t": "h2",
+      "x": "The choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Service",
+        "What it is",
+        "Choose it when",
+        "Don't when"
+      ],
+      "rows": [
+        [
+          "Application Load Balancer (ALB)",
+          "It reads each web request, then picks a server. It can choose by path, host or header.",
+          "Websites, APIs, WebSockets, gRPC. Start here.",
+          "The traffic isn't HTTP"
+        ],
+        [
+          "Network Load Balancer (NLB)",
+          "It passes connections on and doesn't look inside. It has one fixed address in each zone.",
+          "Games, voice, devices, or a partner who allows only fixed addresses",
+          "You need to send different paths to different services"
+        ],
+        [
+          "Gateway Load Balancer",
+          "It sends all traffic through security machines, such as a firewall",
+          "A company rule says that all traffic must be inspected",
+          "You only want to spread requests"
+        ],
+        [
+          "Classic Load Balancer",
+          "The old one",
+          "You already have it. Plan to move.",
+          "Anything new"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "An easy way to remember it: the ALB opens the envelope and reads the letter. The NLB looks only at the address on the envelope."
+    },
+    {
+      "t": "h2",
+      "x": "Start with an ALB"
+    },
+    {
+      "t": "fig",
+      "id": "aws-alb-paths",
+      "cap": "The load balancer reads the path. Requests for /menu go to the Menu servers, and /orders to the Orders servers. Each group has servers in two zones."
+    },
+    {
+      "t": "p",
+      "x": "One ALB can stand in front of many services. Each service has a group of servers, called a target group. A rule says which path goes to which group:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`/menu` goes to the Menu servers.",
+        "`/orders` goes to the Orders servers.",
+        "Everything else goes to the website."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "An ALB needs at least two zones. Put servers of every group in both, so that one zone can fail. The ALB grows by itself when more traffic comes."
+    },
+    {
+      "t": "p",
+      "x": "Move away from this default when one of these is true:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "The fact",
+        "Use instead"
+      ],
+      "rows": [
+        [
+          "Games, voice calls or devices that don't speak HTTP",
+          "NLB"
+        ],
+        [
+          "A partner allows only fixed addresses, and the traffic is web traffic",
+          "An NLB in front of the ALB"
+        ],
+        [
+          "The server itself must open the encrypted traffic, and nobody before it may",
+          "NLB. It can pass the traffic on untouched."
+        ],
+        [
+          "You need keys, limits for each customer, or a price plan for your API",
+          "API Gateway. The next article covers it."
+        ],
+        [
+          "Requests between two services inside ECS",
+          "Often no load balancer at all. The containers article covers it."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The same release, done right"
+    },
+    {
+      "t": "p",
+      "x": "FoodApp now does it in this order for each server:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Start the new server first. The ALB sends it nothing until it has passed its checks.",
+        "Tell the ALB that the old server is leaving. The ALB sends it no new requests.",
+        "Wait for the running requests to end. This wait is 300 seconds by default. FoodApp's orders take 2 seconds, so it sets 30.",
+        "Only then stop the old server."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "If you run on ECS, it does these steps for you. Your job is to make sure that the app finishes its work when it is told to stop."
+    },
+    {
+      "t": "p",
+      "x": "And if a server dies without a warning? Then the health check matters again. FoodApp sets it to every 10 seconds with 2 bad answers. That is about 20 seconds, and 10 × 20 = 200 orders at risk instead of 600. The app can send a failed order again. It sends the same order number, so nobody pays twice."
+    },
+    {
+      "t": "h2",
+      "x": "Numbers that change the choice"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Limit",
+        "What it means for you"
+      ],
+      "rows": [
+        [
+          "ALB: 100 rules, and 1,000 servers",
+          "Plenty for most. AWS can raise both."
+        ],
+        [
+          "ALB: a quiet connection is closed after 60 seconds",
+          "A report that takes 2 minutes gets an error. Do it in the background, or raise the limit."
+        ],
+        [
+          "NLB: a quiet connection is closed after 350 seconds",
+          "A chat or a device must send a small message now and then"
+        ],
+        [
+          "ALB in front of Lambda: 1 MB for the request, 1 MB for the answer",
+          "Big files go straight to S3"
+        ],
+        [
+          "ALB: no fixed address",
+          "Always use its name. The addresses behind it change as it grows."
+        ],
+        [
+          "NLB: it uses only servers in the same zone, by default",
+          "Two servers in one zone and one in the other get uneven work. You can switch this off, and then pay for traffic between zones."
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How it breaks, and the setting that fixes it"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The check says \"well\", but orders fail. The check asks for `/`, which always works. Make a small `/health` page that also looks at what this server can't work without.",
+        "The check is too strict. If every server's check asks a shared database, one slow database makes all servers look ill at once. The ALB then sends traffic to all of them anyway. Check only what belongs to this server.",
+        "502 errors that come and go. Your server closes a quiet connection just as the ALB uses it again. Make the server wait longer than the ALB, so more than 60 seconds.",
+        "504 errors. Your server took too long. The load balancer isn't slow. Look behind it.",
+        "503 errors. There is no server in the group. Often the last release failed its checks.",
+        "A new server falls over at once. It gets its full share while it is still warming up. Turn on slow start, from 30 seconds to 15 minutes.",
+        "A game server gets far more players than the others. An NLB keeps a connection on the same server for its whole life. New servers fill only with new connections."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What you pay for"
+    },
+    {
+      "t": "p",
+      "x": "Prices in N. Virginia, read on 26 December 2026:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "ALB: $0.0225 an hour, so about $16 a month, even with no traffic. Then $0.008 an hour for each unit of work.",
+        "NLB: the same $0.0225 an hour. Its unit costs $0.006."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "One ALB unit covers 25 new connections a second, 3,000 open connections, 1 GB an hour, or 1,000 rule checks a second. You pay for the highest of the four, not for all of them."
+    },
+    {
+      "t": "p",
+      "x": "FoodApp sends 20 GB an hour through its ALB at dinner. That is 20 units for size, so 20 × $0.008 = $0.16 an hour. The usual surprise is size. Send photos through CloudFront, and this number gets small."
+    },
+    {
+      "t": "p",
+      "x": "A second surprise: one load balancer for each small service. Ten of them cost about $160 a month before the first request. One ALB with ten rules costs about $16."
+    },
+    {
+      "t": "h2",
+      "x": "When you don't need any of this"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One small server. A load balancer in front of one server is still useful for HTTPS and checks, but it doesn't make you safe from failure.",
+        "A Lambda function with its own web address. It needs nothing in front.",
+        "Workers that read from a queue. They fetch their own work, so nobody has to send it to them."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "In an interview"
+    },
+    {
+      "t": "p",
+      "x": "Say it in one breath: \"An ALB in two zones reads the path and sends each request to a healthy server of the right service. Servers leave slowly, so running requests can finish. I'd use an NLB only for traffic that isn't HTTP, or for a fixed address.\""
+    },
+    {
+      "t": "table",
+      "head": [
+        "They ask",
+        "A short answer"
+      ],
+      "rows": [
+        [
+          "ALB or NLB?",
+          "ALB reads the request. NLB only passes the connection on."
+        ],
+        [
+          "Is the load balancer one point that can fail?",
+          "No. It runs in at least two zones, and AWS replaces broken parts."
+        ],
+        [
+          "How does it know that a server is broken?",
+          "It asks every few seconds. After two bad answers it stops sending."
+        ],
+        [
+          "What if all servers look ill?",
+          "It sends to all of them. A maybe is better than a sure no."
+        ],
+        [
+          "How do you keep a user on the same server?",
+          "Better not to. Keep the session in a cache, so that any server can answer."
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Mistakes that cost points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Drawing one box called \"load balancer\" and not saying which one, or why.",
+        "Keeping sessions in the memory of one server.",
+        "Putting an NLB there \"because it is faster\", when you need paths.",
+        "Forgetting what happens to running requests during a release."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Remember"
+    },
+    {
+      "t": "list",
+      "items": [
+        "ALB for web traffic. NLB for everything else and for fixed addresses.",
+        "The health check decides how long a failure lasts.",
+        "Take a server out first. Stop it second."
+      ]
+    }
+  ]
+}
