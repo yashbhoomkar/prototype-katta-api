@@ -1,0 +1,11 @@
+[
+ {"name": "to-one-connection-in-order", "steps": [["connect","a"], ["send","a","m1"], ["send","a",{"n":1}], ["send","a","m3"], ["received","a"], ["received","a"]]},
+ {"name": "gone-connection", "steps": [["connect","a"], ["disconnect","a"], ["send","a","lost"], ["exists","a"], ["connect","a"], ["received","a"], ["exists","a"]]},
+ {"name": "group", "steps": [["connect","a"], ["connect","b"], ["join","room","a"], ["join","room","b"], ["publish","room","x"], ["leave","room","b"], ["publish","room","y"], ["received","a"], ["received","b"]]},
+ {"name": "group-keeps-order-with-direct-sends", "steps": [["connect","a"], ["join","room","a"], ["publish","room",1], ["send","a",2], ["publish","room",3], ["send","a",4], ["received","a"]]},
+ {"name": "empty-group", "steps": [["publish","nobody","x"], ["connect","a"], ["join","nobody","a"], ["received","a"]]},
+ {"name": "everyone", "steps": [["connect","a"], ["connect","b"], ["all","x"], ["disconnect","b"], ["all","y"], ["received","a"], ["connect","b"], ["received","b"]]},
+ {"name": "user-with-two-connections", "steps": [["connect","phone","u1"], ["connect","laptop","u1"], ["connect","other","u2"], ["user","u1","hello"], ["received","phone"], ["received","laptop"], ["received","other"]]},
+ {"name": "groups-end-with-the-connection", "steps": [["connect","a"], ["join","room","a"], ["disconnect","a"], ["connect","a"], ["publish","room","z"], ["received","a"]]},
+ {"name": "server-closes", "steps": [["connect","a"], ["close","a"], ["exists","a"], ["send","a","late"]]}
+]

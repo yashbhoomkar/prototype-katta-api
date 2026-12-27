@@ -1,0 +1,11 @@
+{"recorded_with": "Centrifugo 6.10.6 OSS", "cases": {
+  "to-one-connection-in-order": [true, null, null, null, ["m1", {"n": 1}, "m3"], []],
+  "gone-connection": [true, null, null, false, true, [], true],
+  "group": [true, true, null, null, null, null, null, ["x", "y"], ["x"]],
+  "group-keeps-order-with-direct-sends": [true, null, null, null, null, null, [1, 2, 3, 4]],
+  "empty-group": [null, true, null, []],
+  "everyone": [true, true, null, null, null, ["x", "y"], true, []],
+  "user-with-two-connections": [true, true, true, null, ["hello"], ["hello"], []],
+  "groups-end-with-the-connection": [true, null, null, true, null, []],
+  "server-closes": [true, null, false, null]
+}}
