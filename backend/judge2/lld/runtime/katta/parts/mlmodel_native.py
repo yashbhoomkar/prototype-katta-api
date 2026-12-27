@@ -25,6 +25,6 @@ class MlModelNative:
             text = text[:max_tokens * per]
         tokens_in = max(1, -(-(len(context) + len(last)) // per))
         tokens_out = max(1, -(-len(text) // per))
-        self._spend(ctx, tokens_in, tokens_out, "Converse")
+        self._spend(ctx, tokens_in, tokens_out, "Converse", max_tokens or 0 if self._reserves else 0)
         return {"text": text, "stop_reason": "max_tokens" if cut else "end_turn",
                 "usage": {"inputTokens": tokens_in, "outputTokens": tokens_out, "totalTokens": tokens_in + tokens_out}}

@@ -21,12 +21,25 @@ _SHAPES = {"email": re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+"), "sms": re.compile(r
            "push": re.compile(r"\S+")}
 
 
+# Why this set: the GSM 03.38 characters; any other turns the whole text into the 70 character encoding
+_GSM = frozenset("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§"
+                 "¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€")
+
+
+def sms_parts(text):
+    """How many message parts a text is: 160 GSM characters or 70 others in one, 153 or 67 each when split."""
+    whole, each = (160, 153) if _GSM.issuperset(text) else (70, 67)
+    return 1 if len(text) <= whole else -(-len(text) // each)
+
+
 @register("notification")
 class NotificationPart(ManagedPart, Delivering):
     def __init__(self, name, spec, env):
         lat = env.latency
         super().__init__(name, env, lat["send_ms"])
         self._rates = dict(lat["per_s"])
+        # Why by component: End User Messaging counts its SMS rate in message parts, and a long text is several
+        self._parts_count = spec.get("component") == "aws.end-user-messaging"
         self._batch_max = lat["batch_max"]
         own = settings(spec, {"rate_limit_per_s"}).get("rate_limit_per_s") or {}
         line = config_line(spec.get("lines"), "rate_limit_per_s")
@@ -59,7 +72,9 @@ class NotificationPart(ManagedPart, Delivering):
         """Accept one message ({to, ...}) and return its id, or raise why this recipient fails."""
         to = message["to"]
         self._check(channel, to)
-        self._spend(channel, 1)
+        parts = sms_parts(message.get("body", "")) if channel == "sms" and self._parts_count else 1
+        # Why at most the rate: a text of more parts than the rate goes out over several seconds, not never
+        self._spend(channel, min(parts, self._rates[channel]))
         message_id = f"{self._ids.getrandbits(64):016x}"
         self._inbox.setdefault(to, []).append({"channel": channel, **{k: v for k, v in message.items() if k != "to"}})
         self._stats["sent"] += 1

@@ -702,3 +702,323 @@ facts:
   read: 2026-12-26
   check: none
   why: record sizes into a pipeline are the source's limit here
+# ---- aws.ses --------------------------------------------------------------------------------------------------------
+- service: aws.ses
+  name: a message has at most 50 recipients
+  link: https://docs.aws.amazon.com/ses/latest/dg/quotas.html
+  sentence: Maximum number of recipients per message 50 recipients per message.
+  read: 2026-12-26
+  check:
+    parts: &mail
+      - {kind: notification, name: mail, component: aws.ses, file: "rate_limit_per_s: {email: 1}\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          try:
+              boto3.client("sesv2").send_email(Destination={"ToAddresses": ["a%d@example.com" % i for i in range(51)]},
+                  Content={"Simple": {"Subject": {"Data": "s"}, "Body": {"Text": {"Data": "b"}}}})
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: BadRequestException
+- service: aws.ses
+  name: past the sending rate a send is refused with TooManyRequestsException
+  link: https://docs.aws.amazon.com/ses/latest/dg/quotas.html
+  sentence: If your account is in the sandbox, you can send 1 email per second.
+  read: 2026-12-26
+  check:
+    parts: *mail
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          s = boto3.client("sesv2")
+          one = dict(Destination={"ToAddresses": ["a@example.com"]}, Content={"Simple": {"Subject": {"Data": "s"}, "Body": {"Text": {"Data": "b"}}}})
+          s.send_email(**one)
+          try:
+              s.send_email(**one)
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: TooManyRequestsException
+- service: aws.ses
+  name: hard bounces go to a suppression list
+  link: https://docs.aws.amazon.com/ses/latest/dg/sending-email-suppression-list.html
+  sentence: Only hard bounces are added to your account-level suppression list.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - no bounce arrives later here (an unreachable address is refused at send time), and no suppression list
+# ---- aws.end-user-messaging -----------------------------------------------------------------------------------------
+- service: aws.end-user-messaging
+  name: the SMS rate counts message parts, 160 GSM characters or 70 others in one
+  link: https://docs.aws.amazon.com/sms-voice/latest/userguide/sms-limitations-character.html
+  sentence: If your message contains any characters that are outside of the GSM 03.38 character set, it can have up to 70 characters.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: notification, name: sms, component: aws.end-user-messaging, file: "rate_limit_per_s: {sms: 3}\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          t = boto3.client("pinpoint-sms-voice-v2")
+          t.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="\u4e00" * 200)
+          try:
+              t.send_text_message(DestinationPhoneNumber="+14155550100", MessageBody="hi")
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: ThrottlingException
+- service: aws.end-user-messaging
+  name: the rate depends on the number, 3 a second on a US toll-free one
+  link: https://docs.aws.amazon.com/sms-voice/latest/userguide/sms-limitations-mps.html
+  sentence: US toll-free numbers support 3 MPS and require that you register the toll-free number.
+  read: 2026-12-26
+  check: {lld: {kind: notification, number: sms_per_s, value: 20}}
+- service: aws.end-user-messaging
+  name: a new account is in a sandbox with a monthly spending limit
+  link: https://docs.aws.amazon.com/sms-voice/latest/userguide/sandbox.html
+  sentence: You have a monthly SMS spending limit of $1.00 (USD).
+  read: 2026-12-26
+  check: none
+  why: an account setting, not a property of a design
+# ---- aws.appsync ----------------------------------------------------------------------------------------------------
+- service: aws.appsync
+  name: one publish fans out inside the service, to 1,000,000 messages a second
+  link: https://docs.aws.amazon.com/general/latest/gr/appsync.html
+  sentence: "Rate of outbound messages per API Each supported Region: 1,000,000 per second"
+  read: 2026-12-26
+  check: {hld: {limit: outbound_messages_per_second, value: 1000000}}
+- service: aws.appsync
+  name: 10,000 inbound messages a second per API
+  link: https://docs.aws.amazon.com/general/latest/gr/appsync.html
+  sentence: "Rate of inbound messages per API Each supported Region: 10,000 per second"
+  read: 2026-12-26
+  check: {hld: {limit: inbound_messages_per_second, value: 10000}}
+- service: aws.appsync
+  name: a subscription message is at most 240 KB
+  link: https://docs.aws.amazon.com/general/latest/gr/appsync.html
+  sentence: "Subscription payload size Each supported Region: 240 Kilobytes"
+  read: 2026-12-26
+  check: {lld: {number: message_max_kb, value: 240}}
+# ---- aws.iam --------------------------------------------------------------------------------------------------------
+- service: aws.iam
+  name: it controls access to AWS resources, it is no user pool for an app's customers
+  link: https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction.html
+  sentence: You use IAM to control who is authenticated (signed in) and authorized (has permissions) to use resources.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: identity, name: users, component: aws.iam, file: ""}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          try:
+              boto3.client("cognito-idp").sign_up(ClientId="users", Username="ann", Password="Passw0rd!long")
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: AccessDeniedException
+- service: aws.iam
+  name: a change is not visible everywhere at once
+  link: https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot.html
+  sentence: IAM uses a distributed computing model called eventual consistency.
+  read: 2026-12-26
+  check: none
+  why: no roles or policies are simulated
+- service: aws.iam
+  name: a role policy is at most 10,240 characters
+  link: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html
+  sentence: Role policy size can't exceed 10,240 characters.
+  read: 2026-12-26
+  check: none
+  why: no roles or policies are simulated
+# ---- aws.secrets-manager --------------------------------------------------------------------------------------------
+- service: aws.secrets-manager
+  name: a new value becomes AWSCURRENT and the one before AWSPREVIOUS
+  link: https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html
+  sentence: Secrets Manager also automatically moves the staging label AWSPREVIOUS to the version that AWSCURRENT was removed from.
+  read: 2026-12-26
+  check:
+    parts: &vault
+      - {kind: secrets, name: vault, component: aws.secrets-manager, file: "secrets:\n  db: one\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s = boto3.client("secretsmanager")
+          s.put_secret_value(SecretId="db", SecretString="two")
+          return [s.get_secret_value(SecretId="db", VersionStage=v)["SecretString"] for v in ("AWSCURRENT", "AWSPREVIOUS")]
+    expect: [two, one]
+- service: aws.secrets-manager
+  name: 10,000 GetSecretValue requests a second
+  link: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+  sentence: "Rate of GetSecretValue API requests Each supported Region: 10,000 per second"
+  read: 2026-12-26
+  check: {lld: {kind: secrets, number: reads_per_s, value: 10000}}
+- service: aws.secrets-manager
+  name: a value is at most 65,536 characters
+  link: https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_PutSecretValue.html
+  sentence: Maximum length of 65536.
+  read: 2026-12-26
+  check: {lld: {kind: secrets, number: value_max_bytes, value: 65536}}
+# ---- aws.kms --------------------------------------------------------------------------------------------------------
+- service: aws.kms
+  name: Encrypt takes at most 4,096 bytes
+  link: https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html
+  sentence: Encrypts plaintext of up to 4,096 bytes using a KMS key.
+  read: 2026-12-26
+  check:
+    parts: &keys
+      - {kind: secrets, name: keys, component: aws.kms, file: "secrets:\n  app_key: k\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          k = boto3.client("kms")
+          k.encrypt(KeyId="app_key", Plaintext=b"x" * 4096)
+          try:
+              k.encrypt(KeyId="app_key", Plaintext=b"x" * 4097)
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: ValidationException
+- service: aws.kms
+  name: symmetric calls share a quota of 100,000 a second in the largest Regions
+  link: https://docs.aws.amazon.com/kms/latest/developerguide/requests-per-second.html
+  sentence: Cryptographic operations (symmetric) request rate is the shared request quota for cryptographic operations using symmetric KMS keys in an account and region.
+  read: 2026-12-26
+  check: {hld: {limit: reads_per_second, value: 100000}}
+- service: aws.kms
+  name: ciphertext that was changed is an InvalidCiphertextException
+  link: https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html
+  sentence: Otherwise, the request to decrypt fails with an InvalidCiphertextException.
+  read: 2026-12-26
+  check:
+    parts: *keys
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          k = boto3.client("kms")
+          box = k.encrypt(KeyId="app_key", Plaintext=b"card")["CiphertextBlob"]
+          try:
+              k.decrypt(CiphertextBlob=box[:-1] + b"z")
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: InvalidCiphertextException
+# ---- aws.cloudwatch -------------------------------------------------------------------------------------------------
+- service: aws.cloudwatch
+  name: a metric is its name and its dimensions, each set apart
+  link: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_concepts.html
+  sentence: Metrics are uniquely defined by a name, a namespace, and zero or more dimensions.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: monitoring, name: watch, component: aws.cloudwatch, file: ""}
+    code: |
+      from katta.aws import boto3
+      import datetime
+      def handle():
+          c = boto3.client("cloudwatch")
+          for route, ms in (("a", 1), ("b", 9)):
+              c.put_metric_data(Namespace="watch", MetricData=[{"MetricName": "ms", "Value": ms, "Dimensions": [{"Name": "route", "Value": route}]}])
+          now = datetime.datetime.now(datetime.timezone.utc)
+          window = dict(StartTime=now - datetime.timedelta(minutes=5), EndTime=now + datetime.timedelta(minutes=5), Period=3600, Statistics=["Sum"])
+          return [[p["Sum"] for p in c.get_metric_statistics(Namespace="watch", MetricName="ms", Dimensions=d, **window)["Datapoints"]]
+                  for d in ([{"Name": "route", "Value": "a"}], [])]
+    expect: [[1.0], []]
+- service: aws.cloudwatch
+  name: PutMetricData is 500 requests a second
+  link: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+  sentence: "Rate of PutMetricData requests Each supported Region: 500 per second"
+  read: 2026-12-26
+  check: {lld: {kind: monitoring, number: metric_calls_per_s, value: 500}}
+- service: aws.cloudwatch
+  name: data finer than a minute is kept 3 hours
+  link: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_concepts.html
+  sentence: Data points with a period of less than 60 seconds are available for 3 hours.
+  read: 2026-12-26
+  check: none
+  why: a test runs for minutes; M of N periods and missing-data settings of an alarm are a difference kept (one period here)
+# ---- aws.cloudtrail -------------------------------------------------------------------------------------------------
+- service: aws.cloudtrail
+  name: it records calls to AWS, so it takes no metrics or logs from the app
+  link: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-user-guide.html
+  sentence: Actions taken by a user, role, or an AWS service are recorded as events in CloudTrail.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: monitoring, name: trail, component: aws.cloudtrail, file: ""}
+    code: |
+      from katta import monitoring
+      def handle():
+          try:
+              monitoring("trail").increment("errors")
+          except Exception as e:
+              return "CloudTrail records AWS API calls" in str(e)
+    expect: true
+- service: aws.cloudtrail
+  name: its events come in no particular order
+  link: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html
+  sentence: CloudTrail log files aren't an ordered stack trace of the public API calls, so events don't appear in any specific order.
+  read: 2026-12-26
+  check: none
+  why: no audit events are produced by the simulation
+- service: aws.cloudtrail
+  name: the event history holds 90 days of management events
+  link: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/how-cloudtrail-works.html
+  sentence: The Event history provides a viewable, searchable, downloadable, and immutable record of the past 90 days of recorded management events in an AWS Region.
+  read: 2026-12-26
+  check: none
+  why: no audit events are produced by the simulation
+# ---- aws.bedrock ----------------------------------------------------------------------------------------------------
+- service: aws.bedrock
+  name: a request takes its max_tokens from the quota when it starts
+  link: https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html
+  sentence: When you make a request, tokens are deducted from your TPM and TPD quotas.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: ml-model, name: llm, component: aws.bedrock, file: "tokens_per_minute: 1000\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          try:
+              boto3.client("bedrock-runtime").converse(modelId="llm", messages=[{"role": "user", "content": [{"text": "hi"}]}], inferenceConfig={"maxTokens": 2000})
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: ThrottlingException
+- service: aws.bedrock
+  name: the service can answer 503 when it has no capacity, apart from your 429 quota
+  link: https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html
+  sentence: 503 errors indicate that the service is experiencing high demand or temporary capacity constraints.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - no capacity fault is injected into a model part
+- service: aws.bedrock
+  name: max_tokens is the most output the model may make
+  link: https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html
+  sentence: A parameter you provide in your request to set a maximum amount of output tokens the model can generate.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: ml-model, name: llm, component: aws.bedrock, file: "default_answer: abcdefghijklmnop\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          r = boto3.client("bedrock-runtime").converse(modelId="llm", messages=[{"role": "user", "content": [{"text": "hi"}]}], inferenceConfig={"maxTokens": 2})
+          return r["stopReason"]
+    expect: max_tokens
+# ---- aws.sagemaker-ai -----------------------------------------------------------------------------------------------
+- service: aws.sagemaker-ai
+  name: a real-time call must be answered within 60 seconds
+  link: https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_runtime_InvokeEndpoint.html
+  sentence: A customer's model containers must respond to requests within 60 seconds.
+  read: 2026-12-26
+  check: none
+  why: the part's read timeout is 60 s (parts/mlmodel.py), but a predict call has no output time that could reach it
+- service: aws.sagemaker-ai
+  name: a serverless endpoint takes at most 200 calls at once
+  link: https://docs.aws.amazon.com/sagemaker/latest/dg/serverless-endpoints.html
+  sentence: You can set the maximum concurrency for a single endpoint up to 200
+  read: 2026-12-26
+  check: none
+  why: a difference kept - an endpoint has a token quota here, not instances or concurrency
+- service: aws.sagemaker-ai
+  name: asynchronous inference takes large payloads and can scale to zero
+  link: https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html
+  sentence: Asynchronous Inference enables you to save on costs by autoscaling the instance count to zero when there are no requests to process
+  read: 2026-12-26
+  check: none
+  why: a queue and a worker stand for it
