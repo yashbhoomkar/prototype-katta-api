@@ -39,6 +39,8 @@ from .registry import register
 _VAR = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 # Why these: the authentication kinds taken from API Gateway (24 section 16.2); other authorizers are refused.
 _AUTH = ("none", "api_key", "jwt")
+# Why: a gateway with no timeout set waits this long (API Gateway's backend deadline, Apigee's io.timeout.millis)
+_DEFAULT_TIMEOUT_S = {"gcp.api-gateway": 15, "gcp.apigee": 55}
 
 
 class Bucket:
@@ -112,12 +114,12 @@ def _route_key(text, r):
     return method, regex, literals, (path if literals == len(parts) else None)
 
 
-def parse_gateway(config, lines, check_target, payload_max, timeout_max=30):
+def parse_gateway(config, lines, check_target, payload_max, timeout_max=30, timeout_default=29):
     """(integration timeout ms, routes, jwt settings) from the file, each refusal at its line."""
     top = Cfg(config, lines, (), "the API gateway file", {"api_gateway"})
     gw = top.sub("api_gateway", "api_gateway", {"integration_timeout_seconds", "routes", "jwt"})
     # Why 0.05 to 30: REST's floor of 50 ms and HTTP API's ceiling of 30 s [S211, S212]; default 29 (24 16.5).
-    timeout_ms = round(gw.num("integration_timeout_seconds", 29, 0.05, timeout_max) * 1000)
+    timeout_ms = round(gw.num("integration_timeout_seconds", timeout_default, 0.05, timeout_max) * 1000)
     jwt = None
     if gw.has("jwt"):
         j = gw.sub("jwt", "api_gateway jwt", {"issuer", "audience"})
@@ -174,7 +176,8 @@ class GatewayPart(Probed, HttpPart):
                                                             lambda t, at: self._check_target(t, lines, *at),
                                                             payload_max,
                                                             # Why the service's own: some gateways wait for minutes
-                                                            lat.get("integration_timeout_max_s", 30))
+                                                            lat.get("integration_timeout_max_s", 30),
+                                                            _DEFAULT_TIMEOUT_S.get(spec.get("component"), 29))
         self._api_keys = frozenset(spec.get("api_keys") or ())
         secret = spec.get("jwt_secret")
         self._jwt_secret = secret.encode() if isinstance(secret, str) else None
