@@ -197,680 +197,677 @@ facts:
   read: "2026-12-27"
   check: "none"
   why: "different: ours keeps a user on their copy while that copy is healthy, because copies are not added or removed during a run"
-# Google services as Google documents them (test/judge2-lld-twins-documents.test.js). Each fact: the service, what decides a
-# design, the documentation page, its own sentence, the day it was read, and one check that runs our part (`check: none` with why).
-facts:
-  - service: gcp.cloud-armor
-    name: rate rules cannot run before the CDN cache
-    link: https://docs.cloud.google.com/armor/docs/security-policy-overview
-    sentence: When edge security policies and backend security policies are attached to the same backend service, backend security policies are enforced only for cache miss requests that have passed edge security policies.
-    read: '2026-12-27'
-    check:
-      refused: cannot rate limit in front of a CDN
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: edge
-        file: |
-          waf:
-            rules:
-              - { action: throttle, rate: { limit: 5, window_seconds: 60 } }
-      - kind: cdn
-        name: edge
-        component: gcp.cloud-cdn
-        file: |
-          cdn:
-            origin: api
-      - kind: server
-        name: api
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: intervals and thresholds of a rate rule
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: The value must be 10, 30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 2700, or 3600 seconds.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
+- service: gcp.cloud-armor
+  name: rate rules cannot run before the CDN cache
+  link: https://docs.cloud.google.com/armor/docs/security-policy-overview
+  sentence: When edge security policies and backend security policies are attached to the same backend service, backend security policies are enforced only for cache miss requests that have passed edge security policies.
+  read: '2026-12-27'
+  check:
+    refused: cannot rate limit in front of a CDN
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: edge
+      file: |
+        waf:
+          rules:
+            - { action: throttle, rate: { limit: 5, window_seconds: 60 } }
+    - kind: cdn
+      name: edge
+      component: gcp.cloud-cdn
+      file: |
+        cdn:
+          origin: api
+    - kind: server
+      name: api
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: intervals and thresholds of a rate rule
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: The value must be 10, 30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 2700, or 3600 seconds.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
 
-        def handle():
-            c = http("shield")
-            return [c.get("/").status_code for _ in range(3)]
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { action: throttle, rate: { limit: 1, window_seconds: 10 } }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 429
-      - 429
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: throttle lets the allowed number through
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: Throttling allows some traffic to pass through, but at a controlled rate that prevents overload.
-    read: '2026-12-27'
-    check:
-      code: |
+      def handle():
+          c = http("shield")
+          return [c.get("/").status_code for _ in range(3)]
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { action: throttle, rate: { limit: 1, window_seconds: 10 } }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 429
+    - 429
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: throttle lets the allowed number through
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: Throttling allows some traffic to pass through, but at a controlled rate that prevents overload.
+  read: '2026-12-27'
+  check:
+    code: |
+      import time
+      from katta import http
+
+      def handle():
+          c = http("shield")
+          out = [c.get("/").status_code for _ in range(4)]
+          time.sleep(60)
+          time.sleep(1)
+          return out + [c.get("/").status_code]
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { action: throttle, rate: { limit: 2, window_seconds: 60 } }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 200
+    - 429
+    - 429
+    - 200
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: a rate based ban outlasts the interval
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: applies the exceed_action to all incoming requests from the client for the rest of the threshold interval and for the next ban_duration_sec seconds, whether or not the threshold is exceeded.
+  read: '2026-12-27'
+  check:
+    code: |
+      import time
+      from katta import http
+
+      def handle():
+          c = http("shield")
+          out = [c.get("/").status_code for _ in range(3)]
+          time.sleep(60)
+          time.sleep(60)
+          out.append(c.get("/").status_code)
+          [time.sleep(60) for _ in range(12)]
+          return out + [c.get("/").status_code]
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { action: rate_based_ban, rate: { limit: 2, window_seconds: 60, ban_seconds: 600 } }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 200
+    - 429
+    - 429
+    - 200
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: a rate key can be a header
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: 'HTTP_HEADER: a unique key for each unique HTTP header value whose name is configured.'
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
+
+      def handle():
+          c = http("shield")
+          return [c.get("/", headers={"x-api-key": k}).status_code for k in ("a", "a", "b")]
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { action: throttle, rate: { limit: 1, window_seconds: 60, key: "header:x-api-key" } }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 429
+    - 200
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: deny status codes
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: Valid values are 403 Forbidden, 404 Page Not Found, 429 Too Many Requests, and 502 Bad Gateway.
+  read: '2026-12-27'
+  check:
+    refused: 403, 404, 429 or 502
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { match: { method: GET }, action: block, block_status: 401 }
+    - kind: server
+      name: api
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: "the last priority number is the default rule's"
+  link: https://docs.cloud.google.com/armor/docs/security-policy-overview
+  sentence: The priority value 2147483647, also known as INT-MAX, is reserved for the default rule.
+  read: '2026-12-27'
+  check:
+    refused: '2147483646'
+    parts:
+    - kind: waf
+      name: shield
+      component: gcp.cloud-armor
+      target: api
+      file: |
+        waf:
+          rules:
+            - { priority: 2147483647, match: { method: GET }, action: block }
+    - kind: server
+      name: api
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+        @router.get("/")
+        def root():
+            return {}
+- service: gcp.cloud-armor
+  name: body inspection
+  link: https://docs.cloud.google.com/armor/docs/waf-rules
+  sentence: Cloud Armor evaluates preconfigured rules against the first 64 kB of request body content.
+  read: '2026-12-27'
+  check:
+    hld:
+      limit: body_inspection_kb
+      value: 64
+- service: gcp.cloud-armor
+  name: limits are counted per region and are approximate
+  link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
+  sentence: The configured thresholds for throttling and rate-based bans are enforced independently in each of the Google Cloud regions where your HTTP(S) backend services are deployed.
+  read: '2026-12-27'
+  check: none
+  why: 'different: ours counts one exact total because a design has one region and tests need repeatable answers'
+- service: gcp.api-gateway
+  name: default backend deadline
+  link: https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions
+  sentence: The default deadline is 15.0 seconds.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
+
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.api-gateway
+      file: |
+        api_gateway:
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    expect:
+    - 504
+    files:
+      api.py: |
         import time
-        from katta import http
-
-        def handle():
-            c = http("shield")
-            out = [c.get("/").status_code for _ in range(4)]
-            time.sleep(60)
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
+            time.sleep(20)
+            return {}
+- service: gcp.api-gateway
+  name: largest backend deadline
+  link: https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions
+  sentence: 'Note: For API Gateway, the maximum value of deadline is 600.'
+  read: '2026-12-27'
+  check:
+    refused: '600'
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.api-gateway
+      file: |
+        api_gateway:
+          integration_timeout_seconds: 601
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    files:
+      api.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
             time.sleep(1)
-            return out + [c.get("/").status_code]
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { action: throttle, rate: { limit: 2, window_seconds: 60 } }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 200
-      - 429
-      - 429
-      - 200
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: a rate based ban outlasts the interval
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: applies the exceed_action to all incoming requests from the client for the rest of the threshold interval and for the next ban_duration_sec seconds, whether or not the threshold is exceeded.
-    read: '2026-12-27'
-    check:
-      code: |
+            return {}
+- service: gcp.api-gateway
+  name: request size
+  link: https://docs.cloud.google.com/api-gateway/docs/quotas
+  sentence: Request size 32 megabytes
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
+
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (20, 33)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.api-gateway
+      file: |
+        api_gateway:
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 413
+    files:
+      api.py: |
         import time
-        from katta import http
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
+            time.sleep(0)
+            return {}
+- service: gcp.api-gateway
+  name: no documented request rate
+  link: https://docs.cloud.google.com/api-gateway/docs/quotas
+  sentence: So while the default limit is 10,000,000 per 100 seconds, your API can support a much higher volume.
+  read: '2026-12-27'
+  check:
+    hld:
+      limit: requests_per_second
+      unlimited: true
+- service: gcp.api-gateway
+  name: request header size
+  link: https://docs.cloud.google.com/api-gateway/docs/quotas
+  sentence: Request headers size 60 kilobytes
+  read: '2026-12-27'
+  check:
+    hld:
+      limit: max_request_header_kb
+      value: 60
+- service: gcp.apigee
+  name: buffered payload size
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
+  sentence: Request/response size for buffered (non-streamed) requests 30 MB
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
 
-        def handle():
-            c = http("shield")
-            out = [c.get("/").status_code for _ in range(3)]
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (25, 31)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.apigee
+      file: |
+        api_gateway:
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 413
+    files:
+      api.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
+            time.sleep(0)
+            return {}
+- service: gcp.apigee
+  name: default target timeout
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/endpoint-properties-reference
+  sentence: If there is no data to read for the specified number of milliseconds, or if the socket is not ready to write data for a specified number of milliseconds, then the transaction is treated as a timeout.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
+
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.apigee
+      file: |
+        api_gateway:
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    expect:
+    - 504
+    files:
+      api.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
             time.sleep(60)
+            return {}
+- service: gcp.apigee
+  name: largest target timeout
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
+  sentence: Target connection timeout 300 seconds
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
+
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.apigee
+      file: |
+        api_gateway:
+          integration_timeout_seconds: 120
+          routes:
+            - { route: "ANY /", target: api }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    files:
+      api.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
             time.sleep(60)
-            out.append(c.get("/").status_code)
-            [time.sleep(60) for _ in range(12)]
-            return out + [c.get("/").status_code]
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { action: rate_based_ban, rate: { limit: 2, window_seconds: 60, ban_seconds: 600 } }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 200
-      - 429
-      - 429
-      - 200
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: a rate key can be a header
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: 'HTTP_HEADER: a unique key for each unique HTTP header value whose name is configured.'
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
+            return {}
+- service: gcp.apigee
+  name: rate breaches answer 429
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/quota-policy
+  sentence: When the rate of incoming requests exceeds the thresholds set by Quota or SpikeArrest policy, the system returns an HTTP status code 429 Too Many Requests.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta import http
 
-        def handle():
-            c = http("shield")
-            return [c.get("/", headers={"x-api-key": k}).status_code for k in ("a", "a", "b")]
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { action: throttle, rate: { limit: 1, window_seconds: 60, key: "header:x-api-key" } }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 429
-      - 200
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: deny status codes
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: Valid values are 403 Forbidden, 404 Page Not Found, 429 Too Many Requests, and 502 Bad Gateway.
-    read: '2026-12-27'
-    check:
-      refused: 403, 404, 429 or 502
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { match: { method: GET }, action: block, block_status: 401 }
-      - kind: server
-        name: api
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: "the last priority number is the default rule's"
-    link: https://docs.cloud.google.com/armor/docs/security-policy-overview
-    sentence: The priority value 2147483647, also known as INT-MAX, is reserved for the default rule.
-    read: '2026-12-27'
-    check:
-      refused: '2147483646'
-      parts:
-      - kind: waf
-        name: shield
-        component: gcp.cloud-armor
-        target: api
-        file: |
-          waf:
-            rules:
-              - { priority: 2147483647, match: { method: GET }, action: block }
-      - kind: server
-        name: api
-      files:
-        api.py: |
-          from katta import APIRouter
-          router = APIRouter()
-          @router.get("/")
-          def root():
-              return {}
-  - service: gcp.cloud-armor
-    name: body inspection
-    link: https://docs.cloud.google.com/armor/docs/waf-rules
-    sentence: Cloud Armor evaluates preconfigured rules against the first 64 kB of request body content.
-    read: '2026-12-27'
-    check:
-      hld:
-        limit: body_inspection_kb
-        value: 64
-  - service: gcp.cloud-armor
-    name: limits are counted per region and are approximate
-    link: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    sentence: The configured thresholds for throttling and rate-based bans are enforced independently in each of the Google Cloud regions where your HTTP(S) backend services are deployed.
-    read: '2026-12-27'
-    check: none
-    why: 'different: ours counts one exact total because a design has one region and tests need repeatable answers'
-  - service: gcp.api-gateway
-    name: default backend deadline
-    link: https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions
-    sentence: The default deadline is 15.0 seconds.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
+      def handle():
+          c = http("gate")
+          return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0, 0, 0)]
+    parts:
+    - kind: api-gateway
+      name: gate
+      component: gcp.apigee
+      file: |
+        api_gateway:
+          routes:
+            - { route: "ANY /", target: api, throttle: { rate_per_second: 2, burst: 2 } }
+    - kind: server
+      name: api
+    expect:
+    - 200
+    - 200
+    - 429
+    files:
+      api.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+        @router.post("/")
+        def root():
+            time.sleep(0)
+            return {}
+- service: gcp.apigee
+  name: quota per app over long intervals
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
+  sentence: Min Quota Interval 1 minute
+  read: '2026-12-27'
+  check: none
+  why: 'different: ours has one token bucket per route and no per-app counters over minutes to a year because the gateway file has no apps'
+- service: gcp.apigee
+  name: response cache
+  link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
+  sentence: Maximum response cache time to live (TTL) (ExpirySettings/TimeoutInSeconds) 2,592,000 seconds (30 days)
+  read: '2026-12-27'
+  check: none
+  why: 'different: ours gateway has no cache because proxy policies are not simulated; draw a cache or a CDN'
+- service: gcp.eventarc
+  name: event size
+  link: https://docs.cloud.google.com/eventarc/docs/overview
+  sentence: 512 KB maximum
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta.gcp import eventarc_publishing_v1, exceptions
 
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.api-gateway
-        file: |
-          api_gateway:
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      expect:
-      - 504
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(20)
-              return {}
-  - service: gcp.api-gateway
-    name: largest backend deadline
-    link: https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions
-    sentence: 'Note: For API Gateway, the maximum value of deadline is 600.'
-    read: '2026-12-27'
-    check:
-      refused: '600'
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.api-gateway
-        file: |
-          api_gateway:
-            integration_timeout_seconds: 601
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(1)
-              return {}
-  - service: gcp.api-gateway
-    name: request size
-    link: https://docs.cloud.google.com/api-gateway/docs/quotas
-    sentence: Request size 32 megabytes
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
+      def handle():
+          c = eventarc_publishing_v1.PublisherClient()
+          out = []
+          for kb in (500, 513):
+              try:
+                  c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x" * (kb * 1024))})
+                  out.append("sent")
+              except exceptions.GoogleAPICallError as e:
+                  out.append(type(e).__name__)
+          return out
+    parts:
+    - kind: pubsub
+      name: news
+      component: gcp.eventarc
+      file: |
+        topics:
+          orders: {}
+    expect:
+    - sent
+    - InvalidArgument
+- service: gcp.eventarc
+  name: no order
+  link: https://docs.cloud.google.com/eventarc/docs/overview
+  sentence: There's no in-order, first-in-first-out delivery guarantee.
+  read: '2026-12-27'
+  check:
+    refused: no fifo type
+    parts:
+    - kind: pubsub
+      name: news
+      component: gcp.eventarc
+      file: |
+        topics:
+          orders: { type: fifo }
+- service: gcp.eventarc
+  name: undelivered events are retried for a day
+  link: https://docs.cloud.google.com/eventarc/docs/retry-events
+  sentence: Eventarc sets the default message retention duration to 24 hours.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta.gcp import eventarc_publishing_v1
+      from katta import kv
 
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (20, 33)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.api-gateway
-        file: |
-          api_gateway:
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 413
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(0)
-              return {}
-  - service: gcp.api-gateway
-    name: no documented request rate
-    link: https://docs.cloud.google.com/api-gateway/docs/quotas
-    sentence: So while the default limit is 10,000,000 per 100 seconds, your API can support a much higher volume.
-    read: '2026-12-27'
-    check:
-      hld:
-        limit: requests_per_second
-        unlimited: true
-  - service: gcp.api-gateway
-    name: request header size
-    link: https://docs.cloud.google.com/api-gateway/docs/quotas
-    sentence: Request headers size 60 kilobytes
-    read: '2026-12-27'
-    check:
-      hld:
-        limit: max_request_header_kb
-        value: 60
-  - service: gcp.apigee
-    name: buffered payload size
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
-    sentence: Request/response size for buffered (non-streamed) requests 30 MB
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
+      def handle():
+          c = eventarc_publishing_v1.PublisherClient()
+          c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x")})
 
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (25, 31)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.apigee
-        file: |
-          api_gateway:
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 413
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(0)
-              return {}
-  - service: gcp.apigee
-    name: default target timeout
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/endpoint-properties-reference
-    sentence: If there is no data to read for the specified number of milliseconds, or if the socket is not ready to write data for a specified number of milliseconds, then the transaction is treated as a timeout.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
-
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.apigee
-        file: |
-          api_gateway:
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      expect:
-      - 504
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(60)
-              return {}
-  - service: gcp.apigee
-    name: largest target timeout
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
-    sentence: Target connection timeout 300 seconds
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
-
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0,)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.apigee
-        file: |
-          api_gateway:
-            integration_timeout_seconds: 120
-            routes:
-              - { route: "ANY /", target: api }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(60)
-              return {}
-  - service: gcp.apigee
-    name: rate breaches answer 429
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/quota-policy
-    sentence: When the rate of incoming requests exceeds the thresholds set by Quota or SpikeArrest policy, the system returns an HTTP status code 429 Too Many Requests.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta import http
-
-        def handle():
-            c = http("gate")
-            return [c.post("/", content=b"x" * (n * 1024 * 1024), timeout=900).status_code for n in (0, 0, 0)]
-      parts:
-      - kind: api-gateway
-        name: gate
-        component: gcp.apigee
-        file: |
-          api_gateway:
-            routes:
-              - { route: "ANY /", target: api, throttle: { rate_per_second: 2, burst: 2 } }
-      - kind: server
-        name: api
-      expect:
-      - 200
-      - 200
-      - 429
-      files:
-        api.py: |
-          import time
-          from katta import APIRouter
-          router = APIRouter()
-          @router.post("/")
-          def root():
-              time.sleep(0)
-              return {}
-  - service: gcp.apigee
-    name: quota per app over long intervals
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
-    sentence: Min Quota Interval 1 minute
-    read: '2026-12-27'
-    check: none
-    why: 'different: ours has one token bucket per route and no per-app counters over minutes to a year because the gateway file has no apps'
-  - service: gcp.apigee
-    name: response cache
-    link: https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits
-    sentence: Maximum response cache time to live (TTL) (ExpirySettings/TimeoutInSeconds) 2,592,000 seconds (30 days)
-    read: '2026-12-27'
-    check: none
-    why: 'different: ours gateway has no cache because proxy policies are not simulated; draw a cache or a CDN'
-  - service: gcp.eventarc
-    name: event size
-    link: https://docs.cloud.google.com/eventarc/docs/overview
-    sentence: 512 KB maximum
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta.gcp import eventarc_publishing_v1, exceptions
-
-        def handle():
-            c = eventarc_publishing_v1.PublisherClient()
-            out = []
-            for kb in (500, 513):
-                try:
-                    c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x" * (kb * 1024))})
-                    out.append("sent")
-                except exceptions.GoogleAPICallError as e:
-                    out.append(type(e).__name__)
-            return out
-      parts:
-      - kind: pubsub
-        name: news
-        component: gcp.eventarc
-        file: |
-          topics:
-            orders: {}
-      expect:
-      - sent
-      - InvalidArgument
-  - service: gcp.eventarc
-    name: no order
-    link: https://docs.cloud.google.com/eventarc/docs/overview
-    sentence: There's no in-order, first-in-first-out delivery guarantee.
-    read: '2026-12-27'
-    check:
-      refused: no fifo type
-      parts:
-      - kind: pubsub
-        name: news
-        component: gcp.eventarc
-        file: |
-          topics:
-            orders: { type: fifo }
-  - service: gcp.eventarc
-    name: undelivered events are retried for a day
-    link: https://docs.cloud.google.com/eventarc/docs/retry-events
-    sentence: Eventarc sets the default message retention duration to 24 hours.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta.gcp import eventarc_publishing_v1
+      # Why read in a later call: a push is delivered while the clock moves between calls
+      def count():
+          return int(kv("seen").get_item(Key={"id": "n"})["Item"]["n"])
+    calls:
+    - module: app
+      function: handle
+    - advance_ms: 3600000
+    - module: app
+      function: count
+    parts:
+    - kind: pubsub
+      name: news
+      component: gcp.eventarc
+      file: |
+        topics:
+          orders:
+            subscriptions:
+              - { to: onorder }
+    - kind: key-value-store
+      name: store
+      file: |
+        tables:
+          seen:
+            partition_key: {name: id, type: S}
+    - kind: function
+      name: onorder
+      file: x
+    files:
+      onorder.py: |
+        from katta.gcp import functions_framework
         from katta import kv
 
-        def handle():
-            c = eventarc_publishing_v1.PublisherClient()
-            c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x")})
+        @functions_framework.cloud_event
+        def onorder(event):
+            t = kv("seen")
+            n = t.get_item(Key={"id": "n"}).get("Item", {}).get("n", 0) + 1
+            t.put_item(Item={"id": "n", "n": n})
+            if n <= 8:
+                raise ValueError("down")
+    expect: 9
+- service: gcp.eventarc
+  name: an unacknowledged event is delivered again
+  link: https://docs.cloud.google.com/eventarc/docs/retry-events
+  sentence: This means that if a destination fails to acknowledge an event, Eventarc will automatically attempt to redeliver it.
+  read: '2026-12-27'
+  check:
+    code: |
+      from katta.gcp import eventarc_publishing_v1
+      from katta import kv
 
-        # Why read in a later call: a push is delivered while the clock moves between calls
-        def count():
-            return int(kv("seen").get_item(Key={"id": "n"})["Item"]["n"])
-      calls:
-      - module: app
-        function: handle
-      - advance_ms: 3600000
-      - module: app
-        function: count
-      parts:
-      - kind: pubsub
-        name: news
-        component: gcp.eventarc
-        file: |
-          topics:
-            orders:
-              subscriptions:
-                - { to: onorder }
-      - kind: key-value-store
-        name: store
-        file: |
-          tables:
-            seen:
-              partition_key: {name: id, type: S}
-      - kind: function
-        name: onorder
-        file: x
-      files:
-        onorder.py: |
-          from katta.gcp import functions_framework
-          from katta import kv
+      def handle():
+          c = eventarc_publishing_v1.PublisherClient()
+          c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x")})
 
-          @functions_framework.cloud_event
-          def onorder(event):
-              t = kv("seen")
-              n = t.get_item(Key={"id": "n"}).get("Item", {}).get("n", 0) + 1
-              t.put_item(Item={"id": "n", "n": n})
-              if n <= 8:
-                  raise ValueError("down")
-      expect: 9
-  - service: gcp.eventarc
-    name: an unacknowledged event is delivered again
-    link: https://docs.cloud.google.com/eventarc/docs/retry-events
-    sentence: This means that if a destination fails to acknowledge an event, Eventarc will automatically attempt to redeliver it.
-    read: '2026-12-27'
-    check:
-      code: |
-        from katta.gcp import eventarc_publishing_v1
+      # Why read in a later call: a push is delivered while the clock moves between calls
+      def count():
+          return int(kv("seen").get_item(Key={"id": "n"})["Item"]["n"])
+    calls:
+    - module: app
+      function: handle
+    - advance_ms: 15000
+    - module: app
+      function: count
+    parts:
+    - kind: pubsub
+      name: news
+      component: gcp.eventarc
+      file: |
+        topics:
+          orders:
+            subscriptions:
+              - { to: onorder }
+    - kind: key-value-store
+      name: store
+      file: |
+        tables:
+          seen:
+            partition_key: {name: id, type: S}
+    - kind: function
+      name: onorder
+      file: x
+    files:
+      onorder.py: |
+        from katta.gcp import functions_framework
         from katta import kv
 
-        def handle():
-            c = eventarc_publishing_v1.PublisherClient()
-            c.publish(request={"message_bus": "projects/p/locations/l/messageBuses/orders", "proto_message": eventarc_publishing_v1.CloudEvent(id="1", source="s", type="t", text_data="x")})
-
-        # Why read in a later call: a push is delivered while the clock moves between calls
-        def count():
-            return int(kv("seen").get_item(Key={"id": "n"})["Item"]["n"])
-      calls:
-      - module: app
-        function: handle
-      - advance_ms: 15000
-      - module: app
-        function: count
-      parts:
-      - kind: pubsub
-        name: news
-        component: gcp.eventarc
-        file: |
-          topics:
-            orders:
-              subscriptions:
-                - { to: onorder }
-      - kind: key-value-store
-        name: store
-        file: |
-          tables:
-            seen:
-              partition_key: {name: id, type: S}
-      - kind: function
-        name: onorder
-        file: x
-      files:
-        onorder.py: |
-          from katta.gcp import functions_framework
-          from katta import kv
-
-          @functions_framework.cloud_event
-          def onorder(event):
-              t = kv("seen")
-              n = t.get_item(Key={"id": "n"}).get("Item", {}).get("n", 0) + 1
-              t.put_item(Item={"id": "n", "n": n})
-              if n <= 1:
-                  raise ValueError("down")
-      expect: 2
-  - service: gcp.eventarc
-    name: events arrive at least once
-    link: https://docs.cloud.google.com/eventarc/docs/retry-events
-    sentence: Because of at-least-once delivery, your event handler might receive duplicate events.
-    read: '2026-12-27'
-    check: none
-    why: 'different: ours delivers a push to a function once unless the function fails, because the shared push queue has no duplicate fault for functions'
-  - service: gcp.eventarc
-    name: Cloud Run and GKE destinations
-    link: https://docs.cloud.google.com/eventarc/standard/docs/overview
-    sentence: Target destinations such as Cloud Run functions, Cloud Run, and GKE consume events in the HTTP format.
-    read: '2026-12-27'
-    check: none
-    why: 'different: ours pushes only to a function because a subscription cannot target a server part (the same as gcp.pubsub); Workflows targets are not built either'
+        @functions_framework.cloud_event
+        def onorder(event):
+            t = kv("seen")
+            n = t.get_item(Key={"id": "n"}).get("Item", {}).get("n", 0) + 1
+            t.put_item(Item={"id": "n", "n": n})
+            if n <= 1:
+                raise ValueError("down")
+    expect: 2
+- service: gcp.eventarc
+  name: events arrive at least once
+  link: https://docs.cloud.google.com/eventarc/docs/retry-events
+  sentence: Because of at-least-once delivery, your event handler might receive duplicate events.
+  read: '2026-12-27'
+  check: none
+  why: 'different: ours delivers a push to a function once unless the function fails, because the shared push queue has no duplicate fault for functions'
+- service: gcp.eventarc
+  name: Cloud Run and GKE destinations
+  link: https://docs.cloud.google.com/eventarc/standard/docs/overview
+  sentence: Target destinations such as Cloud Run functions, Cloud Run, and GKE consume events in the HTTP format.
+  read: '2026-12-27'
+  check: none
+  why: 'different: ours pushes only to a function because a subscription cannot target a server part (the same as gcp.pubsub); Workflows targets are not built either'
