@@ -1,0 +1,6 @@
+# Where our files() client differs from the recording. kind: bug, missing or on_purpose.
+- case: partial-write-before-close
+  steps: [0]
+  kind: on_purpose
+  real: "a write sits in the program's buffer until flush or close, so another reader of the file sees nothing yet"
+  ours: "every write reaches the file system at once (no buffering is modelled), so half a file can be read"

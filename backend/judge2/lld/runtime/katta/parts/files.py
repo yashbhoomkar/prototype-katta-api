@@ -10,7 +10,6 @@ waiting for a lock, and releasing the locks of a server that died.
 """
 
 import builtins
-import errno
 import posixpath
 
 from .base import PartConfigError, config_line
@@ -18,6 +17,14 @@ from .managed import ManagedPart, settings
 from .registry import register
 
 LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8   # fcntl's numbers
+
+
+class errno:
+    """Linux's error numbers. Why written out: the judge runs on Emscripten, whose errno module numbers them another
+    way (ENOENT 44), and a reader's server runs on Linux."""
+
+    ENOENT, EIO, EBADF, EAGAIN, EACCES, EBUSY, EEXIST, ENOTDIR, EISDIR, EINVAL = 2, 5, 9, 11, 13, 16, 17, 20, 21, 22
+    ERANGE, ENAMETOOLONG, ENOLCK, ENOTEMPTY, ETIMEDOUT = 34, 36, 37, 39, 110
 
 
 class _File:
@@ -225,9 +232,11 @@ class FileStoragePart(ManagedPart):
             if isinstance(file, _File):
                 self._unleased(file, given)
         if isinstance(moved, dict):
+            if there is not None and not isinstance(there, dict):
+                raise _error(builtins.NotADirectoryError, errno.ENOTDIR, "Not a directory", target)
             if (self._names(target))[:len(self._names(source))] == self._names(source):
                 raise _error(OSError, errno.EINVAL, "a folder cannot be moved into itself", target)
-            if there is not None and (not isinstance(there, dict) or there):
+            if there:
                 raise _error(OSError, errno.ENOTEMPTY, "Directory not empty", target)
         elif isinstance(there, dict):
             raise _error(builtins.IsADirectoryError, errno.EISDIR, "Is a directory", target)

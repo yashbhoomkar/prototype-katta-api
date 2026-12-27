@@ -5,9 +5,8 @@ Every changing op starts with `put_` and every reading one with `stat` or `listd
 """
 
 import builtins
-import errno
 
-from .files import FileStoragePart, _File
+from .files import FileStoragePart, _File, errno
 from .managed import extends
 
 

@@ -2,6 +2,8 @@
 path (`fs.open`, `fs.listdir`, `fs.rename`, `fs.flock`). Why its own object: the sandbox has no `os`, `open` or
 `fcntl`, and each call must reach the part. Errors are Python's own (FileNotFoundError, BlockingIOError, ...)."""
 
+import io
+
 from ..parts.files import LOCK_EX, LOCK_NB, LOCK_SH, LOCK_UN
 from .managed import factory
 
@@ -34,7 +36,8 @@ class File:
         if self.closed:
             raise ValueError("I/O operation on closed file")
         if not allowed:
-            raise OSError(9, f"file not open for {what}")
+            # Why this class: it is what Python raises, and it is both an OSError and a ValueError
+            raise io.UnsupportedOperation("not readable" if what == "reading" else "not writable")
 
     def read(self, size=-1):
         self._check(self._reads, "reading")
@@ -129,7 +132,8 @@ class FileSystemClient:
     def exists(self, path):
         try:
             self._call("stat", path)
-        except FileNotFoundError:
+        # Why both: os.path.exists says False for a path that goes through a file
+        except (FileNotFoundError, NotADirectoryError):
             return False
         return True
 

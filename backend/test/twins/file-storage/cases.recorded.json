@@ -1,0 +1,15 @@
+{"recorded_with": "Linux 6.18.44-fc-v5796 file system, Python 3.13.18", "cases": {
+  "write-read": [null, "hello", {"bytes": "hello"}, 5, null, "x", null, [5, "\u00e9\u20ac"], true, false],
+  "missing-directory": [["FileNotFoundError", 2], ["FileNotFoundError", 2], ["FileNotFoundError", 2], ["FileNotFoundError", 2], ["FileNotFoundError", 2], false, ["FileNotFoundError", 2], ["FileNotFoundError", 2]],
+  "folders": [null, ["FileExistsError", 17], null, null, ["a", "b"], ["d"], ["OSError", 39], ["IsADirectoryError", 21], ["IsADirectoryError", 21], ["IsADirectoryError", 21], ["NotADirectoryError", 20], ["FileExistsError", 17], ["NotADirectoryError", 20], ["NotADirectoryError", 20], ["FileExistsError", 17], ["NotADirectoryError", 20], null, ["FileExistsError", 17], null, false, ["OSError", 36]],
+  "exclusive-create": [null, ["FileExistsError", 17], "1"],
+  "rename-replaces-in-one-step": [null, null, ["v2", "v1", false, null], ["FileNotFoundError", 2], ["FileNotFoundError", 2], null, "v2"],
+  "rename-folders": [null, null, null, null, null, ["OSError", 39], ["NotADirectoryError", 20], ["IsADirectoryError", 21], ["OSError", 22], null, [["b"], false]],
+  "removed-file-stays-readable": [null, [false, "kept", null]],
+  "append": [null, null, [null, null], "a\nb\nc\nd\n", null, "a\nb\nc\nd\ne\n"],
+  "seek-and-part-reads": [null, [{"bytes": "012"}, 3, 8, {"bytes": "89"}, {"bytes": ""}, 12, 1, null], {"bytes": "0123456789\u0000\u0000x"}, null, ["a\u00e9", "b", "c", null]],
+  "wrong-mode": [null, ["UnsupportedOperation", null], null, {"error": "ValueError"}, ["UnsupportedOperation", null]],
+  "locks": [null, null, ["BlockingIOError", 11], ["BlockingIOError", 11], null, null, null, ["BlockingIOError", 11], null, null, null, null, null],
+  "locks-are-advisory": [null, null, null, "2", null, null],
+  "partial-write-before-close": ["", null, "half", null, "half"]
+}}

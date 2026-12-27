@@ -6,9 +6,9 @@ leases on a whole share. Signatures follow azure-storage-file-share 12.27.1.
 """
 
 import builtins
-import errno
 
 from ...parts import files_native  # noqa: F401  (adds what only this client calls to the part)
+from ...parts.files import errno
 from .. import common as shared
 from ..common import management
 from . import managed
