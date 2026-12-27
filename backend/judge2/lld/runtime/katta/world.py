@@ -51,7 +51,7 @@ from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attac
 from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
-from .sandbox.errors import RaceSignal, ReaderError
+from .sandbox.errors import FunctionDeadline, RaceSignal, ReaderError
 from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
@@ -579,8 +579,9 @@ class World:
         paused = False
         try:
             yield
-        except RaceSignal:
-            paused = True
+        except RaceSignal as signal:
+            # Why not for a deadline: that run is over for good, so its open transaction is rolled back
+            paused = not isinstance(signal, FunctionDeadline)
             raise
         finally:
             try:
@@ -832,6 +833,9 @@ class World:
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
         # Why here: every call of the reader's code to a part passes, and it is refused before it costs anything
         count_call()
+        # Why here: Lambda stops the process at the deadline, so a call the code would make later never happens
+        if self.clock.deadline_ms is not None and self.clock.now_ms > self.clock.deadline_ms:
+            raise FunctionDeadline("the function's time is over")
         # Why no hop, time, fault or quota: a signed token is checked by the app itself with the provider's cached public
         # keys, so no call reaches the user store (parts/identity.py check_token)
         if op == "verify_token":

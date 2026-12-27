@@ -13,10 +13,12 @@ EPOCH_MS = 1_767_225_600_000
 class Clock:
     # Why __slots__: nothing may add attributes to the clock; the reader never holds a Clock, and a stray
     # attribute would be a second, hidden source of time.
-    __slots__ = ("_now_ms",)
+    __slots__ = ("_now_ms", "deadline_ms")
 
     def __init__(self, start_ms=0):
         self._now_ms = 0
+        # Why here: the function part sets it and world.call_part reads it, and both hold the clock
+        self.deadline_ms = None
         self.advance_to(start_ms)
 
     @staticmethod

@@ -52,7 +52,9 @@ function twinTests(product, compare, file) {
 
   // Why both directions fail: an unlisted difference is a new bug, and a listed one that is gone would hide a regression.
   test(`${product}: ours differs from the real product only where ${path.basename(file)} says so`, () => {
-    const listed = YAML.parse(fs.readFileSync(file, 'utf8')) || []
+    const doc = YAML.parse(fs.readFileSync(file, 'utf8')) || []
+    // Why both shapes: a cloud product's file is keyed by the product's name, the others are a plain list
+    const listed = Array.isArray(doc) ? doc : doc[product] || []
     // Why by case and step numbers: a new wrong answer inside an already listed case must not slip through
     const key = (d) => `${d.case} @ ${d.steps.join(',')}`
     assert.deepStrictEqual(listed.map(key).sort(), rows.filter((r) => r.steps.length).map(key).sort())

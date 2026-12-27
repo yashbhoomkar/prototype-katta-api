@@ -6,5 +6,6 @@
  {"name": "warm-state", "code": "seen = []\n\ndef lambda_handler(event, context):\n    seen.append(event)\n    return len(seen)\n", "steps": ["call('a')", "call('b')", "call('c')"]},
  {"name": "context", "code": "def lambda_handler(event, context):\n    left = context.get_remaining_time_in_millis()\n    return [context.function_version, context.memory_limit_in_mb, 0 < left <= 300000, len(context.aws_request_id), context.invoked_function_arn.startswith('arn:aws:lambda:')]\n", "steps": ["call({})"]},
  {"name": "response-too-large", "code": "def lambda_handler(event, context):\n    return 'x' * event\n", "steps": ["len(call(1000))", "call(7000000)"]},
- {"name": "no-default-arguments", "code": "def lambda_handler(event):\n    return 1\n", "steps": ["call({})"]}
+ {"name": "no-default-arguments", "code": "def lambda_handler(event):\n    return 1\n", "steps": ["call({})"]},
+ {"name": "timeout", "timeout": 1, "code": "import time\nseen = []\n\ndef lambda_handler(event, context):\n    seen.append(event)\n    if event == 'slow':\n        try:\n            time.sleep(3)\n        except Exception:\n            return 'caught'\n    return len(seen)\n", "steps": ["call('a')", "call('slow')", "call('b')"]}
 ]

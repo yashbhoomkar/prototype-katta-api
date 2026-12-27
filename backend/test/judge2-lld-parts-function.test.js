@@ -4,7 +4,7 @@
 // ids and the stage-1 timeout-versus-visibility check. Handlers are registered directly (L6 builds them from files).
 const { test, before } = require('node:test')
 const assert = require('node:assert')
-const { front, getPythonRuntime, loadLatencyTable } = require('./judge2LldKit')
+const { front, getPythonRuntime, loadLatencyTable, runWorld, queuePart } = require('./judge2LldKit')
 const { FUNCTION_IDLE_GAP_MS } = require('../judge2/lld/load/latencyTable')
 
 before(async () => { await getPythonRuntime() })
@@ -461,4 +461,51 @@ outer = s.send("fn", "GET", "/outer")[0]
 [outer, inner, f.can_run(), f.stats()["throttles"]]
 `, {}, small)
   assert.deepStrictEqual(out, [200, [false, 429], true, 1])
+})
+
+// Why: the two promises a design relies on. At the deadline nothing later happens (not even from an `except Exception`),
+// and an event nobody waits for is kept in the function's dead-letter queue after its retries (twin case `timeout`).
+test('timeout: later writes never happen; an Event invoke that keeps failing ends in the dead-letter queue', async () => {
+  const fnFile = `from katta.aws import boto3
+import time
+sqs = boto3.client("sqs")
+
+def url(name):
+    return sqs.get_queue_url(QueueName=name)["QueueUrl"]
+
+def lambda_handler(event, context):
+    sqs.send_message(QueueUrl=url("done"), MessageBody="before")
+    try:
+        time.sleep(2)
+        sqs.send_message(QueueUrl=url("done"), MessageBody="after")
+    except Exception:
+        pass
+`
+  const code = `from katta.aws import boto3
+import json, time
+lam = boto3.client("lambda")
+sqs = boto3.client("sqs")
+
+def read(name):
+    url = sqs.get_queue_url(QueueName=name)["QueueUrl"]
+    got = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, VisibilityTimeout=0).get("Messages", [])
+    return [m["Body"] for m in got]
+
+def handle():
+    out = lam.invoke(FunctionName="fn", Payload="{}")
+    first = read("done")
+    lam.invoke(FunctionName="fn", InvocationType="Event", Payload=json.dumps({"order": 7}))
+    return [out["FunctionError"], first]
+
+def later():
+    return [read("dead"), len(read("done"))]
+`
+  const parts = [{ name: 'fn', kind: 'function', file: 'fn.py', timeout_seconds: 1, dead_letter: 'dead', retry_attempts: 1 },
+    queuePart('bus', 'queues:\n  done: {}\n  dead: {}\n')]
+  const calls = [{ module: 'app', function: 'handle' }, { advance_ms: 400000 }, { module: 'app', function: 'later' }]
+  const r = await runWorld({ code, parts, calls, extraFiles: { 'fn.py': fnFile } })
+  assert.ok(r.result.ok, JSON.stringify(r.result.violations))
+  assert.deepStrictEqual(r.traces[0].response, ['Unhandled', ['before']])
+  // Why 3 "before": the direct call, the Event's first try and its one retry; no "after" ever
+  assert.deepStrictEqual(r.traces.at(-1).response, [['{"order": 7}'], 3])
 })

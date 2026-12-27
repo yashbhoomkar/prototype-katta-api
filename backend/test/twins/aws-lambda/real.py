@@ -18,13 +18,19 @@ def setup(n, case):
     (folder / "fn.py").write_text(case["code"])
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
     subprocess.run(["docker", "run", "-d", "--name", NAME, "-p", f"127.0.0.1:{PORT}:8080", "-v", f"{folder}:/var/task:ro",
+                    # Why from the case: the deadline is what a timeout case is about
+                    "-e", f"AWS_LAMBDA_FUNCTION_TIMEOUT={case.get('timeout', 300)}",
                     "amazon/aws-lambda-python:3.13", "fn.lambda_handler"], check=True, capture_output=True)
     time.sleep(1.5)
 
     def invoke(event):
         url = f"http://127.0.0.1:{PORT}/2015-03-31/functions/function/invocations"
         with urllib.request.urlopen(url, data=json.dumps(event).encode(), timeout=20) as reply:
-            return json.loads(reply.read())
+            body = reply.read()
+        # Why: the emulator says a timeout as plain text; the service answers it as a function error
+        if body.startswith(b"Task timed out"):
+            return {"errorType": "Sandbox.Timedout", "errorMessage": "Task timed out"}
+        return json.loads(body)
 
     space = dict(globals())
     space["invoke"] = invoke

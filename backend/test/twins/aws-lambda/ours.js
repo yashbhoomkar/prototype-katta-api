@@ -16,7 +16,7 @@ async function compare() {
     const recorded = JSON.parse(fs.readFileSync(recordedPath(file), 'utf8')).cases
     for (const c of JSON.parse(fs.readFileSync(file, 'utf8'))) {
       const code = `${HEAD}\ndef handle():\n    out = []\n${indent(stepsProgram(c.steps), 4)}\n    return out\n`
-      const part = { name: 'fn', kind: 'function', file: 'fn.py', component: 'aws.lambda' }
+      const part = { name: 'fn', kind: 'function', file: 'fn.py', component: 'aws.lambda', ...(c.timeout && { timeout_seconds: c.timeout }) }
       const { trace, result } = await runWorld({ code, parts: [part], extraFiles: { 'fn.py': c.code } })
       const ours = !result.ok || trace.error ? c.steps.map(() => ({ error: 'WorldRefused', message: JSON.stringify(result.violations || trace.error) })) : trace.response
       const real = recorded[c.name] || []

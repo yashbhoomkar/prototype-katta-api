@@ -22,6 +22,7 @@ import json
 import uuid
 from bisect import bisect_left, insort
 
+from ..sandbox.errors import FunctionDeadline
 from .base import PartConfigError, ms_to_us
 from .front import HttpPart
 from .function_events import (LambdaContext, error_body, failed_items, http_event, push_event, queue_event,
@@ -157,6 +158,10 @@ class FunctionPart(HttpPart):
         if self.trigger not in TRIGGERS:
             raise PartConfigError(f"function {name!r}: trigger must be one of {', '.join(TRIGGERS)}, "
                                   f"got {self.trigger!r}")
+        # Why both: Lambda's two settings for events nobody waits for (InvocationType Event, pushes): how often it runs
+        # a failed one again (MaximumRetryAttempts, 2 by default), and the queue that gets the event after the last try
+        self.retry_attempts = _whole(spec, "retry_attempts", 2, 0, 2, name)
+        self.dead_letter = spec.get("dead_letter")
         # Why a stream of its own: request ids repeat per seed whatever other parts draw (rand.py).
         self._rng = env.rand.stream(f"function:{name}")
         self.environments = [FunctionEnvironment(i, True) for i in range(1, self.min_warm + 1)]
@@ -234,10 +239,8 @@ class FunctionPart(HttpPart):
     def _invoke(self, build_event, ctx):
         """Run the handler once for the event `build_event(request_id)` builds, and set the call's latency.
 
-        Why the work stays done after a timeout: Python cannot be stopped mid-statement here, so writes made before
-        the deadline AND after it are kept (unverified simplification: Lambda cuts the run at the deadline). The
-        caller still waits only until the deadline, and the environment is reset as Lambda resets it after a
-        timeout (unverified).
+        At the deadline the run is stopped (twin case `timeout`): the next call to a part is not made, so writes
+        before it stay and later ones never happen. The environment is reset as Lambda resets it after a timeout.
         """
         if self._handler is None:
             raise RuntimeError(f"function {self.name!r} has no handler registered")
@@ -275,13 +278,19 @@ class FunctionPart(HttpPart):
             # Why the event is built outside the handler's try: a fault in building it is the simulator's bug and
             # must raise loudly, not be reported as the reader's function error.
             event = build_event(request_id)
+            # Why saved: a function invoked by a function has its own deadline, and the caller's comes back after
+            outer, clock.deadline_ms = clock.deadline_ms, start + self._timeout_ms - self.extra_latency_ms
             try:
                 value = self._handler(event, context, e)
                 run = _Run("ok", value=value, request_id=request_id, env=e, cold=cold)
+            except FunctionDeadline:
+                run = _Run("timeout", request_id=request_id, env=e, cold=cold)
             except Exception as exc:  # noqa: BLE001  (any handler error is a function error, 24 12.4)
                 run = _Run("error", error=exc, request_id=request_id, env=e, cold=cold)
+            finally:
+                clock.deadline_ms = outer
             elapsed = clock.now_ms - start
-            if elapsed + self.extra_latency_ms > self._timeout_ms:
+            if run.kind == "timeout" or elapsed + self.extra_latency_ms > self._timeout_ms:
                 # Why a timeout replaces an error: the caller saw the deadline pass before any raise could reach it,
                 # so a run that raised late is one timeout, never an error and a timeout counted twice.
                 self._stats["timeouts"] += 1

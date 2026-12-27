@@ -99,9 +99,14 @@ class AsyncInvokes(_Listener):
                 with world.cause.of(causes), timeline.delivery() as trace:
                     res = world.live_call(name, "INVOKE_QUEUED", (payload,), {})
                     trace.response = {"outcome": res["outcome"], "attempt": attempt, "error": res.get("error")}
-                if res["outcome"] != "ok" and attempt <= len(PUSH_RETRY_WAITS_MS):
+                if res["outcome"] == "ok":
+                    continue
+                if attempt <= part.retry_attempts:
                     part.queued.append([world.clock.now_ms + PUSH_RETRY_WAITS_MS[attempt - 1], attempt + 1, payload,
                                         causes])
+                elif part.dead_letter:
+                    # Why the event alone: a dead-letter queue gets the content of the event, not the error
+                    timeline.send_dead_letter(part, payload)
 
 
 class StreamMapping(_Listener):

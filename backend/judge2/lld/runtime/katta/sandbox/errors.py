@@ -63,6 +63,14 @@ class RaceSignal(BaseException):
     """
 
 
+class FunctionDeadline(RaceSignal):
+    """A function run reached its deadline: Lambda stops the process there, so the call is never made.
+
+    Why a RaceSignal: like a pause it must pass the reader's `except Exception` and the sandbox untouched, and end only
+    at the invocation that set the deadline (parts/function.py).
+    """
+
+
 class ReaderError(Exception):
     """The reader's code raised (or hit a limit) while a part ran it: `record` is the trace's error entry
     {kind, message, file, line}.

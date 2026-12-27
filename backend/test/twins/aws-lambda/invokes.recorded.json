@@ -6,5 +6,6 @@
   "warm-state": [1, 2, 3],
   "context": [["$LATEST", "3008", true, 36, true]],
   "response-too-large": [1000, {"error": "HTTPError"}],
-  "no-default-arguments": [["TypeError", "lambda_handler() takes 1 positional argument but 2 were given"]]
+  "no-default-arguments": [["TypeError", "lambda_handler() takes 1 positional argument but 2 were given"]],
+  "timeout": [1, ["Sandbox.Timedout", "Task timed out"], 1]
 }}

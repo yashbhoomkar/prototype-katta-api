@@ -6,4 +6,8 @@ lam = boto3.client("lambda")
 
 
 def invoke(event):
-    return json.loads(lam.invoke(FunctionName="fn", Payload=json.dumps(event))["Payload"].read())
+    out = json.loads(lam.invoke(FunctionName="fn", Payload=json.dumps(event))["Payload"].read())
+    # Why: ours names the request id in a timeout's message, as the service does; the emulator's text has none
+    if isinstance(out, dict) and out.get("errorType") == "Sandbox.Timedout":
+        out["errorMessage"] = "Task timed out"
+    return out

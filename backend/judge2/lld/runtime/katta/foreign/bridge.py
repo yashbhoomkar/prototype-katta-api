@@ -15,7 +15,7 @@ import katta_host as _host
 from pyodide.ffi import create_proxy
 
 from .. import race_memory
-from ..sandbox.errors import RaceSignal, ReaderError, TimeLimitExceeded
+from ..sandbox.errors import FunctionDeadline, RaceSignal, ReaderError, TimeLimitExceeded
 from ..sandbox.limits import Limits
 from .clients import CALLS, METHODS, call_method, error_kinds, plain
 
@@ -131,7 +131,8 @@ class ForeignProgram:
             _RUNNING.pop()
         if run.stopped is not None:
             # Why not for a switch: the race runner puts the saved memory back; anything else ended the process midway
-            if not isinstance(run.stopped, RaceSignal) or not self._saved_now():
+            # Why a deadline too: Lambda kills the process, so its memory is gone
+            if isinstance(run.stopped, FunctionDeadline) or not isinstance(run.stopped, RaceSignal) or not self._saved_now():
                 self._crash()
             raise run.stopped
         if out[0] != "+":

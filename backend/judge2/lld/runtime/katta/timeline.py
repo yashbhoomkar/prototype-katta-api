@@ -27,6 +27,7 @@ to read it apart from the requests; the counter makes the ids repeat per seed. S
 import json
 
 from .clients.blob import make_blob_client
+from .parts.function_events import push_event
 from .parts.queue import find_queues, next_message_ms
 from .parts.scheduler import FireSource
 from .parts.base import PartConfigError, PushSource, config_line
@@ -122,6 +123,11 @@ class Timeline:
                 if isinstance(part, FireSource):
                     self._fire_sources.append(name)
                     self._wire_targets(part, spec)
+                # Why at load: a dead-letter queue that does not exist would lose the events in silence
+                if part.kind == "function" and part.dead_letter is not None:
+                    if self.resolve_target(part.dead_letter, True) is None:
+                        raise PartConfigError(f"function {name!r}: dead_letter {part.dead_letter!r} is not a queue "
+                                              "on the canvas")
                 if part.kind == "workflow":
                     self._task_sources.append(name)
                     self._wire_tasks(part)
@@ -269,6 +275,11 @@ class Timeline:
             if name in p.topics or (pname == name and len(p.topics) == 1):
                 return "topic", name if name in p.topics else next(iter(p.topics))
         return None
+
+    # Why here: the timeline holds the queue clients, and both kinds of unheard event (invoke, push) end in one place
+    def send_dead_letter(self, fn, body):
+        """Put an event that used up its retries in the function's dead-letter queue: whether it arrived."""
+        return self._send_to(self.resolve_target(fn.dead_letter, True), body)[0]
 
     def _wire_tasks(self, part):
         """Resolve every Task's resource now, as a schedule's target: a bad name is the file's mistake."""
@@ -572,13 +583,17 @@ class Timeline:
                 return
             self._stats["pushes"] += 1
             if outcome != "ok":
-                if attempt <= len(PUSH_RETRY_WAITS_MS):
+                if attempt <= fn.retry_attempts:
                     self._stats["push_retries"] += 1
                     self._pushes.append([self._clock.now_ms + PUSH_RETRY_WAITS_MS[attempt - 1], seq, d, attempt + 1])
                 elif d.get("dead_letter"):
                     # Why the published text as the body: the dead-letter queue keeps the message that failed, the way
                     # a raw subscription delivers it (pubsub.py, Decision 6).
                     ok, _ = self._send_to(("queue", d["dead_letter"]), d["message"])
+                    self._stats["push_dead_lettered" if ok else "push_dropped"] += 1
+                elif fn.dead_letter:
+                    # Why the event: the function's own queue gets what the function was given
+                    ok = self.send_dead_letter(fn, json.dumps(push_event(d), separators=(",", ":")))
                     self._stats["push_dead_lettered" if ok else "push_dropped"] += 1
                 else:
                     self._stats["push_dropped"] += 1
