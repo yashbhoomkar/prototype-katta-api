@@ -120,12 +120,12 @@ def handle():
         ids({"tags": "b"}), ids({"tags": ["b"]}), ids({"ship.city": "Pune"}), ids({"note": None}), ids({"note": {"$exists": True}}),
         ids({"ship": {"$exists": False}}), ids({"$or": [{"user": "u3"}, {"total": 10}]}), ids({"$and": [{"user": "u1"}, {"status": "paid"}]}),
         ids({"total": {"$not": {"$gt": 10}}}), ids({"status": {"$gt": 5}}), ids({"total": 20.5}), ids({"total": {"$eq": 30.0}}),
-        err(lambda: list(orders.find({"total": {"$regex": "x"}}))), err(lambda: orders.find("nope")),
+        err(lambda: list(orders.find({"total": {"$near": 1}}))), err(lambda: orders.find("nope")),
     ]
 `)
   assert.deepStrictEqual(r, [
     [1, 3], [1, 3], [2, 3], [4], [2, 4], [2, 4], [1, 3], [1, 2], [2], [1], [1, 2, 3, 4], [3], [2, 3], [2, 4], [1], [2, 4], [], [3], [1],
-    'OperationFailure(2): unknown operator: $regex',
+    'OperationFailure(2): unknown operator: $near',
     'TypeError: filter must be an instance of dict, bson.son.SON, or any other type that inherits from collections.Mapping',
   ])
 })
@@ -202,7 +202,7 @@ def handle():
         err(lambda: orders.update_one({"_id": 1}, {"$inc": {"status": 1}})),
         err(lambda: orders.update_one({"_id": 1}, {"$inc": {"total": "x"}})),
         err(lambda: orders.update_one({"_id": 1}, {"$set": {"_id": 5}})),
-        err(lambda: orders.update_one({"_id": 1}, {"$rename": {"a": "b"}})),
+        err(lambda: orders.update_one({"_id": 1}, {"$bit": {"total": {"and": 1}}})),
         err(lambda: orders.update_one({"_id": 1}, {"$set": {"ship": 1}, "$unset": {"ship.city": ""}})),
         err(lambda: orders.update_one({"_id": 1}, {"status": "x"})),
         err(lambda: orders.update_one({"_id": 1}, {})),
@@ -214,7 +214,7 @@ def handle():
   assert.match(r[0], /^WriteError\(14\): Cannot apply \$inc to a value of non-numeric type\. \{_id: 1\} has the field 'status' of non-numeric type string$/)
   assert.match(r[1], /^WriteError\(14\): Cannot increment with non-numeric argument/)
   assert.strictEqual(r[2], "WriteError(66): Performing an update on the path '_id' would modify the immutable field '_id'")
-  assert.match(r[3], /^WriteError\(9\): Unknown modifier: \$rename/)
+  assert.match(r[3], /^WriteError\(9\): Unknown modifier: \$bit/)
   assert.match(r[4], /^WriteError\(40\): Updating the path 'ship.city' would create a conflict at 'ship'$/)
   assert.strictEqual(r[5], 'ValueError: update only works with $ operators')
   assert.strictEqual(r[6], 'ValueError: update cannot be empty')
@@ -384,7 +384,7 @@ def handle():
 
 // Why: review finding: create_index with the same name and keys but other options (unique, TTL) is
 // IndexOptionsConflict 85 in MongoDB; 86 stays for the same name over different keys.
-test('create_index: same name and keys with other options fail 85; same name over other keys fails 86', async () => {
+test('create_index: same name and keys with other options fail 86, as MongoDB 8 answers; same name over other keys fails 86', async () => {
   const r = await respond(`
 def handle():
     orders.create_index([("status", 1)])
@@ -392,7 +392,7 @@ def handle():
             err(lambda: orders.create_index([("total", 1)], name="status_1"))]
 `)
   // Why both specs in MongoDB's shell spelling: the server prints the requested and existing index (review round 3).
-  assert.strictEqual(r[0], 'OperationFailure(85): An equivalent index already exists with the same name but different options. ' +
+  assert.strictEqual(r[0], 'OperationFailure(86): An equivalent index already exists with the same name but different options. ' +
     'Requested index: { v: 2, key: { status: 1 }, name: "status_1", unique: true }, ' +
     'existing index: { v: 2, key: { status: 1 }, name: "status_1" }')
   assert.match(r[1], /^OperationFailure\(86\): An existing index has the same name/)
@@ -575,12 +575,12 @@ test('errors: refused methods, max_time_ms ExecutionTimeout, and the pymongo cla
   const r = await respond(`
 def handle():
     seed()
-    return [err(lambda: orders.aggregate([])), err(lambda: list(orders.find().max_time_ms(1))),
+    return [err(lambda: orders.watch()), err(lambda: list(orders.find().max_time_ms(1))),
             issubclass(ServerSelectionTimeoutError, AutoReconnect), issubclass(NetworkTimeout, ConnectionFailure),
             issubclass(DuplicateKeyError, WriteError), issubclass(ExecutionTimeout, OperationFailure),
             hasattr(orders, "no_such_method")]
 `)
-  assert.match(r[0], /^OperationFailure\(115\): aggregate\(\) is not available in the simulated document database/)
+  assert.match(r[0], /^OperationFailure\(115\): watch\(\) is not available in the simulated document database/)
   assert.strictEqual(r[1], 'ExecutionTimeout(50): operation exceeded time limit')
   assert.deepStrictEqual(r.slice(2, 6), [true, true, true, true])
   assert.strictEqual(r[6], false)

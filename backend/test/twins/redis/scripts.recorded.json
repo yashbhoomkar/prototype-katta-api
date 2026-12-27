@@ -1,0 +1,13 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "lua-release-lock": [true,0,1,0],
+    "lua-rate-limit": [1,1,0,60,"3"],
+    "lua-token-bucket": [[1,"1"],[1,"0"],[0,"0"],[1,"0"]],
+    "lua-sliding-window": [[1,1],[1,2],[null,2],[1,1]],
+    "lua-language": [[22,3,"1:X","2:Y","a-bllo3318",3,1]],
+    "lua-replies": [1,null,1,"OK",null,"hash",["f","1"],["1.5",["a","1.5"]],[1,"a"],null],
+    "lua-errors": [1,{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value script: 63286781b22af07f5eb276331accee8c416980db, on @user_script:1."},"WRONGTYPE Operation against a key holding the wrong kind of value",{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value script: 5f9b41c3cf8636bf203838934abfbf22c34f1214, on @user_script:1."},"1",{"error":"ResponseError","message":"My Error"},"PONG",{"error":"ResponseError","message":"Number of keys can't be negative"},{"error":"ResponseError","message":"Number of keys can't be greater than number of args"}],
+    "lua-evalsha": [{"error":"NoScriptError","message":"No matching script. Please use EVAL."},"098e0f0d1448c0a81dafe820f66d460eb09263da","hi",[true,false]]
+  }
+}

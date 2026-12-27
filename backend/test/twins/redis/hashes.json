@@ -1,0 +1,42 @@
+[
+  {"name": "hash-basic", "why": "an object cached by field",
+   "steps": [
+     {"call":["hset","h","a","1"]},
+     {"call":["hset","h"],"kw":{"mapping":{"a":"2","b":"3"}}},
+     {"call":["hget","h","a"]},
+     {"call":["hget","h","z"]},
+     {"call":["hgetall","h"]},
+     {"call":["hdel","h","a","z"]},
+     {"call":["hgetall","h"]}
+   ]},
+  {"name": "hash-missing", "why": "reads of a key that is not there",
+   "steps": [
+     {"call":["hget","no","f"]},
+     {"call":["hgetall","no"]},
+     {"call":["hdel","no","f"]}
+   ]},
+  {"name": "hash-incr", "why": "counting per field",
+   "steps": [
+     {"call":["hincrby","h","n"]},
+     {"call":["hincrby","h","n",5]},
+     {"call":["hincrby","h","n",-10]},
+     {"call":["hset","h","s","x"]},
+     {"call":["hincrby","h","s",1]}
+   ]},
+  {"name": "hash-empties", "why": "the key goes with its last field",
+   "steps": [
+     {"call":["hset","h","a","1"]},
+     {"call":["hdel","h","a"]},
+     {"call":["exists","h"]},
+     {"call":["ttl","h"]}
+   ]},
+  {"name": "hash-more", "why": "refused by us: other hash commands",
+   "steps": [
+     {"call":["hset","h","a","1"]},
+     {"call":["hlen","h"]},
+     {"call":["hexists","h","a"]},
+     {"call":["hmget","h",["a","b"]]},
+     {"call":["hkeys","h"]},
+     {"call":["hsetnx","h","a","2"]}
+   ]}
+]

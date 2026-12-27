@@ -1,0 +1,3 @@
+# Where our event-stream part differs from a real Kafka broker (test/judge2-lld-twins-kafka.test.js). Real answers: the
+# *.recorded.json files of twins/kafka. kind: bug | missing | on_purpose. None at present.
+[]

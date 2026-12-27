@@ -1,0 +1,162 @@
+[
+ {
+  "name": "pipeline-small-writes-oom",
+  "why": "a transaction of small writes meets a full memory",
+  "maxmemory": 1,
+  "policy": "noeviction",
+  "steps": [
+   {
+    "call": [
+     "set",
+     "a",
+     "v"
+    ]
+   },
+   {
+    "p": "p",
+    "call": [
+     "set",
+     "k0",
+     "v"
+    ]
+   },
+   {
+    "p": "p",
+    "call": [
+     "set",
+     "k1",
+     "v"
+    ]
+   },
+   {
+    "p": "p",
+    "call": [
+     "execute"
+    ]
+   },
+   {
+    "call": [
+     "exists",
+     "k0"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "script-float-text",
+  "why": "a script reads the float's text",
+  "steps": [
+   {
+    "call": [
+     "eval",
+     "redis.call('incrbyfloat', KEYS[1], '0.1') return redis.call('incrbyfloat', KEYS[1], '0.2')",
+     1,
+     "f"
+    ]
+   },
+   {
+    "call": [
+     "eval",
+     "redis.call('hincrbyfloat', KEYS[1], 'x', '0.1') return redis.call('hincrbyfloat', KEYS[1], 'x', '0.2')",
+     1,
+     "h"
+    ]
+   },
+   {
+    "call": [
+     "eval",
+     "return redis.call('incrbyfloat', KEYS[1], '1') .. 'x'",
+     1,
+     "f"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "script-math-infinity",
+  "why": "floor, ceil and % of infinity and NaN",
+  "steps": [
+   {
+    "call": [
+     "eval",
+     "local x = 1/0 return {tostring(math.floor(x) == x), tostring(math.ceil(-x) == -x)}",
+     0
+    ]
+   },
+   {
+    "call": [
+     "eval",
+     "local x = 1/0 local y = x % 3 local z = 5 % x return {tostring(y ~= y), tostring(z ~= z)}",
+     0
+    ]
+   },
+   {
+    "call": [
+     "eval",
+     "local n = math.floor(0/0) local m = math.ceil(0/0) return {tostring(n ~= n), tostring(m ~= m)}",
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "name": "watch-twice",
+  "why": "a second WATCH keeps the first sight of the key",
+  "steps": [
+   {
+    "call": [
+     "set",
+     "k",
+     "1"
+    ]
+   },
+   {
+    "call": [
+     "watch",
+     "k"
+    ],
+    "p": "p"
+   },
+   {
+    "call": [
+     "set",
+     "k",
+     "2"
+    ]
+   },
+   {
+    "call": [
+     "watch",
+     "k"
+    ],
+    "p": "p"
+   },
+   {
+    "call": [
+     "multi"
+    ],
+    "p": "p"
+   },
+   {
+    "call": [
+     "set",
+     "k",
+     "3"
+    ],
+    "p": "p"
+   },
+   {
+    "call": [
+     "execute"
+    ],
+    "p": "p"
+   },
+   {
+    "call": [
+     "get",
+     "k"
+    ]
+   }
+  ]
+ }
+]

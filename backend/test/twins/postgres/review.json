@@ -1,0 +1,150 @@
+[
+ {
+  "name": "avg-is-a-number",
+  "schema": "CREATE TABLE m (id SERIAL PRIMARY KEY, g TEXT, a INTEGER, at TIMESTAMPTZ, day DATE);\nCREATE TABLE s (id SERIAL PRIMARY KEY, g TEXT, a INTEGER);",
+  "setup": [
+   "INSERT INTO m (g, a, at, day) VALUES ('x', 3, '2020-01-01T00:00:00+00:00', '2020-01-01'), ('x', 6, '2020-01-03T00:00:00+00:00', '2020-01-03'), ('y', 10, '2020-01-05T00:00:00+00:00', '2020-01-05'), ('z', NULL, NULL, NULL)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT g FROM m GROUP BY g HAVING AVG(a) > 4 ORDER BY g"
+   },
+   {
+    "sql": "SELECT g, COALESCE(AVG(a), 0) AS c FROM m GROUP BY g ORDER BY g"
+   },
+   {
+    "sql": "SELECT AVG(a) * 2 AS d, AVG(a) + 1 AS e FROM m WHERE g = 'x'"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE a > (SELECT AVG(a) FROM m) ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE WHEN g = 'x' THEN AVG(a) ELSE 1.5 END AS f FROM m WHERE g = 'x' GROUP BY g"
+   }
+  ]
+ },
+ {
+  "name": "distinct-on-nested",
+  "schema": "CREATE TABLE m (id SERIAL PRIMARY KEY, g TEXT, a INTEGER, at TIMESTAMPTZ, day DATE);\nCREATE TABLE s (id SERIAL PRIMARY KEY, g TEXT, a INTEGER);",
+  "setup": [
+   "INSERT INTO m (g, a, at, day) VALUES ('x', 3, '2020-01-01T00:00:00+00:00', '2020-01-01'), ('x', 6, '2020-01-03T00:00:00+00:00', '2020-01-03'), ('y', 10, '2020-01-05T00:00:00+00:00', '2020-01-05'), ('z', NULL, NULL, NULL)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT g, a FROM (SELECT DISTINCT ON (g) g, a FROM m ORDER BY g, a DESC) AS t WHERE a > 4 ORDER BY g"
+   },
+   {
+    "sql": "WITH t AS (SELECT DISTINCT ON (g) g, a FROM m ORDER BY g, a) SELECT * FROM t ORDER BY g"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c FROM (SELECT DISTINCT ON (g) * FROM m ORDER BY g, id DESC) AS t"
+   },
+   {
+    "sql": "SELECT x FROM (SELECT DISTINCT ON (g) a + 1 AS x FROM m ORDER BY g, at DESC LIMIT %s) AS t ORDER BY x",
+    "params": [
+     2
+    ]
+   }
+  ]
+ },
+ {
+  "name": "time-minus-parameter",
+  "schema": "CREATE TABLE m (id SERIAL PRIMARY KEY, g TEXT, a INTEGER, at TIMESTAMPTZ, day DATE);\nCREATE TABLE s (id SERIAL PRIMARY KEY, g TEXT, a INTEGER);",
+  "setup": [
+   "INSERT INTO m (g, a, at, day) VALUES ('x', 3, '2020-01-01T00:00:00+00:00', '2020-01-01'), ('x', 6, '2020-01-03T00:00:00+00:00', '2020-01-03'), ('y', 10, '2020-01-05T00:00:00+00:00', '2020-01-05'), ('z', NULL, NULL, NULL)"
+  ],
+  "steps": [
+   {
+    "sql": "SELECT id FROM m WHERE at - %s > INTERVAL '1 day' ORDER BY id",
+    "params": [
+     "2020-01-01T00:00:00+00:00"
+    ]
+   },
+   {
+    "sql": "SELECT EXTRACT(EPOCH FROM (%s - at)) AS e FROM m WHERE id = 1",
+    "params": [
+     "2020-01-02T00:00:00+00:00"
+    ]
+   },
+   {
+    "sql": "SELECT day - %s AS d FROM m WHERE id = 2",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "SELECT at - %s > INTERVAL '1 hour' AS x FROM m WHERE id = 2",
+    "params": [
+     "1 day"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "insert-select-serial",
+  "schema": "CREATE TABLE m (id SERIAL PRIMARY KEY, g TEXT, a INTEGER, at TIMESTAMPTZ, day DATE);\nCREATE TABLE s (id SERIAL PRIMARY KEY, g TEXT, a INTEGER);",
+  "setup": [
+   "INSERT INTO m (g, a, at, day) VALUES ('x', 3, '2020-01-01T00:00:00+00:00', '2020-01-01'), ('x', 6, '2020-01-03T00:00:00+00:00', '2020-01-03'), ('y', 10, '2020-01-05T00:00:00+00:00', '2020-01-05'), ('z', NULL, NULL, NULL)"
+  ],
+  "steps": [
+   {
+    "sql": "INSERT INTO s (g, a) WITH t AS (SELECT g, a FROM m WHERE a IS NOT NULL) SELECT g, a FROM t ORDER BY a RETURNING id, a"
+   },
+   {
+    "sql": "INSERT INTO s (g, a) (SELECT g, a FROM m WHERE id = 1) RETURNING id, g"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c, MAX(id) AS top FROM s"
+   }
+  ]
+ },
+ {
+  "name": "repeatable-read-skip-nowait",
+  "schema": "CREATE TABLE m (id SERIAL PRIMARY KEY, g TEXT, a INTEGER, at TIMESTAMPTZ, day DATE);\nCREATE TABLE s (id SERIAL PRIMARY KEY, g TEXT, a INTEGER);",
+  "setup": [
+   "INSERT INTO m (g, a, at, day) VALUES ('x', 3, '2020-01-01T00:00:00+00:00', '2020-01-01'), ('x', 6, '2020-01-03T00:00:00+00:00', '2020-01-03'), ('y', 10, '2020-01-05T00:00:00+00:00', '2020-01-05'), ('z', NULL, NULL, NULL)"
+  ],
+  "steps": [
+   {
+    "s": "a",
+    "tx": "begin"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE id = 1 FOR UPDATE",
+    "s": "a"
+   },
+   {
+    "sql": "BEGIN ISOLATION LEVEL REPEATABLE READ",
+    "s": "b"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE id <= 2 ORDER BY id FOR UPDATE SKIP LOCKED",
+    "s": "b"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE id = 1 FOR UPDATE NOWAIT",
+    "s": "b"
+   },
+   {
+    "sql": "ROLLBACK",
+    "s": "b"
+   },
+   {
+    "sql": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "s": "b"
+   },
+   {
+    "sql": "SELECT id FROM m WHERE id = 1 FOR SHARE NOWAIT",
+    "s": "b"
+   },
+   {
+    "sql": "ROLLBACK",
+    "s": "b"
+   },
+   {
+    "s": "a",
+    "tx": "commit"
+   }
+  ]
+ }
+]

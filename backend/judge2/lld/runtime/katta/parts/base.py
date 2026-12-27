@@ -159,7 +159,7 @@ def approx_bytes(value):
         return len(value)
     if isinstance(value, dict):
         return sum(approx_bytes(k) + approx_bytes(v) for k, v in value.items())
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (list, tuple, set, frozenset)):
         return sum(map(approx_bytes, value))
     # Why: a request or a response object weighs what its body weighs
     body = getattr(value, "body", None)
@@ -194,6 +194,10 @@ class Part:
         """The bytes one call carried, both ways. Why a method: a part whose request is mostly text of its own (SQL)
         counts only its data, and the world never asks which kind it is."""
         return approx_bytes(request.args) + approx_bytes(request.kwargs) + approx_bytes(reply)
+
+    # Why on every part (World.close): a part that holds memory Python's collector does not count (SQLite's) frees it here
+    def close(self):
+        pass
 
 
 class Failable:

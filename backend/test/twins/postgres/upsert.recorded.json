@@ -1,0 +1,15 @@
+{
+  "version": "PostgreSQL 16.16",
+  "cases": {
+    "on-conflict-nothing": [{"columns":null,"rows":null,"rowcount":0},{"columns":["id"],"rows":[],"rowcount":0},{"columns":null,"rows":null,"rowcount":1}],
+    "on-conflict-update": [{"columns":["v"],"rows":[[1]],"rowcount":1},{"columns":["v"],"rows":[[6]],"rowcount":1}],
+    "on-conflict-where": [{"columns":null,"rows":null,"rowcount":1},{"columns":["v"],"rows":[],"rowcount":0},{"columns":["v"],"rows":[[5]],"rowcount":1}],
+    "on-conflict-no-index": [{"error":"42P10"}],
+    "on-conflict-same-row-twice": [{"error":"21000"},{"columns":["v"],"rows":[],"rowcount":0}],
+    "on-conflict-other-constraint": [{"error":"23505"}],
+    "returning": [{"columns":["age","email"],"rows":[[31,"a@x"]],"rowcount":1},{"columns":["age"],"rows":[],"rowcount":0},{"columns":["id","email","age","tag"],"rows":[[1,"a@x",31,null]],"rowcount":1}],
+    "rowcount": [{"columns":null,"rows":null,"rowcount":1},{"columns":null,"rows":null,"rowcount":0},{"columns":null,"rows":null,"rowcount":2},{"columns":["id"],"rows":[[1],[2],[3]],"rowcount":3}],
+    "update-from": [{"columns":null,"rows":null,"rowcount":1},{"columns":["age"],"rows":[[41]],"rowcount":1}],
+    "delete-using-subquery": [{"columns":null,"rows":null,"rowcount":3},{"columns":["k"],"rows":[["a"],["b"]],"rowcount":2}]
+  }
+}

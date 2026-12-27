@@ -1,0 +1,13 @@
+# Where our simulator differs from the real product (test/judge2-lld-twins.test.js). Real answers: the *.recorded.json files.
+# steps: the case's steps that differ, counted from 0 without the waits. kind: bug | missing | on_purpose (time and randomness only).
+redis:
+  - {case: evict-noeviction, steps: [9], kind: on_purpose,
+     real: "right after a refused 500 KB value a small write is refused too, while the connection still holds that buffer (timing)",
+     ours: "the small write is accepted once it fits"}
+  - {case: publish, steps: [0], kind: missing,
+     real: "PUBLISH works",
+     ours: "refused: \"not available in the simulated cache\""}
+  - {case: streams, steps: [0], kind: missing,
+     real: "streams (XADD) work",
+     ours: "refused: \"not available in the simulated cache\""}
+postgres: []

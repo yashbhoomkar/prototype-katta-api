@@ -1,0 +1,90 @@
+[
+  {"name": "get-set", "why": "the cache read every problem starts with",
+   "steps": [
+     {"call":["get","k"]},
+     {"call":["set","k","v"]},
+     {"call":["get","k"]},
+     {"call":["set","k","w"]},
+     {"call":["get","k"]}
+   ]},
+  {"name": "delete-exists", "why": "invalidation after a write",
+   "steps": [
+     {"call":["set","a","1"]},
+     {"call":["set","b","2"]},
+     {"call":["exists","a","b","a","z"]},
+     {"call":["delete","a","z"]},
+     {"call":["exists","a"]},
+     {"call":["delete","a"]}
+   ]},
+  {"name": "set-nx", "why": "the lock and the idempotency key",
+   "steps": [
+     {"call":["set","k","me"],"kw":{"nx":true}},
+     {"call":["set","k","you"],"kw":{"nx":true}},
+     {"call":["get","k"]}
+   ]},
+  {"name": "set-xx", "why": "refresh only what is cached",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"xx":true}},
+     {"call":["set","k","v"]},
+     {"call":["set","k","w"],"kw":{"xx":true}},
+     {"call":["get","k"]}
+   ]},
+  {"name": "set-get", "why": "swap a value and read the old one",
+   "steps": [
+     {"call":["set","k","a"],"kw":{"get":true}},
+     {"call":["set","k","b"],"kw":{"get":true}},
+     {"call":["set","k","c"],"kw":{"get":true,"nx":true}},
+     {"call":["get","k"]}
+   ]},
+  {"name": "set-bad-options", "why": "usual mistakes in one SET",
+   "steps": [
+     {"call":["set","k","v"],"kw":{"nx":true,"xx":true}},
+     {"call":["set","k","v"],"kw":{"ex":0}},
+     {"call":["set","k","v"],"kw":{"ex":-1}},
+     {"call":["set","k","v"],"kw":{"ex":10,"px":10}},
+     {"call":["set","k","v"],"kw":{"ex":10,"keepttl":true}},
+     {"call":["exists","k"]}
+   ]},
+  {"name": "setnx", "why": "the old spelling of SET NX",
+   "steps": [
+     {"call":["setnx","k","a"]},
+     {"call":["setnx","k","b"]},
+     {"call":["get","k"]}
+   ]},
+  {"name": "mget", "why": "read many keys at once",
+   "steps": [
+     {"call":["set","a","1"]},
+     {"call":["hset","h","f","v"]},
+     {"call":["mget",["a","h","none"]]},
+     {"call":["mget",[]]}
+   ]},
+  {"name": "number-arguments", "why": "ints and floats are sent as text",
+   "steps": [
+     {"call":["set","i",5]},
+     {"call":["get","i"]},
+     {"call":["set","f",1.5]},
+     {"call":["get","f"]},
+     {"call":["set",5,"five"]},
+     {"call":["get","5"]}
+   ]},
+  {"name": "empty-values", "why": "empty string is a value, not a miss",
+   "steps": [
+     {"call":["set","e",""]},
+     {"call":["get","e"]},
+     {"call":["exists","e"]},
+     {"call":["set","","x"]},
+     {"call":["get",""]},
+     {"call":["rpush","l",""]},
+     {"call":["lrange","l",0,-1]}
+   ]},
+  {"name": "big-value", "why": "a megabyte value",
+   "steps": [
+     {"call":["set","big",{"repeat":["x",1000000]}]},
+     {"call":["get","big"]}
+   ]},
+  {"name": "unicode", "why": "names are not ASCII only",
+   "steps": [
+     {"call":["set","k","héllo ☃"]},
+     {"call":["get","k"]}
+   ]}
+]

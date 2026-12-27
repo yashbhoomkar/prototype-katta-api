@@ -32,7 +32,10 @@ def plain(value):
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, decimal.Decimal):
-        return float(value)
+        # Why int for a whole number without decimals: SUM over BIGINT is NUMERIC, and a program reads it as an integer
+        return int(value) if value.as_tuple().exponent >= 0 else float(value)
+    if isinstance(value, datetime.timedelta):
+        return value.total_seconds()
     if isinstance(value, uuid.UUID):
         return str(value)
     if isinstance(value, (bytes, bytearray, memoryview)):
@@ -108,7 +111,9 @@ METHODS = {
     "redis": frozenset({"set", "get", "mget", "delete", "exists", "incr", "decr", "expire", "ttl", "hset", "hget",
                         "hgetall", "hincrby", "hdel", "zadd", "zincrby", "zrange", "zrevrange", "zrank", "zrevrank",
                         "zscore", "zcard", "zrem", "zremrangebyscore", "zcount", "lpush", "rpush", "lpop", "rpop",
-                        "lrange", "ltrim"}),
+                        "lrange", "ltrim"}) | frozenset("""setex mset getdel append strlen incrbyfloat persist pexpire expireat pttl type rename keys hlen hexists hsetnx hmget
+    hkeys hvals llen lindex lrem lset lmove sadd srem sismember smembers scard spop sinter sunion sdiff zrangebyscore
+    zpopmin zpopmax zremrangebyrank geoadd geosearch pfadd pfcount setbit getbit bitcount eval""".split()),
     "kv": frozenset({"get_item", "put_item", "update_item", "delete_item", "query"}),
     "queue": frozenset({"send_message", "receive_message", "delete_message", "change_message_visibility"}),
     "docs": frozenset({"insert_one", "insert_many", "find", "find_one", "count_documents", "update_one", "update_many",
@@ -195,6 +200,9 @@ def call_method(world, client, name, op, args):
     if client == "blob":
         return _blob(does, op, named)
     reply = does(*given, **named)
+    # Why sorted lists: JSON has no sets, and two runs must give the same text
+    if client == "redis" and isinstance(reply, (set, frozenset)):
+        reply = sorted(reply)
     if client == "stream":
         # Why get(): it raises what went wrong; a send that nobody asks about would lose a record in silence
         reply = reply.get()

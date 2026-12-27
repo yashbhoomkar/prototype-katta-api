@@ -11,17 +11,22 @@ import re
 import sqlite3
 import uuid
 
-from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismatch, DivisionByZero, ForeignKeyViolation,
+import json
+
+from ..errors import (ActiveSqlTransaction, CardinalityViolation, InvalidColumnReference, InvalidSavepointSpecification,
+                      NoActiveSqlTransaction, AmbiguousColumn, CheckViolation, DataError, DatatypeMismatch, DivisionByZero, ForeignKeyViolation,
                       InFailedSqlTransaction, InterfaceError, IntegrityError, InvalidTextRepresentation, NotNullViolation,
                       NumericValueOutOfRange, OperationalError, ProgrammingError, QueryCanceled, SqlSyntaxError,
                       StringDataRightTruncation, UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
 from .base import Failable, Part, Stateful, Transactional, approx_bytes, ms_to_us
 from .registry import register
+from .sql_functions import install as install_typed_functions
 from .sql_race import RaceTransactions, RaceWait
 from .sql_schema import SchemaError, translate_schema
 from .sql_statement import CAST_DATE, translate_statement
 from .sql_tx import ALONE, LOST_MESSAGE, Transactions
-from .sql_values import adapt_param, by_date, date_from_epoch_ms, day_of, iso_from_epoch_ms, make_converters
+from .sql_values import (adapt_param, by_date, coerce, date_from_epoch_ms, day_of, iso_from_epoch_ms, make_converters,
+                         round_numeric)
 
 # Why a cap: a reader that builds SQL text with string formatting makes a new distinct statement per call; without a
 # cap the cache (and the plan list) would grow without bound. The oldest entry is dropped first.
@@ -33,7 +38,7 @@ _UNIQUE, _PRIMARYKEY, _NOTNULL, _CHECK, _FOREIGNKEY, _DATATYPE = 2067, 1555, 129
 _AFTER_FAILED = re.compile(r"failed: (.*)$")
 
 # Why a set: these statements manage the transaction instead of running in SQLite as written
-_CONTROL = frozenset({"begin", "commit", "rollback"})
+_CONTROL = frozenset({"begin", "commit", "rollback", "savepoint", "release", "rollback_to", "isolation"})
 
 _ABORTED_MESSAGE = "current transaction is aborted, commands ignored until end of transaction block"
 
@@ -47,7 +52,7 @@ _EXPRESSION_COLUMNS = {"katta_now()": ("now", "tstz"), "katta_today()": ("curren
 class _Prepared:
     """A translated statement plus what is learned the first time it runs (its plan and its column converters)."""
 
-    __slots__ = ("translated", "plan", "columns", "converters")
+    __slots__ = ("translated", "plan", "columns", "converters", "text", "returns")
 
     # Why: the plan, column names and converters are learned on the first run and kept for every later call of the
     #   same text
@@ -56,6 +61,12 @@ class _Prepared:
         self.plan = None        # list of {id, parent, detail} from EXPLAIN QUERY PLAN, captured once
         self.columns = None     # output column names
         self.converters = None  # [(index, function)] for columns with a special PostgreSQL type, or []
+        # Why the rowids come back too: PostgreSQL refuses an upsert that reaches one row twice (21000), and only the
+        # rows it wrote can tell
+        self.text, self.returns = None, True
+        if translated.upsert:
+            self.returns = translated.out is not None
+            self.text = translated.sqlite.rstrip() + ("\n, " if self.returns else "\nRETURNING ") + "_rowid_"
 
 
 def _map_sqlite_error(err):
@@ -95,6 +106,9 @@ def _map_sqlite_error(err):
             return AmbiguousColumn(f'column reference "{msg.split(": ", 1)[-1]}" is ambiguous')
         if msg.startswith("no such function"):
             return UndefinedFunction(f"function {msg.split(': ', 1)[-1]} does not exist")
+        if msg.startswith("ON CONFLICT clause does not match"):
+            return InvalidColumnReference("there is no unique or exclusion constraint matching the ON CONFLICT "
+                                          "specification")
         if "syntax error" in msg or msg.startswith("unrecognized token") or msg == "incomplete input":
             return SqlSyntaxError(f"syntax error: {msg}")
         if msg.startswith("datatype mismatch"):
@@ -105,6 +119,17 @@ def _map_sqlite_error(err):
     if isinstance(err, sqlite3.InterfaceError):
         return InterfaceError(msg)
     return ProgrammingError(msg)
+
+
+# Why the types only: two calls with values of the same types translate alike
+def _kinds(params):
+    values = params.values() if hasattr(params, "values") else params or ()
+    return tuple(type(v).__name__ for v in values)
+
+
+# Why a factory: the scale is the column's, and it is what makes 1.5 read back as Decimal('1.50')
+def _to_numeric(scale):
+    return lambda v: None if v is None else round_numeric(v, scale)
 
 
 # Why: one simulated PostgreSQL database; Failable (kill, restart, slow) and Stateful (flush, snapshot) are the fault
@@ -122,9 +147,11 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._timeout_ms = lat["timeout_ms"]
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
         self._file = spec.get("file") or f"{name}.sql"
+        # Why optional: the data warehouse borrows this engine, and its types and errors are not PostgreSQL's
+        self._typed = spec.get("typed", True)
         stream = env.rand.stream(f"sql:{name}")  # its own stream: a draw here never shifts another part or the reader
         self._stream = stream
-        self._converters_by_tag = make_converters(env.datetime_cls, env.date_cls)
+        self._converters_by_tag = make_converters(env.datetime_cls, env.date_cls, type(env.datetime_cls.min - env.datetime_cls.min))
         self._cache = {}
         # Why a field: a user-defined SQL function cannot raise a chosen class through SQLite (the driver reports only
         # "user-defined function raised exception"), so the function leaves the real error here for `handle` to raise.
@@ -143,7 +170,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._db.execute("PRAGMA foreign_keys = ON")
         # Why case-sensitive LIKE: PostgreSQL's LIKE is case-sensitive, SQLite's default is not.
         self._db.execute("PRAGMA case_sensitive_like = ON")
-        translated = translate_schema(spec.get("statements", []), self._file)
+        translated = translate_schema(spec.get("statements", []), self._file, self._typed)
         for text, line in translated["ddl"]:
             try:
                 self._db.execute(text)
@@ -153,6 +180,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._all_columns = translated["columns"]
         self._not_null = translated["not_null"]
         self._dates = translated["dates"]
+        self._catalog = translated["types"]
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
@@ -195,20 +223,10 @@ class SqlPart(Part, Failable, Stateful, Transactional):
 
         db.create_function("katta_nz", 1, katta_nz)
 
-        def katta_shift(moment, seconds):
-            # Why the stored format again: a shifted time is compared with stored ones as text
-            if moment is None or seconds is None:
-                return None
-            try:
-                at = datetime.datetime.fromisoformat(moment)
-            except (TypeError, ValueError):
-                self._udf_error = DataError("an interval can only be added to a time")
-                raise
-            if at.tzinfo is None:
-                at = at.replace(tzinfo=datetime.timezone.utc)
-            return (at + datetime.timedelta(seconds=seconds)).isoformat(timespec="microseconds")
+        def fail(error):
+            self._udf_error = error
 
-        db.create_function("katta_shift", 2, katta_shift)
+        install_typed_functions(db, fail)
 
         def katta_serial(column):
             # Why never taken back: a PostgreSQL sequence does not roll back either
@@ -248,7 +266,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             self._native = SqlNative(self)
         return self._native
 
-    def statement(self, query, params, session, ctx):
+    def statement(self, query, params, session, ctx, typed=True):
         """One statement of `session`: what every client's `execute` is."""
         ctx.operation = "execute"
         if self.down:
@@ -257,16 +275,17 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             self._txs.lose(session.key)  # Why: a refused connection ends this session's transaction
             raise self._refused()
         try:
-            prepared = self._prepare(query, params is not None)
+            self._udf_error = None
+            prepared = self._prepare(query, params is not None, typed, params)
             kind = prepared.translated.kind
             ctx.operation = kind.upper()
             binding = self._bind(prepared.translated, params)
             if kind in _CONTROL:
-                self._transaction_step(kind, session, ctx)
+                self._control_statement(kind, prepared.translated.extra, session, ctx)
                 return {"rows": None, "columns": None, "rowcount": -1}
             tx = self._txs.open.get(session.key)
             # Why a write in a transaction costs the round trip only: its log flush is paid once, by the COMMIT (23 14.4)
-            base_us = self._read_us if kind == "select" or tx is not None else self._write_us
+            base_us = self._read_us if kind in ("select", "advisory") or tx is not None else self._write_us
             ctx.latency_us = base_us
             total_us = base_us + self.extra_latency_ms * 1000
             if total_us > self._timeout_ms * 1000:
@@ -278,13 +297,22 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             if tx is not None and tx.failed:
                 raise InFailedSqlTransaction(_ABORTED_MESSAGE)
             self._txs.admit(session)
+            if kind == "advisory":
+                reply = self._advisory(query, prepared, binding, session, ctx)
+                self._stats["statements"] += 1
+                self._stats["reads"] += 1
+                return reply
             if prepared.plan is None:
                 prepared.plan = self._explain(prepared.translated.sqlite, binding)
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
             if tx is not None:
                 ctx.detail["tx"] = True  # Why: the meter prices it without a commit and times how long its locks last
+            if tx is not None:
+                tx.queried = True
+            serials = dict(self._serials)
             reply = self._txs.run(session, prepared, binding, self._run, self._stats)
         except RaceWait:
+            self._serials.update(serials if "serials" in locals() else {})  # the same numbers when it is made again
             ctx.latency_us, ctx.detail = 0, None  # Why: the statement has not happened yet; it is made again
             raise
         except sqlite3.Error as err:
@@ -312,6 +340,59 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         if tx is not None and reply["rowcount"] > 0 and (kind != "select" or prepared.translated.locks):
             tx.wrote = True
         return reply
+
+    def _advisory(self, query, prepared, binding, session, ctx):
+        """pg_advisory_xact_lock(key) and its try form: a lock of the transaction on a number."""
+        ctx.operation, ctx.detail = "SELECT", {"sql": query, "kind": "select", "plan": [], "rows": 1}
+        key = repr(tuple(self._db.execute(prepared.translated.sqlite, binding).fetchone()))
+        name, column = prepared.translated.extra
+        attempt = name == "PG_TRY_ADVISORY_XACT_LOCK"
+        got = self._txs.advisory(session, key, attempt)
+        # Why "": the function returns void, which psycopg reads as an empty string
+        return {"rows": [(got if attempt else "",)], "columns": [column], "rowcount": 1}
+
+    def _control_statement(self, kind, extra, session, ctx):
+        """BEGIN, COMMIT, ROLLBACK, the savepoint statements and SET TRANSACTION."""
+        if kind in ("commit", "rollback"):
+            return self._transaction_step(kind, session, ctx)
+        if kind == "begin":
+            self._transaction_step(kind, session, ctx)
+            tx = self._txs.open.get(session.key)
+            if extra and tx is not None:
+                tx.level = extra
+            return
+        label = {"savepoint": "SAVEPOINT", "release": "RELEASE", "rollback_to": "ROLLBACK TO SAVEPOINT",
+                 "isolation": "SAVEPOINT"}[kind]
+        ctx.operation, ctx.detail = label, {"kind": label.lower()}
+        ctx.latency_us = self._read_us + self.extra_latency_ms * 1000
+        tx = self._txs.open.get(session.key)
+        if tx is None:
+            if kind == "isolation":
+                return  # PostgreSQL only warns outside a transaction block
+            raise NoActiveSqlTransaction(f"{label} can only be used in transaction blocks")
+        self._txs.check_alive(tx)
+        if tx.failed and kind != "rollback_to":
+            raise InFailedSqlTransaction(_ABORTED_MESSAGE)
+        if kind == "isolation":
+            if tx.queried and extra != tx.level:
+                raise ActiveSqlTransaction("SET TRANSACTION ISOLATION LEVEL must be called before any query")
+            tx.level = extra
+            return
+        if kind == "savepoint":
+            tx.named.append((extra, self._txs.savepoint(tx), len(tx.blocks)))
+            return
+        # Why the newest of the name: PostgreSQL hides an older savepoint of the same name, it does not replace it
+        at = next((i for i in range(len(tx.named) - 1, -1, -1) if tx.named[i][0] == extra), None)
+        if at is None:
+            raise InvalidSavepointSpecification(f'savepoint "{extra}" does not exist')
+        name, savepoint, depth = tx.named[at]
+        del tx.named[at:]
+        if kind == "release":
+            self._txs.release(tx, savepoint)
+        else:
+            self._txs.rollback_to(tx, savepoint)
+            # Why made again: ROLLBACK TO SAVEPOINT leaves the savepoint in place
+            tx.named.append((name, self._txs.savepoint(tx), depth))
 
     # ---- transactions -----------------------------------------------------------------------------------------
     def _refused(self):
@@ -413,6 +494,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 self._changed_ms = self._clock.epoch_ms
             return None
         del tx.blocks[token:]
+        tx.named = [entry for entry in tx.named if entry[2] <= token]  # the block's own savepoints end with it
         if label == "ROLLBACK TO SAVEPOINT":
             self._txs.rollback_to(tx, savepoint)
         elif tx.failed:
@@ -453,7 +535,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             return
         query, params = args
         try:
-            prepared = self._prepare(query, params is not None)
+            prepared = self._prepare(query, params is not None, params=params)
             self._txs.take_read(key, prepared)
         except Exception:  # noqa: BLE001 - a statement that cannot be read fails when it is made, with its own error
             pass
@@ -488,13 +570,22 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         return approx_bytes(request.args[1]) + approx_bytes(reply["rows"] if reply else None)
 
     # ---- statements -------------------------------------------------------------------------------------------
-    def _prepare(self, query, params_given):
-        key = (query, params_given)
+    def _prepare(self, query, params_given, typed=True, params=None):
+        typed = typed and self._typed
+        key = (query, params_given, typed)
         prepared = self._cache.get(key)
+        # Why the types in the key then: `at - %s` translates one way for a datetime and another for a timedelta
+        if prepared is not None and prepared.translated.by_value:
+            key = (*key, _kinds(params))
+            prepared = self._cache.get(key)
         if prepared is None:
-            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null, self._dates))
+            prepared = _Prepared(translate_statement(query, params_given, self._file, self._not_null, self._dates,
+                                                    self._catalog if typed else None, params))
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
+            if prepared.translated.by_value and len(key) == 3:
+                self._cache[key] = prepared   # says that this text goes by its values
+                key = (*key, _kinds(params))
             self._cache[key] = prepared
         return prepared
 
@@ -520,7 +611,22 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             values = [] if hasattr(params, "keys") else list(params)
             if len(values) != translated.count:
                 raise ProgrammingError(f"the query has {translated.count} placeholders but {len(values)} parameters were passed")
+        if translated.hints:
+            for i, hint in enumerate(translated.hints):
+                if i in translated.lists:
+                    values[i] = self._list_param(values[i], hint)
+                elif hint is not None and hint[0] is not None:
+                    values[i] = coerce(values[i], hint[0], hint[2])
         return tuple(adapt_param(v) for v in values)
+
+    # Why as one JSON text: SQLite has no arrays; `= ANY(?)` reads the list with json_each
+    def _list_param(self, value, hint):
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise DatatypeMismatch("op ANY/ALL (array) requires a list on the right side")
+        kind = hint[0] if hint else None
+        return json.dumps([adapt_param(coerce(v, kind, "cmp") if kind else v) for v in value])
 
     def _explain(self, sqlite_text, binding):
         """`EXPLAIN QUERY PLAN` rows as plain dicts; run once per distinct statement (the plan depends on the text)."""
@@ -531,6 +637,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
     # Why `text`: a race may run the statement with a CTE in front of it (sql_race._over_start).
     def _run(self, prepared, binding, text=None):
         self._udf_error = None  # Why here: a race runs a statement again, and an earlier try's error is not this one's
+        if prepared.text is not None:
+            return self._upsert(prepared, binding, text)
         cur = self._db.execute(text or prepared.translated.sqlite, binding)
         desc = cur.description
         if desc is None:
@@ -542,6 +650,45 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             self._stats["rows_changed"] += n
             return {"rows": None, "columns": None, "rowcount": n}
         rows = cur.fetchall()  # fetch all before reading anything else: RETURNING rows must be stepped to completion
+        if prepared.translated.distinct_on:
+            rows, desc = self._first_of_each(prepared.translated.distinct_on, binding, rows, desc)
+        return self._shaped(prepared, rows, desc)
+
+    def _upsert(self, prepared, binding, text):
+        """An upsert of several rows, undone when it reached one row twice."""
+        sql = prepared.text if text is None else text.rstrip() + prepared.text[len(prepared.translated.sqlite.rstrip()):]
+        self._db.execute("SAVEPOINT katta_upsert")
+        try:
+            cur = self._db.execute(sql, binding)
+            rows, desc = cur.fetchall(), cur.description
+            if len({r[-1] for r in rows}) != len(rows):
+                self._db.execute("ROLLBACK TO katta_upsert")
+                raise CardinalityViolation("ON CONFLICT DO UPDATE command cannot affect row a second time")
+        finally:
+            self._db.execute("RELEASE katta_upsert")
+        if not prepared.returns:
+            self._stats["rows_changed"] += len(rows)
+            return {"rows": None, "columns": None, "rowcount": len(rows)}
+        return self._shaped(prepared, [r[:-1] for r in rows], desc[:-1])
+
+    @staticmethod
+    def _first_of_each(distinct, binding, rows, desc):
+        """DISTINCT ON: the first row of each key in the ORDER BY's order, then OFFSET and LIMIT."""
+        hidden, limit, offset = distinct
+        seen, out = set(), []
+        for row in rows:
+            key = row[-hidden:]
+            if key not in seen:
+                seen.add(key)
+                out.append(row[:-hidden])
+
+        def number(spec):
+            return None if spec is None else binding[spec[1]] if spec[0] == "param" else spec[1]
+
+        start, count = number(offset) or 0, number(limit)
+        return out[start:] if count is None else out[start:start + count], desc[:-hidden]
+
+    def _shaped(self, prepared, rows, desc):
         if prepared.columns is None:
             prepared.columns, prepared.converters = self._describe(prepared.translated, desc)
         if prepared.converters:
@@ -571,9 +718,26 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         origins = translated.origins
         conv_by_tag = self._converters_by_tag
         names, converters = [], []
+        typed = translated.out if translated.out is not None and len(translated.out) == len(desc) else None
         for i, d in enumerate(desc):
             raw = d[0]
+            if typed is not None:
+                name, kind, scale = typed[i]
+                converter = conv_by_tag.get(kind)
+                if kind == "numeric":
+                    converter = conv_by_tag["avg"] if scale is None else _to_numeric(scale)
+                if converter is not None or kind in ("text", "int", "bigint", "bytes"):
+                    names.append(name)
+                    if converter is not None:
+                        converters.append((i, converter))
+                    continue
             key = raw.lower()
+            if typed is not None:
+                # Why the typed name with the old converters: the type is not known, the name is
+                tag = self._col_tags.get(origins.get(key, key))
+                names.append(typed[i][0])
+                converters.append((i, conv_by_tag[tag or "canon"]))
+                continue
             owned = _EXPRESSION_COLUMNS.get(key)
             if owned is not None:
                 names.append(owned[0])
@@ -611,6 +775,13 @@ class SqlPart(Part, Failable, Stateful, Transactional):
     # Why COUNT(*): the data is the sample's, a few hundred rows, and only the meter asks.
     def sizes(self):
         return {t: self._db.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in self._tables}
+
+    # Why explicit: the database's functions point back at this part, so it is only cyclic garbage, and the collector
+    # does not see SQLite's memory: finished worlds piled up to the memory limit
+    def close(self):
+        self._db.close()
+        if self._native is not None:
+            self._native.close()
 
     def snapshot(self):
         """Every table's rows as stored (text for timestamps, 0/1 for booleans); bytes as {"$bytes": hex}."""

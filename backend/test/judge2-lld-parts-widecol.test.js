@@ -284,17 +284,15 @@ def handle():
 `)
   assert.match(r[0], /^InvalidRequest: .*Cannot execute this query as it might involve data filtering .* use ALLOW FILTERING"$/)
   assert.match(r[1], /PRIMARY KEY column "msg_id" cannot be restricted as preceding column "sent_at" is not restricted/)
-  assert.match(r[2], /ALLOW FILTERING is not available/)
-  assert.match(r[3], /BEGIN is not available: batches are not available/)
-  assert.match(r[4], /IN restrictions are not available/)
-  assert.match(r[5], /unconfigured table nope/)
+  // Why "ok": ALLOW FILTERING, batches, IN and a scan of the whole table all work, as in Cassandra 5 (test/twins/cassandra)
+  assert.deepStrictEqual([r[2], r[3], r[4], r[11]], ['ok', 'ok', 'ok', 'ok'])
+  assert.match(r[5], /table nope does not exist/)
   assert.match(r[6], /Undefined column name nope/)
   assert.match(r[7], /Some clustering keys are missing: sent_at, msg_id/)
   assert.match(r[8], /Some clustering keys are missing: sent_at, msg_id/)
   assert.strictEqual(r[9], "AlreadyExists: Table 'chat_db.aliases' already exists")
   assert.match(r[10], /tables are created in the .cql file/)
-  assert.match(r[11], /reads the whole table, which is outside the subset/)
-  assert.match(r[12], /^InvalidRequest: .*no viable alternative at input 'SELEKT'/)
+  assert.match(r[12], /^SyntaxException: .*no viable alternative at input 'SELEKT'/)
   assert.deepStrictEqual(r[13], [true, true, true])
   assert.match(r[14], /^NoHostAvailable: .*there is no wide-column database called 'other'/)
 })
@@ -369,7 +367,7 @@ def after():
 // Why: a broken `<name>.cql` must stop the world with the line of the mistake, even inside a multi-line statement.
 const BAD_SCHEMAS = [
   ['an unknown type, on its own line', 'CREATE TABLE t (\n  a text,\n  b strng,\n  PRIMARY KEY (a)\n);', 3, /unknown type 'strng'/],
-  ['a collection column', '\nCREATE TABLE t (a text PRIMARY KEY, tags set<text>);', 2, /collection columns \(set\) are not available/],
+  ['a frozen collection column', '\nCREATE TABLE t (a text PRIMARY KEY, tags frozen<set<text>>);', 2, /frozen collections are not available/],
   ['CREATE KEYSPACE', "CREATE KEYSPACE chat WITH replication = {'class': 'SimpleStrategy'};", 1, /holds CREATE TABLE statements only/],
   ['no primary key', 'CREATE TABLE t (a text, b int);', 1, /has no PRIMARY KEY/],
   ['a table created twice', 'CREATE TABLE t (a text PRIMARY KEY);\nCREATE TABLE t (a text PRIMARY KEY);', 2, /created twice/],

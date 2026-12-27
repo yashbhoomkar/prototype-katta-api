@@ -227,10 +227,10 @@ test('a scenario leaves the same state, calls and times through kv() and through
   const scenario = (head, make) => `${head}
 def handle():
     t = ${make}
-    t.put_item(Item={"user": "a", "at": 1, "n": 1}, ConditionExpression="attribute_not_exists(at)")
+    t.put_item(Item={"user": "a", "at": 1, "n": 1}, ConditionExpression="attribute_not_exists(#at)", ExpressionAttributeNames={"#at": "at"})
     t.put_item(Item={"user": "a", "at": 2, "n": 2})
     try:
-        t.put_item(Item={"user": "a", "at": 1}, ConditionExpression="attribute_not_exists(at)")
+        t.put_item(Item={"user": "a", "at": 1}, ConditionExpression="attribute_not_exists(#at)", ExpressionAttributeNames={"#at": "at"})
     except ClientError:
         pass
     t.update_item(Key={"user": "a", "at": 1}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})

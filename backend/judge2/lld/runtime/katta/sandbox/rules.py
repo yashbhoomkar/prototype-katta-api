@@ -140,8 +140,8 @@ PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"timeseries"}
 PUBLIC_HELPERS = PUBLIC_HELPERS | {"Point"}
 # Why (S33 F1): pymongo's ReadPreference and cassandra-driver's ConsistencyLevel and SimpleStatement, how a design asks
 # for a copy that may be behind or for more copies
-PUBLIC_HELPERS = PUBLIC_HELPERS | {"ReadPreference", "ConsistencyLevel", "SimpleStatement"}
-PUBLIC_NAMES = PUBLIC_NAMES | {"ReadPreference", "ConsistencyLevel", "SimpleStatement"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"ReadPreference", "ConsistencyLevel", "SimpleStatement", "BatchStatement", "BatchType"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"ReadPreference", "ConsistencyLevel", "SimpleStatement", "BatchStatement", "BatchType"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"timeseries", "Point"}
 PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"graph"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"graph"}
@@ -167,6 +167,10 @@ PUBLIC_NAMES = PUBLIC_NAMES | {"coordination"}
 # reader who could call `enter` could skip the design.
 FRONT_NAMES = frozenset({"APIRouter", "BaseModel", "Field", "HTTPException", "Request", "Response", "JSONResponse",
                          "RedirectResponse"})
+# Why: pymongo's request classes of bulk_write
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"InsertOne", "UpdateOne", "UpdateMany", "ReplaceOne", "DeleteOne", "DeleteMany"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"InsertOne", "UpdateOne", "UpdateMany", "ReplaceOne", "DeleteOne", "DeleteMany"}
+
 PUBLIC_HELPERS = PUBLIC_HELPERS | FRONT_NAMES
 PUBLIC_NAMES = PUBLIC_NAMES | FRONT_NAMES
 

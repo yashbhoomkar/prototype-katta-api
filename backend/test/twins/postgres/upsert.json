@@ -1,0 +1,55 @@
+[
+  {"name": "on-conflict-nothing", "why": "idempotent insert", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (email) VALUES (%s) ON CONFLICT (email) DO NOTHING","params":["a@x"]},
+     {"sql":"INSERT INTO u (email) VALUES (%s) ON CONFLICT (email) DO NOTHING RETURNING id","params":["a@x"]},
+     {"sql":"INSERT INTO u (email) VALUES (%s) ON CONFLICT DO NOTHING","params":["b@x"]}
+   ]},
+  {"name": "on-conflict-update", "why": "upsert with EXCLUDED", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1, %s, %s) ON CONFLICT (u_id, k) DO UPDATE SET v = EXCLUDED.v RETURNING v","params":["x",1]},
+     {"sql":"INSERT INTO l AS c VALUES (1, %s, %s) ON CONFLICT (u_id, k) DO UPDATE SET v = c.v + EXCLUDED.v RETURNING v","params":["x",5]}
+   ]},
+  {"name": "on-conflict-where", "why": "upsert only when newer", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1, 'x', 5)"},
+     {"sql":"INSERT INTO l VALUES (1, 'x', 3) ON CONFLICT (u_id, k) DO UPDATE SET v = EXCLUDED.v WHERE l.v < EXCLUDED.v RETURNING v"},
+     {"sql":"SELECT v FROM l"}
+   ]},
+  {"name": "on-conflict-no-index", "why": "the usual mistake: a conflict target with no unique rule", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1, 'x', 5) ON CONFLICT (u_id) DO NOTHING"}
+   ]},
+  {"name": "on-conflict-same-row-twice", "why": "one statement may not hit a row twice", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1,'x',1), (1,'x',2) ON CONFLICT (u_id, k) DO UPDATE SET v = EXCLUDED.v"},
+     {"sql":"SELECT v FROM l"}
+   ]},
+  {"name": "on-conflict-other-constraint", "why": "the target covers one rule only", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (id, email) VALUES (1, 'z@x') ON CONFLICT (email) DO NOTHING"}
+   ]},
+  {"name": "returning", "why": "what changed", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"UPDATE u SET age = age + 1 WHERE id = %s RETURNING age, email","params":[1]},
+     {"sql":"UPDATE u SET age = 1 WHERE id = 99 RETURNING age"},
+     {"sql":"DELETE FROM u WHERE id = 1 RETURNING *"}
+   ]},
+  {"name": "rowcount", "why": "how many rows a write touched", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"UPDATE u SET age = age WHERE id = 1"},
+     {"sql":"DELETE FROM u WHERE id = 99"},
+     {"sql":"INSERT INTO u (email) VALUES ('b@x'), ('c@x')"},
+     {"sql":"SELECT id FROM u"}
+   ]},
+  {"name": "update-from", "why": "update from another table", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1, 'age', 41)"},
+     {"sql":"UPDATE u SET age = l.v FROM l WHERE l.u_id = u.id RETURNING u.age"}
+   ]},
+  {"name": "delete-using-subquery", "why": "delete the oldest", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1,'a',1),(1,'b',2),(1,'c',3)"},
+     {"sql":"DELETE FROM l WHERE k IN (SELECT k FROM l ORDER BY v LIMIT 2) RETURNING k"}
+   ]}
+]

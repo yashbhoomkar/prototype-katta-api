@@ -1,0 +1,68 @@
+[
+  {"name": "jsonb-read", "why": "a JSONB column comes back parsed", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT doc FROM d WHERE id = 1"}
+   ]},
+  {"name": "jsonb-operators", "why": "fields inside JSONB", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT doc->'a' AS a, doc->>'a' AS t, doc->'b'->>'c' AS c, doc->'l'->0 AS f, doc->>'none' AS n FROM d"}
+   ]},
+  {"name": "jsonb-filter", "why": "filter by a field", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT id FROM d WHERE doc->>'a' = %s","params":["1"]},
+     {"sql":"SELECT id FROM d WHERE doc @> %s","params":["{\"a\": 1}"]},
+     {"sql":"SELECT id FROM d WHERE doc ? 'b'"}
+   ]},
+  {"name": "jsonb-write", "why": "write text as JSONB", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"INSERT INTO d (id, doc) VALUES (2, %s) RETURNING doc","params":["[1, 2.5, \"s\", null, true]"]},
+     {"sql":"INSERT INTO d (id, doc) VALUES (3, %s)","params":["{bad"]}
+   ]},
+  {"name": "uuid", "why": "UUID type and default", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"UPDATE d SET key = %s RETURNING key","params":["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11"]},
+     {"sql":"UPDATE d SET key = %s","params":["nope"]},
+     {"sql":"SELECT gen_random_uuid() IS NOT NULL AS made"}
+   ]},
+  {"name": "timestamp-read", "why": "a time comes back as datetime", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT at, day FROM d"}
+   ]},
+  {"name": "timestamp-zones", "why": "another offset is the same instant", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"INSERT INTO d (id, at) VALUES (2, %s) RETURNING at","params":["2026-03-01T12:00:00+05:30"]},
+     {"sql":"INSERT INTO d (id, at) VALUES (3, %s) RETURNING at","params":["2026-03-01 12:00:00"]},
+     {"sql":"SELECT id FROM d WHERE at = %s ORDER BY id","params":["2026-03-01T06:30:00Z"]}
+   ]},
+  {"name": "date-arithmetic", "why": "days and months", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT day + 1 AS n, day - 1 AS p FROM d"},
+     {"sql":"SELECT day + INTERVAL '1 month' AS m FROM d"},
+     {"sql":"SELECT day - DATE '2026-01-01' AS days FROM d"}
+   ]},
+  {"name": "interval", "why": "expiry windows", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT at + INTERVAL '1 hour' AS h, at - INTERVAL '2 days' AS d FROM d"},
+     {"sql":"SELECT id FROM d WHERE at > now() - INTERVAL '10 years'"},
+     {"sql":"SELECT at + make_interval(secs => %s) AS x FROM d","params":[90]}
+   ]},
+  {"name": "bad-date", "why": "a date that does not exist", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"UPDATE d SET day = %s","params":["2026-02-30"]},
+     {"sql":"UPDATE d SET at = %s","params":["yesterday-ish"]}
+   ]},
+  {"name": "date-parts", "why": "group by month", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"sql":"SELECT EXTRACT(MONTH FROM day) AS m, EXTRACT(EPOCH FROM at) AS e FROM d"},
+     {"sql":"SELECT date_trunc('day', at) AS t FROM d"}
+   ]},
+  {"name": "now-in-transaction", "why": "now() stands still inside a transaction", "schema": "CREATE TABLE d (id INTEGER PRIMARY KEY, doc JSONB, key UUID, at TIMESTAMPTZ, day DATE, made TIMESTAMPTZ NOT NULL DEFAULT now());", "setup": ["INSERT INTO d (id, doc, at, day) VALUES (1, '{\"a\": 1, \"b\": {\"c\": \"x\"}, \"l\": [1,2]}', '2026-01-31T23:30:00+00:00', '2026-01-31')"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"UPDATE d SET at = now() WHERE id = 1"},
+     {"wait":50},
+     {"sql":"SELECT at = now() AS same FROM d WHERE id = 1"},
+     {"tx":"commit"},
+     {"sql":"SELECT at < now() AS earlier FROM d WHERE id = 1"}
+   ]}
+]

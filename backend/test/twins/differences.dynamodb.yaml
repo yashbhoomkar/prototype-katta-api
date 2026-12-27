@@ -1,0 +1,5 @@
+# Where our key-value part differs from DynamoDB Local (test/judge2-lld-twins-dynamodb.test.js). Real answers: the
+# *.recorded.json files of twins/dynamodb. kind: bug | missing | on_purpose.
+- {case: query-page-1mb, steps: [1], kind: on_purpose,
+   real: "DynamoDB Local returns 3 items of 390 KB: it counts the item that crosses 1 MB",
+   ours: "2 items: the documentation says a page holds at most 1 MB (source: docs, developerguide Query.Pagination)"}

@@ -1,0 +1,103 @@
+[
+  {"name": "select-types", "why": "the Python types of a row", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT * FROM t WHERE id = %s","params":[1]}
+   ]},
+  {"name": "numeric-is-decimal", "why": "money comes back as Decimal", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, price NUMERIC(10,2));", "setup": ["INSERT INTO t VALUES (1, 1.50), (2, 2.25), (4, 0.10)"],
+   "steps": [
+     {"sql":"SELECT price FROM t WHERE id = 1"},
+     {"sql":"SELECT SUM(price) AS total FROM t"}
+   ]},
+  {"name": "numeric-rounding", "why": "NUMERIC(10,2) rounds half away from zero", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, price NUMERIC(10,2));", "setup": ["INSERT INTO t VALUES (1, 1.50), (2, 2.25), (4, 0.10)"],
+   "steps": [
+     {"sql":"INSERT INTO t (id, price) VALUES (9, 2.005) RETURNING price"},
+     {"sql":"INSERT INTO t (id, price) VALUES (10, -2.005) RETURNING price"},
+     {"sql":"INSERT INTO t (id, price) VALUES (11, %s) RETURNING price","params":[1.005]}
+   ]},
+  {"name": "numeric-overflow", "why": "too many digits", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, price NUMERIC(10,2));", "setup": ["INSERT INTO t VALUES (1, 1.50), (2, 2.25), (4, 0.10)"],
+   "steps": [
+     {"sql":"INSERT INTO t (id, price) VALUES (9, 123456789.00)"}
+   ]},
+  {"name": "numeric-arithmetic", "why": "exact sums", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, price NUMERIC(10,2));", "setup": ["INSERT INTO t VALUES (1, 1.50), (2, 2.25), (4, 0.10)"],
+   "steps": [
+     {"sql":"SELECT 0.1 + 0.2 AS x"},
+     {"sql":"SELECT price * 3 AS y FROM t WHERE id = 4"}
+   ]},
+  {"name": "float-arithmetic", "why": "binary floats are not exact", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT ratio + %s AS x FROM t WHERE id = 1","params":[0.2]},
+     {"sql":"SELECT CAST(0.1 AS DOUBLE PRECISION) + 0.2 AS y"}
+   ]},
+  {"name": "int-division", "why": "integers divide without a fraction", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT 7 / 2 AS a, -7 / 2 AS b, 7 %% 3 AS m, -7 %% 3 AS n","params":[]},
+     {"sql":"SELECT n / 3 AS c FROM t WHERE id = 1"}
+   ]},
+  {"name": "divide-by-zero", "why": "an unguarded ratio", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT 1 / 0 AS x"},
+     {"sql":"SELECT n / %s AS y FROM t WHERE id = 1","params":[0]}
+   ]},
+  {"name": "avg-types", "why": "AVG of integers is a NUMERIC", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT AVG(n) AS a FROM t"},
+     {"sql":"SELECT SUM(n) AS s, COUNT(*) AS c, COUNT(n) AS d, MIN(name) AS m FROM t"}
+   ]},
+  {"name": "round", "why": "round half for numeric and float", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT ROUND(2.5) AS a, ROUND(-2.5) AS b, ROUND(1.2345, 2) AS c"},
+     {"sql":"SELECT ROUND(AVG(n), 2) AS d FROM t"}
+   ]},
+  {"name": "int-overflow", "why": "INTEGER stops at 2^31", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"INSERT INTO t (id, n) VALUES (9, %s)","params":[3000000000]},
+     {"sql":"UPDATE t SET n = n + 2147483647 WHERE id = 1"}
+   ]},
+  {"name": "text-into-int", "why": "a wrong type from the request", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT * FROM t WHERE id = %s","params":["abc"]},
+     {"sql":"SELECT name FROM t WHERE id = %s","params":["1"]}
+   ]},
+  {"name": "int-into-text", "why": "comparing text with a number", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE name = %s","params":[5]}
+   ]},
+  {"name": "boolean", "why": "TRUE is not 1", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE ok ORDER BY id"},
+     {"sql":"SELECT id FROM t WHERE ok = %s ORDER BY id","params":[false]},
+     {"sql":"SELECT n > 5 AS big FROM t WHERE id = 1"},
+     {"sql":"SELECT id FROM t WHERE ok = 1"}
+   ]},
+  {"name": "concat-and-case", "why": "text building", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT name || '-' || id AS tag FROM t ORDER BY id"},
+     {"sql":"SELECT CASE WHEN n > 10 THEN %s ELSE %s END AS size FROM t ORDER BY id","params":["big","small"]}
+   ]},
+  {"name": "like-case", "why": "LIKE is case-sensitive, ILIKE is not", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE name LIKE %s ORDER BY id","params":["b%"]},
+     {"sql":"SELECT id FROM t WHERE name ILIKE %s ORDER BY id","params":["b%"]},
+     {"sql":"SELECT upper(name) AS u, lower(name) AS l, length(name) AS n FROM t WHERE id = 4"}
+   ]},
+  {"name": "order-text", "why": "text order follows the collation", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT name FROM t ORDER BY name, id"}
+   ]},
+  {"name": "order-nulls", "why": "NULLs sort last ascending, first descending", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id, n FROM t ORDER BY n, id"},
+     {"sql":"SELECT id, n FROM t ORDER BY n DESC, id"},
+     {"sql":"SELECT id FROM t ORDER BY n NULLS FIRST, id"}
+   ]},
+  {"name": "limit-offset", "why": "paging", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t ORDER BY id LIMIT %s OFFSET %s","params":[2,1]},
+     {"sql":"SELECT id FROM t ORDER BY id LIMIT 0"},
+     {"sql":"SELECT id FROM t ORDER BY id LIMIT -1"}
+   ]},
+  {"name": "row-comparison", "why": "keyset paging", "schema": "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, n INTEGER, ratio DOUBLE PRECISION, ok BOOLEAN);", "setup": ["INSERT INTO t VALUES (1,'b',10,0.5,TRUE),(2,'a',NULL,1,FALSE),(3,NULL,30,NULL,NULL),(4,'B',10,2.5,TRUE)"],
+   "steps": [
+     {"sql":"SELECT id FROM t WHERE (n, id) > (%s, %s) ORDER BY n, id","params":[10,1]}
+   ]}
+]

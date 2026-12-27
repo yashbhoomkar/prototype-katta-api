@@ -965,7 +965,8 @@ def build(world, new_datetime, now_ms, sleep):
             return found[0]
 
         def _call(self, text, params, options):
-            args = (text, params) if options is None else (text, params, options)
+            # Why always with options: they mark the call as GoogleSQL, which the part must not read with PostgreSQL's types
+            args = (text, params, {"single": True} if options is None else options)
             return call(self._part(), "execute", args)
 
         # Why: inside run_in_transaction another request of this one code would share the transaction

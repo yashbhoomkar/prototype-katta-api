@@ -25,8 +25,11 @@ from ..errors import AutoReconnect, BulkWriteError, DocumentTooLarge, DuplicateK
 from .base import Failable, Part, PartConfigError, Stateful, Transactional, ms_to_us
 from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
-from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
+from .docs_extra import DocsExtra
+from .docs_query import (check_filter, check_projection, check_update, equality_values, matches,
                          project, range_conditions, sort_docs, upsert_seed, values_at)
+from .docs_tx import DocsTransactions
+from .docs_update import apply_update
 from .docs_schema import Collection, Index, ParallelArrays, check_fields, clone_collection, consistency_of, \
     index_name, parse_collections
 from .lag import Lagging
@@ -89,7 +92,7 @@ def _index_shell(name, fields, unique, ttl):
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
 #   Stateful are the fault and test hooks
 @register("document-database")
-class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
+class DocsPart(DocsExtra, DocsTransactions, Part, Failable, Stateful, Transactional, Lagging):
     # Why the file is read here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -119,6 +122,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
                      "find_one_and_update": (self._find_one_and_update, True),
                      "delete_one": (self._delete, True), "delete_many": (self._delete, True),
                      "create_index": (self._create_index, True)}
+        self._ops.update(self.extra_ops())
+        self._tx_setup()
         # Why None until a cloud library calls: what only Cosmos DB does lives in parts/docs_native.py, what only
         #   Firestore does in parts/docs_gcp.py
         self._native = self._gcp = None
@@ -134,6 +139,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         ctx.operation = op
         if op == "abandon":
             # Why before the down checks: the world's own rollback of what a session left open, never a failing call
+            for key in [k for k in self.open if k[:2] == request.args[0]]:
+                self._tx_release(key)
             if self._gcp is not None:
                 self._gcp.release(request.args[0])
             return None
@@ -148,8 +155,14 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
             self._native = DocsNative(self)
             self._ops.update(self._native.table())
             found = self._ops.get(op)
+        if found is None and op in ("txn.commit", "txn.abort"):
+            found = (None, True)
         if found is None:
             raise ValueError(f"the document part has no operation {op!r}")
+        # Why taken out: which transaction the operation belongs to, and whether it waits for a lock (with_transaction)
+        number = request.kwargs.pop("txn", None)
+        wait = request.kwargs.pop("txn_wait", False)
+        self._ctx = ctx
         # Why taken out of the arguments: it is the client's setting, not part of the operation
         wait_ms = request.kwargs.pop("serverSelectionTimeoutMS", None)
         # Why taken out too: it says which server answers, not what the operation does. Only the pymongo client's reads
@@ -196,6 +209,14 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
             self._stats["errors"] += 1
             raise ExecutionTimeout("operation exceeded time limit", code=50)
         self._purge()
+        if op == "txn.commit":
+            return self._tx_commit(ctx, number)
+        if op == "txn.abort":
+            return self._tx_abort(ctx, number)
+        if number is not None:
+            self._stats["operations"] += 1
+            self._stats["writes" if is_write else "reads"] += 1
+            return self._in_transaction(handler, kw, ctx, op, number, wait, is_write)
         if handler is None:
             # Why apart: a Firestore request may touch several collections, and counts itself (a wait is not a request)
             return self._gcp.run(op, kw, ctx)
@@ -275,6 +296,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
 
     def _track_ttl(self, col, key, doc):
         """Schedule (or unschedule) the document's expiry."""
+        if self._tx is not None:
+            return
         best = self._expires_at(col, key, doc)
         if best is None:
             self._expiry.remove((col.name, key))
@@ -324,7 +347,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
 
     # ---- indexes ----------------------------------------------------------------------------------------------
     def _index(self, col, key, doc):
-        if self._stamps is not None:
+        if self._stamps is not None and self._tx is None:
             self._stamp((col.name, key))
         for ix in col.indexes:
             for k in ix.first_keys(doc):
@@ -364,6 +387,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         """Remove a stored document from everything that holds it (delete and expiry)."""
         self._unindex(col, key, doc)
         del col.docs[key]
+        if self._tx is not None:
+            return
         self._expiry.remove((col.name, key))
         if self._stamps is not None:
             self._stamps.pop((col.name, key), None)
@@ -468,10 +493,14 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         return hits
 
     # ---- writes -----------------------------------------------------------------------------------------------
-    def _check_size(self, col, doc):
+    def _check_size(self, col, doc, op="insert"):
         size = bson_size(doc)
         limit = MAX_DOCUMENT_BYTES if col.container is None else MAX_ITEM_BYTES
         if size > limit:
+            # Why two errors: pymongo refuses an insert before sending; an update only grows too big in the server
+            if op == "update" and col.container is None:
+                msg = f"BSONObj size: {size} is invalid. Size must be between 0 and {limit}"
+                raise WriteError(msg, code=10334, details={"index": 0, "code": 10334, "errmsg": msg})
             raise DocumentTooLarge(f"BSON document too large ({size} bytes) - the connected server supports BSON "
                                    f"document sizes up to {limit} bytes.")
 
@@ -491,6 +520,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         if not checked:
             self._check_size(col, doc)
         key = self._key_of(col, doc)
+        self._lock(col, key)
         self._duplicate(col, key, doc, "insert")
         col.docs[key] = doc
         self._index(col, key, doc)
@@ -499,8 +529,9 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
 
     def _replace(self, col, key, old, new, checked=False):
         """Swap a document for its updated copy: checks first, so a failure leaves the old one in place."""
+        self._lock(col, key)
         if not checked:
-            self._check_size(col, new)
+            self._check_size(col, new, "update")
         # Why MongoDB's immutable-field error: an item cannot move to another partition by an update
         if col.container is not None and self._key_of(col, new) != key:
             msg = "Performing an update on the partition key would modify an immutable field"
@@ -550,10 +581,17 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
                                           "nUpserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "upserted": []})
         return inserted
 
+    # Why the reader's datetime class: what $currentDate stores must read back as any other date
+    def _now(self):
+        return self._datetime(1970, 1, 1) + _dt.timedelta(milliseconds=self._clock.epoch_ms)
+
+    def _apply(self, doc, kw, inserting):
+        return apply_update(doc, kw["update"], inserting, kw.get("filter"), kw.get("array_filters"), self._now)
+
     def _upsert(self, col, kw):
         """The document an upsert inserts: the filter's equalities, then the update with $setOnInsert."""
         doc = upsert_seed(kw.get("filter") or {})
-        apply_update(doc, kw["update"], True)
+        self._apply(doc, kw, True)
         if "_id" not in doc:
             doc = {"_id": kw["make_id"](), **doc}
         else:
@@ -569,7 +607,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         modified = 0
         for key, doc in hits:
             new = copy_out(doc)
-            if apply_update(new, kw["update"], False):
+            if self._apply(new, kw, False):
                 self._replace(col, key, doc, new)
                 modified += 1
         upserted = None
@@ -590,7 +628,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
             return project(doc, spec) if kw.get("return_after") else None
         key, doc = hits[0]
         new = copy_out(doc)
-        if apply_update(new, kw["update"], False):
+        if self._apply(new, kw, False):
             self._replace(col, key, doc, new)
         return project(new if kw.get("return_after") else doc, spec)
 
@@ -598,6 +636,7 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
     def _delete(self, col, kw, ctx, op):
         hits = self._select(col, kw, ctx, limit=None if op == "delete_many" else 1)
         for key, doc in hits:
+            self._lock(col, key)
             self._drop(col, key, doc)
         return len(hits)
 
@@ -615,12 +654,11 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
                 if ix.fields == fields and ix.unique == bool(kw.get("unique")) and ix.ttl_seconds == kw.get("ttl"):
                     return name  # Why: creating an existing index with the same options is a no-op in MongoDB
                 if ix.fields == fields:
-                    # Why 85, not 86: same name and keys with other options (unique, TTL) is IndexOptionsConflict;
-                    #   86 (IndexKeySpecsConflict) is for the same name over different keys.
+                    # Why 86: MongoDB 8 answers IndexKeySpecsConflict for one name with other options (twin test)
                     raise OperationFailure("An equivalent index already exists with the same name but different "
                                            f"options. Requested index: {_index_shell(name, fields, kw.get('unique'), kw.get('ttl'))}, "
                                            f"existing index: {_index_shell(ix.name, ix.fields, ix.unique, ix.ttl_seconds)}",
-                                           code=85)
+                                           code=86)
                 raise OperationFailure(f"An existing index has the same name as the requested index: {name}", code=86)
         # Why refused: MongoDB keeps one index per key pattern; the same keys under a second name is
         #   IndexOptionsConflict (85), not a second index.
@@ -692,9 +730,15 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
 
     # ---- Transactional: only a Firestore transaction holds anything across calls --------------------------------------
     def leftover(self, key):
+        if any(k[:2] == key for k in self.open):
+            return True
         return self._gcp is not None and key in self._gcp.open
 
     def disconnect(self, name, copy=None):
+        for key, tx in list(self.open.items()):
+            part, _, index = (tx.host or "").partition(":")
+            if part == name and (copy is None or index == str(copy)):
+                self._tx_release(key)
         for key, held in list(self._gcp.open.items() if self._gcp else ()):
             part, _, index = (held.host or "").partition(":")
             if part == name and (copy is None or index == str(copy)):
@@ -709,7 +753,8 @@ class DocsPart(Part, Failable, Stateful, Transactional, Lagging):
         self.begin_race(None)
 
     def open_sessions(self, request_id):
-        return [key for key in (self._gcp.open if self._gcp else ()) if key[0] == request_id]
+        mine = list(dict.fromkeys(k[:2] for k in self.open if k[0] == request_id))
+        return mine + [key for key in (self._gcp.open if self._gcp else ()) if key[0] == request_id]
 
     def snapshot(self):
         """Every live document of every collection in insertion order, plus each collection's index specs."""

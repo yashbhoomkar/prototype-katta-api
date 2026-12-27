@@ -1,0 +1,6 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "wrong-type": [true,{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},1,{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},true,"now a string"]
+  }
+}

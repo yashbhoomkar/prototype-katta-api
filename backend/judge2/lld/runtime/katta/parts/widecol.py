@@ -11,18 +11,20 @@ not applied, the current values, as Cassandra does; the race tests of later phas
 
 import contextlib
 import datetime as _dt
+import re
 import uuid as _uuid
 from bisect import bisect_left, insort
 from collections import namedtuple
 
 from ..cloud import part_provider
-from ..errors import AlreadyExists, InvalidRequest, NoHostAvailable, ReadTimeout, WriteTimeout
+from ..errors import AlreadyExists, InvalidRequest, NoHostAvailable, ReadTimeout, SyntaxException, WriteTimeout
 from .base import Failable, Part, Stateful, ms_to_us
 from .lag import Lagging
 from .registry import register
 from .widecol_cql import MAX_TTL, CqlError, parse_schema, parse_statement
 from .widecol_rows import Partition, Row, Table, check_row_size, clone_data, coerce, drop_expired_rows, order_value, span, \
-    table_json
+    out_value, table_json
+from .widecol_select import Where, select
 
 # Why: the offset between the UUID epoch (1582-10-15) and the Unix epoch, in 100 ns units, for version-1 (time) uuids.
 _UUID_EPOCH_OFFSET = 0x01B21DD213814000
@@ -41,6 +43,40 @@ _UNSTATED_WRITE = 2
 # Why: the driver's InvalidRequest text carries the server's code 2200 and message
 def _invalid(message):
     return InvalidRequest(f"Error from server: code=2200 [Invalid query] message=\"{message}\"")
+
+
+# Why: text the server cannot parse is SyntaxException in the driver, everything else it refuses InvalidRequest
+def _refusal(err):
+    if err.syntax:
+        return SyntaxException(f"<Error from server: code=2000 [Syntax error in CQL query] message=\"{err.message}\">")
+    return _invalid(err.message)
+
+
+def _marker_names(st):
+    """The column each `?` of a statement stands for, in marker order ("[ttl]" and "[limit]" as the driver names them)."""
+    found = {}
+
+    # Why recursive: an IN list and a collection hold markers of their own
+    def see(term, name):
+        if isinstance(term, (tuple, list)):
+            if len(term) == 2 and term[0] == "param":
+                found[term[1]] = name
+            else:
+                for one in term:
+                    see(one, name)
+
+    for col, term in zip(st.get("columns") or (), st.get("values") or ()):
+        see(term, col)
+    for col, term, _how, key in st.get("set") or ():
+        see(key, col)
+        see(term, col)
+    for part in (st.get("where"), st.get("if")):
+        if isinstance(part, list):
+            for col, _op, term in part:
+                see(term, col)
+    see(st.get("ttl"), "[ttl]")
+    see(st.get("limit"), "[limit]")
+    return [found.get(i) for i in range(st["params"].count)]
 
 
 # Why: one simulated Cassandra keyspace (the part) holding the tables of its .cql file; Failable and Stateful are
@@ -70,6 +106,9 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         self._bigtable = None
         self._cache = {}
         self._row_types = {}
+        # Why kept here and not inside the token: a paging state is opaque bytes a reader may hand to a browser
+        self._pages = []
+        self._options = {}
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "lwt": 0, "lwt_not_applied": 0, "rows_returned": 0,
                        "rows_examined": 0, "expired_cells": 0, "errors": 0}
 
@@ -82,9 +121,10 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                 from .widecol_bigtable import WidecolBigtable
                 self._bigtable = WidecolBigtable(self)
             return self._bigtable.handle(op, request.kwargs, ctx)
-        if op not in ("execute", "prepare"):
+        if op not in ("execute", "prepare", "batch"):
             raise ValueError(f"the wide-column part has no operation {op!r}")
-        query, params, prepared = request.args
+        # Why one shape for both: a BatchStatement is the statements of a BEGIN BATCH, each with its own values
+        query, params, prepared = ("BATCH", None, False) if op == "batch" else request.args
         ctx.operation = op
         if self.down:
             ctx.latency_us = self._refused_us
@@ -92,11 +132,11 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
             raise NoHostAvailable("Unable to complete the operation against any hosts",
                                   {f"{self.name}:9042": "ConnectionRefusedError: [Errno 111] Connection refused"})
         try:
-            st = self._prepare(query, prepared)
+            st = self._batch_of(request.args[0]) if op == "batch" else self._prepare(query, prepared)
         except CqlError as err:
             ctx.latency_us = self._read_us
             self._stats["errors"] += 1
-            raise _invalid(err.message) from None
+            raise _refusal(err) from None
         if op == "prepare":
             ctx.latency_us = self._read_us
             return {"count": st["params"].count}
@@ -123,13 +163,14 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         try:
             if self._bigtable is not None and self._bigtable.has_rows(st.get("table")):
                 raise CqlError(f"table {st['table']} holds rows written with the Bigtable client; use one client for it")
-            values = self._bind(st, params, prepared)
+            values = None if op == "batch" else self._bind(st, params, prepared)
+            self._options = request.kwargs
             level = request.kwargs.get("consistency_level")
             waits = None if level is None else self._waits_for(level, read)
             reply = self._run(st, values, ctx, waits)
         except CqlError as err:
             self._stats["errors"] += 1
-            raise _invalid(err.message) from None
+            raise _refusal(err) from None
         except InvalidRequest:
             self._stats["errors"] += 1
             raise
@@ -160,7 +201,7 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                 # Why at least a majority: an IF write is agreed by a majority of the copies (Paxos)
                 if st.get("if") is not None or st.get("if_not_exists"):
                     took = max(took, _UNSTATED_WRITE)
-                writer = (st["table"], self._partition_of(st, values), took)
+                writer = (st["table"], None if st["kind"] == "BATCH" else self._partition_of(st, values), took)
             with self.writing(self._clock.epoch_ms, writer) if kept else contextlib.nullcontext():
                 reply = handler(st, values, ctx)
             if kept and reply["applied"] is False:
@@ -190,7 +231,7 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         if st["kind"] == "INSERT":
             terms = dict(zip(st["columns"], st["values"]))
         else:
-            terms = {col: term for col, op, term in st.get("where") or () if op == "="}
+            terms = {col: term for col, op, term in st.get("where") or () if op == "=" and isinstance(col, str)}
         try:
             if any(terms[c][0] == "fn" for c in table.partition):
                 return None
@@ -222,8 +263,11 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         st = self._cache.get(key)
         if st is None:
             st = parse_statement(query, prepared)
-            if st["kind"] != "CREATE" and st["table"] not in self.tables:
-                raise CqlError(f"unconfigured table {st['table']}")
+            if st["kind"] == "CREATE" and st["if_not_exists"] and st["table"] in self.tables:
+                st = {**st, "kind": "CREATE", "noop": True}
+            for one in st.get("statements", [st]):
+                if one["kind"] != "CREATE" and one["table"] not in self.tables:
+                    raise CqlError(f"table {one['table']} does not exist")
             if len(self._cache) >= MAX_CACHED_STATEMENTS:
                 del self._cache[next(iter(self._cache))]
             self._cache[key] = st
@@ -232,6 +276,18 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
     def _bind(self, st, params, prepared):
         """The placeholder values of this call, checked against the statement's style and count (driver rules)."""
         p = st["params"]
+        # Why by column: the driver binds a dict to bare `?` markers by the names of the columns they stand for
+        if p.style == "qmark" and not p.names and p.count and isinstance(params, dict):
+            names = _marker_names(st)
+            missing = [n for n in names if n not in params]
+            if missing:
+                raise CqlError(f"missing parameter {missing[0]!r}")
+            return [params[n] for n in names]
+        if p.style == "qmark" and p.names and isinstance(params, dict):
+            missing = [n for n in p.names if n not in params]
+            if missing:
+                raise CqlError(f"missing parameter {missing[0]!r}")
+            return params
         if p.style == "named":
             if not isinstance(params, dict):
                 raise CqlError("%(name)s placeholders need a dict of parameters")
@@ -252,14 +308,51 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
 
     def _value(self, term, values, col, ctype):
         """A term as the stored value for `col` of type `ctype`, refusing a value of the wrong type as Cassandra does."""
+        v = self._plain(term, values)
+        # Why only for a literal: '2026-01-02T03:04:05Z' in the CQL text is a timestamp, a str parameter is not
+        if ctype == "timestamp" and term[0] == "lit" and type(v) is str:
+            v = self._parse_time(v, col)
+        return coerce(v, ctype, col)
+
+    def _plain(self, term, values):
+        """A term as a Python value, before the column's type is checked."""
         kind = term[0]
         if kind == "param":
-            v = values[term[1]]
-        elif kind == "fn":
-            v = self._function(term[1])
+            return values[term[1]]
+        if kind == "fn":
+            return self._function(term[1])
+        if kind == "uuid":
+            return _uuid.UUID(term[1])
+        if kind == "set":
+            return {self._plain(t, values) for t in term[1]}
+        if kind == "list":
+            return [self._plain(t, values) for t in term[1]]
+        if kind == "map":
+            return {self._plain(k, values): self._plain(v, values) for k, v in term[1]}
+        return term[1]
+
+    # Why: the text forms of a timestamp that CQL takes; without a zone it is read as UTC, the simulated server's zone
+    def _parse_time(self, text, col):
+        try:
+            moment = _dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            raise CqlError(f"Unable to coerce '{text}' to a formatted date (column {col})") from None
+        if moment.tzinfo is not None:
+            moment = moment.replace(tzinfo=None) - moment.utcoffset()
+        return moment
+
+    def _in_values(self, term, values, col, ctype):
+        """The values of `col IN (...)` or `col IN %s`, each checked against the column's type."""
+        if term[0] == "list":
+            out = [self._value(t, values, col, ctype) for t in term[1]]
         else:
-            v = term[1]
-        return coerce(v, ctype, col)
+            given = self._plain(term, values)
+            if not isinstance(given, (list, tuple, set)):
+                raise CqlError(f"Invalid value for the IN list of column {col}: a list is expected")
+            out = [coerce(v, ctype, col) for v in given]
+        if any(v is None for v in out):
+            raise CqlError(f"Invalid null value in condition for column {col}")
+        return out
 
     # Why: toTimestamp(now()) and currentTimestamp() read the simulated clock; uuid() and now() the seed
     def _function(self, name):
@@ -283,18 +376,18 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                                   ((clock_seq >> 8) & 0x3F) | 0x80, clock_seq & 0xFF, node))
 
     def _out(self, v, ctype):
-        """A stored value as the driver returns it: a timestamp as a naive UTC datetime, everything else as stored."""
-        if v is None or ctype != "timestamp":
-            return v
-        return self._datetime(1970, 1, 1) + _dt.timedelta(milliseconds=v)
+        """A stored value as the driver returns it: a timestamp as a naive UTC datetime, collections as copies."""
+        return out_value(v, ctype, self._datetime)
 
     def _row_type(self, names):
         """The named-tuple class for these result columns, made once (the driver's named_tuple_factory)."""
         names = tuple(names)
         cls = self._row_types.get(names)
         if cls is None:
-            # Why "[applied]" becomes "applied": the driver cleans column names into Python identifiers this way.
-            cls = self._row_types[names] = namedtuple("Row", [n.strip("[]") for n in names])
+            # Why: the driver's cleaning of names into identifiers: "[applied]" is applied, "system.sum(w)" is
+            # system_sum_w_; a name used twice is renamed by position
+            cleaned = [re.sub(r"[^a-zA-Z0-9]", "_", re.sub(r"^[^a-zA-Z0-9]*|[^a-zA-Z0-9_]*$", "", n)) for n in names]
+            cls = self._row_types[names] = namedtuple("Row", cleaned, rename=True)
         return cls
 
     def _ttl(self, st, values, table):
@@ -302,6 +395,9 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         if st.get("ttl") is None:
             seconds = table.default_ttl
         else:
+            # Why: %s is put into the text by the driver, so a str becomes a quoted TTL, which does not parse
+            if st["ttl"][0] == "param" and st["params"].style != "qmark" and type(values[st["ttl"][1]]) is str:
+                raise CqlError("no viable alternative at input: USING TTL takes a number", syntax=True)
             seconds = self._value(st["ttl"], values, "[ttl]", "int")
             if seconds is None or seconds < 0:
                 raise CqlError("A TTL must be greater or equal to 0")
@@ -309,69 +405,25 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                 raise CqlError(f"ttl is too large. requested ({seconds}) maximum ({MAX_TTL})")
         return None if not seconds else self._clock.epoch_ms + seconds * 1000
 
-    def _key_of(self, table, where, values, full):
-        """(partition key tuple, clustering equalities, clustering slice) from WHERE, enforcing Cassandra's rules.
+    def _keys_of(self, table, where, values, full):
+        """(partition keys, clustering prefixes, slice) of an UPDATE or DELETE, enforcing Cassandra's rules.
 
-        Why the rules: a restriction on a non-key column, or a gap in the clustering columns, would need a scan of
-        the partition or the table; Cassandra refuses it without ALLOW FILTERING, which the subset leaves out.
+        Why the rules: a write must name its rows by key; a gap or a filter would need a read first.
         """
-        eq, slices = {}, {}
-        for col, op, term in where:
-            if col not in table.columns:
-                raise CqlError(f"Undefined column name {col}")
-            if col in table.partition or col in table.clustering:
-                v = self._value(term, values, col, table.columns[col])
-                if v is None:
-                    raise CqlError(f"Invalid null value in condition for column {col}")
-                if op == "=":
-                    # Why a slice counts too: Cassandra refuses an equality next to a slice on one column (whichever
-                    #   comes first) rather than silently dropping the slice.
-                    if col in eq:
-                        raise CqlError(f"{col} cannot be restricted by more than one relation if it includes an Equal")
-                    if col in slices:
-                        raise CqlError(f"Column \"{col}\" cannot be restricted by both an equality and an inequality "
-                                       "relation")
-                    eq[col] = v
-                elif col in table.partition:
-                    raise CqlError("Only EQ and IN relation are supported on the partition key (unless you use the token() function)")
-                else:
-                    # Why: the mirror of the check above, for an equality written before the slice (Cassandra's wording).
-                    if col in eq:
-                        raise CqlError(f"{col} cannot be restricted by more than one relation if it includes an Equal")
-                    slices.setdefault(col, []).append((op, v))
-            else:
-                raise CqlError("Cannot execute this query as it might involve data filtering and thus may have "
-                               "unpredictable performance. If you want to execute this query despite the performance "
-                               "unpredictability, use ALLOW FILTERING")
-        missing = [c for c in table.partition if c not in eq]
+        w = Where(self, table, where, values)
+        missing = [c for c in table.partition if c not in w.pk]
         if missing:
-            if not where:
-                raise CqlError("a query without the partition key reads the whole table, which is outside the "
-                               f"subset; restrict {', '.join(table.partition)}")
-            raise CqlError(f"Cannot execute this query as it might involve data filtering and thus may have "
-                           f"unpredictable performance. If you want to execute this query despite the performance "
-                           f"unpredictability, use ALLOW FILTERING (missing partition key: {', '.join(missing)})")
-        prefix = []
-        slice_col = None
-        for c in table.clustering:
-            if c in eq:
-                if slice_col is not None:
-                    raise CqlError(f"Clustering column \"{c}\" cannot be restricted (preceding column \"{slice_col}\" is "
-                                   "restricted by a non-EQ relation)")
-                prefix.append(eq[c])
-            elif c in slices:
-                if slice_col is not None:
-                    raise CqlError(f"Clustering column \"{c}\" cannot be restricted (preceding column \"{slice_col}\" is "
-                                   "restricted by a non-EQ relation)")
-                slice_col = c
-            elif any(x in eq or x in slices for x in table.clustering[table.clustering.index(c) + 1:]):
-                raise CqlError(f"PRIMARY KEY column \"{table.clustering[table.clustering.index(c) + 1]}\" cannot be "
-                               f"restricted as preceding column \"{c}\" is not restricted")
-        if full and (len(prefix) != len(table.clustering) or slice_col):
-            missing = [c for c in table.clustering if c not in eq]
+            raise CqlError(f"Some partition key parts are missing: {', '.join(missing)}")
+        if w.other or w.token:
+            raise CqlError("Non PRIMARY KEY columns found in where clause")
+        prefixes, sliced, rest = w.clustering(table)
+        if rest:
+            raise CqlError(f"PRIMARY KEY column \"{rest[0][0]}\" cannot be restricted as preceding column is not restricted")
+        if full and (sliced[0] is not None or len(prefixes[0]) != len(table.clustering)):
+            missing = [c for c in table.clustering if c not in w.ck]
             raise CqlError(f"Some clustering keys are missing: {', '.join(missing)}" if missing
                            else "Slice restrictions are not supported on the clustering columns here")
-        return tuple(eq[c] for c in table.partition), prefix, (slice_col, slices.get(slice_col, []))
+        return w.partition_keys(table), prefixes, sliced
 
     def _live_row(self, table, part, pk, sk, now):
         """The live cells of one row, removing the row (and an emptied partition) once nothing in it lives."""
@@ -449,54 +501,71 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
 
     # ---- the statements ---------------------------------------------------------------------------------------
     def _select(self, st, values, ctx):
-        table = self.tables[st["table"]]
-        now = self._clock.epoch_ms
-        pk, prefix, slice_ = self._key_of(table, st["where"], values, full=False)
-        forward = True
-        if st["order"]:
-            order = st["order"]
-            if [c for c, _ in order] != table.clustering[:len(order)]:
-                raise CqlError("Order by is currently only supported on the clustered columns of the PRIMARY KEY, "
-                               "in their order")
-            flips = {(asc != (not table.desc[c])) for c, asc in order}
-            if len(flips) > 1:
-                raise CqlError("Unsupported order by relation")
-            forward = not flips.pop()
-        limit = None
-        if st["limit"] is not None:
-            limit = self._value(st["limit"], values, "[limit]", "int")
-            if limit is None or limit <= 0:
-                raise CqlError("LIMIT must be strictly positive")
-        cols = st["columns"]
-        names = table.star if cols is None or cols == "count" else cols
-        for n in names:
-            if n not in table.columns:
-                raise CqlError(f"Undefined column name {n}")
-        part = table.data.get(pk)
-        rows = []
-        examined = 0
-        if part is not None:
-            a, b = span(table, part, prefix, slice_)
-            sks = part.keys[a:b] if forward else part.keys[a:b][::-1]
-            for sk in sks:
-                if limit is not None and cols != "count" and len(rows) >= limit:
-                    break
-                examined += 1
-                row = part.rows[sk]
-                cells = self._live_row(table, part, pk, sk, now)
-                if cells is not None:
-                    rows.append(self._row_values(table, row, cells, names) if cols != "count" else None)
-        self._stats["rows_examined"] += examined
-        ctx.detail.update({"table": table.name, "rows": len(rows), "examined": examined})
-        if cols == "count":
-            return self._result(["count"], [[len(rows) if limit is None else min(len(rows), limit)]])
-        self._stats["rows_returned"] += len(rows)
-        return self._result(names, rows)
+        return select(self, st, values, ctx, self._options)
+
+    # Why: the state is the number of a kept position, checked against the statement that made it
+    def _keep_page(self, st, last, given):
+        self._pages.append((id(st), last, given))
+        return b"page-%d" % (len(self._pages) - 1)
+
+    def _page_of(self, st, state):
+        number = state[5:] if isinstance(state, bytes) and state.startswith(b"page-") else b""
+        if number.isdigit() and int(number) < len(self._pages) and self._pages[int(number)][0] == id(st):
+            return self._pages[int(number)][1:]
+        raise CqlError("Invalid value for the paging state")
+
+    def _batch_of(self, items):
+        """The statements of a BatchStatement, each parsed and bound to its own values."""
+        statements = []
+        for query, params, prepared in items:
+            st = self._prepare(query, prepared)
+            if st["kind"] not in ("INSERT", "UPDATE", "DELETE"):
+                raise CqlError("Invalid statement in batch: only UPDATE, INSERT and DELETE statements are allowed.")
+            statements.append({**st, "bound": (params, prepared)})
+        return {"kind": "BATCH", "table": statements[0]["table"] if statements else None, "statements": statements,
+                "params": None}
+
+    def _batch(self, st, values, ctx):
+        """Every statement or none. Why the data is copied first: a later statement may be refused, and a logged batch
+        leaves nothing behind then; test data is small."""
+        # Why the batch's placeholders: a statement inside BEGIN BATCH has none of its own, and USING TTL ? reads them
+        statements = [one if "params" in one else {**one, "params": st["params"]} for one in st["statements"]]
+        if not statements:
+            return self._result(None, [])
+        bound = [self._bind(one, *one["bound"]) if "bound" in one else values for one in statements]
+        conditional = [(one, v) for one, v in zip(statements, bound) if one.get("if") is not None or one.get("if_not_exists")]
+        if conditional:
+            places = set()
+            for one, v in zip(statements, bound):
+                table = self.tables[one["table"]]
+                terms = dict(zip(one["columns"], one["values"])) if one["kind"] == "INSERT" else \
+                    {c: t for c, op, t in one["where"] if op == "="}
+                places.add((one["table"], tuple(repr(self._plain(terms[c], v)) for c in table.partition if c in terms)))
+            if len(places) > 1:
+                raise CqlError("Batch with conditions cannot span multiple partitions")
+        before = self.copy_state()
+        # Why copied twice: swap_state puts the given dicts in, and the first copy must stay as it was
+        counts = {name: rows for name, (_, rows) in before.items()}
+        try:
+            for one, v in zip(statements, bound):
+                reply = getattr(self, "_" + one["kind"].lower())(one, v, ctx)
+                # Why at once: one refused condition undoes the whole batch and answers with the row it saw
+                if reply["applied"] is False:
+                    self.swap_state(before)
+                    return reply
+        except Exception:
+            self.swap_state(before)
+            raise
+        assert counts is not None
+        ctx.detail.update({"batch": len(statements), "lwt": bool(conditional)})
+        return self._result(["[applied]"], [[True]]) if conditional else self._result(None, [])
 
     # Why: INSERT: an upsert that also writes the row marker; IF NOT EXISTS answers like Cassandra
     def _insert(self, st, values, ctx):
         table = self.tables[st["table"]]
         now = self._clock.epoch_ms
+        if table.counter:
+            raise CqlError("INSERT statements are not allowed on counter tables, use UPDATE instead")
         given = {}
         for col, term in zip(st["columns"], st["values"]):
             if col not in table.columns:
@@ -506,6 +575,8 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
             missing = [c for c in group if c not in given]
             if missing:
                 raise CqlError(f"Some {label} are missing: {', '.join(missing)}")
+            if group is table.partition and len(group) == 1 and given[group[0]] in ("", b""):
+                raise CqlError("Key may not be empty")
             for c in group:
                 if given[c] is None:
                     raise CqlError(f"Invalid null value for {'partition key part' if c in table.partition else 'clustering column'} {c}")
@@ -522,7 +593,7 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
         for col, v in given.items():
             if col in row.key:
                 continue
-            if v is None:
+            if v is None or (not v and table.columns[col].endswith(">")):
                 row.cells.pop(col, None)   # Why: writing null is a delete of that cell (a tombstone)
             else:
                 row.cells[col] = (v, expire)
@@ -533,22 +604,48 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
     # Why: UPDATE: an upsert of the cells it sets, never of the row marker; IF checks the current row
     def _update(self, st, values, ctx):
         table = self.tables[st["table"]]
-        now = self._clock.epoch_ms
-        pk, ck, _ = self._key_of(table, st["where"], values, full=True)
-        sets = []
-        for col, term in st["set"]:
+        pks, prefixes, _ = self._keys_of(table, st["where"], values, full=True)
+        for col, _term_, how, _key in st["set"]:
             if col not in table.columns:
                 raise CqlError(f"Undefined column name {col}")
             if col in table.partition or col in table.clustering:
                 raise CqlError(f"PRIMARY KEY part {col} found in SET part")
-            sets.append((col, self._value(term, values, col, table.columns[col])))
+            if table.columns[col] == "counter" and how not in ("add", "remove"):
+                raise CqlError(f"Cannot set the value of counter column {col} (counters can only be incremented/decremented, "
+                               "not set)")
+            if how in ("add", "remove", "prepend") and table.columns[col] != "counter" and \
+                    not table.columns[col].endswith(">"):
+                raise CqlError(f"Invalid operation for non counter and non collection column {col}")
+            if how == "key" and not table.columns[col].startswith(("map<", "list<")):
+                raise CqlError(f"Invalid operation for non list/map column {col}")
+        if table.counter and (st["ttl"] is not None or st["if"] is not None):
+            raise CqlError("Counter tables take neither USING TTL nor IF conditions")
         expire = self._ttl(st, values, table)
-        part, sk, row, cells = self._find_row(table, pk, ck, now)
+        if st["if"] is not None and len(pks) * len(prefixes) > 1:
+            raise CqlError("IN on the clustering key columns is not supported with conditional updates")
         ctx.detail.update({"table": table.name, "lwt": st["if"] is not None})
+        for pk in pks:
+            for ck in prefixes:
+                reply = self._update_row(table, st, values, pk, list(ck), expire)
+                if reply is not None:
+                    return reply
+        return self._result(None, [])
+
+    # Why apart: `key IN (...)` updates several rows, each on its own; a reply only for a lightweight transaction
+    def _update_row(self, table, st, values, pk, ck, expire):
+        now = self._clock.epoch_ms
+        part, sk, row, cells = self._find_row(table, pk, ck, now)
         if st["if"] is not None:
             ok, names = self._check_if(table, st["if"], values, row, cells)
             if not ok:
                 return self._lwt_reply(table, False, row, cells, names)
+        running = {}
+        for col, term, how, key in st["set"]:
+            ctype = table.columns[col]
+            # Why the running value: two items on one column (two map keys, two list indexes) both take effect
+            old = running[col] if col in running else None if cells is None else cells.get(col)
+            running[col] = self._new_value(col, ctype, how, key, term, values, old)
+        sets = list(running.items())
         check_row_size({**dict(zip(table.partition, pk)), **dict(zip(table.clustering, ck)), **dict(sets)},
                        {} if row is None else cells)
         row = self._ensure_row(table, pk, ck, sk, part)
@@ -561,47 +658,113 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
             self._drop_row(table, pk, table.data[pk], sk)
         if st["if"] is not None:
             return self._lwt_reply(table, True, None, None, [])
-        return self._result(None, [])
+        return None
 
-    # Why: DELETE of a row, some cells, or every row of a key prefix (a bisect range, not a scan)
+    def _new_value(self, col, ctype, how, key, term, values, old):
+        """The cell after one SET item. Why a new object each time: kept copies share the old one. An empty collection
+        is null, as in Cassandra."""
+        if ctype == "counter":
+            n = self._value(term, values, col, "bigint")
+            if n is None:
+                raise CqlError("Invalid null value for counter increment")
+            return (old or 0) + (n if how == "add" else -n)
+        if how == "key":
+            if ctype.startswith("map<"):
+                inner = ctype[4:-1].split(",")
+                k = self._value(key, values, col, inner[0])
+                v = self._value(term, values, col, inner[1])
+                new = dict(old or {})
+                if v is None:
+                    new.pop(k, None)
+                else:
+                    new[k] = v
+                return new or None
+            i = self._value(key, values, col, "int")
+            if old is None or i is None or not 0 <= i < len(old):
+                raise CqlError(f"List index {i} out of bound, list has size {len(old or ())}")
+            new = list(old)
+            new[i] = self._value(term, values, col, ctype[5:-1])
+            return new
+        if how == "set":
+            return self._value(term, values, col, ctype) if not ctype.endswith(">") else \
+                (self._value(term, values, col, ctype) or None)
+        # Why: `map - {keys}` takes a set of the keys
+        given = self._value(term, values, col, "set<" + ctype[4:-1].split(",")[0] + ">"
+                            if ctype.startswith("map<") and how == "remove" else ctype)
+        if given is None:
+            return old
+        if ctype.startswith("set<"):
+            return ((old or frozenset()) | given if how == "add" else (old or frozenset()) - given) or None
+        if ctype.startswith("map<"):
+            if how == "add":
+                return {**(old or {}), **given} or None
+            return {k: v for k, v in (old or {}).items() if k not in given} or None
+        if how == "add":
+            return tuple(old or ()) + given or None
+        if how == "prepend":
+            return given + tuple(old or ()) or None
+        return tuple(v for v in (old or ()) if v not in given) or None
+
+    # Why: DELETE of rows, some cells, or every row of a key prefix or clustering range (a bisect, not a scan)
     def _delete(self, st, values, ctx):
         table = self.tables[st["table"]]
         now = self._clock.epoch_ms
         conditional = st["if"] is not None
-        pk, prefix, slice_ = self._key_of(table, st["where"], values, full=conditional or bool(st["columns"]))
-        if slice_[0] is not None:
-            raise CqlError("range deletions are not available; delete by the full key or a prefix of equalities")
+        pks, prefixes, sliced = self._keys_of(table, st["where"], values, full=False)
         for c in st["columns"]:
             if c not in table.columns:
                 raise CqlError(f"Undefined column name {c}")
             if c in table.partition or c in table.clustering:
                 raise CqlError(f"Invalid identifier {c} for deletion (should not be a PRIMARY KEY part)")
+        whole_rows = sliced[0] is None and len(prefixes[0]) == len(table.clustering)
+        if st["columns"] and not whole_rows:
+            raise CqlError("Range deletions are not supported for specific columns")
+        if conditional and (not whole_rows or len(pks) * len(prefixes) > 1):
+            raise CqlError("DELETE statements must restrict all PRIMARY KEY columns with equality relations in order to "
+                           "delete non static columns")
         ctx.detail.update({"table": table.name, "lwt": conditional})
-        if conditional or st["columns"]:
-            part, sk, row, cells = self._find_row(table, pk, prefix, now)
-            if conditional:
-                ok, names = self._check_if(table, st["if"], values, row, cells)
-                if not ok:
-                    return self._lwt_reply(table, False, row, cells, names)
-            if row is not None:
-                if st["columns"]:
-                    for c in st["columns"]:
-                        row.cells.pop(c, None)
-                    if row.marker is False and not row.cells:
-                        self._drop_row(table, pk, part, sk)
-                else:
+        for pk in pks:
+            if not whole_rows:
+                part = table.data.get(pk)
+                if part is None:
+                    continue
+                doomed = []
+                for prefix in prefixes:
+                    a, b = span(table, part, prefix, sliced)
+                    doomed.extend(part.keys[a:b])
+                for sk in doomed:
                     self._drop_row(table, pk, part, sk)
-            return self._lwt_reply(table, True, None, None, []) if conditional else self._result(None, [])
-        part = table.data.get(pk)
-        if part is not None:
-            a, b = span(table, part, prefix, slice_)
-            for sk in part.keys[a:b]:
-                del part.rows[sk]
-            del part.keys[a:b]
-            table.rows -= b - a
-            if not part.rows:
-                del table.data[pk]
-        return self._result(None, [])
+                continue
+            for ck in prefixes:
+                part, sk, row, cells = self._find_row(table, pk, list(ck), now)
+                if conditional:
+                    ok, names = self._check_if(table, st["if"], values, row, cells)
+                    if not ok:
+                        return self._lwt_reply(table, False, row, cells, names)
+                if row is None:
+                    continue
+                if not st["columns"]:
+                    self._drop_row(table, pk, part, sk)
+                    continue
+                for c in st["columns"]:
+                    if c in st["keys"] and table.columns[c].startswith("list<"):
+                        old, i = cells.get(c), self._plain(st["keys"][c], values)
+                        if old is None or type(i) is not int or not 0 <= i < len(old):
+                            raise CqlError(f"List index {i} out of bound, list has size {len(old or ())}")
+                        new = old[:i] + old[i + 1:]
+                        if new:
+                            row.cells[c] = (new, row.cells[c][1])
+                            continue
+                    elif c in st["keys"]:
+                        new = dict(cells.get(c) or {})
+                        new.pop(self._plain(st["keys"][c], values), None)
+                        if new:
+                            row.cells[c] = (new, row.cells[c][1])
+                            continue
+                    row.cells.pop(c, None)
+                if row.marker is False and not row.cells:
+                    self._drop_row(table, pk, part, sk)
+        return self._lwt_reply(table, True, None, None, []) if conditional else self._result(None, [])
 
     def _check_if(self, table, cond, values, row, cells):
         """(applied, columns to report) for `IF EXISTS` or `IF col op v AND ...` against the current row."""
@@ -614,9 +777,12 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
                 raise CqlError(f"Undefined column name {col}")
             if col in table.partition or col in table.clustering:
                 raise CqlError(f"PRIMARY KEY column '{col}' cannot have IF conditions")
-            v = self._value(term, values, col, table.columns[col])
             cur = None if cells is None else cells.get(col)
             names.append(col)
+            if op == "IN":
+                ok = ok and cur in self._in_values(term, values, col, table.columns[col])
+                continue
+            v = self._value(term, values, col, table.columns[col])
             if op == "=":
                 hit = cur == v
             elif op == "!=":
@@ -631,6 +797,8 @@ class WidecolPart(Part, Failable, Stateful, Lagging):
 
     # Why: the schema is the file; a CREATE in code is AlreadyExists or a pointer to the file
     def _create(self, st, values, ctx):
+        if st.get("noop"):
+            return self._result(None, [])
         if st["table"] in self.tables:
             raise AlreadyExists(f"Table '{self.name}.{st['table']}' already exists")
         raise CqlError(f"tables are created in the .cql file, not by the application (no table {st['table']})")

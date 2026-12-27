@@ -1,4 +1,5 @@
-"""What racing requests see of each other in one SQL database: PostgreSQL's READ COMMITTED (23 section 14.2).
+"""What racing requests see of each other in one SQL database: PostgreSQL's READ COMMITTED (23 section 14.2), and
+REPEATABLE READ and SERIALIZABLE.
 
 Why apart from sql.py: only a race needs it, and a request alone must stay on SQLite's own transaction (14.3). Here the
 SQLite database holds committed rows only. A statement runs on a scratch copy of them (a savepoint that is always
@@ -9,6 +10,11 @@ Locks are PostgreSQL's row locks, as far as they can tell apart: `locks` (no oth
 ones that delete it, change a key or are FOR UPDATE) and `shared` (FOR KEY SHARE on the parent a new or changed foreign
 key names), which only a strong one conflicts with.
 
+A REPEATABLE READ or SERIALIZABLE transaction keeps the committed rows of its first statement and works on those plus
+its own changes; writing a row another has committed since is refused (40001). A SERIALIZABLE one also keeps what it
+read and, at its COMMIT, asks each read again of the newest rows: another answer is write skew, also 40001. That may
+abort a little more often than PostgreSQL, which it is also allowed to do.
+
 A statement that meets another's lock raises RaceWait; race.py runs the holder on and then makes the same call again.
 The statement still sees the rows as they were when it started (`_pending`), except the ones it has to look at again.
 """
@@ -16,7 +22,8 @@ The statement still sees the rows as they were when it started (`_pending`), exc
 import contextlib
 import sqlite3
 
-from ..errors import DeadlockDetected, ForeignKeyViolation, LockNotAvailable, QueryCanceled
+from ..errors import (DeadlockDetected, ForeignKeyViolation, LockNotAvailable, QueryCanceled, SerializationFailure,
+                      UniqueViolation)
 from ..sandbox.errors import RaceSignal
 from .sql_tx import Transaction, Transactions
 
@@ -46,7 +53,7 @@ class Race:
             return None
         database, holder, wanted = wait
         tx = database.open.get(holder)
-        if tx is None or not (tx.locks | tx.shared) & wanted:
+        if tx is None or not (tx.locks | tx.shared | tx.readers) & wanted:
             del self.waits[waiter]
             return None
         return holder
@@ -74,7 +81,7 @@ class Race:
 class _RaceTx(Transaction):
     """A transaction whose rows are kept here, not in SQLite."""
 
-    __slots__ = ("changes", "locks", "strong", "shared", "marks")
+    __slots__ = ("changes", "locks", "strong", "shared", "readers", "marks", "snapshot", "reads")
 
     # Why beside the base fields: what SQLite would keep for one transaction must be kept here for each of them
     def __init__(self, host, started_ms):
@@ -83,13 +90,16 @@ class _RaceTx(Transaction):
         self.locks = set()  # (table, rowid) no other transaction may change until this one ends
         self.strong = set()  # the locked rows that also keep others from referencing them
         self.shared = set()  # parent rows this one references: others may not delete them or change their key
-        self.marks = []     # one (savepoint, changes, locks, strong, shared) each, to go back to
+        self.readers = set()  # rows locked FOR SHARE: others may read and share them, not change them
+        self.marks = []     # one (savepoint, changes, locks, strong, shared, readers) each, to go back to
+        self.snapshot = None  # REPEATABLE READ and SERIALIZABLE: the committed rows of the first statement
+        self.reads = []       # SERIALIZABLE: (text, binding) of each read, asked again at COMMIT
 
     # Why copies: what follows a savepoint must not change what it goes back to.
     def restore(self):
-        _, changes, locks, strong, shared = self.marks[-1] if self.marks else (None, {}, (), (), ())
+        _, changes, locks, strong, shared, readers = self.marks[-1] if self.marks else (None, {}, (), (), (), ())
         self.changes, self.locks = dict(changes), set(locks)
-        self.strong, self.shared = set(strong), set(shared)
+        self.strong, self.shared, self.readers = set(strong), set(shared), set(readers)
 
 
 class RaceTransactions(Transactions):
@@ -128,12 +138,16 @@ class RaceTransactions(Transactions):
         self._pending.pop(key, None)
         self.race.waits.pop(key, None)
         if commit and not tx.lost:
+            # Why only a transaction that wrote: one that only read can always be ordered before the others
+            if tx.level == "serializable" and tx.changes and tx.snapshot is not None:
+                self._validate(tx)
             self._commit(tx.changes)
 
     # Why copies of the rows and locks, not a SQLite savepoint: nothing of this transaction is in SQLite.
     def savepoint(self, tx):
-        name = f"katta_sp{len(tx.blocks)}"
-        tx.marks.append((name, dict(tx.changes), set(tx.locks), set(tx.strong), set(tx.shared)))
+        tx.seq += 1
+        name = f"katta_sp{tx.seq}"
+        tx.marks.append((name, dict(tx.changes), set(tx.locks), set(tx.strong), set(tx.shared), set(tx.readers)))
         return name
 
     def release(self, tx, name):
@@ -156,6 +170,7 @@ class RaceTransactions(Transactions):
         if tx is not None and not tx.lost:
             tx.lost = True
             tx.changes, tx.locks, tx.strong, tx.shared, tx.marks = {}, set(), set(), set(), []
+            tx.readers = set()
 
     # Why undone at once: PostgreSQL frees an aborted (sub)transaction's locks at the error, not at the ROLLBACK
     def mark_failed(self, key):
@@ -202,12 +217,14 @@ class RaceTransactions(Transactions):
 
     def _statement(self, key, tx, start, prepared, binding, execute, stats):
         """Run one statement as PostgreSQL would beside the open transactions; wait, fail or keep its changes."""
+        if tx is not None and tx.level != "read committed":
+            return self._snapshot_statement(key, tx, prepared, binding, execute)
         again = set()  # rows committed since the statement started that it has to look at in their new form
         counted = dict(stats)
         others = [(k, t) for k, t in self.open.items() if k != key]
-        skip = {self._names.get(table) for wait, probe in prepared.translated.locks if wait == "skip"
+        skip = {self._names.get(table) for wait, probe, _ in prepared.translated.locks if wait == "skip"
                 for table, _ in probe[2]}
-        hidden = [row for _, t in others for row in t.locks | t.shared if row[0] in skip]
+        hidden = [row for _, t in others for row in t.locks | t.shared | t.readers if row[0] in skip]
         while True:
             stats.update(counted)  # Why: a try that is thrown away must not be counted twice
             with self._scratch():
@@ -223,7 +240,7 @@ class RaceTransactions(Transactions):
                     again |= set(self._diff(first, current))
                     continue
                 self._put(dict.fromkeys(hidden))  # Why removed: SKIP LOCKED answers as if they were not there
-                locked = self._locked_by_clauses(prepared.translated, binding)
+                locked, reading = self._locked_by_clauses(prepared.translated, binding)
                 self._db.execute("DELETE FROM temp.katta_touched")
                 reply, error = None, None
                 try:
@@ -256,9 +273,10 @@ class RaceTransactions(Transactions):
             wanted = (set(changed) - inserted) | set(locked)
             strong = gone | set(locked)
             for holder, other in others:
-                held = (wanted & other.locks) | (strong & other.shared) | (parents & other.strong)
+                held = (wanted & (other.locks | other.readers)) | (strong & other.shared) | (parents & other.strong)
+                held |= set(reading) & other.locks
                 if held:
-                    if any(locked.get(row) == "nowait" for row in held):
+                    if any(locked.get(row) == "nowait" or reading.get(row) == "nowait" for row in held):
                         raise LockNotAvailable("could not obtain lock on row in relation")
                     self.race.wait(self, key, holder, held)
             stale = {row for row in wanted if first.get(row) != current.get(row)}
@@ -292,7 +310,130 @@ class RaceTransactions(Transactions):
                 tx.locks.update(changed, locked)
                 tx.strong.update(strong)
                 tx.shared.update(parents)
+                tx.readers.update(reading)
             return reply
+
+    def _snapshot_statement(self, key, tx, prepared, binding, execute):
+        """One statement of a REPEATABLE READ or SERIALIZABLE transaction, on its snapshot plus its own changes."""
+        committed = self._rows()
+        if tx.snapshot is None:
+            tx.snapshot = committed
+        # Why noted: a new row is numbered above every committed one, also those the snapshot does not show
+        for table, rowid in committed:
+            self._next_rowid[table] = max(rowid, self._next_rowid.get(table, 0))
+        translated = prepared.translated
+        with self._scratch():
+            view = self._as_seen(tx, committed)
+            self._put(view)
+            self._put(dict.fromkeys(self._skipped(key, translated)))  # as if they were not there
+            seen = self._rows()
+            locked, reading = self._locked_by_clauses(translated, binding)
+            self._db.execute("DELETE FROM temp.katta_touched")
+            reply = execute(prepared, binding)
+            changed, inserted = self._touched()
+            parents = self._parents(changed, inserted, seen)
+            gone = {row for row, value in changed.items()
+                    if row not in inserted and self._key_differs(row, seen.get(row), value)}
+        wanted = (set(changed) - inserted) | set(locked)
+        strong = gone | set(locked)
+        for holder, other in self.open.items():
+            if holder == key:
+                continue
+            held = (wanted & (other.locks | other.readers)) | (strong & other.shared) | (parents & other.strong)
+            held |= set(reading) & other.locks
+            if held:
+                if any(locked.get(row) == "nowait" or reading.get(row) == "nowait" for row in held):
+                    raise LockNotAvailable("could not obtain lock on row in relation")
+                self.race.wait(self, key, holder, held)
+            theirs = {row: value for row, value in other.changes.items() if value is not None and row not in changed}
+            clash = self._clashes([view, changed], theirs, inserted)
+            if clash:
+                self.race.wait(self, key, holder, clash)
+        stale = {row for row in (wanted | set(reading) | parents)
+                 if row not in tx.changes and row in tx.snapshot and committed.get(row) != tx.snapshot[row]}
+        if stale:
+            raise SerializationFailure("could not serialize access due to concurrent update")
+        newer = {row: value for row, value in committed.items()
+                 if tx.snapshot.get(row) != value and row not in changed and row not in tx.changes}
+        if self._clashes([view, changed], newer, inserted):
+            raise UniqueViolation("duplicate key value violates unique constraint")
+        if tx.level == "serializable":
+            tx.reads.extend(self._reads_of(translated, binding))
+        tx.changes.update(changed)
+        tx.locks.update(changed, locked)
+        tx.strong.update(strong)
+        tx.shared.update(parents)
+        tx.readers.update(reading)
+        return reply
+
+    # Why by the clause: a FOR SHARE reader skips only rows locked for a change, a FOR UPDATE one every locked row
+    def _skipped(self, key, translated):
+        hidden = set()
+        for wait, probe, share in translated.locks:
+            if wait != "skip":
+                continue
+            tables = {self._names.get(table) for table, _ in probe[2]}
+            for holder, other in self.open.items():
+                if holder != key:
+                    rows = other.locks if share else other.locks | other.shared | other.readers
+                    hidden.update(row for row in rows if row[0] in tables)
+        return hidden
+
+    # Why: `_put` takes changes against the committed rows, and the transaction sees its snapshot under its own
+    def _as_seen(self, tx, committed):
+        rows = dict(tx.snapshot)
+        for row, value in tx.changes.items():
+            if value is None:
+                rows.pop(row, None)
+            else:
+                rows[row] = value
+        return self._diff(committed, rows)
+
+    def _reads_of(self, translated, binding):
+        """The reads of one statement, to ask again: a SELECT as it is; for a write, the rows its WHERE picks and any
+        table a subquery of it names."""
+        if translated.kind == "select":
+            return [(translated.sqlite, binding)]
+        found = []
+        if translated.reads:
+            found = [(f'SELECT * FROM "{table}"', ()) for name, table in self._names.items()
+                     if name in translated.sqlite.lower()]
+        if translated.kind != "insert" and translated.targets is not None:
+            _, sql, slices = translated.targets
+            found.append((sql, tuple(v for a, b in slices for v in binding[a:b])))
+        return found
+
+    def _validate(self, tx):
+        """SERIALIZABLE at COMMIT: every read must answer the same on the newest rows as on the snapshot."""
+        committed = self._rows()
+
+        def ask(sql, values):
+            return sorted(map(repr, self._db.execute(sql, values).fetchall()))
+
+        # Why the transaction's own time: now() in a read must not look like another's change
+        previous, self._current = self._current, tx
+        try:
+            now = [ask(sql, values) for sql, values in tx.reads]
+            with self._scratch():
+                self._put(self._diff(committed, tx.snapshot))
+                before = [ask(sql, values) for sql, values in tx.reads]
+        finally:
+            self._current = previous
+        if now != before:
+            raise SerializationFailure("could not serialize access due to read/write dependencies among transactions")
+
+    def advisory(self, session, key, attempt):
+        """pg_advisory_xact_lock: held by the transaction until it ends. `attempt`: the try form, which never waits."""
+        lock = ("#advisory", key)
+        for holder, other in self.open.items():
+            if holder != session.key and lock in other.locks:
+                if attempt:
+                    return False
+                self.race.wait(self, session.key, holder, {lock})
+        tx = self.open.get(session.key)
+        if tx is not None:
+            tx.locks.add(lock)
+        return True
 
     def _wait_if_a_commit_would_help(self, key, others, tx, view, prepared, binding, execute, stats):
         """A unique key failed against a row that an open transaction may be about to delete or change: then PostgreSQL
@@ -332,10 +473,10 @@ class RaceTransactions(Transactions):
         return found
 
     def _locked_by_clauses(self, translated, binding):
-        """{(table, rowid): "wait" | "nowait" | "skip"} of the rows the FOR UPDATE clauses select. Why asked before the
-        statement: a write may change what a locking subquery inside it matches."""
-        out = {}
-        for wait, (head, tail, refs, before, count) in translated.locks:
+        """{(table, rowid): "wait" | "nowait" | "skip"} of the rows the FOR UPDATE clauses select, and the same of the
+        FOR SHARE clauses. Why asked before the statement: a write may change what a locking subquery matches."""
+        out, shared = {}, {}
+        for wait, (head, tail, refs, before, count), share in translated.locks:
             refs = [(self._names[table], ref) for table, ref in refs if table in self._names]
             if not refs:
                 continue
@@ -349,8 +490,8 @@ class RaceTransactions(Transactions):
                 rows = [(table, r[0]) for table, _ in refs
                         for r in self._db.execute(f'SELECT _rowid_ FROM "{table}"')]
             for row in rows:
-                out[row] = wait
-        return out
+                (shared if share else out)[row] = wait
+        return out, shared
 
     def _targets(self, translated, binding):
         """The rows a write sets out to change. Why asked apart: a statement that failed leaves no trace of them."""

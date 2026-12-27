@@ -1,0 +1,271 @@
+[
+  {"name": "rollback", "why": "a failed step undoes all", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"tx":"rollback"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "aborted-transaction", "why": "after an error nothing runs", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"UPDATE acc SET bal = 1 WHERE id = 2"},
+     {"sql":"UPDATE acc SET bal = -1 WHERE id = 1"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"tx":"commit"},
+     {"sql":"SELECT bal FROM acc ORDER BY id"}
+   ]},
+  {"name": "savepoint", "why": "a nested block recovers from its error", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"UPDATE acc SET bal = 50 WHERE id = 1"},
+     {"tx":"begin"},
+     {"sql":"INSERT INTO acc VALUES (1, 0)"},
+     {"tx":"rollback"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"tx":"commit"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "savepoint-rollback", "why": "undo only the inner block", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"UPDATE acc SET bal = 50 WHERE id = 1"},
+     {"tx":"begin"},
+     {"sql":"UPDATE acc SET bal = 10 WHERE id = 1"},
+     {"tx":"rollback"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"tx":"commit"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "no-dirty-read", "why": "uncommitted rows are invisible", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","sql":"INSERT INTO seat VALUES (%s, %s)","params":["1A","a"]},
+     {"s":"b","sql":"SELECT COUNT(*) AS c FROM seat"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "read-committed-moves", "why": "two reads in one transaction may differ", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"b","tx":"begin"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","sql":"UPDATE acc SET bal = 70 WHERE id = 1"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "lost-update", "why": "read, compute, write without a lock", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","sql":"UPDATE acc SET bal = 110 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = 120 WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "atomic-update", "why": "add in the statement itself", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = bal + 10 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = bal + 20 WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "conditional-update", "why": "the WHERE is checked again after the wait", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = bal - 80 WHERE id = 1 AND bal >= 80"},
+     {"s":"b","sql":"UPDATE acc SET bal = bal - 80 WHERE id = 1 AND bal >= 80"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "update-after-rollback", "why": "the waiter goes on from the old row", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = bal + 1 WHERE id = 1 RETURNING bal"},
+     {"s":"a","tx":"rollback"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "for-update", "why": "the second reader waits", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1 FOR UPDATE"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1 FOR UPDATE"},
+     {"s":"a","sql":"UPDATE acc SET bal = 10 WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","sql":"UPDATE acc SET bal = 20 WHERE id = 1"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "for-update-plain-read", "why": "a plain read is not blocked", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1 FOR UPDATE"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "for-share", "why": "two shared locks, then a write waits", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1 FOR SHARE"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1 FOR SHARE"},
+     {"s":"a","sql":"UPDATE acc SET bal = 10 WHERE id = 1"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","tx":"commit"}
+   ]},
+  {"name": "nowait", "why": "fail at once instead of waiting", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1 FOR UPDATE"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1 FOR UPDATE NOWAIT"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"rollback"}
+   ]},
+  {"name": "skip-locked", "why": "two workers take two jobs", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"},
+     {"s":"b","sql":"SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "claim-update-skip-locked", "why": "claim with one statement", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE job SET worker = 'a' WHERE id = (SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id"},
+     {"s":"b","sql":"UPDATE job SET worker = 'b' WHERE id = (SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "claim-without-skip-locked", "why": "the second claim re-reads the taken row", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE job SET worker = 'a' WHERE id = (SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1) RETURNING id"},
+     {"s":"b","sql":"UPDATE job SET worker = 'b' WHERE id = (SELECT id FROM job WHERE worker IS NULL ORDER BY id LIMIT 1) RETURNING id"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT id, worker FROM job ORDER BY id"}
+   ]},
+  {"name": "deadlock", "why": "two rows in opposite order", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = 10 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = 20 WHERE id = 2"},
+     {"s":"a","sql":"UPDATE acc SET bal = 30 WHERE id = 2"},
+     {"s":"b","sql":"UPDATE acc SET bal = 40 WHERE id = 1"},
+     {"s":"b","tx":"rollback"},
+     {"s":"a","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc ORDER BY id"}
+   ]},
+  {"name": "unique-race-commit", "why": "the second insert waits, then fails", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"INSERT INTO seat VALUES (%s, %s)","params":["1A","a"]},
+     {"s":"b","sql":"INSERT INTO seat VALUES (%s, %s)","params":["1A","b"]},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT who FROM seat"}
+   ]},
+  {"name": "unique-race-rollback", "why": "the second insert waits, then succeeds", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"INSERT INTO seat VALUES (%s, %s)","params":["1A","a"]},
+     {"s":"b","sql":"INSERT INTO seat VALUES (%s, %s)","params":["1A","b"]},
+     {"s":"a","tx":"rollback"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT who FROM seat"}
+   ]},
+  {"name": "unique-race-on-conflict", "why": "one claim wins", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"INSERT INTO seat VALUES (%s, %s) ON CONFLICT (code) DO NOTHING RETURNING who","params":["1A","a"]},
+     {"s":"b","sql":"INSERT INTO seat VALUES (%s, %s) ON CONFLICT (code) DO NOTHING RETURNING who","params":["1A","b"]},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"}
+   ]},
+  {"name": "statement-alone-waits", "why": "a write outside a transaction waits too", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"a","sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = bal + 5 WHERE id = 1"},
+     {"s":"a","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "write-skew", "why": "read committed lets two checks pass", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SELECT SUM(bal) AS s FROM acc"},
+     {"s":"b","sql":"SELECT SUM(bal) AS s FROM acc"},
+     {"s":"a","sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = 0 WHERE id = 2"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT SUM(bal) AS s FROM acc"}
+   ]},
+  {"name": "repeatable-read", "why": "the snapshot stays, a lost update is refused", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"b","tx":"begin"},
+     {"s":"b","sql":"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"a","sql":"UPDATE acc SET bal = 70 WHERE id = 1"},
+     {"s":"b","sql":"SELECT bal FROM acc WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = 80 WHERE id = 1"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "serializable", "why": "write skew is refused", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"s":"a","tx":"begin"},
+     {"s":"b","tx":"begin"},
+     {"s":"a","sql":"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"},
+     {"s":"b","sql":"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"},
+     {"s":"a","sql":"SELECT SUM(bal) AS s FROM acc"},
+     {"s":"b","sql":"SELECT SUM(bal) AS s FROM acc"},
+     {"s":"a","sql":"UPDATE acc SET bal = 0 WHERE id = 1"},
+     {"s":"b","sql":"UPDATE acc SET bal = 0 WHERE id = 2"},
+     {"s":"a","tx":"commit"},
+     {"s":"b","tx":"commit"},
+     {"s":"a","sql":"SELECT SUM(bal) AS s FROM acc"}
+   ]},
+  {"name": "savepoint-statement", "why": "SAVEPOINT written as SQL", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"SAVEPOINT x"},
+     {"sql":"UPDATE acc SET bal = 1 WHERE id = 1"},
+     {"sql":"ROLLBACK TO SAVEPOINT x"},
+     {"tx":"commit"},
+     {"sql":"SELECT bal FROM acc WHERE id = 1"}
+   ]},
+  {"name": "advisory-lock", "why": "a named lock", "schema": "CREATE TABLE acc (id INTEGER PRIMARY KEY, bal INTEGER NOT NULL CHECK (bal >= 0));\nCREATE TABLE job (id INTEGER PRIMARY KEY, worker TEXT);\nCREATE TABLE seat (code TEXT PRIMARY KEY, who TEXT);", "setup": ["INSERT INTO acc VALUES (1, 100), (2, 100)","INSERT INTO job (id) VALUES (1), (2), (3)"],
+   "steps": [
+     {"tx":"begin"},
+     {"sql":"SELECT pg_advisory_xact_lock(%s)","params":[1]},
+     {"tx":"commit"}
+   ]}
+]

@@ -155,7 +155,10 @@ def handle():
         es.index(index=R, body={"name": "x"}, colour="red")
     except TypeError as e:
         out.append(str(e))
-    out.append(err(lambda: es.bulk(body=[])))
+    try:
+        es.bulk(body=[])
+    except ValueError as e:
+        out.append(str(e))
     return out
 `)
   assert.deepStrictEqual(r[0], ['RequestError', 400, 'mapper_parsing_exception', "failed to parse field [rating] of type [float] in document with id 'b1'. Preview of field's value: 'five'"])
@@ -168,7 +171,7 @@ def handle():
   assert.strictEqual(r[7], "Empty value passed for a required argument 'id'.")
   assert.strictEqual(r[8], 'illegal_argument_exception')
   assert.strictEqual(r[9], "index() got an unexpected keyword argument 'colour'")
-  assert.deepStrictEqual(r[10].slice(0, 3), ['RequestError', 400, 'illegal_argument_exception'])
+  assert.strictEqual(r[10], "Empty value passed for a required argument 'body'.")
 })
 
 // ---- refresh ------------------------------------------------------------------------------------------------------
@@ -419,7 +422,9 @@ def handle():
 `)
   assert.deepStrictEqual(r[0], [400, 'parsing_exception', 'unknown query [fuzzy_thing]'])
   assert.match(r[1][2], /^\[query_string\] is not available in the simulated search engine/)
-  assert.match(r[2][2], /aggregations\) is not available/)
+  // Why 'k': e() cuts the first item off the reply, so this is the tail of 'ok'; a terms aggregation on a keyword
+  // works, as in OpenSearch (test/twins/opensearch)
+  assert.strictEqual(r[2], 'k')
   assert.deepStrictEqual(r[3].slice(0, 2), [400, 'search_phase_execution_exception'])
   assert.match(r[3][2], /^Fielddata is disabled on text fields by default/)
   assert.deepStrictEqual(r[4], [400, 'search_phase_execution_exception', 'No mapping found for [nope] in order to sort on'])
@@ -428,7 +433,7 @@ def handle():
   assert.strictEqual(r[7][2], "[match] query doesn't support multiple fields, found [name] and [cuisine]")
   assert.match(r[8][2], /range\] on text field \[name\]/)
   assert.match(r[9][2], /geo_point/)
-  assert.match(r[10][2], /boosts and wildcards are not available yet/)
+  assert.strictEqual(r[10], 'k')
   assert.strictEqual(r[11][1], 'parsing_exception')
 })
 
@@ -532,9 +537,10 @@ for (const [label, text, line, message] of BAD_FILES) {
   })
 }
 
-// Why: a field without a type is text (24 section 7.5 default), and fields outside the mapping are kept in _source
+// Why: a field without a type is text (24 section 7.5 default); a field outside the mapping is mapped by itself, as
+// OpenSearch's dynamic mapping does
 // but not searchable (OpenSearch's dynamic: false).
-test('file: a field without a type is text; unmapped fields stay in _source but are not searchable', async () => {
+test('file: a field without a type is text; unmapped fields are mapped when first written', async () => {
   const { trace } = await runWorld({ code: `from katta import search
 es = search("finder")
 def handle():
@@ -544,7 +550,7 @@ def handle():
             es.get(index="shops", id="1")["_source"]["owner"]]
 `, parts: [store('indexes:\n  shops:\n    fields:\n      name: {}\n')] })
   assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
-  assert.deepStrictEqual(trace.response, [1, 0, 'Asha'])
+  assert.deepStrictEqual(trace.response, [1, 1, 'Asha'])
 })
 
 // ---- latency, determinism, sandbox --------------------------------------------------------------------------------

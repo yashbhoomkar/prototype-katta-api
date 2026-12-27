@@ -1,0 +1,17 @@
+{
+  "version": "Redis 7.0.15",
+  "cases": {
+    "float-counters": [{"float":"0.1"},{"float":"0.3"},"0.3",{"float":"-4.7"},{"float":"2995.3"},true,{"error":"ResponseError","message":"value is not a valid float"},{"error":"ResponseError","message":"increment would produce NaN or Infinity"},{"float":"10.5"},{"float":"10.6"},1,{"error":"ResponseError","message":"hash value is not a float"}],
+    "expiry-more": [true,100,true,50,"v",-1,"v",30,false,true,true,0,{"error":"ResponseError","message":"invalid expire time in 'setex' command"},{"error":"ResponseError","message":"invalid expire time in 'psetex' command"},null],
+    "string-ranges": [7,7,"ab","\u0000\u0000\u0000\u0000\u0000ab","",9,9,"\u0000\u0000\u0000\u0000\u0000abé","new",true,false,0],
+    "keys-rename-type": [{"error":"ResponseError","message":"no such key"},true,true,100,true,false,true,"none",2,0],
+    "scan-match": [true,["user:1","user:2"],["post:1","user:1"],["u*r"],["post:1"],["user:1","user:2"],[0,["post:1","u*r","user:1","user:2"]],1,1,[0,{"f1":"a"}],2,[0,["x","y"]]],
+    "hash-rest": [1,false,true,2,true,false,["1",null,"3"],true,3,[],1],
+    "list-rest": [{"error":"ResponseError","message":"no such key"},5,{"error":"ResponseError","message":"index out of range"},"a",null,2,["a","b","c"],4,-1,0,5,"d",["d"],null,1,3],
+    "set-ops": [3,2,["3"],["1","2","3","4"],["1","2"],1,1,0,0,[1,0],true,false,true,{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"},{"error":"ResponseError","message":"WRONGTYPE Operation against a key holding the wrong kind of value"}],
+    "set-random": [1,"x","x",null,0],
+    "zset-by-score": [4,["b","c","d"],[["b",{"float":"2"}],["c",{"float":"3"}]],["b","c"],["c","b","a"],[["c",{"float":"3"}],["b",{"float":"2"}]],["a","b","c"],["c","b","a"],["b"],[["a",{"float":"1"}]],[["d",{"float":"4"}],["c",{"float":"3"}]],[{"float":"2"},null],2,2,[["e",{"float":"5"}],["b",{"float":"12"}]],1,[["b",{"float":"10"}]],2,[["e",{"float":"15"}],["b",{"float":"34"}]],[0,[["b",{"float":"2"}]]]],
+    "geo-nearby": [2,[[{"float":"13.361389338970184"},{"float":"38.1155563954963"}],null],{"float":"166274.1516"},{"float":"166.2742"},[["Catania",{"float":"56.4413"}],["Palermo",{"float":"190.4424"}]],["Palermo"],[["Catania",[{"float":"15.087267458438873"},{"float":"37.50266842333162"}]]],{"error":"ResponseError","message":"invalid longitude,latitude pair 200.000000,0.000000"}],
+    "bit-flags": [0,1,1,0,13,1,0,1,100,0,0,13,2,{"error":"ResponseError","message":"bit offset is not an integer or out of range"},1,0,1,3,4,true,4,"string",true,{"error":"ResponseError","message":"WRONGTYPE Key is not a valid HyperLogLog string value."}]
+  }
+}

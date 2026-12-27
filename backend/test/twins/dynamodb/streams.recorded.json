@@ -1,0 +1,7 @@
+{"recorded_with": "DynamoDB Local (amazon/dynamodb-local) with boto3", "cases": {
+  "stream-events": [null,{},{},{},{},{},{"error":"ConditionalCheckFailedException","code":"ConditionalCheckFailedException"},[["INSERT",{"id":{"S":"a"}},{"s":{"S":"x"},"id":{"S":"a"},"n":{"N":"1"}},null],["MODIFY",{"id":{"S":"a"}},{"s":{"S":"x"},"id":{"S":"a"},"n":{"N":"2"}},{"s":{"S":"x"},"id":{"S":"a"},"n":{"N":"1"}}],["REMOVE",{"id":{"S":"a"}},null,{"s":{"S":"x"},"id":{"S":"a"},"n":{"N":"2"}}]]],
+  "stream-keys-only": [{},[["INSERT",{"id":{"S":"a"}},null,null]]],
+  "stream-iterators": [null,{},null,{},[["INSERT",{"id":{"S":"b"}},{"id":{"S":"b"}},null]],[0,true],[["INSERT",{"id":{"S":"a"}},{"s":{"S":"x"},"id":{"S":"a"},"n":{"N":"1"}},null]],[["INSERT",{"id":{"S":"b"}},{"id":{"S":"b"}},null]],1,0],
+  "stream-batch-and-transaction": [null,null,{},["a","b","c","d"]],
+  "stream-mistakes": [[],{"error":"ResourceNotFoundException","code":"ResourceNotFoundException"},{"error":"ResourceNotFoundException","code":"ResourceNotFoundException"},{"error":"ClientError","code":"ValidationException"}]
+}}

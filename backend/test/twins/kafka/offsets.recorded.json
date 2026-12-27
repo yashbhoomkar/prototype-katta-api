@@ -1,0 +1,16 @@
+{"recorded_with": "Apache Kafka 4 (apache/kafka, one KRaft broker) with kafka-python 2.0", "cases": {
+  "latest-sees-only-new": [null,null,{},null,null,[[0,2,null,{"i":2},[]]]],
+  "earliest-sees-all": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]]],
+  "uncommitted-read-again": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]],null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]]],
+  "commit-resumes": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]],null,3,null,null,null,[[0,3,null,{"i":3},[]]]],
+  "auto-commit-on-close": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]]],null,null,{},3],
+  "close-without-autocommit": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]]],null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]]]],
+  "position-and-seek": [null,null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]],[0,3,null,{"i":3},[]],[0,4,null,{"i":4},[]]],5,null,[[0,3,null,{"i":3},[]],[0,4,null,{"i":4},[]]],null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]],[0,3,null,{"i":3},[]],[0,4,null,{"i":4},[]]],null,5,99,{"error":"AssertionError"},{"error":"AssertionError"}],
+  "commit-given-offsets": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]],[0,2,null,{"i":2},[]],[0,3,null,{"i":3},[]]],2,null,null,[[0,2,null,{"i":2},[]],[0,3,null,{"i":3},[]]],{"error":"AssertionError"}],
+  "before-first-poll": [null,[],null,{"error":"AssertionError"},{"error":"AssertionError"},{"error":"AssertionError"},null,true,[0],null],
+  "no-group": [null,null,[[0,0,null,{"i":0},[]],[0,1,null,{"i":1},[]]],{"error":"AssertionError"},{"error":"AssertionError"},[0]],
+  "reset-none": [null,null,{"error":"NoOffsetForPartitionError"}],
+  "max-poll-records": [null,null,null,[0,1],[2,3],[4]],
+  "poll-empty-and-closed": [null,{},null,null,{"error":"AssertionError"},{"error":"CommitFailedError"}],
+  "config-mistakes": [{"error":"KafkaConfigurationError"},{}]
+}}

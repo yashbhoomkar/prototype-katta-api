@@ -15,6 +15,7 @@ shard, so the ORDER of results matches for ordinary data while the digits of `_s
 
 import heapq
 import math
+import re
 from bisect import bisect_left, bisect_right
 
 from .search_schema import EXACT, BadValue, analyze, exact_value
@@ -23,9 +24,8 @@ from .search_schema import EXACT, BadValue, analyze, exact_value
 K1 = 1.2
 B = 0.75
 # Why named refusals: real queries outside the first subset must say "not available here", not "unknown".
-_REFUSED = frozenset({"query_string", "simple_query_string", "geo_distance", "geo_bounding_box", "match_phrase",
-                      "match_phrase_prefix", "prefix", "wildcard", "regexp", "fuzzy", "exists", "nested", "ids",
-                      "function_score", "more_like_this", "knn", "script", "constant_score", "dis_max", "boosting"})
+_REFUSED = frozenset({"query_string", "simple_query_string", "geo_distance", "geo_bounding_box", "nested",
+                      "function_score", "more_like_this", "knn", "script", "dis_max", "boosting"})
 
 
 class QueryError(Exception):
@@ -88,8 +88,9 @@ class Evaluator:
         fn = _LEAVES.get(qname)
         if fn is None:
             raise _parsing(f"unknown query [{qname}]")
-        if isinstance(body, dict) and "boost" in body:
-            raise _parsing(f"[{qname}] boost is not available in the simulated search engine")
+        if qname == "bool" and isinstance(body, dict) and "boost" in body:
+            boost = body["boost"]
+            return {dn: s * boost for dn, s in fn(self, {k: v for k, v in body.items() if k != "boost"}, scoring).items()}
         return fn(self, body, scoring)
 
     # ---- field helpers ----------------------------------------------------------------------------------------
@@ -186,7 +187,7 @@ def _match_all(ev, body, scoring):
 def _match_spec(qname, spec):
     """(query text, operator) from {"f": "text"} or {"f": {"query": ..., "operator": "and"}}."""
     if isinstance(spec, dict):
-        unknown = sorted(set(spec) - {"query", "operator"})
+        unknown = sorted(set(spec) - {"query", "operator", "boost", "fuzziness"})
         if unknown:
             raise _parsing(f"[{qname}] query does not support [{unknown[0]}]")
         if "query" not in spec:
@@ -205,7 +206,14 @@ def _match_spec(qname, spec):
 def _match(ev, body, scoring):
     field, spec = _one_field("match", body)
     text, operator = _match_spec("match", spec)
-    return ev._match_field(field, text, operator, scoring)
+    options = spec if isinstance(spec, dict) else {}
+    if "fuzziness" in options and ev._type(field, "match") == "text":
+        from .search_more import fuzzy_field
+        out = fuzzy_field(ev, field, analyze(str(text)), options["fuzziness"], operator, scoring)
+    else:
+        out = ev._match_field(field, text, operator, scoring)
+    boost = options.get("boost", 1)
+    return out if boost == 1 else {dn: s * boost for dn, s in out.items()}
 
 
 # Why: multi_match best_fields over a list of plain field names (no boosts at first, 24 section 7.2)
@@ -215,21 +223,41 @@ def _multi_match(ev, body, scoring):
     unknown = sorted(set(body) - {"query", "fields", "type", "operator"})
     if unknown:
         raise _parsing(f"[multi_match] query does not support [{unknown[0]}]")
-    if body.get("type", "best_fields") != "best_fields":
-        raise _parsing(f"[multi_match] type [{body['type']}] is not available in the simulated search engine; "
-                       "use best_fields")
+    kind = body.get("type", "best_fields")
+    if kind not in ("best_fields", "phrase", "phrase_prefix", "bool_prefix", "most_fields"):
+        raise _parsing(f"[multi_match] type [{kind}] is not available in the simulated search engine; "
+                       "use best_fields, most_fields, phrase, phrase_prefix or bool_prefix")
     fields = body.get("fields")
     if not isinstance(fields, list) or not fields or not all(isinstance(f, str) for f in fields):
         raise _parsing("[multi_match] needs a list of field names in [fields]")
+    boosts = {}
     for f in fields:
-        if "^" in f or "*" in f:
-            raise _parsing(f"[multi_match] field [{f}]: boosts and wildcards are not available yet; list plain field names")
+        name, _, boost = f.partition("^")
+        if "*" in name:
+            raise _parsing(f"[multi_match] field [{f}]: wildcards are not available; list plain field names")
+        try:
+            boosts[name] = float(boost) if boost else 1.0
+        except ValueError:
+            raise _parsing(f"[multi_match] field [{f}]: the boost after ^ must be a number") from None
     text, operator = _match_spec("multi_match", {k: v for k, v in body.items() if k in ("query", "operator")})
     # Why the best field's score: best_fields with tie_breaker 0 scores a document by its single best field.
     out = {}
-    for f in fields:
-        for dn, s in ev._match_field(f, text, operator, scoring).items():
-            if s > out.get(dn, -1.0):
+    for f, boost in boosts.items():
+        if kind in ("phrase", "phrase_prefix"):
+            scores = ev.run({"match_phrase" + ("_prefix" if kind == "phrase_prefix" else ""): {f: str(text)}}, scoring)
+        elif kind == "bool_prefix":
+            # Why: every word as a term, the last one as the start of a term (search as you type)
+            words = analyze(str(text))
+            should = [{"term": {f: w}} for w in words[:-1]] + ([{"prefix": {f: words[-1]}}] if words else [])
+            scores = ev.run({"bool": {"should": should, "minimum_should_match": len(should) if operator == "and" else 1}},
+                            scoring) if should else {}
+        else:
+            scores = ev._match_field(f, text, operator, scoring)
+        for dn, s in scores.items():
+            s *= boost
+            if kind == "most_fields":
+                out[dn] = out.get(dn, 0.0) + s
+            elif s > out.get(dn, -1.0):
                 out[dn] = s
     return out
 
@@ -238,13 +266,16 @@ def _multi_match(ev, body, scoring):
 def _term_leaf(ev, body, scoring):
     field, spec = _one_field("term", body)
     if isinstance(spec, dict):
-        if set(spec) != {"value"}:
+        if "value" not in spec or set(spec) - {"value", "boost"}:
             raise _parsing("[term] query takes a value or {\"value\": ...}")
-        spec = spec["value"]
+        boost, spec = spec.get("boost", 1), spec["value"]
+    else:
+        boost = 1
     if isinstance(spec, (dict, list)) or spec is None:
         raise _parsing("[term] query does not support an array or object as its value")
     ftype = ev._type(field, "term")
-    return {} if ftype is None else ev._term(ftype, field, spec, scoring)
+    out = {} if ftype is None else ev._term(ftype, field, spec, scoring)
+    return out if boost == 1 else {dn: s * boost for dn, s in out.items()}
 
 
 # Why: terms, any of several exact values
@@ -278,6 +309,8 @@ def _range(ev, body, scoring):
         raise _shard(f"[range] on text field [{field}] is not available in the simulated search engine; map it as keyword")
     ordered = ev.ix.exact_sorted[field]
     lo, hi = 0, len(ordered)
+    if ftype == "date":
+        spec = {k: _date_math(ev, v) for k, v in spec.items()}
     # Why two bisects over the distinct values: the cost follows the matching values, not the index size.
     if "gte" in spec:
         lo = max(lo, bisect_left(ordered, ev._exact(ftype, field, spec["gte"])))
@@ -293,6 +326,24 @@ def _range(ev, body, scoring):
     for i in range(lo, hi):
         out.update(dict.fromkeys(post[ordered[i]], s))
     return out
+
+
+_DATE_MATH = re.compile(r"^now(?:([+-])(\d+)([smhdwMy]))?(?:/d)?$")
+# Why fixed lengths for month and year: the bound only has to fall on the right side of a test's dates
+_SPAN_MS = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000, "M": 2_629_800_000,
+            "y": 31_557_600_000}
+
+
+# Why: `now-7d` in a range is how a design asks for recent items; now is the simulated clock
+def _date_math(ev, value):
+    m = _DATE_MATH.match(value) if isinstance(value, str) else None
+    if m is None:
+        return value
+    moment = ev.ix.now_ms
+    if m.group(1):
+        span = int(m.group(2)) * _SPAN_MS[m.group(3)]
+        moment += span if m.group(1) == "+" else -span
+    return moment - moment % 86_400_000 if value.endswith("/d") else moment
 
 
 def _intersect(acc, more, add):
@@ -461,11 +512,34 @@ def source_filter(spec):
     raise _parsing("[_source] takes true, false, a field name, a list of field names or {includes, excludes}")
 
 
+def _paths(node, prefix):
+    """Every dotted path of an object."""
+    for k, v in node.items():
+        yield prefix + k
+        if isinstance(v, dict):
+            yield from _paths(v, prefix + k + ".")
+
+
 def filtered(source, includes, excludes, copy):
     """The part of `source` the filter keeps, copied. Why dotted paths: a field inside an object is named a.b, as in
     the mapping; a path keeps its whole subtree."""
     if not includes and not excludes:
         return copy(source)
+    # Why: `_source` patterns may hold a star, such as "address.*"; each is expanded to the paths it names
+    def expand(patterns):
+        out = []
+        for pattern in patterns:
+            if "*" not in pattern:
+                out.append(pattern)
+                continue
+            regex = ".*".join(re.escape(piece) for piece in pattern.split("*"))
+            out.extend(p for p in _paths(source, "") if re.fullmatch(regex, p))
+        return out
+
+    named = bool(includes)
+    includes, excludes = expand(includes), expand(excludes)
+    if named and not includes:
+        return {}
 
     def walk(node, prefix):
         out = {}

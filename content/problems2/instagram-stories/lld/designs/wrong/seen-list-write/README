@@ -1,2 +1,3 @@
 Wrong: Reads the list of viewers, adds one and writes it back.
 Otherwise as correct/docs-writer-doc.
+Does not fail L-G16: it did only while the simulator refused $pull, which MongoDB accepts (checked on 8.3).

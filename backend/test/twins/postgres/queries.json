@@ -1,0 +1,46 @@
+[
+  {"name": "group-by", "why": "totals per group", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT game, COUNT(*) AS c, SUM(score) AS total, MAX(score) AS best FROM s GROUP BY game ORDER BY game"},
+     {"sql":"SELECT game FROM s GROUP BY game HAVING COUNT(*) > 2"}
+   ]},
+  {"name": "group-by-missing-column", "why": "a column that is not grouped", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT game, player, COUNT(*) FROM s GROUP BY game"}
+   ]},
+  {"name": "window-rank", "why": "leaderboard ranks with ties", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT player, RANK() OVER (ORDER BY score DESC) AS r, DENSE_RANK() OVER (ORDER BY score DESC) AS d, ROW_NUMBER() OVER (ORDER BY score DESC, player) AS n FROM s ORDER BY n"}
+   ]},
+  {"name": "window-partition", "why": "best per group", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT player, game, SUM(score) OVER (PARTITION BY game ORDER BY score, player) AS running, COUNT(*) OVER (PARTITION BY game) AS c FROM s ORDER BY game, score, player"}
+   ]},
+  {"name": "cte", "why": "a WITH query", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"WITH top AS (SELECT * FROM s WHERE score > 20) SELECT COUNT(*) AS c FROM top"}
+   ]},
+  {"name": "distinct", "why": "unique values", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT DISTINCT score FROM s ORDER BY score"},
+     {"sql":"SELECT DISTINCT ON (game) game, player FROM s ORDER BY game, score DESC, player"}
+   ]},
+  {"name": "subquery", "why": "rank by counting", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT COUNT(*) + 1 AS rank FROM s WHERE score > (SELECT score FROM s WHERE player = %s)","params":["a"]},
+     {"sql":"SELECT player FROM s WHERE EXISTS (SELECT 1 FROM s x WHERE x.game = s.game AND x.score > s.score) ORDER BY player"}
+   ]},
+  {"name": "join", "why": "self join", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT x.player, y.player AS rival FROM s x JOIN s y ON x.score = y.score AND x.player < y.player"},
+     {"sql":"SELECT x.player, y.player AS up FROM s x LEFT JOIN s y ON y.score > 40 AND y.game = x.game ORDER BY x.player"}
+   ]},
+  {"name": "string-agg", "why": "join names in SQL", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT game, string_agg(player, ',' ORDER BY player) AS who FROM s GROUP BY game ORDER BY game"}
+   ]},
+  {"name": "count-filter", "why": "conditional counts", "schema": "CREATE TABLE s (player TEXT PRIMARY KEY, game TEXT NOT NULL, score INTEGER NOT NULL);", "setup": ["INSERT INTO s VALUES ('a','g',10),('b','g',30),('c','g',30),('d','h',5),('e','h',50)"],
+   "steps": [
+     {"sql":"SELECT COUNT(*) FILTER (WHERE score > 20) AS high FROM s"}
+   ]}
+]

@@ -114,7 +114,8 @@ class Partition:
 class Table:
     """A table's schema (from the .cql file) and its partitions."""
 
-    __slots__ = ("name", "columns", "partition", "clustering", "desc", "default_ttl", "families", "star", "data", "rows")
+    __slots__ = ("name", "columns", "partition", "clustering", "desc", "default_ttl", "families", "star", "data", "rows",
+                 "counter", "indexed")
 
     # Why `star` is computed once: SELECT * returns partition keys, clustering columns, then the rest alphabetically.
     def __init__(self, spec):
@@ -125,6 +126,8 @@ class Table:
         self.desc = spec["desc"]
         self.default_ttl = spec["default_ttl"]
         self.families = spec.get("families")  # column family -> garbage collection rule, as Bigtable reads them
+        self.counter = "counter" in self.columns.values()
+        self.indexed = frozenset(spec.get("indexed", ()))  # columns with a secondary index
         keys = self.partition + self.clustering
         self.star = keys + sorted(c for c in spec["order"] if c not in keys)
         self.data = {}
@@ -166,6 +169,10 @@ def drop_expired_rows(data, now):
 def _cell_size(v):
     """Approximate stored bytes of one value (text and blob by length, numbers and ids by their fixed width)."""
     t = type(v)
+    if t in (frozenset, tuple):
+        return sum(_cell_size(x) for x in v)
+    if t is dict:
+        return sum(_cell_size(k) + _cell_size(x) for k, x in v.items())
     if t is str:
         return len(v) if v.isascii() else len(v.encode("utf-8"))
     if t is bytes:
@@ -195,6 +202,10 @@ def coerce(v, ctype, col):
         return None
     t = type(v)
     ok = False
+    if ctype.startswith(("set<", "list<", "map<")):
+        return _coerce_collection(v, ctype, col)
+    if ctype == "counter":
+        ctype = "bigint"
     if ctype in ("text", "ascii"):
         ok = t is str and (ctype == "text" or v.isascii())
     elif ctype in ("int", "bigint"):
@@ -223,6 +234,19 @@ def coerce(v, ctype, col):
         raise CqlError(f"Invalid value {v!r} for column {col} of type {ctype}")
     return v
 
+
+
+# Why frozen forms (frozenset, tuple) and a new dict: no write may change a stored value in place
+def _coerce_collection(v, ctype, col):
+    kind, inner = ctype[:-1].split("<", 1)
+    if kind == "map" and isinstance(v, dict):
+        key, value = inner.split(",")
+        return {coerce(k, key, col): coerce(x, value, col) for k, x in v.items()}
+    if kind == "set" and isinstance(v, (set, frozenset)) or kind == "set" and isinstance(v, dict) and not v:
+        return frozenset(coerce(x, inner, col) for x in v)
+    if kind == "list" and isinstance(v, (list, tuple)):
+        return tuple(coerce(x, inner, col) for x in v)
+    raise CqlError(f"Invalid value {v!r} for column {col} of type {ctype}")
 
 
 def span(table, part, prefix, slice_):
@@ -258,4 +282,34 @@ def table_json(v, ctype):
         return str(v)
     if ctype == "blob":
         return {"$bytes": v.hex()}
+    if isinstance(v, frozenset):
+        return sorted(v)
+    if isinstance(v, tuple):
+        return list(v)
+    return v
+
+
+class SortedSet(set):
+    """The driver's SortedSet: a set that is read in order. Why: a plain set of str changes order between runs."""
+
+    # Why: iteration is the only place a set's order shows
+    def __iter__(self):
+        return iter(sorted(super().__iter__()))
+
+
+def out_value(v, ctype, datetime_cls):
+    """A stored value as the driver returns it. Why copies of collections: the reader may change what it got."""
+    if v is None:
+        return None
+    if ctype == "timestamp":
+        return datetime_cls(1970, 1, 1) + _dt.timedelta(milliseconds=v)
+    if ctype.startswith("set<"):
+        inner = ctype[4:-1]
+        return SortedSet(out_value(x, inner, datetime_cls) for x in v)
+    if ctype.startswith("list<"):
+        inner = ctype[5:-1]
+        return [out_value(x, inner, datetime_cls) for x in v]
+    if ctype.startswith("map<"):
+        key, value = ctype[4:-1].split(",")
+        return {out_value(k, key, datetime_cls): out_value(v[k], value, datetime_cls) for k in sorted(v)}
     return v

@@ -1,0 +1,57 @@
+[
+  {"name": "unique", "why": "a double submit", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (email) VALUES (%s)","params":["a@x"]},
+     {"sql":"SELECT COUNT(*) AS c FROM u"}
+   ]},
+  {"name": "serial-gap", "why": "a failed insert still uses a number", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (email) VALUES (%s)","params":["a@x"]},
+     {"sql":"INSERT INTO u (email) VALUES (%s) RETURNING id","params":["b@x"]}
+   ]},
+  {"name": "serial-explicit-id", "why": "an id written by hand does not move the sequence", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (id, email) VALUES (2, %s)","params":["b@x"]},
+     {"sql":"INSERT INTO u (email) VALUES (%s) RETURNING id","params":["c@x"]}
+   ]},
+  {"name": "not-null", "why": "a missing field", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (email) VALUES (%s)","params":[null]},
+     {"sql":"UPDATE u SET email = NULL WHERE id = 1"}
+   ]},
+  {"name": "check", "why": "a negative value", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"UPDATE u SET age = age - 100 WHERE id = 1"},
+     {"sql":"SELECT age FROM u"}
+   ]},
+  {"name": "varchar-length", "why": "text too long", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"UPDATE u SET tag = %s WHERE id = 1","params":["abcd"]},
+     {"sql":"UPDATE u SET tag = %s WHERE id = 1","params":["abc"]}
+   ]},
+  {"name": "foreign-key", "why": "a child without a parent", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO p (id, u_id) VALUES (1, 99)"},
+     {"sql":"INSERT INTO p (id, u_id) VALUES (1, 1)"},
+     {"sql":"DELETE FROM u WHERE id = 1"},
+     {"sql":"INSERT INTO p (id, u_id) VALUES (2, NULL)"}
+   ]},
+  {"name": "composite-key", "why": "one row per user and key", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO l VALUES (1, %s, 1)","params":["x"]},
+     {"sql":"INSERT INTO l VALUES (1, %s, 1)","params":["x"]},
+     {"sql":"INSERT INTO l VALUES (1, %s, 1)","params":["y"]}
+   ]},
+  {"name": "multi-row-atomic", "why": "one bad row refuses the statement", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"INSERT INTO u (email) VALUES ('b@x'), ('a@x')"},
+     {"sql":"SELECT email FROM u ORDER BY email"}
+   ]},
+  {"name": "unknown-names", "why": "typos", "schema": "CREATE TABLE u (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, age INTEGER CHECK (age >= 0), tag VARCHAR(3));\nCREATE TABLE p (id INTEGER PRIMARY KEY, u_id INTEGER REFERENCES u (id), at TEXT);\nCREATE TABLE l (u_id INTEGER, k TEXT, v INTEGER, PRIMARY KEY (u_id, k));", "setup": ["INSERT INTO u (email, age) VALUES ('a@x', 30)"],
+   "steps": [
+     {"sql":"SELECT * FROM missing_table"},
+     {"sql":"SELECT nope FROM u"},
+     {"sql":"SELEC 1"},
+     {"sql":"SELECT nope(1)"}
+   ]}
+]
