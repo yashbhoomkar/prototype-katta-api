@@ -31,9 +31,8 @@ def _stat(name):
     return lambda v: sorted(v)[(share * len(v) + 99) // 100 - 1]
 
 
-# Why: what these two services do not take from an app, in the words a reader sees
-_NO_APP_DATA = {"aws.cloudtrail": "CloudTrail records AWS API calls; it takes no metrics or logs from your code",
-                "aws.x-ray": "X-Ray holds traces; it takes no metrics or logs"}
+# Why: what a service does not take from an app, in the words a reader sees
+_NO_APP_DATA = {"aws.cloudtrail": "CloudTrail records AWS API calls; it takes no metrics or logs from your code"}
 # Why: the operations that store app data (put_trace_segments is X-Ray's own and is not one)
 _APP_WRITES = frozenset({"put_metric", "put_batch", "log", "put_log_events"})
 
@@ -45,7 +44,7 @@ class MonitoringPart(ManagedPart):
         super().__init__(name, env, self._lat["call_ms"])
         lines = spec.get("lines")
         alarms = settings(spec, {"alarms"}).get("alarms") or {}
-        # Why by component: CloudTrail records AWS API calls and X-Ray holds traces; neither is the app's metric or log store
+        # Why by component: CloudTrail records AWS API calls; it is not the app's metric or log store
         self._component = str(spec.get("component") or "")
         self._no_app_data = _NO_APP_DATA.get(self._component)
         if alarms and self._no_app_data:

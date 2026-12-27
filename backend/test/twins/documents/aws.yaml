@@ -1396,7 +1396,7 @@ facts:
   why: "proven by the identity and gateway twin tests (a pool token passes the gateway)"
 # ---- aws.x-ray ---------------------------------------------------------------------------------------------------
 - service: aws.x-ray
-  name: it holds traces, not your metrics
+  name: it takes trace segments from the app
   link: https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html
   sentence: "AWS X-Ray receives traces from your application"
   read: 2026-12-26
@@ -1404,14 +1404,11 @@ facts:
     parts:
       - {kind: monitoring, name: traces, component: aws.x-ray, file: ""}
     code: |
-      from katta.aws import boto3, ClientError
+      from katta.aws import boto3
       def handle():
-          x = boto3.client("xray").put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "a", "trace_id": "1-x", "start_time": 1}'])
-          try:
-              boto3.client("cloudwatch").put_metric_data(Namespace="traces", MetricData=[{"MetricName": "errors", "Value": 1}])
-          except ClientError as e:
-              return [len(x["UnprocessedTraceSegments"]), "X-Ray holds traces" in str(e)]
-    expect: [0, true]
+          x = boto3.client("xray").put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "a", "trace_id": "1-x", "start_time": 1}', "no"])
+          return len(x["UnprocessedTraceSegments"])
+    expect: 1
 - service: aws.x-ray
   name: 2,600 segments a second per Region
   link: https://docs.aws.amazon.com/general/latest/gr/xray.html
