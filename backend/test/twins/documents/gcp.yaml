@@ -871,3 +871,199 @@ facts:
   read: '2026-12-27'
   check: none
   why: 'different: ours pushes only to a function because a subscription cannot target a server part (the same as gcp.pubsub); Workflows targets are not built either'
+- service: gcp.cloud-monitoring
+  name: "one point per series every 5 seconds"
+  link: "https://docs.cloud.google.com/monitoring/custom-metrics/creating-metrics"
+  sentence: "Don't write data to a single time series faster than one point each 5 seconds."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series()])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series()])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(labels={\"instance\": \"b\"})])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": ["ok", "FailedPrecondition", "ok"]}
+- service: gcp.cloud-monitoring
+  name: "points are written in order"
+  link: "https://docs.cloud.google.com/monitoring/api/troubleshooting"
+  sentence: "Ingest points strictly in chronological order."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\nimport time\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(end=int(time.time()))])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(end=int(time.time()) - 60)])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": ["ok", "InvalidArgument"]}
+- service: gcp.cloud-monitoring
+  name: "200 series a request"
+  link: "https://docs.cloud.google.com/monitoring/api/troubleshooting"
+  sentence: "Batch writes to no more than 200 time series per request."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(labels={\"i\": str(i)}) for i in range(200)])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(labels={\"j\": str(i)}) for i in range(201)])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": ["ok", "InvalidArgument"]}
+- service: gcp.cloud-monitoring
+  name: "a series once in a request"
+  link: "https://docs.cloud.google.com/monitoring/api/troubleshooting"
+  sentence: "Two or more TimeSeries objects in the same request share identical metric types, metric labels, and monitored resource labels."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(), series()])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": ["InvalidArgument"]}
+- service: gcp.cloud-monitoring
+  name: "30 labels a metric"
+  link: "https://docs.cloud.google.com/monitoring/quotas"
+  sentence: "Labels per custom, external, and workload metric descriptor 30"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series(labels={f\"l{i}\": \"x\" for i in range(31)})])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": ["InvalidArgument"]}
+- service: gcp.cloud-monitoring
+  name: "metric data, not logs"
+  link: "https://docs.cloud.google.com/monitoring/docs/monitoring-overview"
+  sentence: "Cloud Monitoring collects, stores, and analyzes metric data to help you understand the behavior, health, and performance of your applications and Google Cloud services."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import logging, exceptions\ndef handle():\n    try:\n        logging.Client().logger(\"app\").log_text(\"x\")\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "monitoring", "name": "metrics", "component": "gcp.cloud-monitoring"}], "expect": "InvalidArgument"}
+- service: gcp.cloud-monitoring
+  name: "metrics are kept 6 weeks"
+  link: "https://docs.cloud.google.com/monitoring/quotas"
+  sentence: "Metric data is stored for 6 weeks at its original sampling frequency, then it is down-sampled to 10-minute intervals for extended storage."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours keeps the latest points and no run is weeks long"
+- service: gcp.cloud-monitoring
+  name: "an alert waits for its alignment period"
+  link: "https://docs.cloud.google.com/monitoring/alerts/concepts-indepth"
+  sentence: "Cloud Monitoring evaluates the alignment period and retest window when determining whether the condition of an alerting policy has been met."
+  read: "2026-12-27"
+  check: none
+  why: "different: an alarm is a rule in the part's file read at once, without alignment, retest window or ingestion delay, because alarms are shared by every cloud's monitoring part"
+- service: gcp.cloud-monitoring
+  name: "metric kinds"
+  link: "https://docs.cloud.google.com/monitoring/api/v3/kinds-and-types"
+  sentence: "A cumulative metric, in which the value constantly increases over time."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours takes a number for any kind and does not check metric_kind, because no design is decided by it"
+- service: gcp.cloud-logging
+  name: "a log entry is 256 KiB at most"
+  link: "https://docs.cloud.google.com/logging/quotas"
+  sentence: "Size of a LogEntry 256 KiB"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import logging, exceptions\ndef handle():\n    try:\n        logging.Client().logger(\"app\").log_text(\"x\" * (256 * 1024 + 1))\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "monitoring", "name": "logs", "component": "gcp.cloud-logging"}], "expect": "InvalidArgument"}
+- service: gcp.cloud-logging
+  name: "a write request is 10 MB at most"
+  link: "https://docs.cloud.google.com/logging/quotas"
+  sentence: "Size of an entries.write request 10 MB"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import logging, exceptions\ndef handle():\n    try:\n        with logging.Client().logger(\"app\").batch() as b:\n            for _ in range(41):\n                b.log_text(\"x\" * 250000)\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "monitoring", "name": "logs", "component": "gcp.cloud-logging"}], "expect": "InvalidArgument"}
+- service: gcp.cloud-logging
+  name: "60 reads a minute"
+  link: "https://docs.cloud.google.com/logging/quotas"
+  sentence: "60 per minute, per Google Cloud project, and 60 per minute, per user"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import logging, exceptions\ndef handle():\n    try:\n        for _ in range(61):\n            list(logging.Client().logger(\"app\").list_entries())\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "monitoring", "name": "logs", "component": "gcp.cloud-logging"}], "expect": "ResourceExhausted"}
+- service: gcp.cloud-logging
+  name: "writing is limited by bytes"
+  link: "https://docs.cloud.google.com/logging/quotas"
+  sentence: "4.8 GB per minute, per Google Cloud project"
+  read: "2026-12-27"
+  check: {"lld": {"kind": "monitoring", "number": "log_calls_per_s", "value": 78000}}
+- service: gcp.cloud-logging
+  name: "log entries, not app metrics"
+  link: "https://docs.cloud.google.com/logging/docs/overview"
+  sentence: "This document provides an overview of Cloud Logging, which is a real-time log-management system with storage, search, analysis, and monitoring support."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series()])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "logs", "component": "gcp.cloud-logging"}], "expect": ["InvalidArgument"]}
+- service: gcp.cloud-logging
+  name: "retention 30 and 400 days"
+  link: "https://docs.cloud.google.com/logging/quotas"
+  sentence: "The following Cloud Logging retention periods apply to log buckets"
+  read: "2026-12-27"
+  check: none
+  why: "different: _Default keeps 30 days and _Required 400, and no run is days long; ours keeps the latest 1,000 lines"
+- service: gcp.cloud-logging
+  name: "log-based metrics"
+  link: "https://docs.cloud.google.com/monitoring/docs/monitoring-overview"
+  sentence: "Log-based metrics that record numeric information about the logs written to Cloud Logging."
+  read: "2026-12-27"
+  check: none
+  why: "different: not simulated, so an alarm on a count of log lines is written as a metric in Cloud Monitoring"
+- service: gcp.cloud-trace
+  name: "80 span write calls a second"
+  link: "https://docs.cloud.google.com/trace/docs/quotas"
+  sentence: "4,800 per 60 seconds"
+  read: "2026-12-27"
+  check: {"lld": {"kind": "monitoring", "number": "metric_calls_per_s", "value": 80}}
+- service: gcp.cloud-trace
+  name: "spans, not metrics or logs"
+  link: "https://docs.cloud.google.com/trace/docs/overview"
+  sentence: "Cloud Trace is a distributed tracing system for Google Cloud that tracks request latency and helps you troubleshoot performance bottlenecks across services and generative AI applications."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import monitoring_v3, exceptions\n\ndef series(**more):\n    point = {\"value\": {\"int64_value\": 1}}\n    if more.get(\"end\") is not None:\n        point[\"interval\"] = {\"end_time\": {\"seconds\": more[\"end\"]}}\n    return {\"metric\": {\"type\": \"custom.googleapis.com/orders\", \"labels\": more.get(\"labels\", {})}, \"points\": [point]}\n\ndef handle():\n    c = monitoring_v3.MetricServiceClient()\n    out = []\n    try:\n        c.create_time_series(name=\"projects/p\", time_series=[series()])\n        out.append(\"ok\")\n    except exceptions.GoogleAPICallError as e:\n        out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "monitoring", "name": "traces", "component": "gcp.cloud-trace"}], "expect": ["InvalidArgument"]}
+- service: gcp.cloud-trace
+  name: "many spans in one batch write"
+  link: "https://docs.cloud.google.com/trace/docs/reference/v2/rest/v2/projects.traces/batchWrite"
+  sentence: "Batch writes new spans to new or existing traces."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import trace_v2\ndef handle():\n    trace_v2.TraceServiceClient().batch_write_spans(name=\"projects/p\", spans=[{\"span_id\": str(i)} for i in range(500)])\n    return \"ok\"\n", "parts": [{"kind": "monitoring", "name": "traces", "component": "gcp.cloud-trace"}], "expect": "ok"}
+- service: gcp.cloud-trace
+  name: "spans are kept 30 days"
+  link: "https://docs.cloud.google.com/trace/docs/quotas"
+  sentence: "Trace retention periods"
+  read: "2026-12-27"
+  check: none
+  why: "different: spans are only counted, never read back"
+- service: gcp.cloud-trace
+  name: "a daily span quota"
+  link: "https://docs.cloud.google.com/trace/docs/quotas"
+  sentence: "Your daily trace span ingestion quota for the Cloud Trace API is determined by your billing account history and requests you have made for quota increases."
+  read: "2026-12-27"
+  check: none
+  why: "different: a day of spans does not fit a run, so sampling is not graded"
+- service: gcp.bigquery
+  name: "streaming is limited by bytes, not calls"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "Your project can stream up to 1 GB per second."
+  read: "2026-12-27"
+  check: {"lld": {"kind": "data-warehouse", "number": "loads_per_s", "unlimited": true}}
+- service: gcp.bigquery
+  name: "50,000 rows a streaming request"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "Maximum rows per request 50,000 rows"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import bigquery, exceptions\ndef handle():\n    try:\n        bigquery.Client().insert_rows_json(\"p.sales.events\", [{\"n\": 1}] * 50001)\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "data-warehouse", "name": "sales", "component": "gcp.bigquery", "file": "CREATE TABLE events (name text, n int);"}], "expect": "BadRequest"}
+- service: gcp.bigquery
+  name: "10 MB a streaming request"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "HTTP request size limit 10 MB"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import bigquery, exceptions\ndef handle():\n    try:\n        bigquery.Client().insert_rows_json(\"p.sales.events\", [{\"name\": \"x\" * 1000000}] * 11)\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "data-warehouse", "name": "sales", "component": "gcp.bigquery", "file": "CREATE TABLE events (name text, n int);"}], "expect": "BadRequest"}
+- service: gcp.bigquery
+  name: "1,500 table changes a day"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "Your project can make up to 1,500 table modifications per table per day."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import bigquery, exceptions\ndef handle():\n    try:\n        for _ in range(100):\n            bigquery.Client().load_table_from_json([{\"n\": 1}], \"p.sales.events\")\n    except exceptions.GoogleAPICallError as e:\n        return type(e).__name__\n    return \"ok\"\n", "parts": [{"kind": "data-warehouse", "name": "sales", "component": "gcp.bigquery", "file": "CREATE TABLE events (name text, n int);"}], "expect": "Forbidden"}
+- service: gcp.bigquery
+  name: "100 query requests a second"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "A user can make up to 100 API requests per second to an API method."
+  read: "2026-12-27"
+  check: {"lld": {"kind": "data-warehouse", "number": "queries_per_s", "value": 100}}
+- service: gcp.bigquery
+  name: "insertId de-duplicates for one minute"
+  link: "https://docs.cloud.google.com/bigquery/docs/streaming-data-into-bigquery"
+  sentence: "When you supply insertId for an inserted row, BigQuery uses this ID to support best effort de-duplication for up to one minute."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta.gcp import bigquery\ndef handle():\n    c = bigquery.Client()\n    count = lambda: list(c.query(\"SELECT COUNT(*) AS n FROM sales.events\").result())[0].n\n    for _ in range(2):\n        c.insert_rows_json(\"p.sales.events\", [{\"name\": \"a\"}], row_ids=[\"order-1\"])\n    first = count()\n    for _ in range(2):\n        time.sleep(40)\n    c.insert_rows_json(\"p.sales.events\", [{\"name\": \"a\"}], row_ids=[\"order-1\"])\n    return [first, count()]\n", "parts": [{"kind": "data-warehouse", "name": "sales", "component": "gcp.bigquery", "file": "CREATE TABLE events (name text, n int);"}], "expect": [1, 2]}
+- service: gcp.bigquery
+  name: "keys are not enforced"
+  link: "https://docs.cloud.google.com/bigquery/docs/primary-foreign-keys"
+  sentence: "BigQuery doesn't enforce primary and foreign key constraints."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import bigquery, exceptions\ndef handle():\n    c = bigquery.Client()\n    for _ in range(2):\n        c.insert_rows_json(\"p.sales.events\", [{\"name\": \"a\", \"n\": 1}])\n    return list(c.query(\"SELECT COUNT(*) AS n FROM sales.events\").result())[0].n\n", "parts": [{"kind": "data-warehouse", "name": "sales", "component": "gcp.bigquery", "file": "CREATE TABLE events (name text, n int);"}], "expect": 2}
+- service: gcp.bigquery
+  name: "2 updates at a time, 20 queued"
+  link: "https://docs.cloud.google.com/bigquery/docs/data-manipulation-language"
+  sentence: "BigQuery runs up to 2 of them concurrently, after which up to 20 are queued as PENDING."
+  read: "2026-12-27"
+  check: none
+  why: "different: UPDATE, DELETE and MERGE are refused, because the warehouse part only loads and selects"
+- service: gcp.bigquery
+  name: "a query may run 6 hours"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "A query or multi-statement query can execute for up to 6 hours, and then it fails."
+  read: "2026-12-27"
+  check: none
+  why: "different: the warehouse part times out at 60 s, which no run's data is large enough to reach"
+- service: gcp.bigquery
+  name: "10,000 partitions a table"
+  link: "https://docs.cloud.google.com/bigquery/quotas"
+  sentence: "Each partitioned table can have up to 10,000 partitions"
+  read: "2026-12-27"
+  check: none
+  why: "different: partitions and clustering are not simulated, so a query pays for every row of its columns"

@@ -921,6 +921,8 @@ const GOOGLE = Object.freeze({
   }),
   'gcp.cloud-logging': gcp({
     kind: 'Cloud Logging',
+    // Why its own file note: the generic one lists alarms on a metric, and a log store holds no metrics
+    settings: () => settings('nothing to set: an alarm goes on a Cloud Monitoring part.', ['# no settings']),
     uses: () => ['logging', 'exceptions'],
     open: (v) => `${v} = logging.Client()`,
     rows: (v) => [
@@ -940,6 +942,9 @@ const GOOGLE = Object.freeze({
   }),
   'gcp.cloud-trace': gcp({
     kind: 'Cloud Trace',
+    // Why both: a trace store holds spans only, so no alarm and no call of katta's monitoring() works on it
+    settings: () => settings('nothing to set: an alarm goes on a Cloud Monitoring part.', ['# no settings']),
+    generic: false,
     uses: () => ['trace_v1', 'exceptions'],
     open: (v) => `${v} = trace_v1.TraceServiceClient()`,
     rows: (v) => [

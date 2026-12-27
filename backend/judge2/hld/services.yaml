@@ -520,6 +520,36 @@ services:
         basis: "Streaming inserts and the Storage Write API are limited by bytes per project (at least 300 MB/s), not by calls. Batch load jobs are limited to 1,500 table changes a table a day."
         sources:
           - { url: "https://docs.cloud.google.com/bigquery/quotas", read_on: "2026-12-26", says: "Streaming inserts are limited by bytes per second per project: 1 GB/s in the US and EU multi-regions, 300 MB/s elsewhere." }
+      - name: queries_per_second
+        value: 100
+        unit: "queries/s per warehouse"
+        scope: account
+        estimate: false
+        basis: "The jobs.query API takes 100 requests a second from one user (a server's service account)."
+        sources:
+          - { url: "https://docs.cloud.google.com/bigquery/quotas", read_on: "2026-12-27", says: "A user can make up to 100 API requests per second to an API method." }
+  gcp.cloud-logging:
+    # Why: writing is limited by bytes, not calls
+    limits:
+      - name: log_calls_per_second
+        value: 78000
+        unit: "log requests/s per account"
+        scope: account
+        estimate: true
+        basis: "4.8 GB a minute in us-central1, as requests of 1 KB."
+        sources:
+          - { url: "https://docs.cloud.google.com/logging/quotas", read_on: "2026-12-27", says: "4.8 GB per minute, per Google Cloud project." }
+  gcp.cloud-trace:
+    # Why: the Trace API takes far fewer write calls than a metric service
+    limits:
+      - name: metric_calls_per_second
+        value: 80
+        unit: "metric requests/s per account"
+        scope: account
+        estimate: false
+        basis: "4,800 write calls per 60 seconds."
+        sources:
+          - { url: "https://docs.cloud.google.com/trace/docs/quotas", read_on: "2026-12-27", says: "Write operations: 4,800 per 60 seconds." }
   gcp.bigtable:
     # Why: one Bigtable node does far more than one partition of the basic table
     limits:

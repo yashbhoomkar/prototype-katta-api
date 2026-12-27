@@ -207,6 +207,8 @@ def handle():
 })
 
 const ops = () => drawn(K.monitoringPart('obs', 'alarms:\n  many: {metric: orders, above: 1}\n'), 'gcp.cloud-monitoring')
+// Why two parts: Cloud Monitoring holds no log entries, so lines go to a Cloud Logging part beside it
+const logged = () => drawn(K.monitoringPart('lines'), 'gcp.cloud-logging')
 
 test('every listed Logging, Monitoring and Trace operation exists or says where to set it', () => {
   listed(['gcp.cloud-logging'], [ops()], 'EXTRA["Client"] = names["logging"].Client\nEXTRA["Logger"] = names["logging"].Logger\ndef make(service, cls):\n    return names["logging"].Logger("a") if cls == "Logger" else find(service, cls)()')
@@ -215,9 +217,12 @@ test('every listed Logging, Monitoring and Trace operation exists or says where 
 })
 
 test('a log line and a time series cost what monitoring() writes do, and are read back', async () => {
-  await same(ops,
-    `from katta.gcp import logging, monitoring_v3\ndef handle():\n    logging.Client().logger("app").log_text("x", severity="INFO")\n    monitoring_v3.MetricServiceClient().create_time_series(name="projects/p", time_series=[{"metric": {"type": "custom.googleapis.com/orders"}, "points": [{"value": {"int64_value": 2}}]}])`,
-    `from katta import monitoring\ndef handle():\n    m = monitoring("obs")\n    m.log("x")\n    m.gauge("orders", 2)`)
+  // Why its own pair: same() draws one part, and katta's client must write to the same two parts as Google's
+  const [theirs, mine] = [`from katta.gcp import logging, monitoring_v3\ndef handle():\n    logging.Client().logger("app").log_text("x", severity="INFO")\n    monitoring_v3.MetricServiceClient().create_time_series(name="projects/p", time_series=[{"metric": {"type": "custom.googleapis.com/orders"}, "points": [{"value": {"int64_value": 2}}]}])`,
+    `from katta import monitoring\ndef handle():\n    monitoring("lines").log("x")\n    monitoring("obs").gauge("orders", 2)`]
+  const [a, b] = [await run(theirs, [ops(), logged()]), await run(mine, [ops(), logged()])]
+  assert.deepStrictEqual(a.response, b.response)
+  assert.deepStrictEqual(cost(a.trace), cost(b.trace))
   const out = await run(`import time
 from katta.gcp import logging, monitoring_v3, exceptions
 def handle():
@@ -237,7 +242,7 @@ def handle():
     try:
         client.create_time_series(name="projects/p", time_series=[])
     except exceptions.InvalidArgument as e:
-        return [[x.payload for x in log.list_entries(filter_="severity>=ERROR")], values, e.code]`, [ops()])
+        return [[x.payload for x in log.list_entries(filter_="severity>=ERROR")], values, e.code]`, [ops(), logged()])
   assert.deepStrictEqual(out.response, [['a', 'c'], [5], 400])
 })
 

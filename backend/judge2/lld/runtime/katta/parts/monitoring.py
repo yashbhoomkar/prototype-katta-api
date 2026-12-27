@@ -31,11 +31,25 @@ def _stat(name):
     return lambda v: sorted(v)[(share * len(v) + 99) // 100 - 1]
 
 
-# Why: what these two services do not take from an app, in the words a reader sees
-_NO_APP_DATA = {"aws.cloudtrail": "CloudTrail records AWS API calls; it takes no metrics or logs from your code",
-                "aws.x-ray": "X-Ray holds traces; it takes no metrics or logs"}
-# Why: the operations that store app data (put_trace_segments is X-Ray's own and is not one)
+# Why: each of these services holds only one sort of app data, and a design that sends it another loses that data
+_METRIC_OPS, _LOG_OPS = frozenset({"put_metric", "put_batch"}), frozenset({"log", "log_batch", "put_log_events"})
+# Why: what boto3's clients store (put_trace_segments is X-Ray's own and is not one)
 _APP_WRITES = frozenset({"put_metric", "put_batch", "log", "put_log_events"})
+# component -> (operations refused, why in the words a reader sees, where to send it instead, may it have alarms?)
+_REFUSED = {
+    "aws.cloudtrail": (_APP_WRITES, "CloudTrail records AWS API calls; it takes no metrics or logs from your code",
+                       "send metrics and logs to a CloudWatch part", "declare alarms on a CloudWatch part"),
+    "aws.x-ray": (_APP_WRITES, "X-Ray holds traces; it takes no metrics or logs",
+                  "send metrics and logs to a CloudWatch part", "declare alarms on a CloudWatch part"),
+    "gcp.cloud-monitoring": (_LOG_OPS | {"put_segments"}, "Cloud Monitoring holds metric data, not log entries or spans",
+                             "send logs to a Cloud Logging part and spans to a Cloud Trace part", None),
+    "gcp.cloud-logging": (_METRIC_OPS | {"put_segments"}, "Cloud Logging holds log entries, not your metrics or spans",
+                          "send metrics to a Cloud Monitoring part and spans to a Cloud Trace part",
+                          "declare alarms on a Cloud Monitoring part"),
+    "gcp.cloud-trace": (_METRIC_OPS | _LOG_OPS, "Cloud Trace holds spans, not metrics or logs",
+                        "send metrics to a Cloud Monitoring part and logs to a Cloud Logging part",
+                        "declare alarms on a Cloud Monitoring part"),
+}
 
 
 @register("monitoring")
@@ -45,11 +59,10 @@ class MonitoringPart(ManagedPart):
         super().__init__(name, env, self._lat["call_ms"])
         lines = spec.get("lines")
         alarms = settings(spec, {"alarms"}).get("alarms") or {}
-        # Why by component: CloudTrail records AWS API calls and X-Ray holds traces; neither is the app's metric or log store
-        self._component = str(spec.get("component") or "")
-        self._no_app_data = _NO_APP_DATA.get(self._component)
-        if alarms and self._no_app_data:
-            raise PartConfigError(f"{self._no_app_data}; declare alarms on a CloudWatch part", config_line(lines, "alarms"))
+        # Why by component: an audit trail, a log store and a trace store each take only their own sort of data
+        self._refused = _REFUSED.get(str(spec.get("component") or ""))
+        if alarms and self._refused and self._refused[3]:
+            raise PartConfigError(f"{self._refused[1]}; {self._refused[3]}", config_line(lines, "alarms"))
         if not isinstance(alarms, dict):
             raise PartConfigError("alarms is a list of name: {metric, above or below, ...}", config_line(lines, "alarms"))
         self._alarms = {}          # name -> (metric, stat, above?, threshold, period ms)
@@ -82,9 +95,8 @@ class MonitoringPart(ManagedPart):
     def handle(self, request, ctx):
         ctx.operation = request.op
         self._open(ctx)
-        if self._no_app_data and request.op in _APP_WRITES:
-            raise refusal("UnknownOperationException", f"{self._no_app_data}; send metrics and logs to a CloudWatch part",
-                          request.op, 400)
+        if self._refused and request.op in self._refused[0]:
+            raise refusal("UnknownOperationException", f"{self._refused[1]}; {self._refused[2]}", request.op, 400)
         return getattr(self, "_do_" + request.op)(*request.args)
 
     def _do_put_metric(self, metric, value, dimensions=()):
