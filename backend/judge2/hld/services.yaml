@@ -400,6 +400,24 @@ services:
         estimate: false
         sources:
           - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html", read_on: "2026-12-26", says: "With a single PUT operation you can upload a single object up to 5 GB in size." }
+  aws.s3-vectors:
+    # Why: the rates are an index's, and an index has no nodes, so drawing more of them raises nothing
+    limits:
+      - name: vectors_written_per_second
+        value: 2500
+        unit: "vectors written/s per index"
+        scope: part
+        estimate: false
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html", read_on: "2026-12-26", says: "Combined vectors inserted and deleted per second per vector index: Up to 2,500." }
+      - name: queries_per_second
+        value: 100
+        unit: "queries/s per index"
+        scope: part
+        estimate: true
+        basis: "The page says hundreds and gives no figure; the kind's 100 is kept."
+        sources:
+          - { url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html", read_on: "2026-12-26", says: "Hundreds of QueryVectors, GetVectors or ListVectors requests per second per index." }
   aws.sns:
     # Why: SNS standard topics have their own publish quota per account and Region
     limits:

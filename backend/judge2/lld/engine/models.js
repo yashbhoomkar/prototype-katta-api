@@ -273,7 +273,11 @@ const MODELS = Object.freeze(modelsFrom(baseNum))
 // Why built once at load, not per part or run: one model for each service that has numbers of its own
 const SERVICE_MODELS = new Map([...SERVICES].filter(([, s]) => Object.keys(s.numbers).length).map(([id, s]) => [id, modelsFrom(numOfService(s))[s.kind]]))
 
+// Why apart from services.yaml: a number cannot say that drawn nodes add nothing. An S3 Vectors index is what has the
+// rates, and it has no nodes
+const UNSIZED = new Map(['aws.s3-vectors'].map((id) => [id, { ...MODELS['vector-database'], layout: regional, regional: true, quota: true }]))
+
 // The model of one part spec: its service's, else its kind's (a part with no component id is judged as ever)
-const modelFor = (spec) => (serviceOf(spec) && SERVICE_MODELS.get(spec.component)) || MODELS[spec.kind]
+const modelFor = (spec) => (spec.kind === 'vector-database' && UNSIZED.get(spec.component)) || (serviceOf(spec) && SERVICE_MODELS.get(spec.component)) || MODELS[spec.kind]
 
 module.exports = { MODELS, modelFor, timeOf }

@@ -546,3 +546,159 @@ facts:
       - *web
       - {kind: dns, name: zone, component: aws.route-53, arrows: [web], file: "dns:\n  records:\n    - {name: a, type: A, target: web, routing: {policy: weighted, health_check: {interval_seconds: 20}}}\n"}
     refused: interval_seconds
+# ---- aws.batch ------------------------------------------------------------------------------------------------------
+- service: aws.batch
+  name: a job gets one attempt unless a retry strategy asks for up to 10
+  link: https://docs.aws.amazon.com/batch/latest/userguide/job_retries.html
+  sentence: By default, each job is given one attempt to move to either the SUCCEEDED or FAILED job state.
+  read: 2026-12-26
+  check: none
+  why: there is no SubmitJob here; a Batch part is a worker reading a queue, whose redeliveries are the queue's setting
+- service: aws.batch
+  name: a job has no timeout unless one is set
+  link: https://docs.aws.amazon.com/batch/latest/userguide/job_timeouts.html
+  sentence: By default, AWS Batch doesn't have a job timeout.
+  read: 2026-12-26
+  check: none
+  why: the worker has no job timeout either; only its queue's visibility timeout hands a slow job out again
+- service: aws.batch
+  name: an array job runs 2 to 10,000 children
+  link: https://docs.aws.amazon.com/batch/latest/userguide/array_jobs.html
+  sentence: However, you specify an array size (between 2 and 10,000) to define how many child jobs should run in the array.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - no submit, array or start delay (no page gives a figure for the wait in RUNNABLE)
+# ---- aws.elastic-beanstalk ------------------------------------------------------------------------------------------
+- service: aws.elastic-beanstalk
+  name: an environment comes with a load balancer in front of its instances
+  link: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/concepts-webserver.html
+  sentence: The load balancer sits in front of the Amazon EC2 instances, which are part of an Auto Scaling group.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - a Beanstalk node is judged as servers; the balancer is drawn (and priced) by the designer
+- service: aws.elastic-beanstalk
+  name: the service itself costs nothing extra
+  link: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/Welcome.html
+  sentence: There is no additional charge for Elastic Beanstalk.
+  read: 2026-12-26
+  check: none
+  why: a price; the node is priced as its instances only, which matches
+- service: aws.elastic-beanstalk
+  name: the deployment policy decides whether a release lowers capacity
+  link: https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/using-features.rolling-version-deploy.html
+  sentence: To maintain full capacity during deployments, you can configure your environment to launch a new batch of instances before taking any instances out of service.
+  read: 2026-12-26
+  check: none
+  why: no deployment is simulated
+# ---- aws.aurora-dsql ------------------------------------------------------------------------------------------------
+- service: aws.aurora-dsql
+  name: it uses optimistic concurrency, a conflict fails at commit with SQLSTATE 40001
+  link: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html
+  sentence: When Aurora DSQL detects a conflict, it returns a PostgreSQL serialization failure with SQLSTATE code 40001.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - the SQL part is PostgreSQL with row locks, so code with no retry passes; needs its own engine mode
+- service: aws.aurora-dsql
+  name: one transaction changes at most 3,000 rows
+  link: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
+  sentence: Maximum number of table rows that can be mutated in a transaction block 3,000 rows per transaction.
+  read: 2026-12-26
+  check: none
+  why: a difference kept, with the 10 MiB and 5 minute limits of a transaction
+- service: aws.aurora-dsql
+  name: there is no TRUNCATE
+  link: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html
+  sentence: Use DELETE FROM table_name instead of TRUNCATE.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: sql-database, name: db, component: aws.aurora-dsql, file: "CREATE TABLE t (id int PRIMARY KEY);"}
+    code: |
+      from katta import sql
+      def handle():
+          try:
+              sql("db").execute("TRUNCATE t")
+          except Exception as e:
+              return "TRUNCATE" in str(e)
+    expect: true
+- service: aws.aurora-dsql
+  name: at most 10,000 connections per cluster
+  link: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
+  sentence: Maximum connections per cluster 10,000 connections
+  read: 2026-12-26
+  check: {hld: {limit: max_connections, value: 10000}}
+# ---- aws.s3-vectors -------------------------------------------------------------------------------------------------
+- service: aws.s3-vectors
+  name: one index takes 2,500 vectors written a second
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+  sentence: "Combined vectors inserted and deleted per second per vector index: Up to 2,500"
+  read: 2026-12-26
+  check: {hld: {limit: vectors_written_per_second, value: 2500}}
+- service: aws.s3-vectors
+  name: queries are sub-second, about 100 ms at best, so it suits rarely queried data
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html
+  sentence: delivers sub-second latency for infrequent queries and as low as 100 milliseconds for more frequent queries.
+  read: 2026-12-26
+  check: {lld: {kind: vector-database, number: query_ms, value: 100}}
+- service: aws.s3-vectors
+  name: a write is seen at once
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors.html
+  sentence: Writes to S3 Vectors are strongly consistent, which means that you can immediately access the most recently added data.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: vector-database, name: store, component: aws.s3-vectors, file: "collections:\n  abc: {dimension: 2, metric: cosine}\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s = boto3.client("s3vectors")
+          at = {"vectorBucketName": "store", "indexName": "abc"}
+          s.put_vectors(**at, vectors=[{"key": "k", "data": {"float32": [1.0, 0.0]}}])
+          return [m["key"] for m in s.query_vectors(**at, queryVector={"float32": [1.0, 0.0]}, topK=1)["vectors"]]
+    expect: [k]
+# ---- aws.redshift ---------------------------------------------------------------------------------------------------
+- service: aws.redshift
+  name: primary, unique and foreign keys are not enforced, so duplicates stay
+  link: https://docs.aws.amazon.com/redshift/latest/dg/t_Defining_constraints.html
+  sentence: Uniqueness, primary key, and foreign key constraints are informational only; they are not enforced by Amazon Redshift when you populate a table.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: data-warehouse, name: dw, component: aws.redshift, file: "CREATE TABLE t (id int PRIMARY KEY);"}
+    # our part refuses the key outright, so no design can count on it
+    refused: does not enforce keys
+- service: aws.redshift
+  name: manual queues share at most 50 query slots
+  link: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+  sentence: Concurrency level (query slots) for all user-defined manual WLM queues 50
+  read: 2026-12-26
+  check: none
+  why: a difference kept - queries do not wait in a queue here, so a page served from the warehouse is not failed for it
+- service: aws.redshift
+  name: a Data API query runs for at most 24 hours and returns at most 500 MB
+  link: https://docs.aws.amazon.com/redshift/latest/mgmt/data-api.html
+  sentence: The maximum query result size is 500 MB (after gzip compression).
+  read: 2026-12-26
+  check: none
+  why: simulated tables are far smaller
+# ---- aws.data-firehose ----------------------------------------------------------------------------------------------
+- service: aws.data-firehose
+  name: a stream takes 500,000 records a second in the largest Regions
+  link: https://docs.aws.amazon.com/firehose/latest/dev/limits.html
+  sentence: "500,000 records/second, 2,000 requests/second, and 5 MiB/second."
+  read: 2026-12-26
+  check: {hld: {limit: records_per_second, value: 500000}}
+- service: aws.data-firehose
+  name: it buffers records before it delivers them
+  link: https://docs.aws.amazon.com/firehose/latest/dev/basic-deliver.html
+  sentence: For data delivery to Amazon S3, Firehose concatenates multiple incoming records based on the buffering configuration of your Firehose stream.
+  read: 2026-12-26
+  check: none
+  why: the buffering of a pipeline is in its own file and proven by the pipeline part's tests; there is no direct put
+- service: aws.data-firehose
+  name: a record may be 10 MB from Amazon MSK without Lambda
+  link: https://docs.aws.amazon.com/firehose/latest/dev/limits.html
+  sentence: If Lambda is disabled, Firehose cap its incoming record to 10 MB.
+  read: 2026-12-26
+  check: none
+  why: record sizes into a pipeline are the source's limit here
