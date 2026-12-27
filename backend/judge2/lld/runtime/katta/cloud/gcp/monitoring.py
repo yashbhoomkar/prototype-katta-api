@@ -6,6 +6,7 @@ are the same through both. A custom metric's name is its type without "custom.go
 in the part's file names. Trace spans are counted, not kept. Signatures follow the installed SDKs.
 """
 
+import collections
 import enum
 import json
 
@@ -14,6 +15,14 @@ from .. import common as shared
 from . import common, errors, managed
 
 _WHERE = "metrics, logs and alarms belong to the monitoring part; its alarms are in the part's file (.yaml)"
+# Why: a LogEntry over 256 KB or an entries.write request over 10 MB is refused by Google
+_ENTRY_MAX, _REQUEST_MAX = 256 * 1024, 10 * 1000 * 1000
+# Why: entries.list is 60 requests a minute a project, so a design that reads logs for each request fails
+_READS_A_MINUTE = 60
+# Why: one time series takes one point every 5 s at most; a counter written per request breaks this at any traffic
+_SERIES_GAP_MS = 5000
+# Why: a metric descriptor takes 30 labels
+_LABELS_MAX = 30
 _PREFIX = "custom.googleapis.com/"
 _SEVERITIES = "DEFAULT DEBUG INFO NOTICE WARNING ERROR CRITICAL ALERT EMERGENCY".split()
 # Why: the aligners that are a plain sum of the values of a period
@@ -71,10 +80,18 @@ def build(world):
     new_datetime = world.sandbox.facade_attr("datetime", "datetime")
     zero = new_datetime(1970, 1, 1, tzinfo=shared._UTC_ZERO.tzinfo)
 
-    def service():
+    newest = {}                    # (part, series) -> end time (epoch ms) of its latest point
+    reads = collections.deque()    # sim ms of the list_entries calls of the last minute
+
+    # Why by component: logs, metrics and spans are three Google services, so a design may draw all three. With one
+    # part, that part is asked and refuses what it does not hold (parts/monitoring.py)
+    def service(component):
         found = parts()
+        own = [n for n in found if world.component_of(n) == component]
+        if len(own) == 1:
+            return own[0]
         if len(found) != 1:
-            raise errors.InvalidArgument("this library names no monitoring part: draw one Google Cloud monitoring part")
+            raise errors.InvalidArgument(f"this library names no monitoring part: draw one {component} part")
         return found[0]
 
     def line_of(payload, severity):
@@ -86,7 +103,11 @@ def build(world):
                 payload = json.dumps(payload)
             except (TypeError, ValueError):
                 raise TypeError("the payload of log_struct must be JSON data") from None
-        return severity, str(payload)
+        text = str(payload)
+        # Why the length first: encoding is only needed for a line that could be over (a character is 4 bytes at most)
+        if len(text) * 4 > _ENTRY_MAX and len(text.encode()) > _ENTRY_MAX:
+            raise errors.InvalidArgument(f"Log entry with size {len(text.encode())} exceeds maximum size of 256 KB")
+        return severity, text
 
     def read(logger_name, filter_, order_by, max_results):
         wanted = None
@@ -97,8 +118,15 @@ def build(world):
                     wanted = (op, _SEVERITIES.index(words[len("severity" + op):]))
             if wanted is None:
                 raise errors.InvalidArgument("only the filters severity=X and severity>=X are simulated")
+        now = world.clock.now_ms
+        while reads and reads[0] <= now - 60_000:
+            reads.popleft()
+        if len(reads) >= _READS_A_MINUTE:
+            raise errors.ResourceExhausted("Quota exceeded for quota metric 'Read requests': 60 entries.list requests "
+                                           "a minute; a log bucket is not a database")
+        reads.append(now)
         out = []
-        for stream, at, message, _ in call(service(), "log_read"):
+        for stream, at, message, _ in call(service("gcp.cloud-logging"), "log_read"):
             severity, _, text = message.partition(" ")
             if severity not in _SEVERITIES or (logger_name is not None and stream != logger_name):
                 continue
@@ -138,8 +166,10 @@ def build(world):
 
         def commit(self, *, client=None, partial_success=True):
             if self._lines:
+                if sum(len(text) for _, text in self._lines) > _REQUEST_MAX:
+                    raise errors.InvalidArgument("Request payload size exceeds the limit: 10485760 bytes")
                 lines, self._lines = self._lines, []
-                call(service(), "log_batch", (self._name, lines))
+                call(service("gcp.cloud-logging"), "log_batch", (self._name, lines))
 
         def __enter__(self):
             return self
@@ -157,7 +187,7 @@ def build(world):
 
         def _write(self, payload, severity):
             level, text = line_of(payload, severity)
-            call(service(), "log", (level, text, self.name))
+            call(service("gcp.cloud-logging"), "log", (level, text, self.name))
 
         def log_text(self, text, *, client=None, **kw):
             self._write(text, kw.get("severity"))
@@ -225,23 +255,55 @@ def build(world):
 
     def write(self, args):
         managed.need(args, "name")
-        data = []
-        for series in args.get("time_series") or []:
+        given = args.get("time_series") or []
+        # Why before anything is written: a request of the wrong size is refused whole
+        if not given or len(given) > 200:
+            raise errors.InvalidArgument("time_series takes 1 to 200 series")
+        part = service("gcp.cloud-monitoring")
+        now, data, seen, late = world.clock.epoch_ms, [], set(), None
+        for series in given:
             series = series if isinstance(series, TimeSeries) else TimeSeries(series)
             if not series.metric.type or not series.points:
                 raise errors.InvalidArgument("each time series needs metric.type and one point")
             if len(series.points) != 1:
                 raise errors.InvalidArgument("One or more TimeSeries could not be written: Only one point can be "
                                              "written per TimeSeries per request.")
+            labels = series.metric.labels or {}
+            if len(labels) > _LABELS_MAX:
+                raise errors.InvalidArgument(f"a metric takes {_LABELS_MAX} labels at most")
             point = series.points[0]
             point = point if isinstance(point, Point) else Point(point)
-            data.append((series.metric.type.removeprefix(_PREFIX), value_of(point)))
-        if not data or len(data) > 200:
-            raise errors.InvalidArgument("time_series takes 1 to 200 series")
+            value = value_of(point)
+            # Why the labels and resource too: each set of their values is a time series of its own
+            resource = series.resource
+            key = (part, series.metric.type, tuple(sorted((k, str(v)) for k, v in labels.items())), resource.type,
+                   tuple(sorted((k, str(v)) for k, v in (resource.labels or {}).items())))
+            if key in seen:
+                raise errors.InvalidArgument("Duplicate TimeSeries encountered. Only one point can be written per "
+                                             "TimeSeries per request")
+            seen.add(key)
+            interval = point.interval
+            if interval is not None and not isinstance(interval, TimeInterval):
+                interval = TimeInterval(interval)
+            end = None if interval is None else common.millis(interval.end_time, "end_time")
+            end = now if end is None else end
+            last = newest.get(key)
+            # Why not raised at once: Google writes the series it can and reports the others
+            if last is not None and end - last < _SERIES_GAP_MS:
+                late = late or (errors.InvalidArgument(
+                    "Points must be written in order. One or more of the points specified had an older end time than "
+                    "the most recent point") if end <= last else errors.FailedPrecondition(
+                    "One or more points were written more frequently than the maximum sampling period configured for "
+                    "the metric"))
+                continue
+            newest[key] = end
+            data.append((series.metric.type.removeprefix(_PREFIX), value))
         if len(data) == 1:
-            call(service(), "put_metric", data[0])
-        else:
-            call(service(), "put_batch", (data,))
+            call(part, "put_metric", data[0])
+        elif data:
+            call(part, "put_batch", (data,))
+        if late is not None:
+            raise late
 
     def list_series(self, args):
         managed.need(args, "name")
@@ -266,7 +328,7 @@ def build(world):
             if make is None or not period:
                 raise errors.InvalidArgument("aggregation needs alignment_period and per_series_aligner (sum, mean, "
                                              "max, min or count)")
-        groups = call(service(), "get_statistics", ([(kind.removeprefix(_PREFIX), period)],
+        groups = call(service("gcp.cloud-monitoring"), "get_statistics", ([(kind.removeprefix(_PREFIX), period)],
                                                      start if start is not None else end, end + 1))[0]
         points = [Point(interval=TimeInterval(start_time=at, end_time=at), value=TypedValue(double_value=v))
                   for at, values in reversed(groups) for v in ([make(values)] if make else values)]
@@ -317,7 +379,7 @@ def build(world):
 
     # ---- traces --------------------------------------------------------------------------------------------------------
     def put_spans(count):
-        call(service(), "put_segments", (count,))
+        call(service("gcp.cloud-trace"), "put_segments", (count,))
 
     def patch(self, args):
         managed.need(args, "project_id")

@@ -510,8 +510,8 @@ const cloudBlock = (to, row, options) => {
     ...row.rows(to.stem, to.name, options).map(codeLine),
     ...(row.block ? row.block(to.stem, to.name).map((line) => `  ${line}`) : []),
     ...(row.down ? [raises(row.down, row.slow)] : []),
-    // Why not always: katta has no client of its own for a scheduler
-    ...(generic ? [`  Also works: from katta import ${generic.call}; ${to.stem} = ${generic.call}("${to.name}")${generic.pick ? generic.pick(to.name) : ''}${options.base64 ? ', sending base64 text' : ''}`] : []),
+    // Why not always: katta has no client of its own for a scheduler, and none of monitoring()'s calls works on a trace store
+    ...(generic && row.generic !== false ? [`  Also works: from katta import ${generic.call}; ${to.stem} = ${generic.call}("${to.name}")${generic.pick ? generic.pick(to.name) : ''}${options.base64 ? ', sending base64 text' : ''}`] : []),
   ]
 }
 

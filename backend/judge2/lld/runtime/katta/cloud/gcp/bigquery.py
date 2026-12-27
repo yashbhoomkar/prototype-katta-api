@@ -9,6 +9,7 @@ work, and anything else of BigQuery's own dialect is refused by the engine. Sign
 
 import inspect
 import itertools
+import json
 import re
 
 from ...errors import ClientError, Error as SqlError, OperationalError as SqlDown, UndefinedTable
@@ -19,6 +20,13 @@ from . import common, errors, managed
 _WHERE = "tables are CREATE TABLE statements in the warehouse's file (.sql)"
 # Why a cap: every job keeps its result rows, and a long run makes one a request; get_job is for the recent ones
 _JOBS_KEPT = 100
+# Why: Google refuses a streaming insert over 10 MB or over 50,000 rows as invalid
+_STREAM_MAX_BYTES, _STREAM_MAX_ROWS = 10 * 1000 * 1000, 50_000
+# Why: a repeated insertId is dropped only for about a minute, so a later retry is stored twice
+_DEDUP_MS = 60_000
+# Why: a table takes 1,500 load jobs a day, refilled through the day, so a load job per request runs out. The burst is
+# our estimate (Google gives none): one hour's share, so hourly and every-minute batch jobs pass
+_LOADS_A_DAY, _LOAD_BURST = 1500, 60
 _TEXT = re.compile(r"('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\")")
 _TICKED = re.compile(r"`([^`]*)`")
 _FROM = re.compile(r"\b(from|join)\s+((?:[\w-]+\.){1,2})(\w+)", re.I)
@@ -276,6 +284,8 @@ def build(world):
     """{"bigquery": module} for this world."""
     find, parts, call = managed.road(world, "data-warehouse", "warehouse", "warehouse")
     jobs, numbers = {}, itertools.count(1)
+    sent = {}       # (part, table, insertId) -> sim ms; in time order, as the clock only moves forward
+    loads = {}      # (part, table) -> (load jobs it may start now, sim ms of that count)
 
     def part_for(dataset):
         part = find(dataset) if dataset else None
@@ -333,6 +343,14 @@ def build(world):
         if config is not None:
             _load_settings(config.write_disposition)
         part, table = target(destination)
+        # Why before the job runs: failed load jobs count against the table too
+        now = world.clock.now_ms
+        left, at = loads.get((part, table), (_LOAD_BURST, now))
+        left = min(_LOAD_BURST, left + (now - at) * _LOADS_A_DAY / 86_400_000)
+        if left < 1:
+            raise errors.Forbidden("Exceeded rate limits: too many table update operations for this table (load jobs: "
+                                   "1,500 a table a day). Stream rows with insert_rows_json, or load them in batches")
+        loads[(part, table)] = (left - 1, now)
         rows = [dict(r) for r in rows]
         if config is not None and config.ignore_unknown_values:
             ask(part, "load_rows", (table, rows, (False, True)), table)
@@ -340,9 +358,33 @@ def build(world):
             ask(part, "load_rows", (table, rows), table)
         return len(rows)
 
-    def stream(table, rows, skip, ignore):
+    def stream(table, rows, skip, ignore, ids=None):
         part, name = target(table)
-        return ask(part, "load_rows", (name, rows, (bool(skip), bool(ignore))), name)["errors"]
+        if len(rows) > _STREAM_MAX_ROWS:
+            raise errors.BadRequest(f"too many rows present in the request, limit: {_STREAM_MAX_ROWS}")
+        # Why once a request: the limit is on the whole body
+        if len(json.dumps(rows, default=str)) > _STREAM_MAX_BYTES:
+            raise errors.BadRequest("Request payload size exceeds the limit: 10485760 bytes")
+        ids = list(ids) if isinstance(ids, (list, tuple)) else []
+        now = world.clock.now_ms
+        # Why from the front only: the oldest ids are first, so expired ones cost nothing to find
+        while sent and next(iter(sent.values())) <= now - _DEDUP_MS:
+            del sent[next(iter(sent))]
+        kept, keys = [], []        # the rows to send with their index in the request, and their ids
+        fresh = set()
+        for index, row in enumerate(rows):
+            key = (part, name, ids[index]) if index < len(ids) and ids[index] is not None else None
+            if key is not None and (key in sent or key in fresh):
+                continue
+            fresh.add(key)
+            kept.append((index, row))
+            keys.append(key)
+        refused = ask(part, "load_rows", (name, [row for _, row in kept], (bool(skip), bool(ignore))), name)["errors"]
+        failed = {e["index"] for e in refused}
+        for at, key in enumerate(keys):
+            if key is not None and at not in failed:
+                sent[key] = now
+        return [{**e, "index": kept[e["index"]][0]} for e in refused]
 
     class Client(managed.Client):
         """bigquery.Client."""
@@ -377,7 +419,7 @@ def build(world):
                              template_suffix=None, retry=None, timeout=None):
             if not isinstance(json_rows, (list, tuple)) or not all(isinstance(r, dict) for r in json_rows):
                 raise TypeError("json_rows argument should be a sequence of dicts")
-            return stream(table, [dict(r) for r in json_rows], skip_invalid_rows, ignore_unknown_values)
+            return stream(table, [dict(r) for r in json_rows], skip_invalid_rows, ignore_unknown_values, row_ids)
 
         def insert_rows(self, table, rows, selected_fields=None, **kwargs):
             schema = selected_fields or getattr(table, "schema", None)
@@ -388,7 +430,7 @@ def build(world):
                                      "schema fields to the selected_fields argument.")
                 rows = [r if isinstance(r, dict) else {f.name: v for f, v in zip(schema, r)} for r in rows]
             return stream(table, [dict(r) for r in rows], kwargs.get("skip_invalid_rows"),
-                          kwargs.get("ignore_unknown_values"))
+                          kwargs.get("ignore_unknown_values"), kwargs.get("row_ids"))
 
         def load_table_from_json(self, json_rows, destination, num_retries=6, job_id=None, job_id_prefix=None,
                                  location=None, project=None, job_config=None, timeout=None):

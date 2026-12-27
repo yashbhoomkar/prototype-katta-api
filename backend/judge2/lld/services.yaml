@@ -81,6 +81,7 @@ services:
     # Why: load jobs have no rate that matters here
     numbers:
       loads_per_s: { unlimited: true, unit: "BatchExecuteStatement requests/s", source: "https://docs.cloud.google.com/bigquery/quotas", read: "2026-12-26", estimate: false, why: "Streaming inserts are limited by bytes per second per project: 1 GB/s in the US and EU multi-regions, 300 MB/s elsewhere." }
+      queries_per_s: { value: 100, unit: "ExecuteStatement requests/s", source: "https://docs.cloud.google.com/bigquery/quotas", read: "2026-12-27", estimate: false, why: "A user can make up to 100 API requests per second to an API method." }
   gcp.bigtable:
     # Why: a row may be far larger
     numbers:
@@ -93,6 +94,14 @@ services:
     # Why: its own call quota
     numbers:
       reads_per_s: { value: 1000, unit: "GetSecretValue requests/s", source: "https://docs.cloud.google.com/kms/quotas", read: "2026-12-26", estimate: true, why: "Software-key cryptographic requests: 6,000,000 tokens per minute, 100 tokens each.", reasoning: "6,000,000 quota tokens a minute at 100 tokens an operation. A soft limit." }
+  gcp.cloud-logging:
+    # Why: writing is limited by bytes, not calls, so far more small lines pass than the basic service takes
+    numbers:
+      log_calls_per_s: { value: 78000, unit: "PutLogEvents requests/s", source: "https://docs.cloud.google.com/logging/quotas", read: "2026-12-27", estimate: true, why: "4.8 GB of entries.write requests a minute in us-central1.", reasoning: "80 MB a second in requests of 1 KB, one line each." }
+  gcp.cloud-trace:
+    # Why: the Trace API takes far fewer write calls than a metric service
+    numbers:
+      metric_calls_per_s: { value: 80, unit: "PutMetricData requests/s", source: "https://docs.cloud.google.com/trace/docs/quotas", read: "2026-12-27", estimate: false, why: "Write operations: 4,800 per 60 seconds." }
   gcp.cloud-run-functions:
     # Why: a larger request body
     numbers:
