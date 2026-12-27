@@ -30,6 +30,9 @@ _PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # Why: decision C5, the judge answers GET /health on every server unless the reader defines it
 HEALTH_PATH = "/health"
 
+# Why: how long the front end of each Azure service waits for an answer before it gives up
+_ANSWER_LIMIT_S = {"azure.app-service": 230, "azure.container-apps": 240}
+
 
 class ServerCopy:
     """One running copy of the server: its own memory, its own faults, its own counters.
@@ -84,6 +87,11 @@ class ServerPart(HttpPart):
         # Why at least two even when the canvas says one: 21 section 7.2, so data kept in one copy's memory is caught.
         self.copies = [ServerCopy(i) for i in range(1, max(2, n) + 1)]
         self._request_us = ms_to_us(env.latency["request_ms"], "request_ms")
+        limit = _ANSWER_LIMIT_S.get(spec.get("component"))
+        self._limit_us = None if limit is None else limit * 1_000_000
+        # Why: the largest App Service tier (Isolated) scales out to 100 instances; smaller tiers stop at 30 or less
+        if spec.get("component") == "azure.app-service" and n > 100:
+            raise PartConfigError(f"server {name!r}: an App Service plan has at most 100 instances (Isolated tier)")
         self._static = {}      # path -> [Route] for routes without parameters: one dict lookup
         self._templated = []   # [Route] with parameters, in registration order
         self._count = 0
@@ -193,6 +201,7 @@ class ServerPart(HttpPart):
         ctx.latency_us = self._request_us + copy.extra_ms * 1000
         ctx.detail = {"copy": copy.index}
         generation = copy.generation
+        started = self._clock.now_ms
         copy.served += 1
         copy.in_flight += 1
         try:
@@ -203,6 +212,9 @@ class ServerPart(HttpPart):
             # Why after the work: the copy died while the request ran (a fault during a nested call); its writes are
             # kept, the caller sees the connection close (ALB answers 502 for this [S194]).
             raise ConnectionClosed(f"{self.name} copy {copy.index} stopped while serving {req.method} {req.path}")
+        # Why: the platform's front end stops waiting after its own limit; the handler's writes stay
+        if self._limit_us is not None and (self._clock.now_ms - started) * 1000 + ctx.latency_us > self._limit_us:
+            return error_response(504, "gateway_timeout")
         return resp
 
     def _dispatch(self, req, copy, ctx):

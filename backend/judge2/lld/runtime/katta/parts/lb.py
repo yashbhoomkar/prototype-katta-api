@@ -74,7 +74,7 @@ class TargetGroup:
         self.forwards = {}
 
 
-def _group(name, cfg):
+def _group(name, cfg, azure=False):
     """A target group from its file block, with ALB's ranges [S191, S192] and 24 section 15.5's defaults."""
     g = TargetGroup(name)
     algo = cfg.get("algorithm", "round_robin")
@@ -90,14 +90,16 @@ def _group(name, cfg):
         raise hc.error("path must start with '/'", "path")
     # Why 10 and not ALB's 30 (and 2 good checks, not 5): 21 4.1's starting file; with ALB's own numbers a dead copy is
     # seen only after 60 s, longer than a whole generic test waits. A reader who writes their own numbers gets them.
-    interval = hc.int("interval_seconds", 10, 5, 300)
-    timeout = hc.int("timeout_seconds", 5, 2, 120)
+    # Why apart for Application Gateway: its default probe is every 30 s with a 30 s timeout and 3 failures, so a dead
+    # copy takes about 90 s to leave the rotation; its timeout may equal the interval
+    interval = hc.int("interval_seconds", 30 if azure else 10, 5, 300)
+    timeout = hc.int("timeout_seconds", 30 if azure else 5, 2, 120)
     # Why: ALB refuses a check timeout that is not smaller than the interval [S192]
-    if timeout >= interval:
+    if timeout >= interval and not azure:
         raise hc.error("timeout_seconds must be smaller than interval_seconds", "timeout_seconds")
     g.hc_interval_ms, g.hc_timeout_ms = interval * 1000, timeout * 1000
     g.healthy_after = hc.int("healthy_threshold", 2, 2, 10)
-    g.unhealthy_after = hc.int("unhealthy_threshold", 2, 2, 10)
+    g.unhealthy_after = hc.int("unhealthy_threshold", 3 if azure else 2, 2, 10)
     try:
         g.success = parse_success_codes(hc.get("success_codes", "200"), 200, 499)
     except ValueError as err:
@@ -139,12 +141,13 @@ def _targets(rule, groups):
     return names
 
 
-def parse_lb(config, lines, groups_check):
+def parse_lb(config, lines, groups_check, azure=False):
     """(timeout_ms, rules, groups) from the file. `groups_check(name, line_path)` refuses a group with no arrow."""
     top = Cfg(config, lines, (), "the load balancer file", {"load_balancer"})
     lb = top.sub("load_balancer", "load_balancer", {"timeout_seconds", "rules", "target_groups"})
     # Why 1 to 4000: ALB's idle timeout range [S193]; 30 is 24's default (Google's), Decision C6.
-    timeout_ms = round(lb.num("timeout_seconds", 30, 1, 4000) * 1000)
+    # Why 20 for Application Gateway: its backend request timeout is 20 s unless set
+    timeout_ms = round(lb.num("timeout_seconds", 20 if azure else 30, 1, 4000) * 1000)
     tg = lb.get("target_groups") or {}
     if not isinstance(tg, dict):
         raise lb.error("target_groups must map server names to their settings", "target_groups")
@@ -155,7 +158,7 @@ def parse_lb(config, lines, groups_check):
             raise PartConfigError("a target group is named after the server it sends to", config_line(lines, *at))
         groups_check(gname, at)
         groups[gname] = _group(gname, Cfg(block, lines, at, f"target group {gname!r}",
-                                          {"algorithm", "health_check", "stickiness", "slow_start_seconds"}))
+                                          {"algorithm", "health_check", "stickiness", "slow_start_seconds"}), azure)
     rules = []
     items = lb.items("rules")
     for i, raw in enumerate(items):
@@ -211,7 +214,8 @@ class LoadBalancerPart(Probed, HttpPart):
         lines = spec.get("lines")
         self._added_us = ms_to_us(env.latency["added_ms"], "added_ms")
         self._timeout_ms, self._rules, self._groups = parse_lb(
-            spec.get("config"), lines, lambda g, at: self._check_target(g, lines, *at))
+            spec.get("config"), lines, lambda g, at: self._check_target(g, lines, *at),
+            spec.get("component") == "azure.application-gateway")
         self._stats.update({"rules": {}, "lb_errors": {"502": 0, "503": 0, "504": 0}, "default_rule": 0})
 
     def _wired(self):

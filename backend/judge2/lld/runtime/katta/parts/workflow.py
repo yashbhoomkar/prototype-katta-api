@@ -87,6 +87,10 @@ def _retry(name, raw, fail):
     return out
 
 
+# Why these: the Default retry policy of a Logic Apps action sends up to 4 retries at growing waits of about 7.5 s
+_LOGIC_APPS_RETRY = {"ErrorEquals": ["States.ALL"], "IntervalSeconds": 7.5, "MaxAttempts": 4, "BackoffRate": 1.8}
+
+
 def _matches(entry, error):
     # Why Timeout apart: in the service, States.TaskFailed stands for every task error except a timeout
     return any(e in ("States.ALL", error) or (e == "States.TaskFailed" and error != "States.Timeout")
@@ -119,6 +123,8 @@ class WorkflowPart(ManagedPart):
         self._start_at = config["StartAt"]
         self.states = {n: _state(n, raw, names, fail) for n, raw in config["States"].items()}
         self._lines = lines
+        if spec.get("component") == "azure.logic-apps":
+            self._logic_apps(config["States"])
         self._executions = {}       # name -> execution dict
         self._seq = 0
         self._window = (-1, 0)
@@ -127,6 +133,14 @@ class WorkflowPart(ManagedPart):
         self._ops = {"start_execution": self._start, "describe_execution": self._describe,
                      "get_execution_history": self._history, "stop_execution": self._stop,
                      "list_executions": lambda ctx, status: self._list_executions(ctx, status)}
+
+    def _logic_apps(self, written):
+        """Azure Logic Apps' own numbers: a message may be 100 MB, and an action with no retry policy of its own is
+        sent again up to 4 more times, so a step that is not safe to repeat shows it."""
+        self._payload_max = 100 * 1024 * 1024
+        for name, state in self.states.items():
+            if state["Type"] == "Task" and "Retry" not in written[name]:
+                state["Retry"] = [_LOGIC_APPS_RETRY]
 
     def targets(self):
         """[(state, part, method, path)] of every Task, for the wiring checks."""
@@ -319,6 +333,10 @@ class WorkflowPart(ManagedPart):
             return self._enter(run, state["Next"], now)
         self._event(run, "TaskFailed", state=run["state"], error=error, cause=cause)
         for i, retry in enumerate(state["Retry"]):
+            # Why the cause too: Logic Apps' own policy repeats 408, 429 and 5xx answers, not a refusal of the request
+            if retry is _LOGIC_APPS_RETRY and error == "States.Http.StatusCode" and cause[7:] not in ("408", "429") \
+                    and not cause[7:].startswith("5"):
+                continue
             if _matches(retry, error):
                 tried = run["attempts"].get(i, 0)
                 if tried >= retry["MaxAttempts"]:

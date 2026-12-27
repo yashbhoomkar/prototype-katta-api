@@ -43,6 +43,9 @@ DRAIN_STEP_MS = 1_000
 # one minute and then two (24 12.2 [S163] gives "two retries"; the waits are unverified). Decided by Claude, owner to
 # confirm the waits.
 PUSH_RETRY_WAITS_MS = (60_000, 120_000)
+# Why its own schedule: Event Grid retries a failed push after 10 s, 30 s, 1, 5, 10 and 30 minutes, 1, 3 and 6 hours and
+# then every 12 hours, for at most 24 hours; only then is the event dropped or dead-lettered
+EVENT_GRID_RETRY_WAITS_MS = tuple(s * 1000 for s in (10, 30, 60, 300, 600, 1800, 3600, 10_800, 21_600, 43_200))
 # Why 10: Lambda's default batch size for an SQS event source mapping (unverified on the page read; 24 11.5 lists the
 # setting). A canvas `batch_size` overrides it, up to the queue's receive cap.
 FUNCTION_BATCH_DEFAULT = 10
@@ -524,7 +527,11 @@ class Timeline:
         """Take the due pushes of every topic and run every push due now, oldest first (retries included)."""
         now = self._clock.now_ms
         for name in self._push_sources:
+            # Why read once a step: the schedule belongs to the topic's service, not to each message
+            waits = EVENT_GRID_RETRY_WAITS_MS if self._world.component_of(name) == "azure.event-grid" else None
             for d in self._world.part(name).take_push_deliveries():
+                if waits:
+                    d["retry_waits_ms"] = waits
                 self._seq += 1
                 self._pushes.append([d["due_ms"], self._seq, d, 1])
         if not self._pushes:
@@ -565,9 +572,10 @@ class Timeline:
                 return
             self._stats["pushes"] += 1
             if outcome != "ok":
-                if attempt <= len(PUSH_RETRY_WAITS_MS):
+                waits = d.get("retry_waits_ms", PUSH_RETRY_WAITS_MS)
+                if attempt <= len(waits):
                     self._stats["push_retries"] += 1
-                    self._pushes.append([self._clock.now_ms + PUSH_RETRY_WAITS_MS[attempt - 1], seq, d, attempt + 1])
+                    self._pushes.append([self._clock.now_ms + waits[attempt - 1], seq, d, attempt + 1])
                 elif d.get("dead_letter"):
                     # Why the published text as the body: the dead-letter queue keeps the message that failed, the way
                     # a raw subscription delivers it (pubsub.py, Decision 6).

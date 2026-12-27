@@ -18,6 +18,8 @@ const RUNTIME_FILES = [
   'katta/parts/__init__.py',
   'katta/parts/base.py',
   'katta/parts/registry.py',
+  // what an Azure service does not have, asked by the world when it builds a part
+  'katta/parts/azure_rules.py',
   'katta/parts/sql_lex.py',
   'katta/parts/sql_values.py',
   'katta/parts/sql_functions.py',

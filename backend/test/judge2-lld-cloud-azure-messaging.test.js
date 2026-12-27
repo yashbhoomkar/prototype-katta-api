@@ -11,7 +11,8 @@ before(async () => { runtime = await K.getPythonRuntime() })
 
 // Why one queue file: a plain queue, one that dead-letters after 3, one with sessions, one with duplicate detection
 const BUS = 'queues:\n  jobs: {}\n  poison: {max_delivery_count: 3}\n  orders: {sessions: true}\n  once: {duplicate_detection_seconds: 60}\n'
-const bus = (component) => ({ ...K.queuePart('bus', BUS), ...(component && { component }) })
+// Why apart for Queue Storage: the service has no dead letter, sessions or duplicate detection, so its file has none
+const bus = (component) => ({ ...K.queuePart('bus', component === 'azure.queue-storage' ? 'queues:\n  jobs: {}\n' : BUS), ...(component && { component }) })
 const hub = () => K.streamPart('hub', 'topics:\n  clicks: {}\n', 4)
 const grid = () => K.topicPart('grid', 'topics:\n  shop:\n    subscriptions:\n      - to: jobs\n      - pull: reader\n        max_delivery_count: 2\n        dead_letter: {queue: poison}\n')
 const parts = () => [bus(), hub(), grid()]

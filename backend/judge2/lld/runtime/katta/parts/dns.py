@@ -87,7 +87,7 @@ def parse_dns(config, lines, check_target, defaults):
         if rec.type != "CNAME":
             check_target(rec.target, at + ("target",))
         # Why 0 to 2,147,483,647: the TTL range of a record set [S262]; 60 is Decision C13's default.
-        rec.ttl = r.int("ttl_seconds", 60, 0, 2_147_483_647)
+        rec.ttl = r.int("ttl_seconds", defaults["ttl_s"], 0, 2_147_483_647)
         ro = r.sub("routing", f"record {i + 1} routing", {"policy", "weight", "role", "health_check"})
         rec.policy = ro.choice("policy", "simple", ("simple", "weighted", "failover"))
         rec.weight = ro.int("weight", 1, 0, 255) if rec.policy == "weighted" else None
@@ -170,7 +170,11 @@ class DnsPart(Part, Failable):
                 raise NotWiredError(f"{target!r} is not connected to {name}; draw an arrow to it",
                                       config_line(lines, *at))
 
-        defaults = {"interval_s": lat["health_interval_s"], "failure_threshold": lat["failure_threshold"]}
+        defaults = {"interval_s": lat["health_interval_s"], "failure_threshold": lat["failure_threshold"], "ttl_s": 60}
+        # Why its own defaults: a Traffic Manager profile has a TTL of 300 s, probes every 30 s and gives an endpoint up
+        # after 3 tolerated failures, the 4th in a row
+        if spec.get("component") == "azure.traffic-manager":
+            defaults = {"interval_s": 30, "failure_threshold": 4, "ttl_s": 300}
         self.zone, self._groups, settings = parse_dns(spec.get("config"), lines, check_target, defaults)
         self._records = {r.index: r for recs in self._groups.values() for r in recs}
         self._names = frozenset(k[0] for k in self._groups)

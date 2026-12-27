@@ -41,6 +41,7 @@ from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
 from .parts.lag import Lagging
 from .parts.sql_race import Race
+from .parts.azure_rules import ServiceHasNoSuchCall, refused_calls, settings_problem
 from .parts.dns import DnsPart
 from .parts.front import HttpPart, Network, Scriptable
 from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, HttpRequest, JSONResponse, NameNotFound,
@@ -56,7 +57,7 @@ from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
-from .parts.base import (CallContext, Cause, ClientFacing, Delivering, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
+from .parts.base import (CallContext, Cause, ClientFacing, Delivering, Duplicating, Failable, Linked, PartConfigError, config_line, PartEnv, PartLinks, PushSource,
                          Purgeable, Request, Session, Stateful, Transactional, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
@@ -365,6 +366,8 @@ class World:
         # Why kept apart from the parts: only the cloud libraries and their build check ask which cloud a part is
         self._providers = {spec.get("name"): part_provider(spec) for spec in specs}
         self._components = {spec.get("name"): spec.get("component") for spec in specs}
+        # Why once: the calls a drawn service does not offer (parts/azure_rules.py), looked up on every part call
+        self._no_calls = {}
         aws = self.sandbox.names("katta.aws")
         for spec in specs:
             name = spec.get("name")
@@ -380,6 +383,13 @@ class World:
                 env = PartEnv(self.clock, self.rand, numbers, datetime_cls, date_cls, self.cause,
                               aws and self._providers[name] in (None, "aws"))
                 self._parts[name] = cls(name, spec, env)
+                # Why after the part's own checks: a file that is wrong anyway is reported for that first
+                problem = settings_problem(spec, self._components)
+                if problem:
+                    raise PartConfigError(problem[1], config_line(spec.get("lines"), *problem[0]))
+                calls = refused_calls(spec.get("component"))
+                if calls:
+                    self._no_calls[name] = calls
             except PartConfigError as err:
                 self._failed.add(name)
                 # Why the error's own rule (L7): a target the canvas does not connect is a wiring finding
@@ -848,6 +858,8 @@ class World:
         Why `traced`: an import-time call under the race runner belongs to no request's trace (see call_part).
         """
         part = self._parts[name]
+        if name in self._no_calls and op in self._no_calls[name]:
+            raise ServiceHasNoSuchCall(self._no_calls[name][op])
         if self.copy_pin is not None and op == "HTTP" and isinstance(part, HttpPart) \
                 and isinstance(getattr(part, "copies", None), list):
             # Why here, not in the load balancer: whatever front part forwards, a racing request stays on its own copy

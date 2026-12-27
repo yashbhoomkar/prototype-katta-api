@@ -727,6 +727,8 @@ def _check_consumers(world, specs, found):
             sources[src[0]] = src[1]
         if kind != "function" or part is None:
             continue
+        # Why not Azure Functions: its queue triggers renew the message's lock while the function runs
+        lambda_like = world.component_of(name) != "azure.functions"
         for a, b in sorted(arrows):
             if b == name and world.has_part(a, "queue"):
                 sources.setdefault(a, None)
@@ -740,7 +742,7 @@ def _check_consumers(world, specs, found):
                 dlqs = {st.s.dlq_name for st in qpart.queues.values()}
                 states = [st for q, st in qpart.queues.items() if q not in dlqs]
             qspec = by_name.get(qpart_name, {})
-            for st in states:
+            for st in states if lambda_like else ():
                 try:
                     check_queue_timeout(part.timeout_seconds, st.s.visibility_ms // 1000, name, st.s.name)
                 except PartConfigError as err:

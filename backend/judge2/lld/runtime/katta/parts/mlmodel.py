@@ -49,6 +49,8 @@ class MlModelPart(ManagedPart):
         self._default_answer = str(config.get("default_answer", "OK"))
         self._default_prediction = config.get("default_prediction", 0)
         self._minute, self._used, self._asked = None, 0, 0
+        # Why 5 s: a managed online endpoint of Azure Machine Learning cuts a request after 5 s unless set
+        self._timeout_us = 5_000_000 if spec.get("component") == "azure.machine-learning" else _TIMEOUT_US
         self._stats = {"requests": 0, "tokens": 0, "throttled": 0}
 
     @staticmethod
@@ -74,8 +76,8 @@ class MlModelPart(ManagedPart):
             self._stats["throttled"] += 1
             raise refusal("ThrottlingException", "Rate limit is exceeded. Try again later.", op, 429)
         ctx.latency_us += tokens_out * round(self._lat["ms_per_output_token"] * 1000)
-        if ctx.latency_us > _TIMEOUT_US:
-            ctx.latency_us = _TIMEOUT_US
+        if ctx.latency_us > self._timeout_us:
+            ctx.latency_us = self._timeout_us
             raise ReadTimeoutError(f"https://{self.name}.amazonaws.com")
         self._asked, self._used = self._asked + 1, self._used + total
         self._stats["requests"] += 1

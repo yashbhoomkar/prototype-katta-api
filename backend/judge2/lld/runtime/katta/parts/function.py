@@ -35,6 +35,9 @@ from .registry import register
 TRIGGERS = ("http", "queue", "pubsub", "schedule")
 # Why the default 30: 24 12.2 and Decision 13.
 DEFAULT_TIMEOUT_S = 30
+# Why: Azure Functions' Flex Consumption plan runs a function for 30 minutes unless set, and on every plan an HTTP
+# caller gets an answer within 230 s or none
+_AZURE_DEFAULT_TIMEOUT_S, _AZURE_HTTP_LIMIT_US = 1800, 230_000_000
 # Why 1 second: Decision C9 makes every 429 carry an integer Retry-After; a throttle clears when any run ends and
 # nothing says when, so the smallest whole second is the honest hint (Decided by Claude, owner to confirm).
 THROTTLE_RETRY_AFTER_S = 1
@@ -142,7 +145,10 @@ class FunctionPart(HttpPart):
         self._invoke_us = ms_to_us(lat["invoke_ms"], "invoke_ms")
         self._cold_us = ms_to_us(lat["cold_start_ms"], "cold_start_ms")
         self._idle_gap_ms = lat["idle_gap_ms"]
-        self.timeout_seconds = _whole(spec, "timeout_seconds", DEFAULT_TIMEOUT_S, 1, lat["timeout_max_s"], name)
+        azure = spec.get("component") == "azure.functions"
+        self._http_limit_us = _AZURE_HTTP_LIMIT_US if azure else None
+        self.timeout_seconds = _whole(spec, "timeout_seconds", _AZURE_DEFAULT_TIMEOUT_S if azure else DEFAULT_TIMEOUT_S,
+                                      1, lat["timeout_max_s"], name)
         self._timeout_ms = self.timeout_seconds * 1000
         cap = spec.get("max_concurrency")
         # Why None means unlimited: 24 12.5's default; the account limit still caps it (capacity.yaml).
@@ -303,6 +309,17 @@ class FunctionPart(HttpPart):
     # ---- HTTP trigger (the HttpPart contract) -------------------------------------------------------------------
     def serve(self, req, ctx, options):
         """One HTTP request: the v2 event in, the proxy-integration response out (24 12.2 to 12.4)."""
+        if self._http_limit_us is None:
+            return self._serve_http(req, ctx, options)
+        start = self._clock.now_ms
+        resp = self._serve_http(req, ctx, options)
+        # Why after the run: the work is done and stays done; only the caller's wait ends
+        if (self._clock.now_ms - start) * 1000 + ctx.latency_us > self._http_limit_us:
+            return error_response(504, "gateway_timeout")
+        return resp
+
+    # Why apart: serve adds the service's own limit on how long an answer may take
+    def _serve_http(self, req, ctx, options):
         if self.app is not None:
             return self.app.serve(self, req, ctx)
         route_key = options.get("route_key", "$default")

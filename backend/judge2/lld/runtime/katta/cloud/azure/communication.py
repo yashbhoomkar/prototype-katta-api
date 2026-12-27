@@ -112,6 +112,9 @@ def build(world):
         @options("content_type polling polling_interval continuation_token")
         def begin_send(self, message, *, operation_id=None, **kwargs):
             addresses, fields = _email(message)
+            # Why: one email takes at most 50 recipients unless support raises the limit
+            if len(addresses) > 50:
+                raise _bad(f"an email has at most 50 recipients, got {len(addresses)}")
             if len(addresses) == 1:
                 sent = self._call("send_email", {"to": addresses[0], **fields})
             else:
