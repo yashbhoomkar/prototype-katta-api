@@ -24,7 +24,7 @@ import ipaddress
 import math
 from collections import deque
 
-from .base import NotWiredError, PartConfigError, config_line, ms_to_us
+from .base import Linked, NotWiredError, PartConfigError, config_line, ms_to_us
 from .front import Cfg, HttpPart, Probed, methods_of
 from .http_types import DEFAULT_CLIENT_IP, error_response
 from .registry import register
@@ -34,6 +34,15 @@ from .registry import register
 _CHECK_MS = 10_000
 # Why these windows: the evaluation windows an AWS WAF rate-based rule offers [S246].
 _WINDOWS = (60, 120, 300, 600)
+# Why apart: Cloud Armor takes shorter and longer intervals, and counts from 1, so AWS's ranges would refuse right designs
+_ARMOR_WINDOWS = (10, 30, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 2700, 3600)
+_ARMOR_BANS = (60, 120, 180, 240, 300, 600, 900, 1200, 1800, 2700, 3600)
+# Why two maxima: a ban rule's threshold is documented far below a throttle rule's
+_ARMOR_COUNT_MAX = {"throttle": 1_000_000, "rate_based_ban": 10_000}
+# Why only these: a deny rule of Cloud Armor cannot answer with any other code
+_ARMOR_STATUSES = (403, 404, 429, 502)
+# Why one below INT-MAX: that number is reserved for the default rule, which is `default_action` here
+_ARMOR_PRIORITY_MAX = 2_147_483_646
 
 
 class RateWindow:
@@ -43,7 +52,7 @@ class RateWindow:
     the window (at most 600 buckets) and adding a request is O(1) amortised.
     """
 
-    __slots__ = ("buckets", "total", "checked", "blocked")
+    __slots__ = ("buckets", "total", "checked", "blocked", "banned_ms")
 
     # Why a deque of [second, count]: new seconds append on the right, expired ones leave on the left
     def __init__(self):
@@ -51,6 +60,15 @@ class RateWindow:
         self.total = 0
         self.checked = None      # which check period `blocked` was decided for
         self.blocked = False
+        self.banned_ms = 0       # Cloud Armor rate_based_ban: until when this key is refused
+
+    # Why appended to the last bucket when the second is the same: at most one bucket a second
+    def add(self, now_s):
+        if self.buckets and self.buckets[-1][0] == now_s:
+            self.buckets[-1][1] += 1
+        else:
+            self.buckets.append([now_s, 1])
+        self.total += 1
 
     def expire(self, now_s, window_s):
         """Drop the seconds that left the window; True when nothing is left."""
@@ -64,7 +82,7 @@ class WafRule:
     """One rule, precompiled: networks parsed, path test chosen, method set built."""
 
     __slots__ = ("priority", "name", "nets", "path_kind", "path", "methods", "limit", "window_ms", "action",
-                 "status", "seen", "matched", "sweep_ms")
+                 "status", "seen", "matched", "sweep_ms", "armor", "key", "ban_ms")
 
     # Why `seen`: a rate-based rule keeps one sliding window per client IP (AWS tracks each rule instance separately
     # [S246]); `sweep_ms` is when IPs that stopped sending are next dropped.
@@ -72,6 +90,8 @@ class WafRule:
         self.seen = {}
         self.matched = 0
         self.sweep_ms = 0
+        self.armor = self.key = None   # Cloud Armor's rate action and client key; None = AWS WAF's way
+        self.ban_ms = 0
 
     def conditions(self, req, ip):
         """True when every condition the rule gives holds for the request (an AND, as one AWS statement)."""
@@ -94,6 +114,54 @@ class WafRule:
                 return False
         return True
 
+    def _window(self, key, now_s, window_s):
+        """This key's window with the old seconds gone."""
+        now_ms = now_s * 1000
+        if now_ms >= self.sweep_ms:
+            # Why once per window: drops keys whose buckets all expired, so the table holds only active clients; the
+            # sweep's cost is spread over a window of requests.
+            for k in [k for k, w in self.seen.items() if w.expire(now_s, window_s) and now_ms >= w.banned_ms]:
+                del self.seen[k]
+            self.sweep_ms = now_ms + self.window_ms
+        w = self.seen.get(key)
+        if w is None:
+            w = self.seen[key] = RateWindow()
+        else:
+            w.expire(now_s, window_s)
+        return w
+
+    def client_key(self, req, ip):
+        """What Cloud Armor counts by. Why "" when the header or cookie is missing: its key type then defaults to ALL."""
+        kind, name = self.key
+        if kind == "ip":
+            return ip
+        if kind == "header":
+            return req.headers.get(name, "")[:128]
+        if kind == "cookie":
+            for pair in req.headers.get("cookie", "").split(";"):
+                got, _, value = pair.strip().partition("=")
+                if got == name:
+                    return value[:128]
+        return ""
+
+    def over_armor_limit(self, key, now_ms):
+        """Cloud Armor's answer at once: 0 when the request passes, else seconds to wait. Why apart from `over_limit`:
+        throttle still lets the allowed number through (refused ones are not counted), and a ban refuses everything
+        until the interval and the ban have passed."""
+        window_s, now_s = self.window_ms // 1000, now_ms // 1000
+        w = self._window(key, now_s, window_s)
+        if self.armor == "throttle":
+            if w.total >= self.limit:
+                return max(1, w.buckets[0][0] + window_s - now_s)
+            w.add(now_s)
+            return 0
+        if now_ms >= w.banned_ms:
+            w.add(now_s)
+            if w.total <= self.limit:
+                return 0
+            w.banned_ms = (w.buckets[0][0] + window_s) * 1000 + self.ban_ms
+        return math.ceil((w.banned_ms - now_ms) / 1000)
+
     def over_limit(self, ip, now_ms):
         """Count this request in the IP's window; 0 when it passes, else the seconds until the next check.
 
@@ -103,31 +171,18 @@ class WafRule:
         """
         window_s = self.window_ms // 1000
         now_s = now_ms // 1000
-        if now_ms >= self.sweep_ms:
-            # Why once per window: drops IPs whose buckets all expired, so the table holds only active clients; the
-            # sweep's cost is spread over a window of requests.
-            for k in [k for k, w in self.seen.items() if w.expire(now_s, window_s)]:
-                del self.seen[k]
-            self.sweep_ms = now_ms + self.window_ms
-        w = self.seen.get(ip)
-        if w is None:
-            w = self.seen[ip] = RateWindow()
-        else:
-            w.expire(now_s, window_s)
+        w = self._window(ip, now_s, window_s)
         period = now_ms // _CHECK_MS
         if period != w.checked:
             start_s = period * _CHECK_MS // 1000
             w.checked, w.blocked = period, sum(n for sec, n in w.buckets if sec < start_s) > self.limit
-        if w.buckets and w.buckets[-1][0] == now_s:
-            w.buckets[-1][1] += 1
-        else:
-            w.buckets.append([now_s, 1])
-        w.total += 1
+        w.add(now_s)
         return math.ceil(((period + 1) * _CHECK_MS - now_ms) / 1000) if w.blocked else 0
 
 
-def parse_waf(config, lines):
-    """(mode, default action, rules sorted by priority) from the file, each refusal at its line."""
+def parse_waf(config, lines, armor=False):
+    """(mode, default action, rules sorted by priority) from the file, each refusal at its line. `armor`: the part is
+    drawn as Cloud Armor, whose ranges and actions differ."""
     top = Cfg(config, lines, (), "the firewall file", {"waf"})
     w = top.sub("waf", "waf", {"mode", "default_action", "rules"})
     mode = w.choice("mode", "prevention", ("prevention", "detection"))
@@ -137,7 +192,7 @@ def parse_waf(config, lines):
         at = ("waf", "rules", i)
         r = Cfg(raw, lines, at, f"rule {i + 1}", {"priority", "name", "match", "rate", "action", "block_status"})
         rule = WafRule()
-        rule.priority = r.int("priority", (i + 1) * 10, 0, 2_147_483_647)
+        rule.priority = r.int("priority", (i + 1) * 10, 0, _ARMOR_PRIORITY_MAX if armor else 2_147_483_647)
         if rule.priority in priorities:
             # Why: AWS WAF requires a unique priority per rule; two equal ones would make the order arbitrary.
             raise r.error(f"priority {rule.priority} is already used by rule {priorities[rule.priority]}", "priority")
@@ -168,26 +223,52 @@ def parse_waf(config, lines):
             if m.has("method"):
                 rule.methods = methods_of(m, "method")
         rule.limit = rule.window_ms = None
+        actions = ("allow", "block", "count", "throttle", "rate_based_ban") if armor else ("allow", "block", "count")
+        rule.action = r.choice("action", None, actions)
+        if rule.action in _ARMOR_COUNT_MAX and not r.has("rate"):
+            raise r.error(f"action: {rule.action} needs a rate", "action")
         if r.has("rate"):
-            rt = r.sub("rate", f"rule {i + 1} rate", {"limit", "window_seconds"})
-            # Why 10 and up: AWS WAF's smallest rate limit [S246].
-            rule.limit = rt.int("limit", None, 10, 2_000_000_000)
-            rule.window_ms = rt.choice("window_seconds", 300, _WINDOWS) * 1000
+            keys = {"limit", "window_seconds"} | ({"key", "ban_seconds"} if armor else set())
+            rt = r.sub("rate", f"rule {i + 1} rate", keys)
+            if armor:
+                _armor_rate(rule, rt)
+            else:
+                # Why 10 and up: AWS WAF's smallest rate limit [S246].
+                rule.limit = rt.int("limit", None, 10, 2_000_000_000)
+                rule.window_ms = rt.choice("window_seconds", 300, _WINDOWS) * 1000
         if rule.nets is None and rule.path is None and rule.methods is None and rule.limit is None:
             raise r.error("a rule needs a match (ip, path or method) or a rate")
-        rule.action = r.choice("action", None, ("allow", "block", "count"))
         default_status = 429 if rule.limit is not None else 403
         # Why 200 to 599: the codes an AWS WAF custom response may use [S245].
         rule.status = r.int("block_status", default_status, 200, 599)
-        if r.has("block_status") and rule.action != "block":
+        if armor and rule.status not in _ARMOR_STATUSES:
+            raise r.error("Cloud Armor denies with 403, 404, 429 or 502 only", "block_status")
+        if r.has("block_status") and rule.action not in ("block", "throttle", "rate_based_ban"):
             raise r.error("block_status applies only to action: block", "block_status")
         rules.append(rule)
     rules.sort(key=lambda x: x.priority)
     return mode, default, rules
 
 
+def _armor_rate(rule, rt):
+    """A Cloud Armor rate rule's settings. Why `block` reads as throttle: it is the gentler of the two actions, and a
+    file written for any firewall says `block`."""
+    rule.armor = "rate_based_ban" if rule.action == "rate_based_ban" else "throttle"
+    rule.limit = rt.int("limit", None, 1, _ARMOR_COUNT_MAX[rule.armor])
+    rule.window_ms = rt.choice("window_seconds", 60, _ARMOR_WINDOWS) * 1000
+    if rule.armor == "rate_based_ban":
+        rule.ban_ms = rt.choice("ban_seconds", 600, _ARMOR_BANS) * 1000
+    elif rt.has("ban_seconds"):
+        raise rt.error("ban_seconds is a setting of action: rate_based_ban", "ban_seconds")
+    text = rt.text("key", "ip")
+    kind, _, name = text.partition(":")
+    if kind not in ("ip", "all", "header", "cookie") or bool(name) != (kind in ("header", "cookie")):
+        raise rt.error("key must be ip, all, header:<name> or cookie:<name>", "key")
+    rule.key = (kind, name.lower() if kind == "header" else name)
+
+
 @register("waf")
-class WafPart(Probed, HttpPart):
+class WafPart(Probed, HttpPart, Linked):
     """Kind `waf`. Failable: a killed firewall refuses connections (AWS answers 500 when the web ACL fails, not
     simulated here: 24 section 18.4)."""
 
@@ -195,7 +276,9 @@ class WafPart(Probed, HttpPart):
     def __init__(self, name, spec, env):
         super().__init__(name, spec, env)
         self._added_us = ms_to_us(env.latency["added_ms"], "added_ms")
-        self._mode, self._default, self._rules = parse_waf(spec.get("config"), spec.get("lines"))
+        self._armor = spec.get("component") == "gcp.cloud-armor"
+        self._lines = spec.get("lines")
+        self._mode, self._default, self._rules = parse_waf(spec.get("config"), self._lines, self._armor)
         # Why: Shield stops floods below HTTP by itself; it has no IP, path or rate rules, which are AWS WAF's
         if self._rules and spec.get("component") == "aws.shield":
             raise PartConfigError("AWS Shield takes no rules: put rate and path rules in an AWS WAF web ACL",
@@ -208,6 +291,17 @@ class WafPart(Probed, HttpPart):
         self._target = target
         self._stats.update({"allowed": 0, "blocked": 0, "counted": 0, "default": 0})
 
+    # Why at link time: only then is the protected part's kind known
+    def link(self, links):
+        """Cloud Armor's rate rules sit in a backend policy, which only sees what the CDN missed, and the edge policy
+        that runs before the cache has none: a rate rule drawn in front of a CDN cannot be built."""
+        if not self._armor or getattr(links.part(self._target), "kind", None) != "cdn":
+            return
+        if any(r.limit is not None for r in self._rules):
+            raise PartConfigError("Cloud Armor cannot rate limit in front of a CDN: an edge security policy has no rate "
+                                  "rules, and a backend security policy sees only cache misses; put the firewall after "
+                                  "the CDN", config_line(self._lines, "waf", "rules"))
+
     # Why: rules by priority; the first allow or block ends it; counts go on [S244]
     def serve(self, req, ctx, options):
         ctx.latency_us = self._added_us
@@ -219,11 +313,15 @@ class WafPart(Probed, HttpPart):
                 continue
             wait = 0
             if rule.limit is not None:
-                wait = rule.over_limit(ip, now)
+                wait = (rule.over_armor_limit(rule.client_key(req, ip), now) if rule.armor
+                        else rule.over_limit(ip, now))
                 if not wait:
                     continue
             rule.matched += 1
             action = rule.action
+            # Why: both Cloud Armor rate actions refuse what is over the limit
+            if action in ("throttle", "rate_based_ban"):
+                action = "block"
             if action == "block" and self._mode == "detection":
                 action = "count"   # Why: detection mode only logs what it would have blocked [S250, S253]
             if action == "count":

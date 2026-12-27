@@ -43,6 +43,8 @@ DRAIN_STEP_MS = 1_000
 # one minute and then two (24 12.2 [S163] gives "two retries"; the waits are unverified). Decided by Claude, owner to
 # confirm the waits.
 PUSH_RETRY_WAITS_MS = (60_000, 120_000)
+# Why: the back-off of the Pub/Sub push subscription behind an Eventarc trigger, 10 s doubling to 600 s
+_BACKOFF_MIN_MS, _BACKOFF_MAX_MS = 10_000, 600_000
 # Why 10: Lambda's default batch size for an SQS event source mapping (unverified on the page read; 24 11.5 lists the
 # setting). A canvas `batch_size` overrides it, up to the queue's receive cap.
 FUNCTION_BATCH_DEFAULT = 10
@@ -54,6 +56,17 @@ FUNCTION_POLLERS = 5
 MAX_DELIVERY_TRACES = 500
 # Why the receive count is asked for: a reader's poison-message check reads it from the record, as with a worker.
 _ATTRIBUTES = ["ApproximateReceiveCount"]
+
+
+def _retry_wait(delivery, attempt, now_ms):
+    """How long until a failed push is tried again, or None to give up. Why two rules: Lambda counts attempts; a push
+    that names how long it is kept (Eventarc) is retried with back-off until then."""
+    kept = delivery.get("retry_for_ms")
+    if kept is None:
+        return PUSH_RETRY_WAITS_MS[attempt - 1] if attempt <= len(PUSH_RETRY_WAITS_MS) else None
+    # Why the exponent is capped: the wait is at its maximum long before it, and a huge power costs time
+    wait = min(_BACKOFF_MIN_MS * 2 ** min(attempt - 1, 10), _BACKOFF_MAX_MS)
+    return wait if now_ms + wait - delivery["due_ms"] <= kept else None
 
 
 def _body(payload):
@@ -572,9 +585,10 @@ class Timeline:
                 return
             self._stats["pushes"] += 1
             if outcome != "ok":
-                if attempt <= len(PUSH_RETRY_WAITS_MS):
+                wait = _retry_wait(d, attempt, self._clock.now_ms)
+                if wait is not None:
                     self._stats["push_retries"] += 1
-                    self._pushes.append([self._clock.now_ms + PUSH_RETRY_WAITS_MS[attempt - 1], seq, d, attempt + 1])
+                    self._pushes.append([self._clock.now_ms + wait, seq, d, attempt + 1])
                 elif d.get("dead_letter"):
                     # Why the published text as the body: the dead-letter queue keeps the message that failed, the way
                     # a raw subscription delivers it (pubsub.py, Decision 6).

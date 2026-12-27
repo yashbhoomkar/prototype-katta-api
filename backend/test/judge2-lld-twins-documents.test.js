@@ -53,8 +53,10 @@ function lldNumber(service, { kind, number }) {
 
 const CHECKS = {
   async run(fact, check) {
-    const { result, trace } = await runFact(check)
+    const { result, traces } = await runFact(check)
     assert.ok(result.ok, JSON.stringify(result.violations))
+    // Why the last call: what happens between calls (a retried delivery) is only seen by a later one
+    const trace = traces.at(-1)
     assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
     assert.deepStrictEqual(trace.response, check.expect)
   },

@@ -291,6 +291,8 @@ function serviceTables(data, table) {
     if (!table[kind]) continue
     const entry = tableFrom({ ...data, kinds: { ...data.kinds, [kind]: own } })[kind]
     for (const [key, rule] of Object.entries(SIZE_RULES)) if (numbers[key] !== undefined) Object.assign(entry, rule(numbers[key]))
+    // Why Google only: its gateways take 30 and 32 MB; other clouds' parts keep the size they are judged with today
+    if (id.startsWith('gcp.') && numbers.payload_max_mb !== undefined) entry.payload_max_bytes = numbers.payload_max_mb * 1024 * 1024
     // Why only what differs: the table goes to every world that is built
     if (JSON.stringify(entry) !== JSON.stringify(table[kind])) out[id] = { kind, numbers: entry }
   }

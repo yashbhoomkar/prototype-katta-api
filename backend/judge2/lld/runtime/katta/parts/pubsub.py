@@ -57,6 +57,8 @@ _SUB_FIELDS = frozenset({"to", "filter", "dead_letter", "pull", "lock_seconds", 
 _GCP_SUB_FIELDS = frozenset({"message_ordering", "retain_acked_messages"})
 # Why: Pub/Sub keeps unacknowledged messages for 7 days and takes ack deadlines up to 600 s
 _GCP_RETENTION_MS, _GCP_LOCK_MAX_S = 7 * 86_400_000, 600
+# Why: an Eventarc trigger keeps an event it cannot deliver for 24 hours and retries all that time
+_EVENTARC_RETRY_FOR_MS = 86_400_000
 # Why Event Grid namespace's numbers: a 60 s lock unless set (60 to 300 allowed), events kept one day
 _PULL_LOCK_S = (60, 1, 300)
 _PULL_RETENTION_MS = 86_400_000
@@ -370,6 +372,13 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
             raise PartConfigError(f"topic {fifo.name!r}: an EventBridge bus has no fifo type and keeps no order; use "
                                   "an SNS FIFO topic or an SQS FIFO queue",
                                   config_line(spec.get("lines"), "topics", fifo.name, "type"))
+        # Why refused: Eventarc promises no order, so a design that needs it cannot get it here
+        ordered = next((t for t in self.topics.values() if t.fifo or any(
+            s.store is not None and s.store.s.sessions for s in t.subs)), None)
+        if ordered is not None and self.component == "gcp.eventarc":
+            raise PartConfigError(f"topic {ordered.name!r}: Eventarc has no fifo type or message ordering and delivers "
+                                  "in no order; use Pub/Sub with ordering keys",
+                                  config_line(spec.get("lines"), "topics", ordered.name))
         self._rng = env.rand.stream(f"pubsub:{name}")
         self._push = deque()   # pending push deliveries, in publish order
         # Why its own counter and causes: events held for pull consumers are told apart and billed to their publisher
@@ -623,7 +632,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     "group_id": group, "sequence_number": seq, "causes": self._cause.ids,
                     "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name,
                     **({"gcp": params["Extra"]} if "Extra" in params else {}),
-                    **({"eventbridge": True} if params.get("EventBridge") else {})})
+                    **({"eventbridge": True} if params.get("EventBridge") else {}),
+                    **({"retry_for_ms": _EVENTARC_RETRY_FOR_MS} if self.component == "gcp.eventarc" else {})})
                 pushed.append(sub.push_target)
         self._stats["queue_deliveries"] += len(delivered)
         self._stats["push_deliveries"] += len(pushed)

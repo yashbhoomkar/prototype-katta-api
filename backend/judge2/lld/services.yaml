@@ -69,11 +69,14 @@ services:
     numbers:
       payload_max_mb: { value: 32, unit: "MB", source: "https://docs.cloud.google.com/api-gateway/docs/quotas", read: "2026-12-26", estimate: false, why: "Request body size: 32 megabytes maximum." }
       integration_timeout_s: { value: 600, unit: "s", source: "https://docs.cloud.google.com/endpoints/docs/openapi/openapi-extensions", read: "2026-12-26", estimate: false, why: "Deadline: 15 seconds by default, API Gateway allows at most 600." }
+      # Why none: no request rate is documented, only a quota of service-control calls that caching keeps far below traffic
+      steady_requests_per_s: { unlimited: true, unit: "requests/s", source: "https://docs.cloud.google.com/api-gateway/docs/quotas", read: "2026-12-27", estimate: false, why: "Your API can support a much higher volume than the service control quota." }
+      burst_requests: { unlimited: true, unit: "requests", source: "https://docs.cloud.google.com/api-gateway/docs/quotas", read: "2026-12-27", estimate: false, why: "No burst limit is documented." }
   gcp.apigee:
     # Why: its own body and time limits
     numbers:
       payload_max_mb: { value: 30, unit: "MB", source: "https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits", read: "2026-12-26", estimate: false, why: "Buffered request and response size: 30 MB." }
-      integration_timeout_s: { value: 55, unit: "s", source: "https://docs.cloud.google.com/apigee/docs/api-platform/reference/endpoint-properties-reference", read: "2026-12-26", estimate: true, why: "io.timeout.millis defaults to 55000.", reasoning: "The default; it can be changed." }
+      integration_timeout_s: { value: 300, unit: "s", source: "https://docs.cloud.google.com/apigee/docs/api-platform/reference/limits", read: "2026-12-27", estimate: false, why: "Target connection timeout: 300 seconds at most; 55 is only the default." }
   gcp.bigquery:
     # Why: load jobs have no rate that matters here
     numbers:
