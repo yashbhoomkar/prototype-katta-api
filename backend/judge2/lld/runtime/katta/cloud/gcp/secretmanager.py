@@ -2,8 +2,8 @@
 those of a part's file; their values are text.
 
 Reading the latest version, adding a version and rotating are the calls `secrets_manager("name")` makes, so state, cost
-and time are the same through both. A version's number counts the values the secret has had. Secrets are not created,
-deleted, disabled or relabelled while a design runs. Signatures were read from the installed SDK (2026-12-24).
+and time are the same through both. A version's number counts the values the secret has had; a version can be disabled,
+enabled and destroyed. Secrets are not created, deleted or relabelled while a design runs. Signatures were read from the installed SDK (2026-12-24).
 """
 
 import re
@@ -50,8 +50,9 @@ def build(world):
             raise errors.NotFound(f"Secret [{shown}] not found or has no versions.")
         return part
 
-    def version_of(base, number, made, state=1):
-        return SecretVersion(name=f"{base}/versions/{number}", create_time=made, state=SecretVersion.State(state))
+    def version_of(base, number, made, state=None):
+        return SecretVersion(name=f"{base}/versions/{number}", create_time=made,
+                             state=getattr(SecretVersion.State, state or "ENABLED"))
 
     def access(self, args):
         secret, version, base = resource(args, "name", version=True)
@@ -71,6 +72,9 @@ def build(world):
         data = payload.data
         if not isinstance(data, (bytes, bytearray)) or not data:
             raise errors.InvalidArgument("payload.data must be non-empty bytes")
+        # Why in bytes: the documented 64 KiB is of the payload, and one character can be four bytes
+        if len(data) > 65536:
+            raise errors.InvalidArgument("The payload is larger than 65536 bytes.")
         if payload.data_crc32c is not None and payload.data_crc32c != managed.crc32c(data):
             raise errors.InvalidArgument("The data_crc32c does not match the payload data.")
         try:
@@ -91,7 +95,8 @@ def build(world):
     def described(secret, base):
         facts = call(at(secret, base), "get_describe", (secret,))
         first = facts["Total"] - len(facts["versions"]) + 1
-        return facts, [(first + i, made) for i, (_, _, made) in enumerate(facts["versions"])]
+        return facts, [(first + i, made, facts["States"].get(first + i))
+                       for i, (_, _, made) in enumerate(facts["versions"])]
 
     def get_secret(self, args):
         secret, _, base = resource(args, "name")
@@ -101,9 +106,9 @@ def build(world):
     def get_version(self, args):
         secret, version, base = resource(args, "name", version=True)
         _, versions = described(secret, base)
-        for number, made in versions:
+        for number, made, state in versions:
             if (version == "latest" and number == versions[-1][0]) or version == str(number):
-                return version_of(base, number, made)
+                return version_of(base, number, made, state)
         raise errors.NotFound(f"Secret Version [{args['name']}] not found.")
 
     def listed(args, items, field):
@@ -115,7 +120,7 @@ def build(world):
     def list_versions(self, args):
         secret, _, base = resource(args, "parent")
         _, versions = described(secret, base)
-        return listed(args, [version_of(base, n, made) for n, made in reversed(versions)], "versions")
+        return listed(args, [version_of(base, *v) for v in reversed(versions)], "versions")
 
     def list_secrets(self, args):
         parent = str(managed.need(args, "parent"))
@@ -129,6 +134,17 @@ def build(world):
         if find(name) is not None:
             raise errors.AlreadyExists(f"Secret [{args.get('parent')}/secrets/{name}] already exists.")
         raise errors.FailedPrecondition(f"a secret is not created while the design runs: {_WHERE}")
+
+    # Why one maker: disable, enable and destroy differ only in the state they leave the version in
+    def turned(state):
+        def run(self, args):
+            secret, version, base = resource(args, "name", version=True)
+            if version != "latest" and not version.isdigit():
+                raise errors.NotFound(f"Secret Version [{args['name']}] not found.")
+            number = None if version == "latest" else int(version)
+            reply = call(at(secret, base), "set_version_state", (secret, number, state))
+            return version_of(base, reply["Number"], None, state)
+        return run
 
     # Why a refusal each: run-time calls of the API that the store has nothing for
     def unsupported(what):
@@ -156,9 +172,9 @@ def build(world):
         "list_secrets": ("parent ~page_size ~page_token ~filter", list_secrets),
         "create_secret": ("parent secret_id secret", create),
         "delete_secret": ("name ~etag", unsupported("deleting a secret")),
-        "destroy_secret_version": ("name ~etag", unsupported("destroying a version")),
-        "disable_secret_version": ("name ~etag", unsupported("disabling a version")),
-        "enable_secret_version": ("name ~etag", unsupported("enabling a version")),
+        "destroy_secret_version": ("name ~etag", turned("DESTROYED")),
+        "disable_secret_version": ("name ~etag", turned("DISABLED")),
+        "enable_secret_version": ("name ~etag", turned(None)),
         "update_secret": ("secret update_mask", unsupported("changing a secret's labels or settings"))})
     shared.management(SecretManagerServiceClient, "cancel_operation enable_managed_rotation get_iam_policy get_location "
                       "get_operation list_locations list_operations set_iam_policy test_iam_permissions", _WHERE)

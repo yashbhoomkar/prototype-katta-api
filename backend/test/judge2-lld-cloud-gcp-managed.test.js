@@ -79,7 +79,8 @@ test('every listed Cloud KMS operation exists or says where to set it', () => {
 
 test('encrypt is one read of the store, as get_secret_value() is; another key or changed data does not open it', async () => {
   const theirs = await run(`from katta.gcp import kms\ndef handle():\n    c = kms.KeyManagementServiceClient()\n    c.encrypt(name=c.crypto_key_path("p", "global", "r", "app_key"), plaintext=b"x")`, [keys()])
-  const ours = await run(`from katta import secrets_manager\ndef handle():\n    secrets_manager("keys").get_secret_value(SecretId="app_key")`, [keys()])
+  const ours = await run(`from katta import secrets_manager\ndef handle():\n    secrets_manager("keys").get_secret_value(SecretId="app_key")`, [drawn(K.secretsPart('keys', SECRETS), 'gcp.secret-manager')])
+  // Why a Secret Manager part above: a KMS key cannot be read out, and both services take the same time for a call
   assert.deepStrictEqual(theirs.trace.hops.map((h) => [h.part, h.latency_us]), ours.trace.hops.map((h) => [h.part, h.latency_us]))
   const out = await run(`from katta.gcp import kms, exceptions
 def handle():

@@ -10,6 +10,7 @@ check with no request (`identity("name").verify_token`); with `check_revoked` it
 expires unless `check_revoked=True`. Signatures follow the installed SDK.
 """
 
+import datetime
 import inspect
 import json
 
@@ -65,8 +66,13 @@ InvalidIdTokenError = _kind("InvalidIdTokenError", InvalidArgumentError, "INVALI
 ExpiredIdTokenError = _kind("ExpiredIdTokenError", InvalidIdTokenError, "INVALID_ARGUMENT")
 RevokedIdTokenError = _kind("RevokedIdTokenError", InvalidIdTokenError, "INVALID_ARGUMENT")
 UserDisabledError = _kind("UserDisabledError", InvalidArgumentError, "INVALID_ARGUMENT")
+# Why their own classes: code that keeps users signed in by cookie catches these, not the ID token's
+InvalidSessionCookieError = _kind("InvalidSessionCookieError", InvalidArgumentError, "INVALID_ARGUMENT")
+ExpiredSessionCookieError = _kind("ExpiredSessionCookieError", InvalidSessionCookieError, "INVALID_ARGUMENT")
+RevokedSessionCookieError = _kind("RevokedSessionCookieError", InvalidSessionCookieError, "INVALID_ARGUMENT")
 AUTH_ERRORS = (UserNotFoundError, UidAlreadyExistsError, EmailAlreadyExistsError, PhoneNumberAlreadyExistsError,
-               InvalidIdTokenError, ExpiredIdTokenError, RevokedIdTokenError, UserDisabledError)
+               InvalidIdTokenError, ExpiredIdTokenError, RevokedIdTokenError, UserDisabledError,
+               InvalidSessionCookieError, ExpiredSessionCookieError, RevokedSessionCookieError)
 
 
 def _down(err):
@@ -364,6 +370,13 @@ def build(world):
             raise ValueError("Invalid password string. Password must be a string at least 6 characters long.")
         return password
 
+    # Why one place: set_custom_user_claims and update_user both write claims, under one size limit
+    def claims_text(claims):
+        text = json.dumps(claims)
+        if len(text) > 1000:
+            raise ValueError("Custom claims payload must not exceed 1000 characters.")
+        return text
+
     made = [0]
 
     def create_user(**kwargs):
@@ -392,13 +405,11 @@ def build(world):
         claims = kwargs.pop("custom_claims", None)
         attributes = _attributes(kwargs)
         if claims is not None:
-            attributes["custom:claims"] = json.dumps(claims)
+            attributes["custom:claims"] = claims_text(claims)
         return record(ask("admin_update_attributes", uid_of(uid), attributes, password, True))
 
     def set_custom_user_claims(uid, custom_claims, app=None):
-        claims = json.dumps(custom_claims) if custom_claims else ""
-        if len(claims) > 1000:
-            raise ValueError("Custom claims payload must not exceed 1000 characters.")
+        claims = claims_text(custom_claims) if custom_claims else ""
         ask("admin_update_attributes", uid_of(uid), {"custom:claims": claims}, None, True)
 
     def delete_user(uid, app=None):
@@ -437,6 +448,13 @@ def build(world):
         if not isinstance(id_token, (str, bytes)) or not id_token:
             raise ValueError(f"Illegal ID token provided: {id_token!r}. ID token must be a non-empty string.")
         token = id_token.decode() if isinstance(id_token, bytes) else id_token
+        # Why: a session cookie is another kind of token and is not accepted as an ID token
+        if token.startswith("sc-"):
+            raise InvalidIdTokenError("verify_id_token() expects an ID token, but was given a session cookie.")
+        return claims_of(token, check_revoked)
+
+    # Why shared: an ID token and a session cookie are checked the same two ways and carry the same claims
+    def claims_of(token, check_revoked):
         # Why two roads: the SDK checks the signature itself; only check_revoked asks the service for the user
         reply = ask("get_user", token, True) if check_revoked else ask("verify_token", token)
         user = record(reply)
@@ -449,6 +467,31 @@ def build(world):
             claims["name"] = user.display_name
         return claims
 
+    def create_session_cookie(id_token, expires_in, app=None):
+        token = id_token.decode() if isinstance(id_token, bytes) else id_token
+        if not isinstance(token, str) or not token:
+            raise ValueError(f"Illegal ID token provided: {id_token!r}. ID token must be a non-empty string.")
+        seconds = expires_in.total_seconds() if isinstance(expires_in, datetime.timedelta) else expires_in
+        # Why these bounds: Firebase takes a cookie life of 5 minutes to 2 weeks
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 300 <= seconds <= 1_209_600:
+            raise ValueError(f"Illegal expiry duration: {expires_in!r}. It must be from 5 minutes to 14 days.")
+        return ask("admin_session_cookie", token, int(seconds))["SessionCookie"].encode()
+
+    def verify_session_cookie(session_cookie, check_revoked=False, app=None, clock_skew_seconds=0):
+        cookie = session_cookie.decode() if isinstance(session_cookie, bytes) else session_cookie
+        if not isinstance(cookie, str) or not cookie:
+            raise ValueError(f"Illegal session cookie provided: {session_cookie!r}. It must be a non-empty string.")
+        if not cookie.startswith("sc-"):
+            raise InvalidSessionCookieError("verify_session_cookie() expects a session cookie.")
+        try:
+            return claims_of(cookie, check_revoked)
+        except ExpiredIdTokenError as err:
+            raise ExpiredSessionCookieError(str(err)) from None
+        except RevokedIdTokenError as err:
+            raise RevokedSessionCookieError(str(err)) from None
+        except InvalidIdTokenError as err:
+            raise InvalidSessionCookieError(str(err)) from None
+
     def revoke_refresh_tokens(uid, app=None):
         ask("admin_revoke", uid_of(uid))
 
@@ -458,9 +501,9 @@ def build(world):
 
     functions = {f.__name__: f for f in (
         create_user, get_user, get_user_by_email, get_user_by_phone_number, update_user, set_custom_user_claims,
-        delete_user, delete_users, list_users, get_users, verify_id_token, revoke_refresh_tokens, create_custom_token)}
-    for name, what in (("create_session_cookie", "a session cookie"), ("verify_session_cookie", "a session cookie"),
-                       ("generate_email_verification_link", "an email link"),
+        delete_user, delete_users, list_users, get_users, verify_id_token, revoke_refresh_tokens, create_custom_token,
+        create_session_cookie, verify_session_cookie)}
+    for name, what in (("generate_email_verification_link", "an email link"),
                        ("generate_password_reset_link", "an email link"),
                        ("generate_sign_in_with_email_link", "an email link"),
                        ("import_users", "importing password hashes")):
@@ -505,8 +548,7 @@ def build(world):
 
 
 # Why written out: a refusal must still take the arguments the SDK's function has
-_SIGNATURES = {"create_session_cookie": "id_token expires_in app", "verify_session_cookie": "session_cookie check_revoked app clock_skew_seconds",
-               "generate_email_verification_link": "email action_code_settings app",
+_SIGNATURES = {"generate_email_verification_link": "email action_code_settings app",
                "generate_password_reset_link": "email action_code_settings app",
                "generate_sign_in_with_email_link": "email action_code_settings app",
                "import_users": "users hash_alg app"}
