@@ -49,6 +49,10 @@ services:
       write_records_s: { value: 5000, unit: "records/s per shard", source: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read: "2026-12-26", estimate: true, why: "Serverless: maximum ingress throughput per partition 5 MBps.", reasoning: "Kafka limits bytes, not records: 5 MB/s written and 10 MB/s read a partition, taken at records of 1 KB." }
       read_records_s: { value: 10000, unit: "records/s per shard", source: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read: "2026-12-26", estimate: true, why: "Serverless: maximum egress throughput per partition 10 MBps.", reasoning: "Kafka limits bytes, not records: 5 MB/s written and 10 MB/s read a partition, taken at records of 1 KB." }
       record_max_mib: { value: 8, unit: "MiB", source: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read: "2026-12-26", estimate: false, why: "Serverless: maximum message size 8 MiB." }
+  aws.network-load-balancer:
+    # Why: it forwards connections and never reads HTTP, so one is far faster than an application balancer
+    numbers:
+      requests_per_s: { value: 1000000, unit: "requests/s per node (about 2 KB request + response, keep-alive)", source: "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html", read: "2026-12-26", estimate: true, why: "It can handle millions of requests per second.", reasoning: "The page says millions and gives no exact figure; one million is used." }
   aws.rds:
     # Why: a Multi-AZ failover takes longer than the basic database
     numbers:

@@ -336,6 +336,17 @@ services:
         basis: "Serverless keeps data without a time limit."
         sources:
           - { url: "https://docs.aws.amazon.com/msk/latest/developerguide/limits.html", read_on: "2026-12-26", says: "Serverless: maximum retention duration unlimited." }
+  aws.network-load-balancer:
+    # Why: it forwards connections and never reads HTTP, so one is far faster than an application balancer
+    limits:
+      - name: requests_per_second
+        value: 1000000
+        unit: "requests/s per node"
+        scope: unit
+        estimate: true
+        basis: "The page says millions and gives no exact figure; one million is used."
+        sources:
+          - { url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html", read_on: "2026-12-26", says: "It can handle millions of requests per second." }
   aws.rds:
     # Why: RDS allows more read replicas and more storage
     limits:

@@ -194,3 +194,355 @@ facts:
     parts: {t: [scheduler, {schedules: {often: {every: 1 minute, target: sink}}}, {component: aws.eventbridge-scheduler}]}
     steps: [{wait: 61}, {part: t, do: take_fires, pick: ["0.fire_id"]}, {wait: 60}, {part: t, do: take_fires, pick: ["0.fire_id"]}]
     expect: [null, [often/1/1], null, [often/2/1]]
+# ---- aws.cloudfront -------------------------------------------------------------------------------------------------
+- service: aws.cloudfront
+  name: the first cache behaviour in the listed order whose path pattern matches decides
+  link: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html
+  sentence: The first match determines which cache behavior is applied to that request.
+  read: 2026-12-26
+  check:
+    parts:
+      - &web {kind: server, name: web, copies: 1}
+      - {kind: server, name: files, copies: 1}
+      - {kind: cdn, name: edge, component: aws.cloudfront, arrows: [web, files], file: "cdn:\n  origin: web\n  behaviors:\n    - {path: \"/img/*\", origin: files, cache: true}\n    - {path: \"/img/a\", origin: web}\n"}
+    files:
+      web.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/img/a')\ndef a():\n    return 'web'\n@router.get('/api')\ndef api():\n    return 'web'\n"
+      files.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/img/a')\ndef a():\n    return 'files'\n"
+    code: |
+      from katta import http
+      def handle():
+          edge = http("edge")
+          return [edge.get("/img/a").json(), edge.get("/img/a").headers["x-cache"], edge.get("/api").json()]
+    expect: [files, HIT, web]
+- service: aws.cloudfront
+  name: a Set-Cookie of the origin is cached with the object and sent to every viewer
+  link: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Cookies.html
+  sentence: CloudFront also caches the Set-Cookie headers with the object returned from the origin, and sends those Set-Cookie headers to viewers on all cache hits.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: cdn, name: edge, component: aws.cloudfront, arrows: [web], file: "cdn:\n  origin: web\n  behaviors:\n    - {path: \"/*\", cache: true, cache_key: {cookies: [sid]}}\n"}
+    files:
+      web.py: "from katta import APIRouter, JSONResponse\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return JSONResponse({}, headers={'Set-Cookie': 'who=ann'})\n"
+    code: |
+      from katta import http
+      def handle():
+          edge = http("edge")
+          edge.get("/a")
+          return edge.get("/a").headers.get("set-cookie")
+    expect: who=ann
+- service: aws.cloudfront
+  name: the default data transfer rate is 150 Gbps per distribution
+  link: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html
+  sentence: 150 Gbps Request a higher quota
+  read: 2026-12-26
+  check: {hld: {limit: bandwidth_gbps, value: 150}}
+- service: aws.cloudfront
+  name: an origin group fails over from a primary origin to a second one
+  link: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/high_availability_origin_failover.html
+  sentence: "To get started, you create an origin group with two origins: a primary and a secondary."
+  read: 2026-12-26
+  check: none
+  why: a difference kept - a behaviour has one origin here; an origin group needs its own setting and status list
+- service: aws.cloudfront
+  name: an invalidation removes the objects, and versioned file names are preferred
+  link: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Invalidation.html
+  sentence: The next time a viewer requests the file, CloudFront returns to the origin to fetch the latest version of the file.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - &edge {kind: cdn, name: edge, component: aws.cloudfront, arrows: [web], file: "cdn:\n  origin: web\n  behaviors:\n    - {path: \"/*\", cache: true}\n"}
+    files:
+      web.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      from katta.aws import boto3
+      def handle():
+          edge, cf = http("edge"), boto3.client("cloudfront")
+          seen = [edge.get("/a").headers["x-cache"], edge.get("/a").headers["x-cache"]]
+          cf.create_invalidation(DistributionId="edge", InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": "r"})
+          return seen + [edge.get("/a").headers["x-cache"]]
+    expect: [MISS, HIT, MISS]
+# ---- aws.waf --------------------------------------------------------------------------------------------------------
+- service: aws.waf
+  name: a rate rule looks back 60, 120, 300 or 600 seconds
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html
+  sentence: Valid settings are 60 (1 minute), 120 (2 minutes), 300 (5 minutes), and 600 (10 minutes), and 300 (5 minutes) is the default.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: waf, name: fw, component: aws.waf, arrows: [web], file: "waf:\n  rules:\n    - {rate: {limit: 10, window_seconds: 90}, action: block}\n"}
+    refused: window_seconds
+- service: aws.waf
+  name: a rate rule is no exact limiter, a burst passes before it acts
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-caveats.html
+  sentence: It's not intended for precise request-rate limiting.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: waf, name: fw, component: aws.waf, arrows: [web], file: "waf:\n  rules:\n    - {rate: {limit: 10, window_seconds: 60}, action: block}\n"}
+    files:
+      web.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      import time
+      def handle():
+          fw = http("fw")
+          first = [fw.get("/a").status_code for _ in range(30)].count(200)
+          time.sleep(20)
+          return [first, fw.get("/a").status_code]
+    expect: [30, 429]
+- service: aws.waf
+  name: every rule of a web ACL has its own priority
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/web-acl-processing-order.html
+  sentence: You must give each rule in a protection pack (web ACL) a unique priority setting within that protection pack (web ACL)
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: waf, name: fw, component: aws.waf, arrows: [web], file: "waf:\n  rules:\n    - {priority: 1, match: {path: {exact: /a}}, action: block}\n    - {priority: 1, match: {path: {exact: /b}}, action: block}\n"}
+    refused: already used
+# ---- aws.shield -----------------------------------------------------------------------------------------------------
+- service: aws.shield
+  name: Shield Standard is automatic and free for every customer
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html
+  sentence: All AWS customers benefit from the automatic protection of Shield Standard, at no additional charge.
+  read: 2026-12-26
+  check: none
+  why: a price is not a behaviour of the part; a difference kept, a drawn Shield node is still priced as a web ACL
+- service: aws.shield
+  name: it defends the network and transport layers, so it has no rate or path rules
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html
+  sentence: Shield Standard defends against the most common, frequently occurring network and transport layer DDoS attacks that target your website or applications.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: waf, name: shield, component: aws.shield, arrows: [web], file: "waf:\n  rules:\n    - {rate: {limit: 100}, action: block}\n"}
+    refused: Shield takes no rules
+- service: aws.shield
+  name: Shield Advanced protects only the resources named for it
+  link: https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary-protected-resources.html
+  sentence: Shield Advanced doesn't automatically protect your resources.
+  read: 2026-12-26
+  check: none
+  why: no flood below HTTP is simulated
+# ---- aws.application-load-balancer ----------------------------------------------------------------------------------
+- service: aws.application-load-balancer
+  name: with only unhealthy targets it sends to all of them
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html
+  sentence: If a target group contains only unhealthy registered targets, the load balancer routes requests to all those targets, regardless of their health status.
+  read: 2026-12-26
+  check:
+    parts:
+      - &srv {kind: server, name: backend, copies: 2}
+      - {kind: load-balancer, name: lb, component: aws.application-load-balancer, arrows: [backend], file: "load_balancer:\n  target_groups:\n    backend: {health_check: {path: /nothing}}\n  rules:\n    - forward_to: backend\n"}
+    files:
+      backend.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      import time
+      def handle():
+          time.sleep(60)
+          return http("lb").get("/a").status_code
+    expect: 200
+- service: aws.application-load-balancer
+  name: duration-based stickiness is a cookie the balancer sets
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/sticky-sessions.html
+  sentence: If your application does not have its own session cookie, then you can use duration-based stickiness to generate a load balancer session cookie with a duration that you specify.
+  read: 2026-12-26
+  check:
+    parts:
+      - *srv
+      - {kind: load-balancer, name: lb, component: aws.application-load-balancer, arrows: [backend], file: "load_balancer:\n  target_groups:\n    backend: {stickiness: {enabled: true}}\n  rules:\n    - forward_to: backend\n"}
+    files:
+      backend.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      def handle():
+          return http("lb").get("/a").headers["set-cookie"].split("=")[0]
+    expect: AWSALB
+- service: aws.application-load-balancer
+  name: rules route by path (and host)
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/rule-condition-types.html
+  sentence: Route based on path patterns in the request URLs.
+  read: 2026-12-26
+  check:
+    parts:
+      - *srv
+      - {kind: load-balancer, name: lb, component: aws.application-load-balancer, arrows: [backend], file: "load_balancer:\n  target_groups: {backend: {}}\n  rules:\n    - {match: {path: \"/api/*\"}, forward_to: backend}\n    - fixed_response: {status: 404}\n"}
+    files:
+      backend.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/api/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      def handle():
+          lb = http("lb")
+          return [lb.get("/api/a").status_code, lb.get("/other").status_code]
+    expect: [200, 404]
+- service: aws.application-load-balancer
+  name: a Lambda target takes and answers at most 1 MB
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/lambda-functions.html
+  sentence: The maximum size of the request body that you can send to a Lambda function is 1 MB.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - the balancer does not know that its target is a function; host and header rules are refused too
+# ---- aws.network-load-balancer --------------------------------------------------------------------------------------
+- service: aws.network-load-balancer
+  name: it works at layer 4, so it cannot route by path or method
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html
+  sentence: A Network Load Balancer functions at the fourth layer of the Open Systems Interconnection (OSI) model.
+  read: 2026-12-26
+  check:
+    parts:
+      - *srv
+      - {kind: load-balancer, name: lb, component: aws.network-load-balancer, arrows: [backend], file: "load_balancer:\n  target_groups: {backend: {}}\n  rules:\n    - {match: {path: \"/api/*\"}, forward_to: backend}\n"}
+    refused: works on connections
+- service: aws.network-load-balancer
+  name: millions of requests a second, far above an application balancer
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html
+  sentence: It can handle millions of requests per second.
+  read: 2026-12-26
+  check: {hld: {limit: requests_per_second, value: 1000000}}
+- service: aws.network-load-balancer
+  name: with every target unhealthy it fails open
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/target-group-health-checks.html
+  sentence: The effect of the fail open is to allow traffic to all targets in all enabled Availability Zones, regardless of their health status.
+  read: 2026-12-26
+  check:
+    parts:
+      - *srv
+      - {kind: load-balancer, name: lb, component: aws.network-load-balancer, arrows: [backend], file: "load_balancer:\n  target_groups:\n    backend: {health_check: {path: /nothing}}\n  rules:\n    - forward_to: backend\n"}
+    files:
+      backend.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      import time
+      def handle():
+          time.sleep(60)
+          return http("lb").get("/a").status_code
+    expect: 200
+- service: aws.network-load-balancer
+  name: an idle TCP connection is dropped after 350 seconds
+  link: https://docs.aws.amazon.com/elasticloadbalancing/latest/network/update-idle-timeout.html
+  sentence: The default idle timeout value for TCP flows is 350 seconds.
+  read: 2026-12-26
+  check: none
+  why: the simulation has no long-lived TCP connections
+# ---- aws.global-accelerator -----------------------------------------------------------------------------------------
+- service: aws.global-accelerator
+  name: its endpoints are balancers, instances or addresses, and it reads no HTTP
+  link: https://docs.aws.amazon.com/global-accelerator/latest/dg/about-endpoints.html
+  sentence: Endpoints for standard accelerators in AWS Global Accelerator can be Network Load Balancers, Application Load Balancers, Amazon EC2 instances, or Elastic IP addresses.
+  read: 2026-12-26
+  check:
+    parts:
+      - *srv
+      - {kind: load-balancer, name: ga, component: aws.global-accelerator, arrows: [backend], file: "load_balancer:\n  rules:\n    - fixed_response: {status: 200}\n"}
+    refused: works on connections
+- service: aws.global-accelerator
+  name: it gives static anycast addresses in front of several Regions
+  link: https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html
+  sentence: The static IP addresses are anycast from the AWS edge network.
+  read: 2026-12-26
+  check: none
+  why: the judges have one Region and no client distance, so the latency it saves cannot be shown
+- service: aws.global-accelerator
+  name: an idle TCP connection is closed after 340 seconds
+  link: https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-how-it-works.html
+  sentence: The timeout is 340 seconds for TCP connections.
+  read: 2026-12-26
+  check: none
+  why: the simulation has no long-lived TCP connections
+# ---- aws.api-gateway ------------------------------------------------------------------------------------------------
+- service: aws.api-gateway
+  name: throttling is a token bucket, and past it the answer is 429
+  link: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html
+  sentence: API Gateway throttles requests to your API using the token bucket algorithm, where a token counts for a request.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: api-gateway, name: gw, component: aws.api-gateway, arrows: [web], file: "api_gateway:\n  routes:\n    - {route: \"GET /a\", target: web, throttle: {rate_per_second: 1, burst: 2}}\n"}
+    files:
+      web.py: "from katta import APIRouter\nrouter = APIRouter()\n@router.get('/a')\ndef a():\n    return 1\n"
+    code: |
+      from katta import http
+      def handle():
+          return [http("gw").get("/a").status_code for _ in range(3)]
+    expect: [200, 200, 429]
+- service: aws.api-gateway
+  name: an integration has at most 29 seconds (REST) or 30 (HTTP APIs)
+  link: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html
+  sentence: Maximum integration timeout 30 seconds
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: api-gateway, name: gw, component: aws.api-gateway, arrows: [web], file: "api_gateway:\n  integration_timeout_seconds: 31\n  routes:\n    - {route: \"GET /a\", target: web}\n"}
+    refused: integration_timeout_seconds
+- service: aws.api-gateway
+  name: a payload is at most 10 MB
+  link: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html
+  sentence: Payload size 10 MB
+  read: 2026-12-26
+  check: {lld: {kind: api-gateway, number: payload_max_mb, value: 10}}
+- service: aws.api-gateway
+  name: a JWT authorizer matches aud, or client_id when there is no aud
+  link: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html
+  sentence: API Gateway validates client_id only if aud is not present.
+  read: 2026-12-26
+  check: none
+  why: proven by the gateway twin (test/twins/api-gateway), which holds a signing secret this file does not
+- service: aws.api-gateway
+  name: a REST API can cache answers for 300 seconds by default
+  link: https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-caching.html
+  sentence: The default TTL value for API caching is 300 seconds.
+  read: 2026-12-26
+  check: none
+  why: a difference kept - no gateway cache, no usage plans per client and no request validation here
+# ---- aws.route-53 ---------------------------------------------------------------------------------------------------
+- service: aws.route-53
+  name: an alias record can sit at the zone apex, a CNAME cannot
+  link: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html
+  sentence: Unlike a CNAME record, you can create an alias record at the top node of a DNS namespace, also known as the zone apex.
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: dns, name: zone, component: aws.route-53, arrows: [web], file: "dns:\n  records:\n    - {name: \"@\", type: CNAME, target: web}\n"}
+    refused: zone apex
+- service: aws.route-53
+  name: latency, geolocation and multivalue routing are policies of a record
+  link: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy.html
+  sentence: Use when you have resources in multiple AWS Regions and you want to route traffic to the Region that provides the best latency.
+  read: 2026-12-26
+  check:
+    parts: {t: [dns, {dns: {records: [{name: a, type: A, target: x, routing: {policy: latency}}, {name: a, type: A, target: y, routing: {policy: latency}}]}}]}
+    steps: [{part: t, op: RESOLVE, args: [a], pick: [target]}]
+    expect: [[x]]
+- service: aws.route-53
+  name: a multivalue answer is one of the healthy records
+  link: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/routing-policy-multivalue.html
+  sentence: Route 53 then returns only values for healthy resources.
+  read: 2026-12-26
+  check:
+    parts:
+      up: [secrets, {}]
+      gone: [secrets, {}]
+      zone: [dns, {dns: {records: [{name: a, type: A, target: up, ttl_seconds: 0, routing: {policy: multivalue, health_check: {path: /ok, failure_threshold: 1}}}, {name: a, type: A, target: gone, ttl_seconds: 0, routing: {policy: multivalue, health_check: {path: /ok, failure_threshold: 1}}}]}}]
+    steps: [{part: gone, do: kill}, {wait: 60}, {part: zone, op: RESOLVE, args: [a], pick: [target]}, {part: zone, op: RESOLVE, args: [a], pick: [target]}, {part: zone, op: RESOLVE, args: [a], pick: [target]}]
+    expect: [ok, null, [up], [up], [up]]
+- service: aws.route-53
+  name: health checks ask every 10 or 30 seconds, and 2xx or 3xx is healthy
+  link: https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-determining-health-of-endpoints.html
+  sentence: "you can specify the interval between checks: every 10 seconds or every 30 seconds."
+  read: 2026-12-26
+  check:
+    parts:
+      - *web
+      - {kind: dns, name: zone, component: aws.route-53, arrows: [web], file: "dns:\n  records:\n    - {name: a, type: A, target: web, routing: {policy: weighted, health_check: {interval_seconds: 20}}}\n"}
+    refused: interval_seconds

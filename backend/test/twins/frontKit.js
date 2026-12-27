@@ -71,6 +71,8 @@ def run(case):
         sim.parts[name]._datetime = __import__("datetime").datetime
         if hasattr(sim.parts[name], "_cause"):
             sim.parts[name]._cause = type("NoCause", (), {"ids": None})()
+    # Why: a part that checks others' health reaches them through the network
+    sim.wire()
     out, raw = [], []
     fill = lambda a: dig(raw[int(a[1:].split(".")[0])], a.split(".", 1)[1]) if isinstance(a, str) and a[:1] == "$" else a
     for step in case["steps"]:
