@@ -19,6 +19,8 @@ class SecretsPart(ManagedPart):
     def __init__(self, name, spec, env):
         super().__init__(name, env, env.latency["call_ms"])
         self._lat = env.latency
+        # Why noted: a KMS key is kept here as a sample value, which no call may read back
+        self._kms = spec.get("component") == "gcp.cloud-kms"
         config = settings(spec, {"secrets", "rate_limit_per_s"})
         most = self._lat["reads_per_s"]
         self._limit = config.get("rate_limit_per_s", most)

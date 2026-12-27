@@ -197,3 +197,197 @@ facts:
   read: "2026-12-27"
   check: "none"
   why: "different: ours keeps a user on their copy while that copy is healthy, because copies are not added or removed during a run"
+- service: gcp.identity-platform
+  name: "an ID token lasts one hour"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "Firebase ID tokens are short lived and last for an hour"
+  read: "2026-12-27"
+  check: {"refused": "lasts one hour", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": "access_token_seconds: 86400\n"}]}
+- service: gcp.identity-platform
+  name: "refresh tokens do not expire by time"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "Refresh tokens expire only when one of the following occurs:"
+  read: "2026-12-27"
+  check: {"refused": "do not expire by time", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": "refresh_token_days: 7\n"}]}
+- service: gcp.identity-platform
+  name: "revocation is seen only with check_revoked"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "this check on your server is an expensive operation, requiring an extra network round trip"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    auth.revoke_refresh_tokens(\"asha\")\n    out = [auth.verify_id_token(t)[\"uid\"]]\n    try:\n        auth.verify_id_token(t, check_revoked=True)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": ""}], "expect": ["asha", "RevokedIdTokenError"]}
+- service: gcp.identity-platform
+  name: "custom claims size"
+  link: "https://firebase.google.com/docs/auth/admin/custom-claims"
+  sentence: "The payload must not exceed 1000 bytes."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    out = []\n    try:\n        auth.update_user(\"asha\", custom_claims={\"r\": \"x\" * 1000})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.set_custom_user_claims(\"asha\", {\"r\": \"admin\"})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": ""}], "expect": ["ValueError", "ok"]}
+- service: gcp.identity-platform
+  name: "session cookie life"
+  link: "https://firebase.google.com/docs/auth/admin/manage-cookies"
+  sentence: "custom expiration times ranging from 5 minutes to 2 weeks"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    out = []\n    try:\n        auth.create_session_cookie(t, expires_in=299)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.create_session_cookie(t, expires_in=1209601)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    c = auth.create_session_cookie(t, expires_in=1209600)\n    out.append(auth.verify_session_cookie(c)[\"uid\"])\n    try:\n        auth.verify_id_token(c)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": ""}], "expect": ["ValueError", "ValueError", "asha", "InvalidIdTokenError"]}
+- service: gcp.identity-platform
+  name: "one email to one user"
+  link: "https://firebase.google.com/docs/reference/admin/python/firebase_admin.auth"
+  sentence: "The user with the provided email already exists."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp.firebase_admin import auth\n    auth.create_user(email=\"a@example.com\")\n    out = []\n    try:\n        auth.create_user(email=\"a@example.com\")\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.get_user(\"nobody\")\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.identity-platform", "file": ""}], "expect": ["EmailAlreadyExistsError", "UserNotFoundError"]}
+- service: gcp.identity-platform
+  name: "request quota"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "180,000 requests/minute"
+  read: "2026-12-27"
+  check: {"lld": {"number": "sign_ins_per_s", "value": 3000}}
+- service: gcp.identity-platform
+  name: "token exchange quota"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "18,000 exchanges/minute"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours counts a token refresh with sign-ins (3,000 a second, not 300), because the engine has one pool for both"
+- service: gcp.identity-platform
+  name: "new accounts from one address"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "100 accounts/hour for each IP address"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours has no limit, because a sign-up in the judge has no client address"
+- service: gcp.firebase-authentication
+  name: "an ID token lasts one hour"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "Firebase ID tokens are short lived and last for an hour"
+  read: "2026-12-27"
+  check: {"refused": "lasts one hour", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": "access_token_seconds: 86400\n"}]}
+- service: gcp.firebase-authentication
+  name: "refresh tokens do not expire by time"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "Refresh tokens expire only when one of the following occurs:"
+  read: "2026-12-27"
+  check: {"refused": "do not expire by time", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": "refresh_token_days: 7\n"}]}
+- service: gcp.firebase-authentication
+  name: "revocation is seen only with check_revoked"
+  link: "https://firebase.google.com/docs/auth/admin/manage-sessions"
+  sentence: "this check on your server is an expensive operation, requiring an extra network round trip"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    auth.revoke_refresh_tokens(\"asha\")\n    out = [auth.verify_id_token(t)[\"uid\"]]\n    try:\n        auth.verify_id_token(t, check_revoked=True)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": ""}], "expect": ["asha", "RevokedIdTokenError"]}
+- service: gcp.firebase-authentication
+  name: "custom claims size"
+  link: "https://firebase.google.com/docs/auth/admin/custom-claims"
+  sentence: "The payload must not exceed 1000 bytes."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    out = []\n    try:\n        auth.update_user(\"asha\", custom_claims={\"r\": \"x\" * 1000})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.set_custom_user_claims(\"asha\", {\"r\": \"admin\"})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": ""}], "expect": ["ValueError", "ok"]}
+- service: gcp.firebase-authentication
+  name: "session cookie life"
+  link: "https://firebase.google.com/docs/auth/admin/manage-cookies"
+  sentence: "custom expiration times ranging from 5 minutes to 2 weeks"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta import identity\n    from katta.gcp.firebase_admin import auth\n    p = identity(\"people\")\n    p.sign_up(Username=\"asha\", Password=\"sample-password\")\n    t = p.initiate_auth(AuthFlow=\"USER_PASSWORD_AUTH\", AuthParameters={\"USERNAME\": \"asha\", \"PASSWORD\": \"sample-password\"})[\"AuthenticationResult\"][\"AccessToken\"]\n    out = []\n    try:\n        auth.create_session_cookie(t, expires_in=299)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.create_session_cookie(t, expires_in=1209601)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    c = auth.create_session_cookie(t, expires_in=1209600)\n    out.append(auth.verify_session_cookie(c)[\"uid\"])\n    try:\n        auth.verify_id_token(c)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": ""}], "expect": ["ValueError", "ValueError", "asha", "InvalidIdTokenError"]}
+- service: gcp.firebase-authentication
+  name: "one email to one user"
+  link: "https://firebase.google.com/docs/reference/admin/python/firebase_admin.auth"
+  sentence: "The user with the provided email already exists."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp.firebase_admin import auth\n    auth.create_user(email=\"a@example.com\")\n    out = []\n    try:\n        auth.create_user(email=\"a@example.com\")\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        auth.get_user(\"nobody\")\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "identity", "name": "people", "component": "gcp.firebase-authentication", "file": ""}], "expect": ["EmailAlreadyExistsError", "UserNotFoundError"]}
+- service: gcp.firebase-authentication
+  name: "request quota"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "180,000 requests/minute"
+  read: "2026-12-27"
+  check: {"lld": {"number": "sign_ins_per_s", "value": 3000}}
+- service: gcp.firebase-authentication
+  name: "token exchange quota"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "18,000 exchanges/minute"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours counts a token refresh with sign-ins (3,000 a second, not 300), because the engine has one pool for both"
+- service: gcp.firebase-authentication
+  name: "new accounts from one address"
+  link: "https://docs.cloud.google.com/identity-platform/quotas"
+  sentence: "100 accounts/hour for each IP address"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours has no limit, because a sign-up in the judge has no client address"
+- service: gcp.secret-manager
+  name: "payload limit"
+  link: "https://docs.cloud.google.com/secret-manager/quotas"
+  sentence: "Payload size 64 KiB"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import secretmanager, exceptions\n    c = secretmanager.SecretManagerServiceClient()\n    base = \"projects/p/secrets/k\"\n    out = []\n    try:\n        c.add_secret_version(parent=base, payload={\"data\": b\"a\" * 65536})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        c.add_secret_version(parent=base, payload={\"data\": (\"\\u00e9\" * 40000).encode()})\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "secrets", "name": "vault", "component": "gcp.secret-manager", "file": "secrets:\n  k: first\n"}], "expect": ["ok", "InvalidArgument"]}
+- service: gcp.secret-manager
+  name: "latest is the newest version"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/secretmanager/v1/service.proto"
+  sentence: "`projects/*/secrets/*/versions/latest` is an alias to the most recently created [SecretVersion][google.cloud.secretmanager.v1.SecretVersion]."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import secretmanager, exceptions\n    c = secretmanager.SecretManagerServiceClient()\n    base = \"projects/p/secrets/k\"\n    read = lambda v: c.access_secret_version(name=base + \"/versions/\" + v).payload.data.decode()\n    out = []\n    c.add_secret_version(parent=base, payload={\"data\": b\"second\"})\n    return [read(\"latest\"), read(\"1\")]\n", "parts": [{"kind": "secrets", "name": "vault", "component": "gcp.secret-manager", "file": "secrets:\n  k: first\n"}], "expect": ["second", "first"]}
+- service: gcp.secret-manager
+  name: "a disabled version cannot be read"
+  link: "https://docs.cloud.google.com/secret-manager/docs/disable-secret-version"
+  sentence: "You won't be able to access a secret version after you have disabled the version."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import secretmanager, exceptions\n    c = secretmanager.SecretManagerServiceClient()\n    base = \"projects/p/secrets/k\"\n    read = lambda v: c.access_secret_version(name=base + \"/versions/\" + v).payload.data.decode()\n    out = []\n    c.add_secret_version(parent=base, payload={\"data\": b\"second\"})\n    c.disable_secret_version(name=base + \"/versions/latest\")\n    try:\n        out.append(read(\"latest\"))\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        out.append(read(\"1\"))\n    except Exception as err:\n        out.append(type(err).__name__)\n    c.enable_secret_version(name=base + \"/versions/2\")\n    return out + [read(\"latest\")]\n", "parts": [{"kind": "secrets", "name": "vault", "component": "gcp.secret-manager", "file": "secrets:\n  k: first\n"}], "expect": ["FailedPrecondition", "first", "second"]}
+- service: gcp.secret-manager
+  name: "destroy is for ever"
+  link: "https://docs.cloud.google.com/secret-manager/docs/destroy-secret-version"
+  sentence: "Destroying a secret version is a permanent action."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import secretmanager, exceptions\n    c = secretmanager.SecretManagerServiceClient()\n    base = \"projects/p/secrets/k\"\n    read = lambda v: c.access_secret_version(name=base + \"/versions/\" + v).payload.data.decode()\n    out = []\n    c.add_secret_version(parent=base, payload={\"data\": b\"second\"})\n    c.destroy_secret_version(name=base + \"/versions/1\")\n    try:\n        out.append(read(\"1\"))\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        out.append(c.enable_secret_version(name=base + \"/versions/1\").state.name)\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        out.append(c.get_secret_version(name=base + \"/versions/1\").state.name)\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        out.append(read(\"9\"))\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "secrets", "name": "vault", "component": "gcp.secret-manager", "file": "secrets:\n  k: first\n"}], "expect": ["FailedPrecondition", "FailedPrecondition", "DESTROYED", "NotFound"]}
+- service: gcp.secret-manager
+  name: "access quota"
+  link: "https://docs.cloud.google.com/secret-manager/quotas"
+  sentence: "Access request 90,000 per minute per project"
+  read: "2026-12-27"
+  check: {"lld": {"number": "reads_per_s", "value": 1500}}
+- service: gcp.secret-manager
+  name: "access quota in the high-level judge"
+  link: "https://docs.cloud.google.com/secret-manager/quotas"
+  sentence: "An access request is any call to the access API method"
+  read: "2026-12-27"
+  check: {"hld": {"limit": "reads_per_second", "value": 1500}}
+- service: gcp.secret-manager
+  name: "rotation only sends a message"
+  link: "https://docs.cloud.google.com/secret-manager/docs/secret-rotation"
+  sentence: "Secret Manager does this by sending notifications to Pub/Sub topics associated with your secrets, based on the rotation frequency and time that you specify."
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours has no rotation schedule, and rotate_secret on a secret makes a new sample value at once"
+- service: gcp.cloud-kms
+  name: "largest plaintext"
+  link: "https://docs.cloud.google.com/kms/docs/envelope-encryption"
+  sentence: "the maximum data input size for Encrypt and Decrypt functions is 64 KiB"
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import kms\n    from katta import secrets_manager\n    c = kms.KeyManagementServiceClient()\n    name = c.crypto_key_path(\"p\", \"global\", \"r\", \"k\")\n    out = []\n    try:\n        c.encrypt(name=name, plaintext=b\"a\" * 65536)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    try:\n        c.encrypt(name=name, plaintext=b\"a\" * 65537)\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "secrets", "name": "keys", "component": "gcp.cloud-kms", "file": "secrets:\n  k: sample-key\n"}], "expect": ["ok", "InvalidArgument"]}
+- service: gcp.cloud-kms
+  name: "key material never leaves"
+  link: "https://docs.cloud.google.com/docs/security/key-management-deep-dive"
+  sentence: "Key material never leaves the Cloud KMS system boundary."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import kms\n    from katta import secrets_manager\n    c = kms.KeyManagementServiceClient()\n    name = c.crypto_key_path(\"p\", \"global\", \"r\", \"k\")\n    out = []\n    try:\n        secrets_manager(\"keys\").get_secret_value(SecretId=\"k\")\n        out.append(\"ok\")\n    except Exception as err:\n        out.append(type(err).__name__)\n    return out\n", "parts": [{"kind": "secrets", "name": "keys", "component": "gcp.cloud-kms", "file": "secrets:\n  k: sample-key\n"}], "expect": ["ClientError"]}
+- service: gcp.cloud-kms
+  name: "old versions still decrypt"
+  link: "https://docs.cloud.google.com/kms/docs/key-rotation"
+  sentence: "When you rotate a key, data encrypted with previous key versions isn't automatically re-encrypted with the new key version."
+  read: "2026-12-27"
+  check: {"code": "def handle():\n    from katta.gcp import kms\n    from katta import secrets_manager\n    c = kms.KeyManagementServiceClient()\n    name = c.crypto_key_path(\"p\", \"global\", \"r\", \"k\")\n    out = []\n    old = c.encrypt(name=name, plaintext=b\"card\").ciphertext\n    secrets_manager(\"keys\").rotate_secret(SecretId=\"k\")\n    got = c.decrypt(name=name, ciphertext=old)\n    return [got.plaintext.decode(), got.used_primary]\n", "parts": [{"kind": "secrets", "name": "keys", "component": "gcp.cloud-kms", "file": "secrets:\n  k: sample-key\n"}], "expect": ["card", false]}
+- service: gcp.cloud-kms
+  name: "request quota"
+  link: "https://docs.cloud.google.com/kms/quotas"
+  sentence: "Software-backed keys All cryptographic operations Software usage: 100"
+  read: "2026-12-27"
+  # Why 1,000 a second: the same page gives 6,000,000 tokens a minute, and a call takes 100
+  check: {"lld": {"number": "reads_per_s", "value": 1000}}
+- service: gcp.cloud-kms
+  name: "no automatic rotation for asymmetric keys"
+  link: "https://docs.cloud.google.com/kms/docs/key-rotation"
+  sentence: "Cloud KMS does not support automatic rotation for asymmetric keys"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours has no kinds of key and no rotation schedule; a key changes only when code rotates it"
+- service: gcp.cloud-kms
+  name: "destruction waits 30 days"
+  link: "https://docs.cloud.google.com/kms/docs/destroy-restore"
+  sentence: "The default scheduled for destruction duration is 30 days."
+  read: "2026-12-27"
+  check: "none"
+  why: "different: destroy_crypto_key_version is refused as management, because keys are not made or ended while a design runs"

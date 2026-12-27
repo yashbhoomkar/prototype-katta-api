@@ -25,6 +25,14 @@ class IdentityPart(ManagedPart):
         config = settings(spec, set(_DEFAULTS))
         # Why kept: IAM controls who may call AWS; it has no accounts for an app's users to sign up to or sign in with
         self._iam = spec.get("component") == "aws.iam"
+        # Why apart: Firebase Authentication and Identity Platform fix both lifetimes, so a file that sets one asks for
+        # a sign-in service that cannot be built
+        self._google = spec.get("component") in ("gcp.firebase-authentication", "gcp.identity-platform")
+        if self._google:
+            for key, words in (("access_token_seconds", "an ID token lasts one hour, which cannot be changed"),
+                               ("refresh_token_days", "refresh tokens do not expire by time: revoke them instead")):
+                if config.get(key, _DEFAULTS[key][0]) != _DEFAULTS[key][0]:
+                    raise PartConfigError(words, config_line(spec.get("lines"), key))
         for key, (default, low, high) in _DEFAULTS.items():
             value = config.get(key, default)
             if type(value) is not int or not low <= value <= high:
@@ -79,7 +87,9 @@ class IdentityPart(ManagedPart):
             if user[0] != params.get("PASSWORD"):
                 self._refuse("NotAuthorizedException", "Incorrect username or password.", "InitiateAuth")
             refresh = "rt-" + self._hex(64)
-            self._refresh[refresh] = (username, self._clock.now_ms + self._refresh_token_days * 86_400_000)
+            # Why no end at Google: only a revocation or an account change stops a refresh token
+            lasts = float("inf") if self._google else self._refresh_token_days * 86_400_000
+            self._refresh[refresh] = (username, self._clock.now_ms + lasts)
             return {"AuthenticationResult": {**self._issue(username, refresh), "RefreshToken": refresh}}
         if flow == "REFRESH_TOKEN_AUTH":
             token = params.get("REFRESH_TOKEN")
@@ -109,9 +119,11 @@ class IdentityPart(ManagedPart):
             self._refuse("NotAuthorizedException", "Access Token has expired", "VerifyToken")
         user = self._users.get(username)
         epoch = self._clock.epoch_ms - self._clock.now_ms
+        # Why asked: a session cookie lives longer than an ID token, so its start is not one token life before its end
+        issued = self.__dict__.get("_cookies", {}).get(token, expires - self._access_token_seconds * 1000)
         return {"Username": username,
                 "UserAttributes": [{"Name": k, "Value": v} for k, v in (user[1] if user else {}).items()],
-                "Issued": (epoch + expires) // 1000 - self._access_token_seconds, "Expires": (epoch + expires) // 1000}
+                "Issued": (epoch + issued) // 1000, "Expires": (epoch + expires) // 1000}
 
     def _do_get_user(self, token):
         username = self._holder(token, "GetUser")

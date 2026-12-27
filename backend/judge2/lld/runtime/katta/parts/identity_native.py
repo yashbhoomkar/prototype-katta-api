@@ -50,7 +50,8 @@ class IdentityNative:
         if check_revoked is None:
             return reply
         username, expires, _ = self._access[token]
-        issued = expires - self._access_token_seconds * 1000
+        # Why the cookie's own start first: a revocation is compared with when the token was made
+        issued = self.__dict__.get("_cookies", {}).get(token, expires - self._access_token_seconds * 1000)
         if check_revoked:
             if self._users[username][1].get("disabled") == "true":
                 self._refuse("NotAuthorizedException", "User is disabled.", "GetUser")
@@ -58,6 +59,17 @@ class IdentityNative:
                 self._refuse("NotAuthorizedException", "Access Token has been revoked", "GetUser")
         epoch = self._clock.epoch_ms - self._clock.now_ms
         return {**reply, "Issued": (epoch + issued) // 1000, "Expires": (epoch + expires) // 1000}
+
+    def _do_admin_session_cookie(self, token, seconds):
+        """Firebase's session cookie: a signed token of its own, made for the holder of an ID token."""
+        username = self._holder(token, "CreateSessionCookie")
+        cookie = "sc-" + self._hex(48)
+        expires = self._clock.now_ms + seconds * 1000
+        # Why in both: the local check reads _issued, check_revoked reads _access
+        self._access[cookie] = (username, expires, None)
+        self._issued[cookie] = (username, expires)
+        self.__dict__.setdefault("_cookies", {})[cookie] = self._clock.now_ms
+        return {"SessionCookie": cookie}
 
     def _do_admin_revoke(self, username):
         """Refresh tokens stop; access tokens already made stay good until they expire or are checked."""

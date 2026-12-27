@@ -184,7 +184,8 @@ test('checking a signed token is no request to the user pool; reading the user i
 })
 
 test('verify_id_token makes no request; with check_revoked, and get_user, it asks the pool', async () => {
-  const run = async (line) => calls(await K.runWorld({ code: `from katta.gcp.firebase_admin import auth\n${signedIn([line, 'return 1'])}`, parts: [people('gcp.firebase-authentication')] })).slice(2)
+  const run = async (line) => calls(await K.runWorld({ code: `from katta.gcp.firebase_admin import auth\n${signedIn([line, 'return 1'])}`, // Why no file text: Google fixes the token life, so the 300 s of the pool above is refused for this service
+    parts: [{ ...K.identityPart('people'), component: 'gcp.firebase-authentication' }] })).slice(2)
   assert.deepStrictEqual(await run('auth.verify_id_token(t)'), [])
   assert.deepStrictEqual(await run('auth.verify_id_token(t, check_revoked=True)'), ['get_user'])
   assert.deepStrictEqual(await run('auth.get_user("asha")'), ['admin_get_user'])

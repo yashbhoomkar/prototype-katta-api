@@ -41,15 +41,50 @@ class SecretsNative:
 
     def _do_get_secret_value(self, secret, version_id, stage, numbered=False):
         """With `numbered`, `version_id` is a version's number (None for the stage) and the reply carries it."""
+        if self._kms:
+            self._refuse("AccessDeniedException", "Key material never leaves Cloud KMS: call encrypt, decrypt or sign",
+                         "GetSecretValue")
         if not numbered:
-            return _GET(self, secret, version_id, stage)
+            reply = _GET(self, secret, version_id, stage)
+            self._usable(secret, next(at for at, v in self._numbered(secret) if v == reply["VersionId"]))
+            return reply
         held = self._secrets.get(secret, [])
         first = self._total(secret) - len(held) + 1 if held else 1
         if version_id is not None:
             at = version_id - first
             version_id = held[at][0] if 0 <= at < len(held) else "gone"
         reply = _GET(self, secret, version_id, stage)
-        return {**reply, "Number": first + [v[0] for v in held].index(reply["VersionId"])}
+        number = first + [v[0] for v in held].index(reply["VersionId"])
+        self._usable(secret, number)
+        return {**reply, "Number": number}
+
+    def _numbered(self, secret):
+        """(number, version id) of each version still kept."""
+        held = self._secrets[secret]
+        return enumerate((v[0] for v in held), self._total(secret) - len(held) + 1)
+
+    def _usable(self, secret, number):
+        """Why checked on every read: a disabled or destroyed version must stop working, whichever client asks."""
+        state = self.__dict__.get("_states", {}).get((secret, number))
+        if state:
+            self._refuse("SecretVersionState", f"Secret version {number} of {secret} is in {state} state",
+                         "GetSecretValue")
+
+    def _do_set_version_state(self, secret, number, state):
+        """Google's disable, enable and destroy of one version (None is the latest); `state` None is enabled."""
+        self._versions(secret, "UpdateSecretVersion")
+        kept = dict(self._numbered(secret))
+        number = max(kept) if number is None else number
+        if number not in kept:
+            self._refuse("ResourceNotFoundException", "Secret Version not found.", "UpdateSecretVersion")
+        states = self.__dict__.setdefault("_states", {})
+        # Why final: the data of a destroyed version is gone
+        if states.get((secret, number)) == "DESTROYED":
+            self._refuse("SecretVersionState", f"Secret version {number} of {secret} is in DESTROYED state",
+                         "UpdateSecretVersion")
+        states[(secret, number)] = state
+        self._stats["writes"] += 1
+        return {"Number": number}
 
     def _read(self, op):
         """One request against the reads a second. Why the same counter as GetSecretValue: one quota for the store."""
@@ -70,6 +105,8 @@ class SecretsNative:
             stages[versions[-2][0]] = ["AWSPREVIOUS"]
         return {"Name": secret, "CreatedDate": self._date(versions[0][2]), "LastChangedDate": self._date(versions[-1][2]),
                 "Total": self._total(secret),
+                # Why by number: Google shows each version's state
+                "States": {n: state for (name, n), state in self.__dict__.get("_states", {}).items() if name == secret},
                 "versions": [(vid, stages.get(vid, []), self._date(made)) for vid, _, made in versions]}
 
     def _do_get_describe(self, secret):

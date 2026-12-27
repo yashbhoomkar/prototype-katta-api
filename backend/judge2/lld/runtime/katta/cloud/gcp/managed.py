@@ -12,7 +12,9 @@ from . import common, errors
 _CODES = {"ResourceNotFoundException": errors.NotFound, "NotFoundException": errors.NotFound,
           "ExecutionDoesNotExist": errors.NotFound, "ThrottlingException": errors.ResourceExhausted,
           "Throttling": errors.ResourceExhausted, "LimitExceededException": errors.ResourceExhausted,
-          "ResourceExistsException": errors.AlreadyExists, "ExecutionAlreadyExists": errors.AlreadyExists}
+          "ResourceExistsException": errors.AlreadyExists, "ExecutionAlreadyExists": errors.AlreadyExists,
+          # Why: Secret Manager's answer for a disabled or destroyed version, and KMS's for reading a key out
+          "SecretVersionState": errors.FailedPrecondition, "AccessDeniedException": errors.PermissionDenied}
 
 
 def translate(err):
