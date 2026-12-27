@@ -160,6 +160,10 @@ services:
       reads_per_s: { value: 22500, unit: "queries/s per instance", source: "https://docs.cloud.google.com/spanner/docs/performance", read: "2026-12-26", estimate: true, why: "A regional node gives about 22,500 reads a second.", reasoning: "One regional node, SSD, 1 KB rows; 'about' figures." }
       writes_per_s: { value: 3500, unit: "statements/s on the primary", source: "https://docs.cloud.google.com/spanner/docs/performance", read: "2026-12-26", estimate: true, why: "A regional node gives about 3,500 writes a second.", reasoning: "One regional node, SSD, 1 KB rows; 'about' figures." }
     built_in_standby: { failover_s: 10, spans_zones: true, estimate: true, basis: "No failover time is published; a leader election of seconds.", sources: [{ url: "https://docs.cloud.google.com/spanner/docs/replication", read_on: "2026-12-26", says: "Copies sit in separate zones with an elected leader; a new leader is chosen by itself." }] }
+  gcp.vector-search:
+    # Why: a read by id takes ten times as many ids as the basic vector part
+    numbers:
+      get_max: { value: 1000, unit: "ids per call", source: "https://github.com/googleapis/googleapis/blob/master/google/cloud/aiplatform/v1/match_service.proto", read: "2026-12-27", estimate: false, why: "A maximum of 1000 datapoints can be retrieved in a batch." }
   azure.api-management:
     # Why: a backend may answer for minutes and a body may be large
     numbers:

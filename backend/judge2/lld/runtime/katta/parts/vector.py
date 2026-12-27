@@ -79,7 +79,9 @@ class VectorPart(ManagedPart):
             at = config_line(spec.get("lines"), "collections", cname)
             if not isinstance(raw, dict) or set(raw) - {"dimension", "metric"}:
                 raise PartConfigError(f"collection {cname}: it takes dimension and metric", at)
-            dim, metric = raw.get("dimension"), raw.get("metric", "cosine")
+            # Why by service: Vector Search's documented default distance is the dot product, the others' is cosine
+            usual = "dot" if spec.get("component") == "gcp.vector-search" else "cosine"
+            dim, metric = raw.get("dimension"), raw.get("metric", usual)
             if type(dim) is not int or not 1 <= dim <= self._lat["dimension_max"]:
                 raise PartConfigError(f"collection {cname}: dimension is a whole number from 1 to "
                                       f"{self._lat['dimension_max']}", at)

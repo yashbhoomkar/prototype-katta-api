@@ -1065,3 +1065,163 @@ facts:
   read: "2026-12-27"
   check: "none"
   why: "different: destroy_crypto_key_version is refused as management, because keys are not made or ended while a design runs"
+- service: gcp.vector-search
+  name: "restricts are AND between namespaces, OR within"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/filtering"
+  sentence: "Queries express an AND logical operator across namespaces and an OR logical operator within each namespace."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import aiplatform_v1 as v\n\ndef handle():\n    index, match = v.IndexServiceClient(), v.MatchServiceClient()\n    def up(*points):\n        index.upsert_datapoints(request={\"index\": \"docs\", \"datapoints\": list(points)})\n    def near(**more):\n        q = {\"datapoint\": {\"feature_vector\": [1.0, 0.0], **more}}\n        r = match.find_neighbors(request={\"deployed_index_id\": \"docs\", \"queries\": [q]})\n        return [[n.datapoint.datapoint_id, n.distance] for n in r.nearest_neighbors[0].neighbors]\n    def p(i, **tags):\n        return {\"datapoint_id\": i, \"feature_vector\": [1.0, 0.0], \"restricts\": [{\"namespace\": k, \"allow_list\": [t]} for k, t in tags.items()]}\n    up(p(\"a\", color=\"red\", shape=\"square\"), p(\"b\", color=\"blue\", shape=\"circle\"), p(\"c\", color=\"red\", shape=\"circle\"), p(\"d\", color=\"green\", shape=\"square\"))\n    return sorted(i for i, _ in near(restricts=[{\"namespace\": \"color\", \"allow_list\": [\"red\", \"blue\"]}, {\"namespace\": \"shape\", \"allow_list\": [\"square\"]}]))\n", "parts": [{"kind": "vector-database", "name": "vecs", "component": "gcp.vector-search", "file": "collections:\n  docs: {dimension: 2, metric: dot}\n"}], "expect": ["a"]}
+- service: gcp.vector-search
+  name: "a deny token excludes, an untagged point stays"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/filtering"
+  sentence: "If a query namespace has only denylisted tokens, all points not explicitly denylisted, match"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import aiplatform_v1 as v\n\ndef handle():\n    index, match = v.IndexServiceClient(), v.MatchServiceClient()\n    def up(*points):\n        index.upsert_datapoints(request={\"index\": \"docs\", \"datapoints\": list(points)})\n    def near(**more):\n        q = {\"datapoint\": {\"feature_vector\": [1.0, 0.0], **more}}\n        r = match.find_neighbors(request={\"deployed_index_id\": \"docs\", \"queries\": [q]})\n        return [[n.datapoint.datapoint_id, n.distance] for n in r.nearest_neighbors[0].neighbors]\n    def p(i, **tags):\n        return {\"datapoint_id\": i, \"feature_vector\": [1.0, 0.0], \"restricts\": [{\"namespace\": k, \"allow_list\": [t]} for k, t in tags.items()]}\n    up(p(\"a\", color=\"red\"), p(\"b\", color=\"blue\"), p(\"c\"))\n    return sorted(i for i, _ in near(restricts=[{\"namespace\": \"color\", \"deny_list\": [\"red\"]}]))\n", "parts": [{"kind": "vector-database", "name": "vecs", "component": "gcp.vector-search", "file": "collections:\n  docs: {dimension: 2, metric: dot}\n"}], "expect": ["b", "c"]}
+- service: gcp.vector-search
+  name: "the default distance is the dot product"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/configuring-indexes"
+  sentence: "Default value. Defined as a negative of the dot product."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import aiplatform_v1 as v\n\ndef handle():\n    index, match = v.IndexServiceClient(), v.MatchServiceClient()\n    def up(*points):\n        index.upsert_datapoints(request={\"index\": \"docs\", \"datapoints\": list(points)})\n    def near(**more):\n        q = {\"datapoint\": {\"feature_vector\": [1.0, 0.0], **more}}\n        r = match.find_neighbors(request={\"deployed_index_id\": \"docs\", \"queries\": [q]})\n        return [[n.datapoint.datapoint_id, n.distance] for n in r.nearest_neighbors[0].neighbors]\n    up({\"datapoint_id\": \"long\", \"feature_vector\": [3.0, 3.0]}, {\"datapoint_id\": \"aligned\", \"feature_vector\": [1.0, 0.0]})\n    return near()\n", "parts": [{"kind": "vector-database", "name": "vecs", "component": "gcp.vector-search", "file": "collections:\n  docs: {dimension: 2}\n"}], "expect": [["long", 3.0], ["aligned", 1.0]]}
+- service: gcp.vector-search
+  name: "1000 datapoints a read"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/aiplatform/v1/match_service.proto"
+  sentence: "A maximum of 1000 datapoints can be retrieved in a batch."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import aiplatform_v1 as v\n\ndef handle():\n    index, match = v.IndexServiceClient(), v.MatchServiceClient()\n    def up(*points):\n        index.upsert_datapoints(request={\"index\": \"docs\", \"datapoints\": list(points)})\n    def near(**more):\n        q = {\"datapoint\": {\"feature_vector\": [1.0, 0.0], **more}}\n        r = match.find_neighbors(request={\"deployed_index_id\": \"docs\", \"queries\": [q]})\n        return [[n.datapoint.datapoint_id, n.distance] for n in r.nearest_neighbors[0].neighbors]\n    ids = [str(n) for n in range(400)]\n    up(*[{\"datapoint_id\": i, \"feature_vector\": [1.0, 0.0]} for i in ids])\n    r = match.read_index_datapoints(request={\"deployed_index_id\": \"docs\", \"ids\": ids})\n    return len(r.datapoints)\n", "parts": [{"kind": "vector-database", "name": "vecs", "component": "gcp.vector-search", "file": "collections:\n  docs: {dimension: 2, metric: dot}\n"}], "expect": 400}
+- service: gcp.vector-search
+  name: "answers are approximate"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/overview"
+  sentence: "Recall: The percentage of nearest neighbors returned by the index that are actually true nearest neighbors."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours compares every vector, so recall is always 100 %; which neighbours a real index misses cannot be known"
+- service: gcp.vector-search
+  name: "streaming update is seen within seconds, batch only after an update"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/update-rebuild-index"
+  sentence: "With streaming updates, you can update and query your index within a few seconds."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours shows an upsert at once, as there is no setting that says an index is batch or streaming"
+- service: gcp.vector-search
+  name: "a deployed index always keeps a replica"
+  link: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/vector-search/deploy-index-public"
+  sentence: "If specified, the value must be equal to or larger than 1."
+  read: "2026-12-27"
+  check: none
+  why: "different: there is no replica or endpoint setting; the drawn nodes stand for them"
+- service: gcp.agent-search
+  name: "300 searches a minute"
+  link: "https://docs.cloud.google.com/generative-ai-app-builder/quotas"
+  sentence: "Regional search requests per minute per project per location (Global, US, EU) 300"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import discoveryengine_v1 as d, exceptions\n\nSTORE = \"projects/p/locations/global/dataStores/shop\"\n\ndef handle():\n    c = d.SearchServiceClient()\n    def find(**more):\n        return c.search(request={\"serving_config\": STORE + \"/servingConfigs/default_search\", **more})\n    done = 0\n    try:\n        for _ in range(301):\n            find(query=\"a\")\n            done += 1\n    except exceptions.ResourceExhausted as e:\n        return [done, e.code]\n", "parts": [{"kind": "search-engine", "name": "shop", "component": "gcp.agent-search", "file": "indexes:\n  shop:\n    fields:\n      title: {type: text}\n"}], "expect": [300, 429]}
+- service: gcp.agent-search
+  name: "a negative offset is refused"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/discoveryengine/v1/search_service.proto"
+  sentence: "If this field is negative, an `INVALID_ARGUMENT` is returned."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import discoveryengine_v1 as d, exceptions\n\nSTORE = \"projects/p/locations/global/dataStores/shop\"\n\ndef handle():\n    c = d.SearchServiceClient()\n    def find(**more):\n        return c.search(request={\"serving_config\": STORE + \"/servingConfigs/default_search\", **more})\n    try:\n        list(find(offset=-1))\n    except exceptions.InvalidArgument as e:\n        return e.code\n", "parts": [{"kind": "search-engine", "name": "shop", "component": "gcp.agent-search", "file": "indexes:\n  shop:\n    fields:\n      title: {type: text}\n"}], "expect": 400}
+- service: gcp.agent-search
+  name: "a page holds at most 100 results"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/discoveryengine/v1/search_service.proto"
+  sentence: "Values above the maximum value are coerced to the maximum value."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import discoveryengine_v1 as d, exceptions\n\nSTORE = \"projects/p/locations/global/dataStores/shop\"\n\ndef handle():\n    c = d.SearchServiceClient()\n    def find(**more):\n        return c.search(request={\"serving_config\": STORE + \"/servingConfigs/default_search\", **more})\n    docs = d.DocumentServiceClient()\n    docs.import_documents(request={\"parent\": STORE + \"/branches/0\", \"inline_source\": {\"documents\": [{\"id\": str(n), \"struct_data\": {\"title\": \"a\"}} for n in range(101)]}})\n    import time\n    time.sleep(2)\n    return len(next(iter(find(page_size=1000).pages)).results)\n", "parts": [{"kind": "search-engine", "name": "shop", "component": "gcp.agent-search", "file": "indexes:\n  shop:\n    fields:\n      title: {type: text}\n"}], "expect": 100}
+- service: gcp.agent-search
+  name: "indexing takes minutes to hours"
+  link: "https://docs.cloud.google.com/generative-ai-app-builder/docs/create-data-store-es"
+  sentence: "Depending on the size of your data, ingestion can take several minutes to several hours."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours shows a written document to search after 1 s, as the basic search part, because no fixed delay is documented"
+- service: gcp.batch
+  name: "100,000 tasks in a task group"
+  link: "https://docs.cloud.google.com/batch/quotas"
+  sentence: "Tasks per task group 100,000"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import batch_v1, exceptions\n\ndef handle():\n    out = []\n    for job, job_id in (({\"task_groups\": [{\"task_count\": 100001}]}, \"j1\"), ({\"task_groups\": [{\"task_count\": 100000}]}, \"j1\")):\n        try:\n            batch_v1.BatchServiceClient().create_job(parent=\"projects/p/locations/l\", job=job, job_id=job_id)\n        except exceptions.GoogleAPICallError as e:\n            out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "queue", "name": "todo", "file": "queues:\n  todo: {}\n"}, {"kind": "worker", "name": "jobs", "component": "gcp.batch", "source": "todo"}], "files": {"jobs.py": "def on_message(msg):\n    return None\n"}, "expect": ["InvalidArgument", "MethodNotImplemented"]}
+- service: gcp.batch
+  name: "5,000 tasks at once"
+  link: "https://docs.cloud.google.com/batch/quotas"
+  sentence: "Parallel tasks per job 5,000"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import batch_v1, exceptions\n\ndef handle():\n    out = []\n    for job, job_id in (({\"task_groups\": [{\"parallelism\": 5001}]}, \"j1\"), ({\"task_groups\": [{\"parallelism\": 5000}]}, \"j1\")):\n        try:\n            batch_v1.BatchServiceClient().create_job(parent=\"projects/p/locations/l\", job=job, job_id=job_id)\n        except exceptions.GoogleAPICallError as e:\n            out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "queue", "name": "todo", "file": "queues:\n  todo: {}\n"}, {"kind": "worker", "name": "jobs", "component": "gcp.batch", "source": "todo"}], "files": {"jobs.py": "def on_message(msg):\n    return None\n"}, "expect": ["InvalidArgument", "MethodNotImplemented"]}
+- service: gcp.batch
+  name: "retries are 0 to 10"
+  link: "https://docs.cloud.google.com/batch/docs/automate-task-retries"
+  sentence: "You can specify between 0 (default) and 10 retries."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import batch_v1, exceptions\n\ndef handle():\n    out = []\n    for job, job_id in (({\"task_groups\": [{\"task_spec\": {\"max_retry_count\": 11}}]}, \"j1\"), ({\"task_groups\": [{\"task_spec\": {\"max_retry_count\": 10}}]}, \"j1\")):\n        try:\n            batch_v1.BatchServiceClient().create_job(parent=\"projects/p/locations/l\", job=job, job_id=job_id)\n        except exceptions.GoogleAPICallError as e:\n            out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "queue", "name": "todo", "file": "queues:\n  todo: {}\n"}, {"kind": "worker", "name": "jobs", "component": "gcp.batch", "source": "todo"}], "files": {"jobs.py": "def on_message(msg):\n    return None\n"}, "expect": ["InvalidArgument", "MethodNotImplemented"]}
+- service: gcp.batch
+  name: "job id letters"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/batch/v1/batch.proto"
+  sentence: "Only lowercase characters, numbers and '-' are accepted."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import batch_v1, exceptions\n\ndef handle():\n    out = []\n    for job, job_id in (({}, \"My_Job\"), ({}, \"my-job\")):\n        try:\n            batch_v1.BatchServiceClient().create_job(parent=\"projects/p/locations/l\", job=job, job_id=job_id)\n        except exceptions.GoogleAPICallError as e:\n            out.append(type(e).__name__)\n    return out\n", "parts": [{"kind": "queue", "name": "todo", "file": "queues:\n  todo: {}\n"}, {"kind": "worker", "name": "jobs", "component": "gcp.batch", "source": "todo"}], "files": {"jobs.py": "def on_message(msg):\n    return None\n"}, "expect": ["InvalidArgument", "MethodNotImplemented"]}
+- service: gcp.batch
+  name: "jobs are queued and run on machines made for them"
+  link: "https://docs.cloud.google.com/batch/docs/get-started"
+  sentence: "Batch is a fully managed service that lets you schedule, queue, and execute batch processing workloads on Google Cloud resources."
+  read: "2026-12-27"
+  check: none
+  why: "different: create_job starts nothing here (no script or container is run) and there is no start delay; give the work to the worker part through a queue"
+- service: gcp.batch
+  name: "14 days at most"
+  link: "https://docs.cloud.google.com/batch/quotas"
+  sentence: "Run time (duration of RUNNING job state) before automatic failure"
+  read: "2026-12-27"
+  check: none
+  why: "different: no job runs here, so there is no run time to end"
+- service: gcp.gemini-enterprise-agent-platform
+  name: "no capacity is a 429"
+  link: "https://docs.cloud.google.com/gemini/platform/models/deploy/error-code-429"
+  sentence: "If you don't have a Provisioned Throughput subscription and resources aren't available to your application, then an error code 429 is returned."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import genai\nfrom katta.gcp.genai import errors\n\ndef handle():\n    c = genai.Client(vertexai=True)\n    try:\n        c.models.generate_content(model=\"brain\", contents=\"hello there\")\n    except errors.ClientError as e:\n        return [e.code, e.status]\n", "parts": [{"kind": "ml-model", "name": "brain", "component": "gcp.gemini-enterprise-agent-platform", "file": "tokens_per_minute: 1\n"}], "expect": [429, "RESOURCE_EXHAUSTED"]}
+- service: gcp.gemini-enterprise-agent-platform
+  name: "65,536 output tokens at most"
+  link: "https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash"
+  sentence: "Maximum output tokens 65,536"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import genai\nfrom katta.gcp.genai import errors\n\ndef handle():\n    c = genai.Client(vertexai=True)\n    out = []\n    for n in (65537, 65536):\n        try:\n            c.models.generate_content(model=\"brain\", contents=\"hi\", config={\"max_output_tokens\": n})\n            out.append(200)\n        except errors.ClientError as e:\n            out.append(e.code)\n    return out\n", "parts": [{"kind": "ml-model", "name": "brain", "component": "gcp.gemini-enterprise-agent-platform", "file": "default_answer: The answer is long enough to arrive in pieces.\n"}], "expect": [400, 200]}
+- service: gcp.gemini-enterprise-agent-platform
+  name: "a 1,048,576 token context window"
+  link: "https://docs.cloud.google.com/gemini/platform/models/gemini/2-5-flash"
+  sentence: "Context window 1,048,576"
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import genai\nfrom katta.gcp.genai import errors\n\ndef handle():\n    c = genai.Client(vertexai=True)\n    try:\n        c.models.generate_content(model=\"brain\", contents=\"x\" * (4 * 1048576 + 1))\n    except errors.ClientError as e:\n        return e.code\n", "parts": [{"kind": "ml-model", "name": "brain", "component": "gcp.gemini-enterprise-agent-platform", "file": "default_answer: The answer is long enough to arrive in pieces.\n"}], "expect": 400}
+- service: gcp.gemini-enterprise-agent-platform
+  name: "answers can be streamed"
+  link: "https://raw.githubusercontent.com/googleapis/googleapis/master/google/cloud/aiplatform/v1/prediction_service.proto"
+  sentence: "Generate content with multimodal inputs with streaming support."
+  read: "2026-12-27"
+  check: {"code": "from katta.gcp import genai\nfrom katta.gcp.genai import errors\n\ndef handle():\n    c = genai.Client(vertexai=True)\n    got = [r.text for r in c.models.generate_content_stream(model=\"brain\", contents=\"hello\")]\n    return [len(got) > 1, \"\".join(got)]\n", "parts": [{"kind": "ml-model", "name": "brain", "component": "gcp.gemini-enterprise-agent-platform", "file": "default_answer: The answer is long enough to arrive in pieces.\n"}], "expect": [true, "The answer is long enough to arrive in pieces."]}
+- service: gcp.gemini-enterprise-agent-platform
+  name: "traffic over the tier is served when there is room"
+  link: "https://docs.cloud.google.com/gemini/platform/models/consumption-options/paygo/standard"
+  sentence: "Your traffic isn't strictly capped at your tier's TPM threshold."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours refuses at a fixed number of tokens a minute (2,000,000, or the lower number in the file), as spare shared capacity cannot be known"
+- service: gcp.gemini-enterprise-agent-platform
+  name: "answers are not deterministic"
+  link: "https://docs.cloud.google.com/gemini/platform/models/capabilities/content-generation-parameters"
+  sentence: "Deterministic output isn't guaranteed."
+  read: "2026-12-27"
+  check: none
+  why: "different: ours answers with the fixed text of the part file, so a test can know what to expect"
+- service: gcp.gemini-enterprise-agent-platform
+  name: "250 texts and 20,000 tokens an embedding request"
+  link: "https://docs.cloud.google.com/gemini/platform/models/embeddings/get-text-embeddings"
+  sentence: "For each request, you're limited to 250 input texts."
+  read: "2026-12-27"
+  check: none
+  why: "different: embed_content is refused, as the model part makes no vectors"
+- service: gcp.gemini-enterprise-agent-platform
+  name: "explicit caches need a minimum size"
+  link: "https://docs.cloud.google.com/gemini/platform/models/capabilities/context-caching"
+  sentence: "Minimum cache token count for implicit and explicit caching"
+  read: "2026-12-27"
+  check: none
+  why: "different: context caches are refused; history and system text are counted in full as input"

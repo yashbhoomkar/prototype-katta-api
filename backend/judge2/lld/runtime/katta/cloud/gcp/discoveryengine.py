@@ -26,6 +26,8 @@ _SEARCH_PAGE, _LIST_PAGE, _FACETS = (50, 100), (100, 1000), (20, 300)
 # Why this list: the event types of the User events documentation
 _EVENTS = frozenset("search view-item view-item-list view-home-page view-category-page add-to-cart purchase media-play "
                     "media-complete".split())
+# Why 300: Agent Search's default "search requests per minute per project per location" quota; over it Google answers 429
+_SEARCHES_PER_MINUTE = 300
 _STORE = re.compile(r"(?:^|/)(?:dataStores|engines)/([^/]+)")
 _DOCUMENT = re.compile(r"(?:^|/)dataStores/([^/]+)/branches/[^/]+/documents/([^/]+)$")
 _CAMEL = re.compile(r"(?<!^)(?=[A-Z])")
@@ -238,6 +240,20 @@ def build(world, new_datetime, now_ms):
     find, parts, call = shared.road(world, "gcp", "search-engine", "data store", "search", stores, fail, translate,
                                     catch=(TransportError,))
     message = _messages()
+    # Why one counter for the world: the quota is per project and location, shared by every data store
+    quota = [None, 0]
+
+    # Why only the drawn service: a basic search part has no Google quota
+    def spend_search(resource):
+        found = find(store_of(resource))
+        if found is None or world.component_of(found[0]) != "gcp.agent-search":
+            return
+        minute = now_ms() // 60_000
+        if minute != quota[0]:
+            quota[:] = minute, 0
+        if quota[1] >= _SEARCHES_PER_MINUTE:
+            raise errors.ResourceExhausted("Quota exceeded for search requests per minute per project")
+        quota[1] += 1
 
     def clock():
         return new_datetime.fromtimestamp(now_ms() / 1000, tz=timezone.utc)
@@ -390,6 +406,10 @@ def build(world, new_datetime, now_ms):
                 raise errors.InvalidArgument("facet_specs needs facet_key.key")
             facets.append((_get(key, "key"), min(_get(spec, "limit") or _FACETS[0], _FACETS[1])))
         size = page_size_of(q.get("page_size"), _SEARCH_PAGE)
+        # Why: the API documents INVALID_ARGUMENT for a negative offset
+        if (q.get("offset") or 0) < 0:
+            raise errors.InvalidArgument("offset must not be negative")
+        spend_search(q.get("serving_config"))
         start = offset_of(token, q.get("offset"))
         order = [o.strip() for o in (q.get("order_by") or "").split(",") if o.strip()]
         reply = send(q.get("serving_config"), "search", query=q.get("query") or "", filter=q.get("filter") or "",

@@ -4,7 +4,7 @@ A model or endpoint that is a part's name picks that part; with one model endpoi
 
 The answer is the one the part's file gives for a word of the last message; nothing is generated. One question with no
 history or system instruction is the call `ml_model("name").generate` makes, so state, cost and time are the same
-through both. Streaming, embeddings, tools, images, files, batches and caches are refused in words.
+through both. Embeddings, tools, images, files, batches and caches are refused in words; a genai stream is the one answer cut up.
 """
 
 import enum
@@ -15,7 +15,13 @@ from .. import common as shared
 from . import common, errors, managed
 
 _WHERE = "a model is the model endpoint part; its answers and quota are in the part's file (.yaml)"
-_NO_STREAM = "streaming is not simulated: the answer is made in one piece; use generate_content"
+_NO_STREAM = "streaming is not simulated here: the answer is made in one piece; use generate_content"
+# Why these: Gemini's documented context window and maximum output tokens; a request past either is a 400
+_INPUT_TOKENS_MAX, _OUTPUT_TOKENS_MAX = 1_048_576, 65_536
+# Why 4: Google's own estimate, "a token is approximately four characters", which the part counts with too
+_CHARS_PER_TOKEN = 4
+# Why small: a stream must arrive in more than one chunk, or code that keeps only the last one would pass
+_CHUNK_CHARS = 16
 _NO_EMBEDDINGS = "the model endpoint makes no embeddings: put the vectors in your data and search them with vector()"
 _NO_TOOLS = "tools and function calls are not simulated: the answers are the text of the model's file"
 
@@ -147,6 +153,10 @@ def build(world):
         last = turns[-1][1]
         if not last:
             raise errors.InvalidArgument("empty text")
+        if max_tokens is not None and not 1 <= max_tokens <= _OUTPUT_TOKENS_MAX:
+            raise errors.InvalidArgument(f"max_output_tokens must be from 1 to {_OUTPUT_TOKENS_MAX}")
+        if (sum(map(len, context)) + len(last)) > _INPUT_TOKENS_MAX * _CHARS_PER_TOKEN:
+            raise errors.InvalidArgument(f"the input token count exceeds the maximum of {_INPUT_TOKENS_MAX}")
         if context:
             return call(part, "converse", ("".join(context), last, max_tokens))
         return call(part, "generate", (last, max_tokens))
@@ -180,8 +190,23 @@ def build(world):
         except errors.GoogleAPICallError as err:
             raise _genai_error(err) from None
 
+    # Why the whole answer first: quota, cost and errors are those of one request; only its text arrives in pieces
+    def chunks(reply):
+        text, last = reply.text, reply.candidates[0]
+        pieces = [text[i:i + _CHUNK_CHARS] for i in range(0, len(text), _CHUNK_CHARS)] or [""]
+        for n, piece in enumerate(pieces, 1):
+            done = n == len(pieces)
+            yield GenerateContentResponse(
+                [Candidate(content=Content(role="model", parts=[Part(text=piece)]), index=0,
+                           finish_reason=last.finish_reason if done else None)],
+                reply.usage_metadata if done else None, reply.model_version)
+
     class Models:
         """client.models."""
+
+        # Why a generator: the SDK sends the request when the first chunk is asked for, so errors come from the loop
+        def generate_content_stream(self, *, model, contents, config=None):
+            yield from chunks(generate(model, _texts(contents), config))
 
         def generate_content(self, *, model, contents, config=None):
             return generate(model, _texts(contents), config)
@@ -209,6 +234,10 @@ def build(world):
                                 True)
             return reply
 
+        # Why through send_message: the history and cost must be those of the unstreamed call
+        def send_message_stream(self, message, config=None):
+            yield from chunks(self.send_message(message, config))
+
         def get_history(self, curated=False):
             return list(self._history)
 
@@ -233,9 +262,7 @@ def build(world):
     class Tunings:
         """client.tunings: set up outside a handler."""
 
-    _refused(Models, "generate_content_stream model contents config", _NO_STREAM, _genai_error)
     _refused(Models, "embed_content model contents config", _NO_EMBEDDINGS, _genai_error)
-    _refused(Chat, "send_message_stream message config", _NO_STREAM, _genai_error)
     _refused(Models, "compute_tokens model contents config;edit_image model prompt reference_images config;"
              "generate_images model prompt config;generate_videos model prompt image video source config;"
              "recontext_image model source config;segment_image model source config;"
