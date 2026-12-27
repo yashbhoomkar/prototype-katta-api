@@ -1,1 +1,3 @@
 Wrong: a day-long cache hides that a miss runs 21 queries. Must fail L-G15k: with the cache emptied at the peak the database is far over.
+Also fails L-G15f: a feed of just over 4 KB takes 5 KB in Redis (measured on 7.4), so after three years the cache holds
+under half of the feeds, and the misses of 21 queries each are more than the database takes.

@@ -67,8 +67,8 @@ expected:
     verdict: Wrong Answer
     fails: [L-G12, L-G15c, L-G15i]
   wrong/miss-asks-post-by-post:
-    verdict: Not Fault Tolerant
-    fails: [L-G15k]
+    verdict: Doesn't Scale
+    fails: [L-G15f, L-G15k]
   wrong/next-id-read-then-write:
     verdict: Wrong Answer
     fails: [L-S-nf-07, L-G10]

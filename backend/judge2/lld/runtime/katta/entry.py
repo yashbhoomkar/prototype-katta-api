@@ -5,6 +5,7 @@ in and a string out cannot leak, and the same call works unchanged in the browse
 """
 
 import ast
+import contextlib
 import hashlib
 import json
 
@@ -64,7 +65,12 @@ def run_world(request_json):
     and pushes work while time passes; what they did comes back as `deliveries` (one trace each, ids d1, d2, ...).
     """
     req = json.loads(request_json)
-    world = _world(req)
+    with contextlib.closing(_world(req)) as world:  # Why closing: see World.close
+        return _run_in(world, req)
+
+
+def _run_in(world, req):
+    """run_world's answer from a built world. Why apart: the world is closed on every way out."""
     # Why part errors count as violations: a broken schema or cache file is the reader's, reported with its file and line.
     violations = world.part_errors + world.sandbox.check_all()
     if violations:
@@ -93,7 +99,12 @@ def check_design(request_json):
     while it is built; the wiring scan then reads the parts it built.
     """
     req = json.loads(request_json)
-    world = _world(req)
+    with contextlib.closing(_world(req)) as world:  # Why closing: see World.close
+        return _check(world, req)
+
+
+def _check(world, req):
+    """check_design's answer from a built world. Why apart: the world is closed on every way out."""
     found = world.part_errors + world.sandbox.check_all()
     sources = {p: t for p, t in req.get("files", {}).items() if p.endswith(".py")}
     build = [v for v in found if v.get("rule") not in WIRING_RULES] + check_providers(world, sources)
@@ -126,6 +137,13 @@ def _setup_key(req):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _drop_session(sid):
+    """Forget a kept world. Why closed here: only now is nobody going to send to it again (World.close)."""
+    world = _SESSIONS.pop(sid)[1]
+    world.kept = False
+    world.close()
+
+
 def send_request(request_json):
     """"Send a request" (D8): one request through main.py into a world that keeps its data between sends.
 
@@ -144,12 +162,12 @@ def send_request(request_json):
     rebuilt = req.get("reset") or held is None or held[0] != key
     if rebuilt:
         if held is not None:
-            _SESSIONS.pop(sid)[1].kept = False
+            _drop_session(sid)
         held = (key, _world(req))
         held[1].kept = True
         _SESSIONS[sid] = held
         while len(_SESSIONS) > MAX_SESSIONS:
-            _SESSIONS.pop(next(iter(_SESSIONS)))[1].kept = False
+            _drop_session(next(iter(_SESSIONS)))
     else:
         # Why moved to the end on a hit (code review of PR 167): the dict's order is then least recently used first,
         # so the cap drops a session nobody is sending to, not the panel in use that happened to open first.

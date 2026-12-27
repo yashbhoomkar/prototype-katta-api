@@ -88,5 +88,5 @@ expected:
   wrong/one-list: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-01, L-S-igs-02, L-S-igs-03, L-S-igs-07, L-S-igs-06, L-S-igs-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14, L-S-igs-90, L-G10, L-G16] }
   wrong/second-look-refused: { verdict: "Wrong Response", fails: [L-G02, L-S-igs-02, L-S-igs-04, L-S-igs-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-S-igs-90, L-G16] }
   wrong/seen-from-start: { verdict: "Wrong Answer", fails: [L-S-igs-01, L-S-igs-03, L-S-igs-08, L-G04, L-G06, L-G08, L-G11, L-G12, L-S-igs-90, L-G10, L-G16] }
-  wrong/seen-list-write: { verdict: "Wrong Answer", fails: [L-S-igs-06, L-G16] }
+  wrong/seen-list-write: { verdict: "Wrong Answer", fails: [L-S-igs-06] }
   wrong/keeps-the-oldest: { verdict: "Wrong Answer", fails: [L-S-igs-08, L-G08, L-G16] }

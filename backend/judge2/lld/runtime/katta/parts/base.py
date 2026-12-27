@@ -195,6 +195,10 @@ class Part:
         counts only its data, and the world never asks which kind it is."""
         return approx_bytes(request.args) + approx_bytes(request.kwargs) + approx_bytes(reply)
 
+    # Why on every part (World.close): a part that holds memory Python's collector does not count (SQLite's) frees it here
+    def close(self):
+        pass
+
 
 class Failable:
     """A part that can be killed and restarted, or made slow (the `kill` and `slow` faults of plan section 9).
