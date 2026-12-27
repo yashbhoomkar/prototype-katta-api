@@ -950,6 +950,25 @@ services:
       basis: "No failover time inside a region is documented; 10 s is an estimate. Not zone redundant unless chosen."
       sources:
         - { url: "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning", read_on: "2026-12-26", says: "The service splits and replicates the data by itself. Zone redundancy is a choice of the buyer." }
+  azure.entra-external-id:
+    # Why: one external tenant takes 200 requests a second, several for each sign-up or sign-in
+    limits:
+      - name: sign_ups_per_second
+        value: 33
+        unit: "sign-ups/s per tenant"
+        scope: account
+        estimate: false
+        basis: "200 requests a second over 6 a sign-up."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/entra/external-id/customers/reference-service-limits", read_on: "2026-12-27", says: "Maximum requests per external tenant: 200 per second. A sign-up takes 6 requests and a sign-in 4." }
+      - name: sign_ins_per_second
+        value: 50
+        unit: "sign-ins/s per tenant"
+        scope: account
+        estimate: false
+        basis: "200 requests a second over 4 a sign-in."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/entra/external-id/customers/reference-service-limits", read_on: "2026-12-27", says: "Maximum requests per external tenant: 200 per second. A sign-up takes 6 requests and a sign-in 4." }
   azure.event-grid:
     # Why: a basic topic takes far fewer events than the SNS-sized default of a larger region, and larger ones
     limits:
@@ -1054,6 +1073,17 @@ services:
         basis: "12,000 a minute."
         sources:
           - { url: "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/service-limits", read_on: "2026-12-26", says: "Logs ingestion API: 12,000 requests per minute per data collection rule." }
+  azure.notification-hubs:
+    # Why: Azure states far fewer pushes a second than the SNS publish quota of the kind
+    limits:
+      - name: push_per_second
+        value: 16666
+        unit: "pushes/s per namespace"
+        scope: account
+        estimate: false
+        basis: "1 million a minute under even load."
+        sources:
+          - { url: "https://learn.microsoft.com/en-us/azure/notification-hubs/notification-hubs-push-notification-faq", read_on: "2026-12-27", says: "Azure Notification Hubs can process at least 1 million push notification sends a minute." }
   azure.queue-storage:
     # Why: one Storage queue has its own small target and smaller messages
     limits:

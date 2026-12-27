@@ -1,0 +1,802 @@
+# Azure services checked against Microsoft's documentation (test/judge2-lld-twins-documents.test.js). Each fact: the service,
+# what decides a design, the documentation page (read in its source on GitHub), its own sentence, the day it was read, and one
+# check that runs our part (`check: none` with why). Not checked, because no source of the page could be opened: what only
+# learn.microsoft.com or its closed include files hold (PostgreSQL, MySQL, Managed Redis, Cassandra, AKS, Azure Monitor limits,
+# Key Vault limits, AI Search limits, Foundry quotas).
+facts:
+# ---- azure.dns -------------------------------------------------------------------------------------------
+- service: azure.dns
+  name: "no failover or weighted routing: that is Traffic Manager"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/dns/dns-faq.yml
+  sentence: "DNS-based traffic routing and endpoint failover are provided by Traffic Manager."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.dns", "arrows": ["srv"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: A, target: srv, routing: {policy: failover, role: primary, health_check: {}}}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "no failover, weighted routing"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.dns
+  name: "a TTL is at most 2147483647 seconds"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/dns/dns-zones-records.md
+  sentence: "You can specify any TTL value between 1 and 2,147,483,647 seconds."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.dns", "arrows": ["srv"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: A, target: srv, ttl_seconds: 2147483648}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "ttl_seconds"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.dns
+  name: "no CNAME at the zone apex"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/dns/dns-zones-records.md
+  sentence: "you can't create a CNAME record set at the zone apex."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.dns", "arrows": ["srv"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: \"@\", type: CNAME, target: srv}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "zone apex"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.dns
+  name: "a CNAME stands alone at its name"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/dns/dns-zones-records.md
+  sentence: "CNAME record sets can't coexist with other record sets with the same name."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.dns", "arrows": ["srv"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: CNAME, target: srv}\n    - {name: www, type: A, target: srv}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "cannot share its name"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+# ---- azure.traffic-manager -------------------------------------------------------------------------------
+- service: azure.traffic-manager
+  name: "a client keeps an answer for 300 seconds unless set, so a failover takes that long"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/traffic-manager/traffic-manager-performance-considerations.md
+  sentence: "The default TTL for Traffic Manager is 300 seconds."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.traffic-manager", "arrows": ["srv", "spare"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: A, target: srv, routing: {policy: failover, role: primary, health_check: {}}}\n    - {name: www, type: A, target: spare, routing: {policy: failover, role: secondary, health_check: {}}}\n"}
+      - {"kind": "server", "name": "srv"}
+      - {"kind": "server", "name": "spare"}
+    code: |
+      from katta import http, httpx
+      def handle():
+          try:
+              return http("www.shop.test").get("/x").json()
+          except httpx.ConnectError:
+              return "dead"
+    expect: "dead"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=200)
+
+        @router.get("/x")
+        def x():
+            return "primary"
+      spare.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=200)
+
+        @router.get("/x")
+        def x():
+            return "spare"
+    calls: [{"module": "app", "function": "handle"}, {"actions": [{"part": "srv", "action": "kill"}]}, {"advance_ms": 200000}, {"module": "app", "function": "handle"}]
+- service: azure.traffic-manager
+  name: "an endpoint is given up after 3 tolerated failures, so a dead one is still answered after 80 seconds"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/traffic-manager/traffic-manager-monitoring.md
+  sentence: "If no value is specified, it uses the default value of 3."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.traffic-manager", "arrows": ["srv", "spare"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: A, target: srv, routing: {policy: failover, role: primary, health_check: {}}}\n    - {name: www, type: A, target: spare, routing: {policy: failover, role: secondary, health_check: {}}}\n"}
+      - {"kind": "server", "name": "srv"}
+      - {"kind": "server", "name": "spare"}
+    code: |
+      from katta import http, httpx
+      def handle():
+          try:
+              return http("www.shop.test").get("/x").json()
+          except httpx.ConnectError:
+              return "dead"
+    expect: "dead"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=200)
+
+        @router.get("/x")
+        def x():
+            return "primary"
+      spare.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=200)
+
+        @router.get("/x")
+        def x():
+            return "spare"
+    calls: [{"actions": [{"part": "srv", "action": "kill"}]}, {"advance_ms": 80000}, {"module": "app", "function": "handle"}]
+- service: azure.traffic-manager
+  name: "when every endpoint is degraded it still answers with them"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/traffic-manager/traffic-manager-monitoring.md
+  sentence: "Traffic Manager makes a \"best effort\" attempt and *responds as if all the Degraded status endpoints actually are in an online state*."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "dns", "name": "names", "component": "azure.traffic-manager", "arrows": ["srv", "spare"], "file": "dns:\n  zone: shop.test\n  records:\n    - {name: www, type: A, target: srv, routing: {policy: failover, role: primary, health_check: {}}}\n    - {name: www, type: A, target: spare, routing: {policy: failover, role: secondary, health_check: {}}}\n"}
+      - {"kind": "server", "name": "srv"}
+      - {"kind": "server", "name": "spare"}
+    code: |
+      from katta import http, httpx
+      def handle():
+          try:
+              return http("www.shop.test").get("/x").json()
+          except httpx.ConnectError:
+              return "dead"
+    expect: "primary"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=503)
+
+        @router.get("/x")
+        def x():
+            return "primary"
+      spare.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/health")
+        def health():
+            return JSONResponse(1, status_code=503)
+
+        @router.get("/x")
+        def x():
+            return "spare"
+    calls: [{"advance_ms": 600000}, {"module": "app", "function": "handle"}]
+# ---- azure.front-door ------------------------------------------------------------------------------------
+- service: azure.front-door
+  name: "a private answer is never cached, even with a rule override"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/frontdoor/front-door-caching.md
+  sentence: "Front Door honors these header values and doesn't cache the responses, even if you override the caching behavior by using the Rules Engine."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "cdn", "name": "edge", "component": "azure.front-door", "arrows": ["srv"], "file": "cdn:\n  origin: srv\n  behaviors:\n    - {path: \"/*\", cache: true, respect_origin_headers: false, ttl: {default_seconds: 3600}}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      import time
+      from katta import http
+      def handle():
+          web = http("edge")
+          web.get("/x")
+          for _ in range(1):
+              time.sleep(60)
+          return web.get("/x").headers["x-cache"].split()[0]
+    expect: "MISS"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return JSONResponse(1, headers={"Cache-Control": "private"})
+- service: azure.front-door
+  name: "an answer with no Cache-Control is kept one to three days"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/frontdoor/front-door-caching.md
+  sentence: "If the `Cache-Control` header isn't present on the response from the origin, by default Front Door randomly determines a cache duration between one and three days."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "cdn", "name": "edge", "component": "azure.front-door", "arrows": ["srv"], "file": "cdn:\n  origin: srv\n  behaviors:\n    - {path: \"/*\", cache: true}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      import time
+      from katta import http
+      def handle():
+          web = http("edge")
+          web.get("/x")
+          for _ in range(120):
+              time.sleep(60)
+          return web.get("/x").headers["x-cache"].split()[0]
+    expect: "HIT"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return JSONResponse(1, headers={})
+- service: azure.front-door
+  name: "only GET answers are cached"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/frontdoor/front-door-caching.md
+  sentence: "Only requests that use the `GET` request method are cacheable."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "cdn", "name": "edge", "component": "azure.front-door", "arrows": ["srv"], "file": "cdn:\n  origin: srv\n  behaviors:\n    - {path: \"/*\", cache: true}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          web = http("edge")
+          web.get("/x")
+          return web.head("/x").headers["x-cache"].split()[0]
+    expect: "MISS"
+    files:
+      srv.py: |
+        from katta import APIRouter, JSONResponse
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return JSONResponse(1, headers={})
+- service: azure.front-door
+  name: "it waits for the origin at most 240 seconds"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/frontdoor/how-to-configure-origin.md
+  sentence: "The value of the response timeout must be between 16 and 240 seconds."
+  read: 2026-12-27
+  check:
+    hld: {"kind": "cdn", "limit": "origin_response_timeout_s", "value": 240}
+# ---- azure.web-application-firewall ----------------------------------------------------------------------
+- service: azure.web-application-firewall
+  name: "it runs on Application Gateway or Front Door, not before any part"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/web-application-firewall/overview.md
+  sentence: "Azure Web Application Firewall can be deployed with these Microsoft services:"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "waf", "name": "shield", "component": "azure.web-application-firewall", "arrows": ["api"], "file": "waf: {}\n"}
+      - {"kind": "server", "name": "api", "component": "azure.api-management"}
+    refused: "Application Gateway or Front Door"
+    files:
+      api.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.web-application-firewall
+  name: "128 KB of a request body is inspected by default"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/application-gateway-limits.md
+  sentence: "V2 (with CRS 3.2 or DRS) - 2 MB<sup>4</sup>|8 KB - Minimum Value<br>128 KB - Default value"
+  read: 2026-12-27
+  check:
+    hld: {"kind": "waf", "limit": "body_inspection_kb", "value": 128}
+- service: azure.web-application-firewall
+  name: "a Front Door rate rule counts at each edge location by itself"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/web-application-firewall/afds/waf-front-door-rate-limit.md
+  sentence: "Counts aren't shared between edge locations or aggregated globally, so an edge location compares the threshold only with the requests that it receives."
+  read: 2026-12-27
+  check: none
+  why: "the judge has no edge locations; its one count is stricter than the service"
+# ---- azure.ddos-protection -------------------------------------------------------------------------------
+- service: azure.ddos-protection
+  name: "it works on layers 3 and 4: it has no HTTP rules"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/ddos-protection/ddos-protection-overview.md
+  sentence: "Azure DDoS Protection protects at layer 3 and layer 4 network layers."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "waf", "name": "shield", "component": "azure.ddos-protection", "arrows": ["srv"], "file": "waf:\n  rules:\n    - {name: per_ip, rate: {limit: 100, window_seconds: 60}, action: block}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "layers 3 and 4"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.ddos-protection
+  name: "layer 7 needs a web application firewall"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/ddos-protection/ddos-protection-overview.md
+  sentence: "For web applications protection at layer 7, you need to add protection at the application layer using a WAF offering."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "waf", "name": "shield", "component": "azure.ddos-protection", "arrows": ["srv"], "file": "waf: {}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          return [http("shield").get("/x").status_code for _ in range(150)].count(200)
+    expect: 150
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+# ---- azure.load-balancer ---------------------------------------------------------------------------------
+- service: azure.load-balancer
+  name: "layer 4: no routing by path"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/load-balancer/load-balancer-overview.md
+  sentence: "Azure Load Balancer operates at layer 4 of the Open Systems Interconnection (OSI) model."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.load-balancer", "arrows": ["srv"], "file": "load_balancer:\n  rules:\n    - match: {path: \"/api/*\"}\n      forward_to: srv\n  target_groups:\n    srv: {}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "layer 4"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.load-balancer
+  name: "it spreads by a hash of addresses and ports: no cookie stickiness"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/load-balancer/distribution-mode-concepts.md
+  sentence: "Azure Load Balancer uses a five-tuple hash based distribution mode by default."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.load-balancer", "arrows": ["srv"], "file": "load_balancer:\n  rules:\n    - forward_to: srv\n  target_groups:\n    srv: {stickiness: {enabled: true}}\n"}
+      - {"kind": "server", "name": "srv"}
+    refused: "no cookie stickiness"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.load-balancer
+  name: "an idle connection is dropped after 4 minutes by default"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/load-balancer/load-balancer-tcp-idle-timeout.md
+  sentence: "The default setting is 4 minutes for all rule types."
+  read: 2026-12-27
+  check: none
+  why: "the judge has no long idle TCP connections"
+# ---- azure.application-gateway ---------------------------------------------------------------------------
+- service: azure.application-gateway
+  name: "a backend request is cut after 20 seconds unless set"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/application-gateway/configuration-http-settings.md
+  sentence: "The default is 20 seconds."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.application-gateway", "arrows": ["srv"], "file": "load_balancer:\n  rules:\n    - forward_to: srv\n  target_groups:\n    srv: {}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          return http("lb", timeout=100).get("/x").status_code
+    expect: 504
+    files:
+      srv.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            time.sleep(25)
+            return 1
+- service: azure.application-gateway
+  name: "probes run every 30 seconds, so a dead copy still gets requests after 45"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/application-gateway/application-gateway-probe-overview.md
+  sentence: "The default health monitoring tests the three servers every 30 seconds for a healthy HTTP response with a 30-second-timeout for each request."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.application-gateway", "arrows": ["srv"], "file": "load_balancer:\n  rules:\n    - forward_to: srv\n  target_groups:\n    srv: {}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          return sorted({http("lb").get("/x").status_code for _ in range(4)})
+    expect: [200, 502]
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+    calls: [{"actions": [{"part": "srv", "action": "kill", "args": {"copy": 1}}]}, {"advance_ms": 45000}, {"module": "app", "function": "handle"}]
+- service: azure.application-gateway
+  name: "at most 125 instances"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/application-gateway-limits.md
+  sentence: "Instances per gateway |V1 SKU - 32<br>V2 SKU - 125"
+  read: 2026-12-27
+  check: none
+  why: "a canvas node is not one gateway instance in the judge"
+# ---- azure.api-management --------------------------------------------------------------------------------
+- service: azure.api-management
+  name: "a backend timeout over 240 seconds may not be honoured"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/api-management/forward-request-policy.md
+  sentence: "Values greater than 240 seconds may not be honored, because the underlying network infrastructure can drop idle connections after this time."
+  read: 2026-12-27
+  check:
+    hld: {"kind": "api_gateway", "limit": "integration_timeout_s", "value": 240}
+- service: azure.api-management
+  name: "over the rate limit the caller gets 429"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/api-management/rate-limit-policy.md
+  sentence: "When the call rate is exceeded, the caller receives a `429 Too Many Requests` response status code."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "api-gateway", "name": "gw", "component": "azure.api-management", "arrows": ["srv"], "file": "api_gateway:\n  routes:\n    - {route: \"GET /x\", target: srv, throttle: {rate_per_second: 1, burst: 1}}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          return [http("gw").get("/x").status_code for _ in range(3)]
+    expect: [200, 429, 429]
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+- service: azure.api-management
+  name: "a JWT that does not pass validation is answered 401"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/api-management/validate-jwt-policy.md
+  sentence: "<validate-jwt header-name=\"Authorization\" failed-validation-httpcode=\"401\" failed-validation-error-message=\"Unauthorized. Access token is missing or invalid.\">"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "api-gateway", "name": "gw", "component": "azure.api-management", "arrows": ["srv"], "file": "api_gateway:\n  jwt: {issuer: \"https://login.shop.test/\", audience: api}\n  routes:\n    - {route: \"GET /x\", target: srv, auth: jwt}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import http
+      def handle():
+          return http("gw").get("/x").status_code
+    expect: 401
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+# ---- azure.event-grid ------------------------------------------------------------------------------------
+- service: azure.event-grid
+  name: "a failed push is retried for up to 24 hours, so a handler down for 10 minutes loses nothing"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/event-grid/delivery-and-retry.md
+  sentence: "Event Grid uses an exponential backoff retry policy for event delivery."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "pubsub", "name": "grid", "component": "azure.event-grid", "file": "topics:\n  shop:\n    subscriptions:\n      - to: handler\n"}
+      - {"kind": "function", "name": "handler", "component": "azure.functions"}
+      - {"kind": "queue", "name": "done", "component": "azure.queue-storage", "file": "queues:\n  done: {}\n"}
+    code: |
+      import json
+      import time
+      from katta import topic, queue
+      def handle():
+          topic("grid").publish(TopicArn="shop", Message=json.dumps({"ready": time.time() + 600}))
+
+      def read():
+          return [m["Body"] for m in queue("done").receive_message(WaitTimeSeconds=1).get("Messages", [])]
+    expect: ["ok"]
+    files:
+      handler.py: |
+        import json
+        import time
+        from katta import queue
+        def handler(event, context):
+            if time.time() < json.loads(event["Records"][0]["Sns"]["Message"])["ready"]:
+                raise RuntimeError("down")
+            queue("done").send_message(MessageBody="ok")
+    calls: [{"module": "app", "function": "handle"}, {"advance_ms": 3600000}, {"module": "app", "function": "read"}]
+- service: azure.event-grid
+  name: "order of delivery is not guaranteed"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/event-grid/delivery-and-retry.md
+  sentence: "Event Grid doesn't guarantee order for event delivery, so subscribers might receive events out of order."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "pubsub", "name": "grid", "component": "azure.event-grid", "file": "topics:\n  shop:\n    ordered: true\n    subscriptions: {}\n"}
+    refused: "order"
+- service: azure.event-grid
+  name: "a basic topic takes 5,000 events a second"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/event-grid/includes/limits.md
+  sentence: "Publish rate for a custom or a partner topic (ingress) | 5,000 events or 5 MB per second (whichever comes first)"
+  read: 2026-12-27
+  check:
+    lld: {"kind": "pubsub", "number": "standard_publishes_per_s_account", "value": 5000}
+- service: azure.event-grid
+  name: "an event is at most 1 MB"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/event-grid/includes/limits.md
+  sentence: "1 MB<br/>This limit can't be increased."
+  read: 2026-12-27
+  check:
+    lld: {"kind": "pubsub", "number": "message_max_kib", "value": 1024}
+- service: azure.event-grid
+  name: "a topic has at most 500 subscriptions"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/event-grid/includes/limits.md
+  sentence: "500. For Event Subscriptions on Azure Subscriptions the limit is 100. <br/>This limit can't be increased."
+  read: 2026-12-27
+  check:
+    hld: {"kind": "pubsub", "limit": "subscriptions_per_topic", "value": 500}
+# ---- azure.notification-hubs -----------------------------------------------------------------------------
+- service: azure.notification-hubs
+  name: "it sends to apps only: no email or text messages"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/notification-hubs/notification-hubs-push-notification-faq.yml
+  sentence: "It does not provide email or text message capabilities."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "notification", "name": "n", "component": "azure.notification-hubs"}
+    code: |
+      from katta import notify
+      def handle():
+          try:
+              notify("n").send_email("a@b.co", "s", "t")
+          except Exception as e:
+              return type(e).__name__
+    expect: "ServiceHasNoSuchCall"
+- service: azure.notification-hubs
+  name: "at least 1 million sends a minute under even load"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/notification-hubs/notification-hubs-push-notification-faq.yml
+  sentence: "Azure Notification Hubs can process at least *1 million push notification sends a minute*."
+  read: 2026-12-27
+  check:
+    lld: {"kind": "notification", "number": "push_per_s", "value": 16666}
+- service: azure.notification-hubs
+  name: "a push not handed to the phone platform in 30 minutes is dropped"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/notification-hubs/notification-hubs-push-notification-faq.yml
+  sentence: "Azure Notification Hubs has a policy in place to drop any push notifications that aren't delivered to the PNS within 30 minutes."
+  read: 2026-12-27
+  check: none
+  why: "the judge models no phone platform that holds a push back"
+# ---- azure.communication-services ------------------------------------------------------------------------
+- service: azure.communication-services
+  name: "one email has at most 50 recipients"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/communication-services/concepts/service-limits.md
+  sentence: "Number of recipients in email | 50"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "notification", "name": "n", "component": "azure.communication-services"}
+    code: |
+      from katta.azure import EmailClient, HttpResponseError
+      def handle():
+          c = EmailClient("https://mail.communication.azure.com", None)
+          to = [{"address": "u%d@shop.test" % i} for i in range(51)]
+          try:
+              c.begin_send({"senderAddress": "a@shop.test", "recipients": {"to": to}, "content": {"subject": "s", "plainText": "t"}}).result()
+          except HttpResponseError as e:
+              return e.status_code
+          return 202
+    expect: 400
+- service: azure.communication-services
+  name: "email starts at 30 a minute for a subscription"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/communication-services/concepts/service-limits.md
+  sentence: "| Send Email | Per Subscription | 1 | 30 | Yes |"
+  read: 2026-12-27
+  check: none
+  why: "kept higher: a raised quota is normal, and a design says its own with rate_limit_per_s"
+- service: azure.communication-services
+  name: "past a limit the request is refused with 429"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/communication-services/concepts/service-limits.md
+  sentence: "When you reach service limitations, you receive an HTTP status code 429 (too many requests)."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "notification", "name": "n", "component": "azure.communication-services", "file": "rate_limit_per_s:\n  email: 1\n"}
+    code: |
+      from katta.azure import EmailClient, HttpResponseError
+      def handle():
+          c = EmailClient("https://mail.communication.azure.com", None)
+          out = []
+          for i in range(2):
+              try:
+                  c.begin_send({"senderAddress": "a@shop.test", "recipients": {"to": [{"address": "b@shop.test"}]}, "content": {"subject": "s", "plainText": "t"}})
+                  out.append(202)
+              except HttpResponseError as e:
+                  out.append(e.status_code)
+          return out
+    expect: [202, 429]
+# ---- azure.web-pubsub ------------------------------------------------------------------------------------
+- service: azure.web-pubsub
+  name: "a message is at most 1 MB"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-web-pubsub/concept-service-internals.md
+  sentence: "The maximum allowed message size for one WebSocket frame is **1MB**."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "realtime-gateway", "name": "live", "component": "azure.web-pubsub"}
+    code: |
+      from katta.azure import WebPubSubServiceClient, HttpResponseError
+      def handle():
+          c = WebPubSubServiceClient("https://live.webpubsub.azure.com", hub="h", credential=None)
+          try:
+              c.send_to_all("x" * 900000, content_type="text/plain")
+          except HttpResponseError as e:
+              return e.status_code
+          return 202
+    expect: 202
+- service: azure.web-pubsub
+  name: "a unit holds 1,000 connections"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/azure-web-pubsub-limits.md
+  sentence: "Concurrent connections per unit for Standard/Premium tier |1,000 |1,000|"
+  read: 2026-12-27
+  check:
+    hld: {"kind": "realtime_gateway", "limit": "concurrent_connections", "value": 1000}
+- service: azure.web-pubsub
+  name: "at most 100 units an instance below Premium P2"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/azure-web-pubsub-limits.md
+  sentence: "Azure Web PubSub Service units per instance for Standard/Premium_P1 tier |100 |100 |"
+  read: 2026-12-27
+  check:
+    hld: {"kind": "realtime_gateway", "limit": "max_units", "value": 100}
+# ---- azure.signalr-service -------------------------------------------------------------------------------
+- service: azure.signalr-service
+  name: "a unit holds 1,000 connections"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/signalr-service-limits.md
+  sentence: "Concurrent connections per unit for Standard/Premium tier |1,000 |1,000|"
+  read: 2026-12-27
+  check:
+    hld: {"kind": "realtime_gateway", "limit": "concurrent_connections", "value": 1000}
+- service: azure.signalr-service
+  name: "in default mode no client connects without the hub server"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-signalr/concept-service-mode.md
+  sentence: "In Default mode a client cannot connect without a hub server being connected to the service first."
+  read: 2026-12-27
+  check: none
+  why: "the judge has one gateway behaviour (serverless): no mode is chosen on the drawing"
+- service: azure.signalr-service
+  name: "a lost hub server drops its connections"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-signalr/concept-service-mode.md
+  sentence: "The default routing model also means when a hub server goes offline, the connections routed to that server are dropped."
+  read: 2026-12-27
+  check: none
+  why: "as above: the default mode is not modelled"
+# ---- azure.key-vault -------------------------------------------------------------------------------------
+- service: azure.key-vault
+  name: "setting a name that exists makes a new version, and a read gets the newest"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/keyvault/azure-keyvault-secrets/README.md
+  sentence: "If the given name is in use, `set_secret` creates a new version"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "secrets", "name": "vault", "component": "azure.key-vault", "file": "secrets:\n  db: one\n"}
+    code: |
+      from katta.azure import SecretClient, ResourceExistsError, ResourceNotFoundError
+      def handle():
+          c = SecretClient("https://v.vault.azure.net", None)
+          a = c.get_secret("db")
+          c.set_secret("db", "two")
+          return [c.get_secret("db").value, c.get_secret("db", a.properties.version).value]
+    expect: ["two", "one"]
+# ---- azure.monitor ---------------------------------------------------------------------------------------
+- service: azure.monitor
+  name: "rows are uploaded through a data collection rule and queried with KQL"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/monitor/azure-monitor-ingestion/README.md
+  sentence: "Data collection rules (DCR) define data collected by Azure Monitor and specify how and where that data should be sent or stored."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "monitoring", "name": "obs", "component": "azure.monitor"}
+    code: |
+      from datetime import timedelta
+      from katta.azure import LogsIngestionClient, LogsQueryClient
+      def handle():
+          LogsIngestionClient("https://o.ingest.monitor.azure.com", None).upload("rule", "Custom-E_CL", [{"k": "a"}, {"k": "b"}])
+          t = LogsQueryClient(None).query_workspace("obs", "E_CL | count", timespan=timedelta(days=1)).tables[0]
+          return [list(r) for r in t.rows]
+    expect: [[2]]
+# ---- azure.application-insights --------------------------------------------------------------------------
+- service: azure.application-insights
+  name: "the Python distro keeps 5 traces a second by default"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/monitor/azure-monitor-opentelemetry/README.md
+  sentence: "**The default sampler is `Rate Limited Sampler` with the default value of 5.0 traces per second**"
+  read: 2026-12-27
+  check: none
+  why: "the judge keeps every line: no check of a design reads traces back as records"
+# ---- azure.entra-id --------------------------------------------------------------------------------------
+- service: azure.entra-id
+  name: "customers do not sign themselves up here: that is External ID"
+  link: https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/external-id/external-identities-overview.md
+  sentence: "as their CIAM solution when publishing their apps to consumers and business customers."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "identity", "name": "users", "component": "azure.entra-id"}
+    code: |
+      from katta import identity
+      def handle():
+          pool = identity("users")
+          try:
+              pool.sign_up(Username="a@b.co", Password="Passw0rd!long")
+          except Exception as e:
+              return type(e).__name__
+    expect: "ServiceHasNoSuchCall"
+- service: azure.entra-id
+  name: "an access token lives 60 to 90 minutes by default"
+  link: https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/access-tokens.md
+  sentence: "the Microsoft identity platform assigns a random value ranging between 60-90 minutes (75 minutes on average) as the default lifetime of an access token."
+  read: 2026-12-27
+  check: none
+  why: "ours is 60 minutes, the lower end; a test that waits longer must refresh either way"
+# ---- azure.entra-external-id -----------------------------------------------------------------------------
+- service: azure.entra-external-id
+  name: "customers sign themselves up with an email and password"
+  link: https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/external-id/external-identities-overview.md
+  sentence: "These methods include email and password, one-time passcodes, or social accounts from Google or Facebook."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "identity", "name": "users", "component": "azure.entra-external-id"}
+    code: |
+      from katta import identity
+      def handle():
+          pool = identity("users")
+          pool.sign_up(Username="a@b.co", Password="Passw0rd!long")
+          return "AccessToken" in pool.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "a@b.co", "PASSWORD": "Passw0rd!long"})["AuthenticationResult"]
+    expect: true
+- service: azure.entra-external-id
+  name: "a tenant takes 200 requests a second, about 50 sign-ins of 4 requests each"
+  link: https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/external-id/customers/reference-service-limits.md
+  sentence: "|Maximum requests per external tenant     |200 per second          |"
+  read: 2026-12-27
+  check:
+    lld: {"kind": "identity", "number": "sign_ins_per_s", "value": 50}

@@ -165,6 +165,11 @@ services:
   azure.cosmos-db:
     # Why: always replicated; zone redundancy is a choice, so a zone loss is not covered
     built_in_standby: { failover_s: 30, spans_zones: false, estimate: true, basis: "No failover time is published for a lost replica; the basic database's 30 seconds is kept.", sources: [{ url: "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning", read_on: "2026-12-26", says: "The service replicates every physical partition by itself." }] }
+  azure.entra-external-id:
+    # Why: one external tenant takes 200 requests a second, several for each sign-up or sign-in
+    numbers:
+      sign_ups_per_s: { value: 33, unit: "UserCreation requests/s", source: "https://learn.microsoft.com/en-us/entra/external-id/customers/reference-service-limits", read: "2026-12-27", estimate: false, why: "200 requests a second, 6 a sign-up." }
+      sign_ins_per_s: { value: 50, unit: "UserAuthentication requests/s", source: "https://learn.microsoft.com/en-us/entra/external-id/customers/reference-service-limits", read: "2026-12-27", estimate: false, why: "200 requests a second, 4 a sign-in." }
   azure.event-grid:
     # Why: one basic topic takes fewer events than SNS, and larger ones
     numbers:
@@ -188,6 +193,10 @@ services:
       reads_per_s: { value: 400, unit: "GetSecretValue requests/s", source: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read: "2026-12-26", estimate: false, why: "4,000 secret calls per 10 seconds per vault and Region." }
       value_max_bytes: { value: 25600, unit: "bytes", source: "https://learn.microsoft.com/en-us/azure/key-vault/secrets/about-secrets", read: "2026-12-26", estimate: false, why: "A secret is at most 25 KB." }
       writes_per_s: { value: 30, unit: "PutSecretValue requests/s", source: "https://learn.microsoft.com/en-us/azure/key-vault/general/service-limits", read: "2026-12-26", estimate: false, why: "300 secret creations per 10 seconds per vault and Region." }
+  azure.notification-hubs:
+    # Why: Azure states far fewer pushes a second than the SNS publish quota of the kind
+    numbers:
+      push_per_s: { value: 16666, unit: "messages/s per account (us-east-1)", source: "https://learn.microsoft.com/en-us/azure/notification-hubs/notification-hubs-push-notification-faq", read: "2026-12-27", estimate: false, why: "At least 1 million push sends a minute." }
   azure.queue-storage:
     # Why: one Storage queue takes 2,000 small messages a second
     numbers:
