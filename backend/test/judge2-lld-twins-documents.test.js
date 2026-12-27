@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const YAML = require('yaml')
 const K = require('./judge2LldKit')
+const { PARTS_PROGRAM } = require('./twins/frontKit')
 
 const DIR = path.join(__dirname, 'twins/documents')
 // Why the two services files are read raw: a documented number is compared with what each judge's engine is given for that service
@@ -53,10 +54,17 @@ function lldNumber(service, { kind, number }) {
 
 const CHECKS = {
   async run(fact, check) {
-    const { result, trace } = await runFact(check)
+    const { result } = await runFact(check)
     assert.ok(result.ok, JSON.stringify(result.violations))
+    // Why the last request: earlier ones set the scene (a publish, time passing), and deliveries have traces of their own
+    const trace = result.traces.filter((t) => !String(t.request_id).startsWith('d')).pop()
     assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
     assert.deepStrictEqual(trace.response, check.expect)
+  },
+  // Why apart from run: what only the world or a test does to a part (taking a schedule's fire) has no reader code
+  async steps(fact, check) {
+    const got = await K.front(`${PARTS_PROGRAM}\njson.loads(json.dumps(run(json.loads(${JSON.stringify(JSON.stringify(check))}))))`)
+    assert.deepStrictEqual(got, check.expect)
   },
   // Why the message is matched: a design refused for another reason would prove nothing
   async refused(fact, check) {
@@ -78,7 +86,7 @@ const CHECKS = {
   },
 }
 // Why told apart by key: a fact names exactly one way it is checked
-const kindOf = (check) => ['refused', 'hld', 'lld'].find((k) => k in check) || 'run'
+const kindOf = (check) => ['refused', 'hld', 'lld', 'steps'].find((k) => k in check) || 'run'
 
 for (const file of fs.readdirSync(DIR).filter((f) => f.endsWith('.yaml')).sort()) {
   const facts = YAML.parse(fs.readFileSync(path.join(DIR, file), 'utf8')).facts

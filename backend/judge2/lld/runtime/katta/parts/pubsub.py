@@ -364,12 +364,6 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self.component = str(spec.get("component") or "")
         self.topics = parse_topics(spec.get("config"), spec.get("lines"), name,
                                    not self.component or self.component.startswith("gcp."))
-        # Why refused: an event bus has no FIFO type, so a design that needs order cannot get it from EventBridge
-        fifo = next((t for t in self.topics.values() if t.fifo), None)
-        if fifo is not None and self.component == "aws.eventbridge":
-            raise PartConfigError(f"topic {fifo.name!r}: an EventBridge bus has no fifo type and keeps no order; use "
-                                  "an SNS FIFO topic or an SQS FIFO queue",
-                                  config_line(spec.get("lines"), "topics", fifo.name, "type"))
         self._rng = env.rand.stream(f"pubsub:{name}")
         self._push = deque()   # pending push deliveries, in publish order
         # Why its own counter and causes: events held for pull consumers are told apart and billed to their publisher

@@ -1,3 +1,196 @@
 # AWS services that exist only in the cloud (test/judge2-lld-twins-documents.test.js). Each fact: the service, what decides a
 # design, the documentation page, its own sentence, the day it was read, and one check that runs our part (`check: none` with why).
-facts: []
+facts:
+# ---- aws.sns --------------------------------------------------------------------------------------------------------
+- service: aws.sns
+  name: a message is at most 256 KiB
+  link: https://docs.aws.amazon.com/general/latest/gr/sns.html
+  sentence: The default maximum message size is 262,144 bytes (256 KiB).
+  read: 2026-12-26
+  check:
+    parts: &sns
+      - {kind: pubsub, name: events, component: aws.sns, file: "topics:\n  orders:\n    subscriptions:\n      - to: paid_q\n        filter: {total: [{numeric: [\">=\", 100]}], kind: [{prefix: paid}]}\n  logs: {}\n"}
+      - {kind: queue, name: paid_q, component: aws.sqs, file: "queues:\n  paid_q: {}\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          s = boto3.client("sns")
+          s.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:logs", Message="x" * 262144)
+          try:
+              s.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:logs", Message="x" * 262145)
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: InvalidParameter
+- service: aws.sns
+  name: a filter matches numbers in a range and prefixes, and a subscription gets only what matches
+  link: https://docs.aws.amazon.com/sns/latest/dg/numeric-value-matching.html
+  sentence: Filter messages by matching numeric values to message attribute values or to message body property values.
+  read: 2026-12-26
+  check:
+    parts: *sns
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s, q = boto3.client("sns"), boto3.client("sqs")
+          for body, kind, total in (("small", "paid.card", "5"), ("big", "paid.card", "250"), ("other", "shipped", "250")):
+              s.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:orders", Message=body, MessageAttributes={
+                  "kind": {"DataType": "String", "StringValue": kind}, "total": {"DataType": "Number", "StringValue": total}})
+          url = q.get_queue_url(QueueName="paid_q")["QueueUrl"]
+          got = q.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=2).get("Messages", [])
+          return sorted(m["Body"] for m in got)
+    expect: [big]
+- service: aws.sns
+  name: a batch holds at most 10 messages
+  link: https://docs.aws.amazon.com/sns/latest/api/API_PublishBatch.html
+  sentence: Publishes up to 10 messages to the specified topic in a single batch.
+  read: 2026-12-26
+  check:
+    parts: *sns
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          s = boto3.client("sns")
+          try:
+              s.publish_batch(TopicArn="arn:aws:sns:us-east-1:000000000000:logs", PublishBatchRequestEntries=[{"Id": str(i), "Message": "x"} for i in range(11)])
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: TooManyEntriesInBatchRequest
+- service: aws.sns
+  name: a FIFO topic delivers a repeated deduplication id once within five minutes
+  link: https://docs.aws.amazon.com/sns/latest/dg/fifo-message-dedup.html
+  sentence: any message published with the same deduplication ID, within the five minute deduplication interval, is accepted but not delivered.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: pubsub, name: events, component: aws.sns, file: "topics:\n  orders.fifo:\n    type: fifo\n    subscriptions:\n      - to: q.fifo\n"}
+      - {kind: queue, name: q, component: aws.sqs, file: "queues:\n  q.fifo:\n    type: fifo\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s, q = boto3.client("sns"), boto3.client("sqs")
+          for i in range(2):
+              s.publish(TopicArn="arn:aws:sns:us-east-1:000000000000:orders.fifo", Message="pay", MessageGroupId="a", MessageDeduplicationId="d1")
+          url = q.get_queue_url(QueueName="q.fifo")["QueueUrl"]
+          return len(q.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=2).get("Messages", []))
+    expect: 1
+- service: aws.sns
+  name: a topic takes 30,000 messages a second in the largest Region
+  link: https://docs.aws.amazon.com/general/latest/gr/sns.html
+  sentence: "For example, if your regional quota is 30,000 messages per second, per account"
+  read: 2026-12-26
+  check: {hld: {limit: publish_messages_per_second, value: 30000}}
+- service: aws.sns
+  name: without a dead-letter queue an undeliverable message is dropped after the retries
+  link: https://docs.aws.amazon.com/sns/latest/dg/sns-message-delivery-retries.html
+  sentence: "When the delivery policy is exhausted, Amazon SNS stops retrying the delivery and discards the message—unless a dead-letter queue is attached to the subscription."
+  read: 2026-12-26
+  check: none
+  why: a queue subscriber is never lost here (the message waits for the queue), and the retry schedule of a failing function is not simulated
+# ---- aws.eventbridge ------------------------------------------------------------------------------------------------
+- service: aws.eventbridge
+  name: a rule matches on the event's detail, not only its source
+  link: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-event-patterns.html
+  sentence: Event patterns for event buses can match against the event source, event metadata, and/or event detail values.
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: pubsub, name: bus, component: aws.eventbridge, file: "topics:\n  default:\n    subscriptions:\n      - to: shipped_q\n        filter: {source: shop, detail.state: shipped}\n"}
+      - {kind: queue, name: shipped_q, component: aws.sqs, file: "queues:\n  shipped_q: {}\n"}
+    code: |
+      from katta.aws import boto3
+      import json
+      def handle():
+          e, q = boto3.client("events"), boto3.client("sqs")
+          e.put_events(Entries=[{"Source": "shop", "DetailType": "order", "Detail": json.dumps({"state": s})} for s in ("paid", "shipped")])
+          url = q.get_queue_url(QueueName="shipped_q")["QueueUrl"]
+          got = q.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=2).get("Messages", [])
+          return [json.loads(m["Body"])["detail"]["state"] for m in got]
+    expect: [shipped]
+- service: aws.eventbridge
+  name: the whole PutEvents request is under 1 MB
+  link: https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_PutEvents.html
+  sentence: However, the total entry size must be less than 1MB.
+  read: 2026-12-26
+  check: {hld: {limit: max_message_kb, value: 1024}}
+- service: aws.eventbridge
+  name: PutEvents is 10,000 a second in the largest Regions
+  link: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html
+  sentence: "us-east-1: 10,000 per second"
+  read: 2026-12-26
+  check: {hld: {limit: publish_messages_per_second, value: 10000}}
+- service: aws.eventbridge
+  name: a failed delivery is retried for 24 hours and up to 185 times, then dropped
+  link: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-retry-policy.html
+  sentence: By default, EventBridge retries sending the event for 24 hours and up to 185 times with an exponential back off and jitter, or randomized delay.
+  read: 2026-12-26
+  check: none
+  why: a queue target is never lost here and the retries of a function target are Lambda's (timeline.py), not the rule's
+# ---- aws.eventbridge-scheduler --------------------------------------------------------------------------------------
+- service: aws.eventbridge-scheduler
+  name: a one-time schedule made by the code fires once and deletes itself when asked to
+  link: https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-schedule-delete.html
+  sentence: For one-time schedules, this occurs after the schedule has invoked its target once.
+  read: 2026-12-26
+  check:
+    parts: &sched
+      - {kind: scheduler, name: tick, component: aws.eventbridge-scheduler, file: "schedules: {}\n", arrows: [sink]}
+      - {kind: queue, name: sink, component: aws.sqs, file: "queues:\n  sink: {}\n"}
+    code: |
+      from katta.aws import boto3
+      def make():
+          boto3.client("scheduler").create_schedule(Name="remind-a1", ScheduleExpression="at(2026-01-01T00:05:00)",
+              Target={"Arn": "arn:aws:sqs:us-east-1:000000000000:sink", "RoleArn": "r", "Input": "{\"order\": \"a1\"}"},
+              FlexibleTimeWindow={"Mode": "OFF"}, ActionAfterCompletion="DELETE")
+      def handle():
+          q = boto3.client("sqs")
+          got = q.receive_message(QueueUrl=q.get_queue_url(QueueName="sink")["QueueUrl"], MaxNumberOfMessages=10).get("Messages", [])
+          return [[m["Body"] for m in got], boto3.client("scheduler").list_schedules()["Schedules"]]
+    calls: [{module: app, function: make}, {module: app, function: handle, advance_ms: 900000}]
+    expect: [['{"order":"a1"}'], []]
+- service: aws.eventbridge-scheduler
+  name: two schedules of one name are a ConflictException
+  link: https://docs.aws.amazon.com/scheduler/latest/APIReference/API_CreateSchedule.html
+  sentence: ConflictException
+  read: 2026-12-26
+  check:
+    parts: *sched
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s = boto3.client("scheduler")
+          one = dict(Name="x", ScheduleExpression="rate(5 minutes)", Target={"Arn": "arn:aws:sqs:us-east-1:0:sink", "RoleArn": "r"}, FlexibleTimeWindow={"Mode": "OFF"})
+          s.create_schedule(**one)
+          try:
+              s.create_schedule(**one)
+          except s.exceptions.ConflictException:
+              return "conflict"
+    expect: conflict
+- service: aws.eventbridge-scheduler
+  name: delivery is at least once, so a target must cope with the same run twice
+  link: https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html
+  sentence: EventBridge Scheduler provides at-least-once event delivery to targets, meaning that at least one delivery succeeds with a response from the target.
+  read: 2026-12-26
+  check: none
+  why: a repeated run is a setting of the test (duplicate_fire), already proven by the scheduler part's own tests
+- service: aws.eventbridge-scheduler
+  name: 1,000 invocations a second by default
+  link: https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html
+  sentence: Invocations throttle limit (default 1,000 TPS in primary Regions
+  read: 2026-12-26
+  check: {hld: {limit: invocations_per_second, value: 1000}}
+- service: aws.eventbridge-scheduler
+  name: 10,000,000 schedules in a Region, one for every order or reminder
+  link: https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html
+  sentence: (default 10,000,000 per Region, adjustable to billions)
+  read: 2026-12-26
+  check: {hld: {limit: max_schedules, value: 10000000}}
+- service: aws.eventbridge-scheduler
+  name: a run does not wait for the one before it
+  link: https://docs.aws.amazon.com/lambda/latest/dg/with-eventbridge-scheduler.html
+  sentence: When you set up EventBridge Scheduler with Lambda, EventBridge Scheduler invokes your Lambda Event Function asynchronously.
+  read: 2026-12-26
+  check:
+    # the first run is taken and never reported (still running); the next minute still fires
+    parts: {t: [scheduler, {schedules: {often: {every: 1 minute, target: sink}}}, {component: aws.eventbridge-scheduler}]}
+    steps: [{wait: 61}, {part: t, do: take_fires, pick: ["0.fire_id"]}, {wait: 60}, {part: t, do: take_fires, pick: ["0.fire_id"]}]
+    expect: [null, [often/1/1], null, [often/2/1]]

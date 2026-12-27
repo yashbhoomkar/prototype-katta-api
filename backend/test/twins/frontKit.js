@@ -64,8 +64,9 @@ def dig(v, path):
 
 def run(case):
     sim = Sim()
-    for name, (kind, config) in case["parts"].items():
-        sim.add(kind, name, config)
+    for name, (kind, config, *spec) in case["parts"].items():
+        # Why a third element: some behaviour follows the drawn service (component)
+        sim.add(kind, name, config, **(spec[0] if spec else {}))
         # Why: the world hands a part the datetime class readers see; a part alone has none
         sim.parts[name]._datetime = __import__("datetime").datetime
         if hasattr(sim.parts[name], "_cause"):
