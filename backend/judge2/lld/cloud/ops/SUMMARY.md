@@ -113,7 +113,7 @@ Made by `backend/scripts/cloud-ops/build.py`; do not edit. Classification rules:
 | azure.foundry | ml-model | azure-ai-inference, azure-ai-projects | 17 | 104 | AIProjectClient.get_openai_client, ChatCompletionsClient.complete, ChatCompletionsClient.get_model_info, EmbeddingsClient.embed, EmbeddingsClient.get_model_info, ImageEmbeddingsClient.embed, ImageEmbeddingsClient.get_model_info, agents.create_session, agents.delete_session, agents.delete_session_file, agents.download_session_file, agents.get_session, agents.get_session_log_stream, agents.list_session_files, agents.list_sessions, agents.stop_session, agents.upload_session_file |
 | azure.machine-learning | ml-model | azure-ai-ml | 7 | 159 | BatchEndpointOperations.invoke, JobOperations.create_or_update, JobOperations.download, JobOperations.get, JobOperations.list, JobOperations.stream, OnlineEndpointOperations.invoke |
 | gcp.cloud-dns | dns | google-cloud-dns | 0 | 16 | settings only |
-| gcp.cloud-cdn | cdn | google-cloud-compute | 0 | 61 | settings only |
+| gcp.cloud-cdn | cdn | google-cloud-compute | 1 | 60 | UrlMapsClient.invalidate_cache |
 | gcp.media-cdn | cdn | none | 0 | 0 | settings only |
 | gcp.cloud-armor | waf | google-cloud-compute | 0 | 19 | settings only |
 | gcp.cloud-load-balancing | load-balancer | google-cloud-compute | 0 | 107 | settings only |

@@ -28,6 +28,10 @@ from .registry import register
 
 # Why ALB's cookie name: readers see `AWSALB` in their browser at work; the name tells them who set it [S191].
 STICKY_COOKIE = "AWSALB"
+# Why its own name: a global Application Load Balancer's generated affinity cookie is GCLB
+_GOOGLE_COOKIE = "GCLB"
+# Why these: without a retry policy Google's balancer tries a request with no body once more on a gateway error
+_GOOGLE_RETRIED = (502, 503, 504)
 # Why these content types: the ones ALB's fixed-response action accepts [S196].
 _FIXED_TYPES = ("text/plain", "text/css", "text/html", "application/javascript", "application/json")
 # Why a weight scale: slow start ramps a copy's share from almost nothing to a full share; whole numbers keep the
@@ -74,8 +78,9 @@ class TargetGroup:
         self.forwards = {}
 
 
-def _group(name, cfg):
-    """A target group from its file block, with ALB's ranges [S191, S192] and 24 section 15.5's defaults."""
+def _group(name, cfg, google=False):
+    """A target group from its file block, with ALB's ranges [S191, S192] and 24 section 15.5's defaults. For Cloud
+    Load Balancing the health check has Google's defaults and success rule."""
     g = TargetGroup(name)
     algo = cfg.get("algorithm", "round_robin")
     if algo == "weighted_random":
@@ -90,11 +95,13 @@ def _group(name, cfg):
         raise hc.error("path must start with '/'", "path")
     # Why 10 and not ALB's 30 (and 2 good checks, not 5): 21 4.1's starting file; with ALB's own numbers a dead copy is
     # seen only after 60 s, longer than a whole generic test waits. A reader who writes their own numbers gets them.
-    interval = hc.int("interval_seconds", 10, 5, 300)
-    timeout = hc.int("timeout_seconds", 5, 2, 120)
-    # Why: ALB refuses a check timeout that is not smaller than the interval [S192]
-    if timeout >= interval:
-        raise hc.error("timeout_seconds must be smaller than interval_seconds", "timeout_seconds")
+    # Why 5 and from 1 on Google: its default interval is 5 s and it counts in seconds; 300 is kept as the ceiling
+    interval = hc.int("interval_seconds", 5 if google else 10, 1 if google else 5, 300)
+    timeout = hc.int("timeout_seconds", 5, 1 if google else 2, 300 if google else 120)
+    # Why: ALB refuses a check timeout that is not smaller than the interval [S192]; Google allows them equal
+    if timeout > interval or (timeout == interval and not google):
+        limit = "at most" if google else "smaller than"
+        raise hc.error(f"timeout_seconds must be {limit} interval_seconds", "timeout_seconds")
     g.hc_interval_ms, g.hc_timeout_ms = interval * 1000, timeout * 1000
     g.healthy_after = hc.int("healthy_threshold", 2, 2, 10)
     g.unhealthy_after = hc.int("unhealthy_threshold", 2, 2, 10)
@@ -102,6 +109,9 @@ def _group(name, cfg):
         g.success = parse_success_codes(hc.get("success_codes", "200"), 200, 499)
     except ValueError as err:
         raise hc.error(str(err), "success_codes") from None
+    if google and g.success != frozenset((200,)):
+        # Why: a Google HTTP health check passes on 200 only; another code would look healthy here and not at work
+        raise hc.error("a Cloud Load Balancing health check accepts only 200", "success_codes")
     st = cfg.sub("stickiness", f"target group {name!r} stickiness", {"enabled", "duration_seconds"})
     g.sticky = st.flag("enabled", False)
     g.sticky_ms = st.int("duration_seconds", 86400, 1, 604800) * 1000
@@ -139,12 +149,13 @@ def _targets(rule, groups):
     return names
 
 
-def parse_lb(config, lines, groups_check):
+def parse_lb(config, lines, groups_check, google=False):
     """(timeout_ms, rules, groups) from the file. `groups_check(name, line_path)` refuses a group with no arrow."""
     top = Cfg(config, lines, (), "the load balancer file", {"load_balancer"})
     lb = top.sub("load_balancer", "load_balancer", {"timeout_seconds", "rules", "target_groups"})
     # Why 1 to 4000: ALB's idle timeout range [S193]; 30 is 24's default (Google's), Decision C6.
-    timeout_ms = round(lb.num("timeout_seconds", 30, 1, 4000) * 1000)
+    # Why Google's ceiling apart: a backend service takes up to 2,147,483,647 s (long WebSockets and streams)
+    timeout_ms = round(lb.num("timeout_seconds", 30, 1, 2_147_483_647 if google else 4000) * 1000)
     tg = lb.get("target_groups") or {}
     if not isinstance(tg, dict):
         raise lb.error("target_groups must map server names to their settings", "target_groups")
@@ -155,7 +166,7 @@ def parse_lb(config, lines, groups_check):
             raise PartConfigError("a target group is named after the server it sends to", config_line(lines, *at))
         groups_check(gname, at)
         groups[gname] = _group(gname, Cfg(block, lines, at, f"target group {gname!r}",
-                                          {"algorithm", "health_check", "stickiness", "slow_start_seconds"}))
+                                          {"algorithm", "health_check", "stickiness", "slow_start_seconds"}), google)
     rules = []
     items = lb.items("rules")
     for i, raw in enumerate(items):
@@ -228,8 +239,11 @@ class LoadBalancerPart(Probed, HttpPart):
         super().__init__(name, spec, env)
         lines = spec.get("lines")
         self._added_us = ms_to_us(env.latency["added_ms"], "added_ms")
+        # Why by component: retries, fail-open and the cookie below differ between Google's balancer and ALB
+        self._google = spec.get("component") == "gcp.cloud-load-balancing"
+        self._cookie = _GOOGLE_COOKIE if self._google else STICKY_COOKIE
         self._timeout_ms, self._rules, self._groups = parse_lb(
-            spec.get("config"), lines, lambda g, at: self._check_target(g, lines, *at))
+            spec.get("config"), lines, lambda g, at: self._check_target(g, lines, *at), self._google)
         if spec.get("component") in _LAYER4:
             _layer4_only(_LAYER4[spec["component"]], self._rules, self._groups, lines)
         self._stats.update({"rules": {}, "lb_errors": {"502": 0, "503": 0, "504": 0}, "default_rule": 0})
@@ -273,7 +287,13 @@ class LoadBalancerPart(Probed, HttpPart):
             status, loc = rule.arg
             q = req.url.partition("?")[2]
             return Response(None, status, {"location": loc.replace("#{path}", req.path).replace("#{query}", q)})
-        return self._forward_to(self._group_of(rule, req, ctx), req, ctx)
+        g = self._group_of(rule, req, ctx)
+        resp = self._forward_to(g, req, ctx)
+        if self._google and resp.status_code in _GOOGLE_RETRIED and not req.body and req.method != "POST":
+            # Why only once and never with a body: Google's default retry; a POST could be applied twice
+            ctx.detail["retried"] = True
+            resp = self._forward_to(g, req, ctx)
+        return resp
 
     def _group_of(self, rule, req, ctx):
         """The next of the rule's target groups, in turn, that has a healthy copy (the one a sticky cookie names first,
@@ -310,14 +330,15 @@ class LoadBalancerPart(Probed, HttpPart):
         copy = self._sticky_copy(g, req, states, now) if g.sticky and states else None
         if copy is None and states:
             copy = self._choose(g, states, now)
-            if copy is None:
+            # Why not on Google: with no healthy backend it answers 503 (failed_to_pick_backend), it does not fail open
+            if copy is None and not self._google:
                 # Why: ALB fails open: with only unhealthy targets it routes to all of them [S192], so a deep health
                 # check that fails everywhere does not take the pages down that would still work
                 ctx.detail["fail_open"] = True
                 copy = g.next % len(states) + 1
                 g.next = copy % len(states)
         if copy is None:
-            # Why 503 only for "no copies": 24 15.4 rule 1 (ALB's "no registered targets" [S194])
+            # Why 503: no copies (ALB's "no registered targets" [S194]), or on Google none that is healthy
             return self._lb_error(503, "service_unavailable", ctx)
         # Why "target_copy", not "copy" (L6): the world reads a hop's own copy from detail["copy"]; this is the copy of
         # the target group the balancer chose, which the server's own hop shows as its copy.
@@ -338,7 +359,7 @@ class LoadBalancerPart(Probed, HttpPart):
         if g.sticky:
             resp = resp.copy()
             expires = now + g.sticky_ms
-            resp.headers["Set-Cookie"] = (f"{STICKY_COOKIE}={_token(g.name, copy, expires)}; "
+            resp.headers["Set-Cookie"] = (f"{self._cookie}={_token(g.name, copy, expires)}; "
                                           f"Expires={email.utils.formatdate(self._epoch_s(expires), usegmt=True)}; Path=/")
         return resp
 
@@ -393,14 +414,14 @@ class LoadBalancerPart(Probed, HttpPart):
         return pick
 
     def _sticky_copy(self, g, req, states, now):
-        """The copy the request's AWSALB cookie names, if it is still valid and healthy. Why fall back silently: ALB
+        """The copy the request's affinity cookie names, if it is still valid and healthy. Why fall back silently: ALB
         routes a request with a stale cookie by the algorithm and sets a new cookie [S191]."""
         cookie = req.headers.get("cookie")
         if not cookie:
             return None
         for part in cookie.split(";"):
             k, _, v = part.strip().partition("=")
-            if k == STICKY_COOKIE:
+            if k == self._cookie:
                 found = _untoken(v)
                 st = states.get(found[1]) if found else None
                 if st is not None and st.healthy and found[0] == g.name and now < found[2]:

@@ -67,7 +67,8 @@ SERVICES = {
     # WHY one run-time call: an application clears the edge cache when its content changes; the rest is set up once
     'aws.cloudfront': aws('cloudfront', **CONTROL, run=[r'^cloudfront\.CreateInvalidation$']),
     'gcp.cloud-cdn': py('google-cloud-compute', gcp('compute', 'compute_v1', 'BackendBucketsClient',
-                        'BackendServicesClient', 'UrlMapsClient'), **SETTINGS),
+                        'BackendServicesClient', 'UrlMapsClient'), **CONTROL,
+                        run=[r'^UrlMapsClient\.invalidate_cache$']),
     'gcp.media-cdn': {'client': '', 'no_package': True, **SETTINGS,
                       'note': 'EdgeCache resources are not in google-cloud-network-services; configured with gcloud'},
     'azure.front-door': py('azure-mgmt-cdn', mgmt('cdn', 'CdnManagementClient', r'^(afd|profiles|routes|rule|secrets|security)'),

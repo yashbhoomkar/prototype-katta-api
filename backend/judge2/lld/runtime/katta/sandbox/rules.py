@@ -234,7 +234,7 @@ CLOUD_MODULES["katta.gcp"] = frozenset((
     "flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
     "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
     "bigtable data row_filters row_set column_family read_modify_write_rules "
-    "spanner spanner_v1 param_types batch_v1 discoveryengine_v1 "
+    "spanner spanner_v1 param_types batch_v1 compute_v1 discoveryengine_v1 "
     "secretmanager secretmanager_v1 kms kms_v1 bigquery firebase_admin messaging executions_v1 workflows_v1 genai aiplatform_v1 logging monitoring_v3 trace_v1 trace_v2 "
 ).split())
 # Why both: the Spanner docs write `from google.cloud import spanner` and `from google.cloud.spanner_v1 import ...`
@@ -248,7 +248,8 @@ _KMS_NAMES = ("KeyManagementServiceClient EncryptResponse DecryptResponse RawEnc
               "MacSignResponse MacVerifyResponse AsymmetricSignResponse GenerateRandomBytesResponse Digest")
 _BIGQUERY_NAMES = ("Client ScalarQueryParameter ArrayQueryParameter QueryJobConfig LoadJobConfig SchemaField "
                    "DatasetReference TableReference Table WriteDisposition Row QueryJob LoadJob")
-for _module, _names in (("firebase_admin", "initialize_app get_app delete_app App credentials exceptions messaging auth"),
+for _module, _names in (("compute_v1", "UrlMapsClient CacheInvalidationRule"),
+                        ("firebase_admin", "initialize_app get_app delete_app App credentials exceptions messaging auth"),
                         ("executions_v1", "ExecutionsClient Execution"), ("workflows_v1", "WorkflowsClient"),
                         ("genai", "Client types errors"), ("aiplatform_v1", "PredictionServiceClient IndexServiceClient MatchServiceClient "
                                           "IndexEndpointServiceClient IndexDatapoint FindNeighborsRequest "

@@ -8,7 +8,7 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
-from . import (batch, bigquery, bigtable, common, discoveryengine, errors, eventarc, firebase, firestore, functions, functions_host, kms, monitoring, pubsub, scheduler, secretmanager,
+from . import (batch, bigquery, bigtable, common, compute, discoveryengine, errors, eventarc, firebase, firestore, functions, functions_host, kms, monitoring, pubsub, scheduler, secretmanager,
                spanner, storage, tasks, vectorsearch, vertex, workflows)
 
 # Why a list: each of these libraries of the managed services gives its own modules from the world
@@ -52,6 +52,7 @@ def build(world):
     names.update(bigtable.modules(world, _tables(world), common.namespace, common.refusal, now_ms))
     names.update(spanner.build(world, new_datetime, now_ms, sleep))
     names.update(batch.build(world))
+    names.update(compute.build(world))
     names.update(discoveryengine.build(world, new_datetime, now_ms))
     for service in _MANAGED:
         for name, module in service.build(world).items():

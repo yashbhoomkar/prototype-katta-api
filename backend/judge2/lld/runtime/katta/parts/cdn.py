@@ -40,6 +40,25 @@ _MAX_TTL = 31_536_000
 # viewer's cookie must not reach the next).
 _NOT_UPDATED = frozenset({"content-length", "set-cookie"})
 
+# Why apart: Cloud CDN and Media CDN share these rules (CACHE_ALL_STATIC, the default cache mode), unlike CloudFront
+_GOOGLE = ("gcp.cloud-cdn", "gcp.media-cdn")
+# Why these: the content types CACHE_ALL_STATIC stores without any header from the origin; JSON and HTML are not among
+# them, so a design cannot lean on the CDN for an API that sends no Cache-Control
+_STATIC_TYPES = frozenset({"text/css", "text/ecmascript", "text/javascript", "application/javascript",
+                           "application/pdf", "application/postscript"})
+_STATIC_FAMILIES = ("font/", "image/", "video/", "audio/")
+# Why per product: the error statuses each may cache; a server's 503 is never kept by Cloud CDN
+_GOOGLE_ERRORS = {"gcp.cloud-cdn": frozenset({404, 405, 410, 421, 451, 501}),
+                  "gcp.media-cdn": frozenset({400, 403, 404, 405, 410, 451, 500, 501, 502, 503, 504})}
+# Why: Media CDN answers 413 to a larger body, so it cannot be an upload path
+_MEDIA_CDN_MAX_BODY = 16 * 1024
+
+
+def _is_static(headers):
+    """Whether Google counts the response as static content, by its Content-Type."""
+    kind = (headers.get("content-type") or "").partition(";")[0].strip().lower()
+    return kind in _STATIC_TYPES or kind.startswith(_STATIC_FAMILIES)
+
 
 class Behavior:
     """One behaviour, precompiled. Why the index: it is part of the cache key, so two behaviours never share objects."""
@@ -100,8 +119,10 @@ def _seconds(cc, name):
     return None
 
 
-def parse_cdn(config, lines, check_target):
-    """(origin, behaviours) from the file, each refusal at its line. Defaults are 24 section 17.5's."""
+def parse_cdn(config, lines, check_target, component=None):
+    """(origin, behaviours) from the file, each refusal at its line. Defaults are 24 section 17.5's, or Google's for
+    its two CDNs."""
+    google = component in _GOOGLE
     top = Cfg(config, lines, (), "the CDN file", {"cdn"})
     c = top.sub("cdn", "cdn", {"origin", "behaviors"})
     origin = c.text("origin", required=True)
@@ -124,14 +145,16 @@ def parse_cdn(config, lines, check_target):
         b.cache = r.flag("cache", False)
         t = r.sub("ttl", f"behavior {i + 1} ttl", {"min_seconds", "default_seconds", "max_seconds"})
         b.min = t.int("min_seconds", 0, 0, _MAX_TTL)
-        b.default = t.int("default_seconds", 60, 0, _MAX_TTL)
-        b.max = t.int("max_seconds", max(3600, b.default), 0, _MAX_TTL)
+        # Why: Google's default TTL is an hour and its maximum a day
+        b.default = t.int("default_seconds", 3600 if google else 60, 0, _MAX_TTL)
+        b.max = t.int("max_seconds", max(86400 if google else 3600, b.default), 0, _MAX_TTL)
         # Why: CloudFront refuses a cache policy unless minimum <= default <= maximum
         if not b.min <= b.default <= b.max:
             raise t.error("the TTLs must satisfy min_seconds <= default_seconds <= max_seconds")
         b.respect = r.flag("respect_origin_headers", True)
         k = r.sub("cache_key", f"behavior {i + 1} cache_key", {"query_strings", "headers", "cookies"})
-        qs = k.get("query_strings", "none")
+        # Why all on Google: its default key holds the whole query string, so ?id=1 and ?id=2 never share a copy
+        qs = k.get("query_strings", "all" if google else "none")
         if qs not in ("none", "all") and not (isinstance(qs, list) and all(isinstance(q, str) and q for q in qs)):
             raise k.error("query_strings must be none, all or a list of names", "query_strings")
         b.qs = qs if isinstance(qs, str) else tuple(qs)
@@ -141,8 +164,10 @@ def parse_cdn(config, lines, check_target):
                 raise k.error(f"{field} must be a list of names", field)
         b.headers = tuple(h.lower() for h in k.get("headers", []))
         b.cookies = tuple(k.get("cookies", []))
-        b.stale = r.int("serve_stale_seconds", 0, 0, _MAX_TTL)
-        b.error_ttl = r.int("error_ttl_seconds", 10, 0, _MAX_TTL)
+        # Why a day on Cloud CDN only: its serve-while-stale default; Media CDN's page states none
+        b.stale = r.int("serve_stale_seconds", 86400 if component == "gcp.cloud-cdn" else 0, 0, _MAX_TTL)
+        # Why 0 on Google: negative caching is off until it is switched on
+        b.error_ttl = r.int("error_ttl_seconds", 0 if google else 10, 0, _MAX_TTL)
         out.append(b)
     return origin, out
 
@@ -158,8 +183,10 @@ class CdnPart(Probed, HttpPart, Purgeable):
         lines = spec.get("lines")
         self._edge_us = ms_to_us(lat["edge_ms"], "edge_ms")
         self._origin_timeout_ms = lat["origin_timeout_ms"]
+        self._component = spec.get("component")
+        self._google = self._component in _GOOGLE
         self._origin, self._behaviors = parse_cdn(spec.get("config"), lines,
-                                                  lambda t, at: self._check_target(t, lines, *at))
+                                                  lambda t, at: self._check_target(t, lines, *at), self._component)
         self._cache = {}      # cache key -> Entry: one dict lookup per request (owner rule: O(1) lookup)
         self._by_path = {}    # path -> set of keys, so invalidating one path never scans the cache
         # Why by component: what reaches the origin and what happens to cookies below is CloudFront's own behaviour;
@@ -171,6 +198,8 @@ class CdnPart(Probed, HttpPart, Purgeable):
     # ---- the request path ---------------------------------------------------------------------------------------
     def serve(self, req, ctx, options):
         ctx.latency_us = self._edge_us
+        if self._component == "gcp.media-cdn" and req.body and len(req.body) > _MEDIA_CDN_MAX_BODY:
+            return error_response(413, "payload_too_large")
         b = next((x for x in self._behaviors if x.pattern.fullmatch(req.path)), None)
         # Why only GET and HEAD: CloudFront caches GET and HEAD [S232]; other methods always go to the origin.
         if b is None or not b.cache or req.method not in ("GET", "HEAD"):
@@ -231,6 +260,9 @@ class CdnPart(Probed, HttpPart, Purgeable):
         ttl = self._ttl(b, resp.status_code, resp.headers, authorized)
         # Why: CloudFront removes Set-Cookie when the key holds no cookie, and otherwise stores it with the object and
         # sends it to every later viewer of that key [CloudFront, Cookies]. Elsewhere it is never stored [S239].
+        if "set-cookie" in resp.headers and self._google:
+            # Why not stored at all: Google's CDNs do not cache a response that sets a cookie
+            return self._mark(resp, "MISS")
         if "set-cookie" in resp.headers and not (self._cloudfront and b.cookies):
             if ttl is not None or self._cloudfront:
                 del resp.headers["set-cookie"]
@@ -298,6 +330,11 @@ class CdnPart(Probed, HttpPart, Purgeable):
             # Why: a response to an authorized request is private unless the origin says it may be shared (RFC 9111,
             # and Front Door's documented rule [S239]).
             return None
+        if self._google and status >= 400:
+            if status not in _GOOGLE_ERRORS[self._component] or "no-store" in cc or "private" in cc:
+                return None
+            # Why None without negative caching or a lifetime from the origin: the error is not stored
+            return max(b.error_ttl, explicit or 0) if b.error_ttl else explicit
         if status in _ERROR_CACHEABLE:
             return max(b.error_ttl, explicit or 0)
         if status not in _OK_CACHEABLE and not (status in _EXPLICIT_ONLY and explicit is not None):
@@ -308,6 +345,9 @@ class CdnPart(Probed, HttpPart, Purgeable):
             # Why the minimum when it is above 0: CloudFront then caches for the minimum TTL anyway [S229].
             return b.min if b.min > 0 else None
         if explicit is None:
+            # Why: with no lifetime and no `public`, Google stores static content types only
+            if self._google and "public" not in cc and not _is_static(headers):
+                return None
             return b.default
         return min(max(explicit, b.min), b.max)
 
@@ -361,9 +401,15 @@ class CdnPart(Probed, HttpPart, Purgeable):
         out.headers["X-Cache"] = value
         return out
 
-    # ---- katta.aws (cloud/aws/cloudfront.py) ---------------------------------------------------------------------
+    # ---- katta.aws (cloud/aws/cloudfront.py), katta.gcp (cloud/gcp/compute.py) ---------------------------------------------------------------------
     # Why here: an invalidation is the one thing code may ask of a CDN, and only a cloud library has it
     def handle(self, request, ctx):
+        if request.op == "gcp.invalidate":
+            # Why the same drop as CloudFront's: the next request for the path goes to the origin
+            ctx.operation = "InvalidateCache"
+            ctx.latency_us = self._refused_us
+            ctx.detail = {"paths": 1, "dropped": self.invalidate(request.kwargs["path"])}
+            return None
         if not request.op.startswith("aws."):
             return super().handle(request, ctx)
         ctx.operation = "CreateInvalidation" if request.op == "aws.invalidate" else "GetInvalidation"

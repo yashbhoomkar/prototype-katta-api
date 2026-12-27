@@ -36,6 +36,9 @@ _REFUSED_TYPES = frozenset({"MX", "TXT", "SRV", "CAA", "NS", "SOA", "PTR", "NAPT
 _LABEL = re.compile(r"^(\*|[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)$")
 # Why 8: resolvers stop following CNAME chains after a few hops; a loop must end in an error, not hang.
 _MAX_CHAIN = 8
+# Why its own set: Cloud DNS has no latency or multivalue policy, and its failover policy is only for internal
+# addresses of a private zone, which is not modelled here
+_GOOGLE_POLICIES = ("simple", "weighted", "geolocation")
 
 
 class Record:
@@ -59,7 +62,7 @@ def _fqdn(name, zone):
     return f"{name}.{zone}"
 
 
-def parse_dns(config, lines, check_target, defaults):
+def parse_dns(config, lines, check_target, defaults, google=False):
     """(zone, records by (name, type), health check settings by record) from the file, each refusal at its line."""
     top = Cfg(config, lines, (), "the DNS file", {"dns"})
     d = top.sub("dns", "dns", {"zone", "records"})
@@ -91,18 +94,32 @@ def parse_dns(config, lines, check_target, defaults):
         ro = r.sub("routing", f"record {i + 1} routing", {"policy", "weight", "role", "health_check"})
         rec.policy = ro.choice("policy", "simple",
                                ("simple", "weighted", "failover", "latency", "geolocation", "multivalue"))
-        rec.weight = ro.int("weight", 1, 0, 255) if rec.policy == "weighted" else None
+        if google and rec.policy not in _GOOGLE_POLICIES:
+            # Why refused at load: the real zone cannot be set up this way, so such a design could never be built
+            raise ro.error(f"Cloud DNS cannot use {rec.policy!r} routing on a public zone (failover is for private "
+                           "zones, and there is no latency or multivalue policy); use weighted or geolocation "
+                           "routing with a health_check", "policy")
+        # Why two ranges: Cloud DNS takes weights up to 1000, Route 53 up to 255
+        rec.weight = ro.int("weight", 1, 0, 1000 if google else 255) if rec.policy == "weighted" else None
         rec.role = ro.choice("role", "primary", ("primary", "secondary")) if rec.policy == "failover" else None
         rec.hc_path = None
         if ro.has("health_check"):
             if rec.policy == "simple":
-                raise ro.error("a simple record has no health check; use failover or weighted routing", "health_check")
+                other = "geolocation" if google else "failover"
+                raise ro.error(f"a simple record has no health check; use {other} or weighted routing", "health_check")
+            if google and rec.type == "CNAME":
+                # Why: Cloud DNS checks addresses; a routing policy over CNAME records has no health checks
+                raise ro.error("Cloud DNS has no health checks for CNAME records", "health_check")
             hc = ro.sub("health_check", f"record {i + 1} health_check", {"path", "interval_seconds", "failure_threshold"})
             rec.hc_path = hc.text("path", "/health")
             if not rec.hc_path.startswith("/"):
                 raise hc.error("path must start with '/'", "path")
-            # Why 10 or 30: the two request intervals Route 53 offers [S259].
-            interval = hc.choice("interval_seconds", defaults["interval_s"], (10, 30))
+            if google:
+                # Why 30 to 300: Cloud DNS's range for external endpoints, so failover cannot be seen sooner
+                interval = hc.int("interval_seconds", 30, 30, 300)
+            else:
+                # Why 10 or 30: the two request intervals Route 53 offers [S259].
+                interval = hc.choice("interval_seconds", defaults["interval_s"], (10, 30))
             # Why 1 to 10: Route 53's failure threshold range (24 section 19.2, unverified).
             threshold = hc.int("failure_threshold", defaults["failure_threshold"], 1, 10)
             checks[rec.index] = (interval * 1000, threshold)
@@ -172,7 +189,8 @@ class DnsPart(Part, Failable):
                                       config_line(lines, *at))
 
         defaults = {"interval_s": lat["health_interval_s"], "failure_threshold": lat["failure_threshold"]}
-        self.zone, self._groups, settings = parse_dns(spec.get("config"), lines, check_target, defaults)
+        self.zone, self._groups, settings = parse_dns(spec.get("config"), lines, check_target, defaults,
+                                                      spec.get("component") == "gcp.cloud-dns")
         self._records = {r.index: r for recs in self._groups.values() for r in recs}
         self._names = frozenset(k[0] for k in self._groups)
         # Why built once: every ancestor of a record exists too, which is what stops a wildcard from covering it

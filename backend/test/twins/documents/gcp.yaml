@@ -1,0 +1,199 @@
+# Google Cloud services that exist only in the cloud (test/judge2-lld-twins-documents.test.js). Each fact: the service, what
+# decides a design, the documentation page, its own sentence, the day it was read, and one check that runs our part
+# (`check: none` with why).
+facts:
+- service: gcp.cloud-dns
+  name: "health check interval"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "For Cloud DNS external endpoint health checking, the health check interval must be between 30 and 300 seconds."
+  read: "2026-12-27"
+  check: {"refused": "from 30 to 300", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: weighted, health_check: { interval_seconds: 10 } } }\n"}, {"kind": "server", "name": "a"}], "files": {"a.py": "from katta import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}}
+- service: gcp.cloud-dns
+  name: "failover is private only"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "The failover routing policy lets you set up active backup configurations to provide high availability for internal resources within your VPC network."
+  read: "2026-12-27"
+  check: {"refused": "failover is for private", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: failover, role: primary, health_check: { interval_seconds: 30 } } }\n"}, {"kind": "server", "name": "a"}], "files": {"a.py": "from katta import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}}
+- service: gcp.cloud-dns
+  name: "no latency policy"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "Cloud DNS supports the following routing policies:"
+  read: "2026-12-27"
+  check: {"refused": "cannot use 'latency'", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: latency } }\n"}, {"kind": "server", "name": "a"}], "files": {"a.py": "from katta import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}}
+- service: gcp.cloud-dns
+  name: "all endpoints unhealthy"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "If every endpoint is returned as unhealthy, Cloud DNS still provides all of them as a result, even though they are unhealthy."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    for _ in range(4):\n        time.sleep(50)\n    return http('api.example.test').get('/x').json()\n", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: weighted, health_check: { interval_seconds: 30 } } }\n"}, {"kind": "server", "name": "a"}], "files": {"a.py": "from katta import APIRouter, HTTPException\n\nrouter = APIRouter()\n\n@router.get('/health')\ndef health():\n    if 500 != 200:\n        raise HTTPException(500)\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return 'a'\n"}, "expect": "a"}
+- service: gcp.cloud-dns
+  name: "zero weight is the backup"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "If all the non-zero records are unhealthy, Cloud DNS returns the zero weighted records."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    for _ in range(4):\n        time.sleep(50)\n    return http('api.example.test').get('/x').json()\n", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: weighted, weight: 1, health_check: { interval_seconds: 30 } } }\n    - { name: api, type: A, target: b, ttl_seconds: 1, routing: { policy: weighted, weight: 0 } }\n"}, {"kind": "server", "name": "a"}, {"kind": "server", "name": "b"}], "files": {"a.py": "from katta import APIRouter, HTTPException\n\nrouter = APIRouter()\n\n@router.get('/health')\ndef health():\n    if 500 != 200:\n        raise HTTPException(500)\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return 'a'\n", "b.py": "from katta import APIRouter, HTTPException\n\nrouter = APIRouter()\n\n@router.get('/health')\ndef health():\n    if 200 != 200:\n        raise HTTPException(200)\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return 'b'\n"}, "expect": "b"}
+- service: gcp.cloud-dns
+  name: "weight range"
+  link: "https://docs.cloud.google.com/dns/docs/routing-policies-overview"
+  sentence: "Cloud DNS supports weights from 0 to 1000, inclusive of both."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    for _ in range(4):\n        time.sleep(50)\n    return http('api.example.test').get('/x').json()\n", "parts": [{"kind": "dns", "name": "names", "component": "gcp.cloud-dns", "file": "dns:\n  zone: example.test\n  records:\n    - { name: api, type: A, target: a, ttl_seconds: 1, routing: { policy: weighted, weight: 1000 } }\n"}, {"kind": "server", "name": "a"}], "files": {"a.py": "from katta import APIRouter, HTTPException\n\nrouter = APIRouter()\n\n@router.get('/health')\ndef health():\n    if 200 != 200:\n        raise HTTPException(200)\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return 'a'\n"}, "expect": "a"}
+- service: gcp.cloud-dns
+  name: "no public query quota"
+  link: "https://docs.cloud.google.com/dns/quotas"
+  sentence: "There are no quotas for DNS query processing."
+  read: "2026-12-27"
+  check: {"hld": {"limit": "queries_per_second", "unlimited": true}}
+- service: gcp.cloud-cdn
+  name: "JSON is not cached by default"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "Other content types, such as HTML (text/html) and JSON (application/json), are not cached by default for successful responses."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='application/json')\n"}, "expect": "MISS"}
+- service: gcp.cloud-cdn
+  name: "default TTL of static content"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "Sets a 1-hour cache duration if the origin provides no headers."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    for _ in range(60):\n        time.sleep(50)\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='text/css')\n"}, "expect": "HIT"}
+- service: gcp.cloud-cdn
+  name: "query string in the cache key"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "The entire query string is part of the cache key."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x?id=1')\n    return http('edge').get('/x?id=2').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='text/css')\n"}, "expect": "MISS"}
+- service: gcp.cloud-cdn
+  name: "Set-Cookie is not cached"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "If a response is cacheable based on its MIME type but has a Cache-Control response header of private or no-store, or a Set-Cookie header, it isn't cached."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='text/css', headers={'Set-Cookie': 'a=1'})\n"}, "expect": "MISS"}
+- service: gcp.cloud-cdn
+  name: "negative caching is off"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "Error responses, such as, 404s are not cached by default."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/none')\n    return http('edge').get('/none').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='application/json')\n"}, "expect": "MISS"}
+- service: gcp.cloud-cdn
+  name: "serve while stale"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "Serves stale content for up to 24 hours if the origin is unreachable."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    http('edge').post('/down')\n    for _ in range(84):\n        time.sleep(50)\n    return http('edge').get('/x').status_code\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}, {"kind": "cache", "name": "seen"}], "files": {"api.py": "from katta import Response\nfrom katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.post('/down')\ndef down():\n    redis('seen').set('down', 1)\n\n@router.get('/x')\ndef x():\n    if redis('seen').get('down'):\n        raise HTTPException(503)\n    return Response('v', media_type='text/css')\n"}, "expect": 200}
+- service: gcp.cloud-cdn
+  name: "invalidation by path"
+  link: "https://docs.cloud.google.com/cdn/docs/cache-invalidation-overview"
+  sentence: "The path pattern must start with /."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\nfrom katta.gcp import compute_v1, exceptions\n\ndef handle():\n    urls = compute_v1.UrlMapsClient()\n    def purge(path):\n        rule = compute_v1.CacheInvalidationRule(path=path)\n        try:\n            urls.invalidate_cache(project='p', url_map='edge', cache_invalidation_rule_resource=rule).result()\n        except exceptions.BadRequest:\n            return 'refused'\n        return 'done'\n    http('edge').get('/x')\n    out = [purge('x'), purge('/x*')]\n    return out + [http('edge').get('/x').headers['x-cache']]\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.cloud-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='text/css')\n"}, "expect": ["refused", "done", "MISS"]}
+- service: gcp.cloud-cdn
+  name: "largest cached object"
+  link: "https://docs.cloud.google.com/cdn/docs/caching"
+  sentence: "100 GiB (107,374,182,400 bytes)"
+  read: "2026-12-27"
+  check: {"hld": {"limit": "max_cacheable_object_gb", "value": 107}}
+- service: gcp.cloud-cdn
+  name: "invalidation rate and delay"
+  link: "https://docs.cloud.google.com/cdn/docs/cache-invalidation-overview"
+  sentence: "You can submit up to 500 invalidation requests per minute per project."
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours takes any number of invalidations and they act at once, because the run is far shorter than the limit window"
+- service: gcp.media-cdn
+  name: "JSON is not cached by default"
+  link: "https://docs.cloud.google.com/media-cdn/docs/caching"
+  sentence: "Other media types, such as HTML (text/html) and JSON (application/json), are not cached by default."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='application/json')\n"}, "expect": "MISS"}
+- service: gcp.media-cdn
+  name: "request body limit"
+  link: "https://docs.cloud.google.com/media-cdn/quotas"
+  sentence: "Requests with a body over this limit are rejected with an HTTP 413 Content Too Large status code."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\n\ndef handle():\n    return [http('edge').post('/x', content=b'a' * n).status_code for n in (16384, 16385)]\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='application/json')\n"}, "expect": [200, 413]}
+- service: gcp.media-cdn
+  name: "default TTL of static content"
+  link: "https://docs.cloud.google.com/media-cdn/docs/caching"
+  sentence: "automatically caches common static media types for 1 hour (3600 seconds)"
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    for _ in range(60):\n        time.sleep(50)\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='video/mp4')\n"}, "expect": "HIT"}
+- service: gcp.media-cdn
+  name: "query string in the cache key"
+  link: "https://docs.cloud.google.com/media-cdn/docs/caching"
+  sentence: "By default, cache keys for Edge Cache services include the request host, path and query parameters from the request"
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x?id=1')\n    return http('edge').get('/x?id=2').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='video/mp4')\n"}, "expect": "MISS"}
+- service: gcp.media-cdn
+  name: "Set-Cookie is not cached"
+  link: "https://docs.cloud.google.com/media-cdn/docs/caching"
+  sentence: "If a response is cacheable based on its MIME type but has a Cache-Control response directive of private or no-store or a Set-Cookie header, it isn't cached."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/x')\n    return http('edge').get('/x').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='video/mp4', headers={'Set-Cookie': 'a=1'})\n"}, "expect": "MISS"}
+- service: gcp.media-cdn
+  name: "negative caching is off"
+  link: "https://docs.cloud.google.com/media-cdn/docs/caching"
+  sentence: "By default, negative caching is disabled."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    http('edge').get('/none')\n    return http('edge').get('/none').headers['x-cache']\n", "parts": [{"kind": "cdn", "name": "edge", "component": "gcp.media-cdn", "file": "cdn:\n  origin: api\n  behaviors:\n    - { path: \"*\", cache: true }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, Response\n\nrouter = APIRouter()\n\n@router.post('/x')\ndef y():\n    return 'ok'\n\n@router.get('/x')\ndef x():\n    return Response('v', media_type='application/json')\n"}, "expect": "MISS"}
+- service: gcp.media-cdn
+  name: "largest cached object"
+  link: "https://docs.cloud.google.com/media-cdn/quotas"
+  sentence: "This is the maximum size of objects at the origin that Media CDN can cache."
+  read: "2026-12-27"
+  check: {"hld": {"limit": "max_cacheable_object_gb", "value": 107}}
+- service: gcp.media-cdn
+  name: "invalidation rate"
+  link: "https://docs.cloud.google.com/media-cdn/quotas"
+  sentence: "Invalidations per EdgeCacheService 10 per minute"
+  read: "2026-12-27"
+  check: "none"
+  why: "different: Media CDN invalidation has no Python client (REST or gcloud), so code cannot call it here"
+- service: gcp.cloud-load-balancing
+  name: "backend service timeout range"
+  link: "https://docs.cloud.google.com/load-balancing/docs/backend-service"
+  sentence: "The full range of timeout values allowed is 1 - 2,147,483,647 seconds."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\n\ndef handle():\n    return http('lb').get('/x').status_code\n", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  timeout_seconds: 86400\n  rules:\n    - forward_to: api\n  target_groups:\n    api: {}\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}, "expect": 200}
+- service: gcp.cloud-load-balancing
+  name: "backend service timeout default"
+  link: "https://docs.cloud.google.com/load-balancing/docs/backend-service"
+  sentence: "The default value is 30 seconds."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\n\ndef handle():\n    return http('lb', timeout=90).get('/x').status_code\n", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: {}\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "import time\nfrom katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    time.sleep(31)\n    return 'v'\n"}, "expect": 504}
+- service: gcp.cloud-load-balancing
+  name: "health check interval default"
+  link: "https://docs.cloud.google.com/compute/docs/reference/rest/v1/healthChecks"
+  sentence: "How often (in seconds) to send a health check. The default value is 5 seconds."
+  read: "2026-12-27"
+  check: {"refused": "at most interval_seconds", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: { health_check: { timeout_seconds: 6 } }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}}
+- service: gcp.cloud-load-balancing
+  name: "health check success code"
+  link: "https://docs.cloud.google.com/load-balancing/docs/health-check-concepts"
+  sentence: "HTTP, HTTPS, and HTTP/2 health checks always require an HTTP 200 (OK) response code to be received before the health check timeout."
+  read: "2026-12-27"
+  check: {"refused": "accepts only 200", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: { health_check: { success_codes: \"200-299\" } }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}}
+- service: gcp.cloud-load-balancing
+  name: "one retry without a retry policy"
+  link: "https://docs.cloud.google.com/load-balancing/docs/https/request-distribution"
+  sentence: "Without a retry policy, unsuccessful requests that have no HTTP body (for example, GET requests) that result in HTTP 502, 503, or 504 responses (retryConditions=[\"gateway-error\"]) are retried once."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\n\ndef handle():\n    http('lb').get('/x')\n    got = http('lb').get('/n').json()\n    http('lb').post('/x')\n    return [got, http('lb').get('/n').json()]\n", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: {}\n"}, {"kind": "server", "name": "api"}, {"kind": "cache", "name": "seen"}], "files": {"api.py": "from katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    redis('seen').incr('n')\n    raise HTTPException(503)\n\n@router.post('/x')\ndef y():\n    redis('seen').incr('n')\n    raise HTTPException(503)\n\n@router.get('/n')\ndef n():\n    return int(redis('seen').get('n'))\n"}, "expect": [2, 3]}
+- service: gcp.cloud-load-balancing
+  name: "no healthy backend"
+  link: "https://docs.cloud.google.com/load-balancing/docs/https/https-logging-monitoring"
+  sentence: "The load balancer failed to pick a healthy backend to handle the request."
+  read: "2026-12-27"
+  check: {"code": "import time\nfrom katta import http\n\ndef handle():\n    for _ in range(1):\n        time.sleep(50)\n    return http('lb').get('/x').status_code\n", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: {}\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.get('/health')\ndef health():\n    raise HTTPException(500)\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}, "expect": 503}
+- service: gcp.cloud-load-balancing
+  name: "generated affinity cookie"
+  link: "https://docs.cloud.google.com/load-balancing/docs/https/request-distribution"
+  sentence: "The name of the generated cookie varies depending on the type of the load balancer."
+  read: "2026-12-27"
+  check: {"code": "from katta import http\n\ndef handle():\n    return http('lb').get('/x').headers['set-cookie'].split('=')[0]\n", "parts": [{"kind": "load-balancer", "name": "lb", "component": "gcp.cloud-load-balancing", "file": "load_balancer:\n  rules:\n    - forward_to: api\n  target_groups:\n    api: { stickiness: { enabled: true } }\n"}, {"kind": "server", "name": "api"}], "files": {"api.py": "from katta import APIRouter, HTTPException, redis\n\nrouter = APIRouter()\n\n@router.get('/x')\ndef x():\n    return 'v'\n"}, "expect": "GCLB"}
+- service: gcp.cloud-load-balancing
+  name: "affinity is best effort"
+  link: "https://docs.cloud.google.com/load-balancing/docs/https/request-distribution"
+  sentence: "Session affinity, except for stateful cookie-based session affinity, can break whenever the number of serving and healthy backends changes."
+  read: "2026-12-27"
+  check: "none"
+  why: "different: ours keeps a user on their copy while that copy is healthy, because copies are not added or removed during a run"

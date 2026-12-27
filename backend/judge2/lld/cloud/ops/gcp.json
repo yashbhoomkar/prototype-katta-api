@@ -20,7 +20,7 @@
 {"name":"ManagedZone.reload","use":"management"},
 {"name":"ManagedZone.resource_record_set","use":"management"}
 ]},
-"gcp.cloud-cdn":{"kind":"cdn","client":"google-cloud-compute","settings_only":true,"operations":[
+"gcp.cloud-cdn":{"kind":"cdn","client":"google-cloud-compute","operations":[
 {"name":"BackendBucketsClient.add_signed_url_key","use":"management"},
 {"name":"BackendBucketsClient.add_signed_url_key_unary","use":"management"},
 {"name":"BackendBucketsClient.aggregated_list","use":"management"},
@@ -73,7 +73,7 @@
 {"name":"UrlMapsClient.get","use":"management"},
 {"name":"UrlMapsClient.insert","use":"management"},
 {"name":"UrlMapsClient.insert_unary","use":"management"},
-{"name":"UrlMapsClient.invalidate_cache","use":"management"},
+{"name":"UrlMapsClient.invalidate_cache","use":"run-time","in":{"project":"string!","url_map":"string!","cache_invalidation_rule_resource":"CacheInvalidationRule!"},"out":"Operation","err":["BadRequest","NotFound"]},
 {"name":"UrlMapsClient.invalidate_cache_unary","use":"management"},
 {"name":"UrlMapsClient.list","use":"management"},
 {"name":"UrlMapsClient.patch","use":"management"},

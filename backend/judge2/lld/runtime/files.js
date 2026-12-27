@@ -139,6 +139,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/bigquery.py',
   'katta/cloud/gcp/firebase.py',
   'katta/cloud/gcp/workflows.py',
+  'katta/cloud/gcp/compute.py',
   'katta/cloud/gcp/vertex.py',
   'katta/cloud/gcp/vectorsearch.py',
   'katta/cloud/gcp/spannergraph.py',
