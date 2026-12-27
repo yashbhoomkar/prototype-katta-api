@@ -89,7 +89,8 @@ def parse_dns(config, lines, check_target, defaults):
         # Why 0 to 2,147,483,647: the TTL range of a record set [S262]; 60 is Decision C13's default.
         rec.ttl = r.int("ttl_seconds", 60, 0, 2_147_483_647)
         ro = r.sub("routing", f"record {i + 1} routing", {"policy", "weight", "role", "health_check"})
-        rec.policy = ro.choice("policy", "simple", ("simple", "weighted", "failover"))
+        rec.policy = ro.choice("policy", "simple",
+                               ("simple", "weighted", "failover", "latency", "geolocation", "multivalue"))
         rec.weight = ro.int("weight", 1, 0, 255) if rec.policy == "weighted" else None
         rec.role = ro.choice("role", "primary", ("primary", "secondary")) if rec.policy == "failover" else None
         rec.hc_path = None
@@ -286,6 +287,11 @@ class DnsPart(Part, Failable):
         policy = recs[0].policy
         if policy == "simple":
             return recs[0]
+        if policy in ("latency", "geolocation", "multivalue"):
+            healthy = [r for r in recs if self._healthy(r)] or recs
+            # Why the first for latency and geolocation: the simulation has one Region and every client is in it, so
+            # the nearest record is the same for all; multivalue hands out any healthy one, at random
+            return healthy[self._stream.randrange(len(healthy))] if policy == "multivalue" else healthy[0]
         if policy == "failover":
             primary = next(r for r in recs if r.role == "primary")
             secondary = next((r for r in recs if r.role == "secondary"), None)

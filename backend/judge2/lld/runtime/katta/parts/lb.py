@@ -201,6 +201,24 @@ def parse_lb(config, lines, groups_check):
     return timeout_ms, rules, groups
 
 
+# Why: these two route connections and cannot read the HTTP inside them
+_LAYER4 = {"aws.network-load-balancer": "A Network Load Balancer",
+           "aws.global-accelerator": "AWS Global Accelerator"}
+
+
+def _layer4_only(who, rules, groups, lines):
+    """Refuses what needs the HTTP request to be read. Why at load: the design could not be built at AWS."""
+    for r in rules:
+        if r.methods is not None or r.paths is not None or r.action != "forward":
+            raise PartConfigError(f"{who} works on connections: it cannot match a method or path, redirect or answer "
+                                  "itself; keep one forward_to rule or use an Application Load Balancer",
+                                  config_line(lines, "load_balancer", "rules", r.index))
+    for name, g in groups.items():
+        if g.sticky:
+            raise PartConfigError(f"{who} sets no cookies, so it has no cookie stickiness",
+                                  config_line(lines, "load_balancer", "target_groups", name, "stickiness"))
+
+
 @register("load-balancer")
 class LoadBalancerPart(Probed, HttpPart):
     """Kind `load-balancer` (layer 7, ALB-shaped). Failable: killing it refuses every connection."""
@@ -212,6 +230,8 @@ class LoadBalancerPart(Probed, HttpPart):
         self._added_us = ms_to_us(env.latency["added_ms"], "added_ms")
         self._timeout_ms, self._rules, self._groups = parse_lb(
             spec.get("config"), lines, lambda g, at: self._check_target(g, lines, *at))
+        if spec.get("component") in _LAYER4:
+            _layer4_only(_LAYER4[spec["component"]], self._rules, self._groups, lines)
         self._stats.update({"rules": {}, "lb_errors": {"502": 0, "503": 0, "504": 0}, "default_rule": 0})
 
     def _wired(self):

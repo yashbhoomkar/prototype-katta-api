@@ -40,7 +40,7 @@ test('every listed EventBridge Scheduler operation exists or says where to set i
   listed(['aws.eventbridge-scheduler'], { 'aws.eventbridge-scheduler': 'scheduler' }, [scheduler(), sink()])
 })
 
-test('schedules of the file are read, disabled, enabled and deleted; creating one is refused', async () => {
+test('schedules of the file are read, disabled, enabled and deleted; a new one is made from code', async () => {
   const r = await respond(`
 def handle():
     s = boto3.client("scheduler")
@@ -48,17 +48,16 @@ def handle():
     s.update_schedule(Name="nightly", ScheduleExpression=one["ScheduleExpression"], Target=one["Target"], FlexibleTimeWindow={"Mode": "OFF"}, State="DISABLED")
     state = s.get_schedule(Name="nightly")["State"]
     s.delete_schedule(Name="often")
-    try:
-        s.create_schedule(Name="x", ScheduleExpression="rate(1 minute)", Target={"Arn": "a", "RoleArn": "r"}, FlexibleTimeWindow={"Mode": "OFF"})
-    except ClientError as e:
-        refused = ".yaml" in str(e)
+    s.create_schedule(Name="x", ScheduleExpression="rate(1 minute)", Target={"Arn": "arn:aws:sqs:us-east-1:0:sink", "RoleArn": "r"}, FlexibleTimeWindow={"Mode": "OFF"})
+    made = s.get_schedule(Name="x")["ScheduleExpression"]
+    s.delete_schedule(Name="x")
     try:
         s.get_schedule(Name="often")
     except s.exceptions.ResourceNotFoundException:
         gone = True
-    return [one["ScheduleExpression"], json.loads(one["Target"]["Input"]), state, [x["Name"] for x in s.list_schedules()["Schedules"]], refused, gone]
+    return [one["ScheduleExpression"], json.loads(one["Target"]["Input"]), state, [x["Name"] for x in s.list_schedules()["Schedules"]], made, gone]
 `, [scheduler(), sink()])
-  assert.deepStrictEqual(r, ['cron(0 3 * * ? *)', { job: 'a' }, 'DISABLED', ['nightly'], true, true])
+  assert.deepStrictEqual(r, ['cron(0 3 * * ? *)', { job: 'a' }, 'DISABLED', ['nightly'], 'rate(1 minute)', true])
 })
 
 const STREAM = 'topics:\n  clicks: {}\n'

@@ -45,7 +45,7 @@ class Behavior:
     """One behaviour, precompiled. Why the index: it is part of the cache key, so two behaviours never share objects."""
 
     __slots__ = ("index", "pattern", "cache", "min", "default", "max", "respect", "qs", "headers", "cookies",
-                 "stale", "error_ttl")
+                 "stale", "error_ttl", "origin")
 
     # Why: fields are filled by parse_cdn
     def __init__(self, index):
@@ -110,8 +110,14 @@ def parse_cdn(config, lines, check_target):
     for i, raw in enumerate(c.items("behaviors")):
         at = ("cdn", "behaviors", i)
         r = Cfg(raw, lines, at, f"behavior {i + 1}",
-                {"path", "cache", "ttl", "respect_origin_headers", "cache_key", "serve_stale_seconds", "error_ttl_seconds"})
+                {"path", "cache", "origin", "ttl", "respect_origin_headers", "cache_key", "serve_stale_seconds",
+                 "error_ttl_seconds"})
         b = Behavior(i)
+        # Why per behaviour: one distribution sends /static to a bucket and /api to a balancer (CloudFront cache
+        # behaviours); left out, the file's origin
+        b.origin = r.text("origin", origin)
+        if b.origin != origin:
+            check_target(b.origin, at + ("origin",))
         path = r.text("path", required=True)
         # Why a leading '/' is added: CloudFront accepts "images/*" and "/images/*" as the same pattern.
         b.pattern = compile_glob(path if path.startswith(("/", "*")) else "/" + path)
@@ -169,7 +175,7 @@ class CdnPart(Probed, HttpPart, Purgeable):
         # Why only GET and HEAD: CloudFront caches GET and HEAD [S232]; other methods always go to the origin.
         if b is None or not b.cache or req.method not in ("GET", "HEAD"):
             ctx.detail = {"cache": "bypass"}
-            return self._mark(self._fetch(req, ctx)[0], "MISS")
+            return self._mark(self._fetch(req, ctx, None, b.origin if b else self._origin)[0], "MISS")
         now = self._clock.now_ms
         if self._cloudfront:
             # Why before the key and the fetch: CloudFront sends the origin only what the cache key holds, so the
@@ -200,7 +206,7 @@ class CdnPart(Probed, HttpPart, Purgeable):
 
     def _miss(self, b, req, ctx, entry, key, now, authorized):
         """Ask the origin for a copy that is missing or too old, and store what may be stored."""
-        resp, failed = self._fetch(req, ctx, entry)
+        resp, failed = self._fetch(req, ctx, entry, b.origin)
         if entry is not None and resp is not None and resp.status_code == 304:
             # Why: the origin confirmed the stored copy; it gets a new lifetime and is served (CloudFront RefreshHit).
             entry.update_headers(resp.headers)
@@ -255,7 +261,7 @@ class CdnPart(Probed, HttpPart, Purgeable):
             headers["User-Agent"] = "Amazon CloudFront"
         return req.copy(query=query, headers=headers)
 
-    def _fetch(self, req, ctx, entry=None):
+    def _fetch(self, req, ctx, entry, origin):
         """(response, failed) from the origin; a refused, broken or slow origin becomes the CDN's own 502 or 504
         (24 section 17.4) with failed=True. Why conditional headers: a stored copy with validators is revalidated."""
         fwd = forwarded(req, "https", 443)
@@ -268,7 +274,7 @@ class CdnPart(Probed, HttpPart, Purgeable):
             fwd = fwd.copy(headers=headers)
         self._stats["origin_requests"] += 1
         try:
-            return self._forward(self._origin, fwd, self._origin_timeout_ms), False
+            return self._forward(origin, fwd, self._origin_timeout_ms), False
         except NoAnswer:
             return error_response(504, "gateway_timeout"), True
         except (ConnectRefused, ConnectionClosed):

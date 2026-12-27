@@ -47,7 +47,7 @@ class ScheduleSettings:
     """One schedule's checked settings. Why plain fields set once: the firing path reads them and never re-checks."""
 
     __slots__ = ("name", "cron", "every_ms", "offset_min", "timezone", "target", "payload", "max_attempts",
-                 "max_age_ms", "dead_letter", "duplicate_fire", "expression")
+                 "max_age_ms", "dead_letter", "duplicate_fire", "expression", "at_ms", "delete_after")
 
     # Why every value arrives already checked: the constructor only stores
     def __init__(self, name, cron, every_ms, offset_min, timezone, target, payload, max_attempts, max_age_ms,
@@ -64,6 +64,9 @@ class ScheduleSettings:
         self.dead_letter = dead_letter
         self.duplicate_fire = duplicate_fire
         self.expression = expression      # as written, for the snapshot and messages
+        # Why: only a schedule made from code is one-time (`at(...)`) or deleted after its last fire
+        self.at_ms = None
+        self.delete_after = False
 
 
 def timezone_offset(tz):

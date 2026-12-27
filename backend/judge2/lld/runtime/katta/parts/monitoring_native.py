@@ -23,8 +23,8 @@ class MonitoringNative:
 
     def _do_put_batch(self, data):
         """One PutMetricData request with several values."""
-        for metric, value in data:
-            self._do_put_metric(metric, value)
+        for datum in data:
+            self._do_put_metric(*datum)
 
     def _do_log_stream(self, stream, create):
         if create:
@@ -59,7 +59,8 @@ class MonitoringNative:
         return out
 
     def _do_list_metrics(self):
-        return sorted(self._totals)
+        """(name, dimensions) of every metric put."""
+        return sorted((key if isinstance(key, tuple) else (key, ()) for key in self._history), key=str)
 
     def _do_get_alarms(self):
         return [{"name": name, "metric": rule[0], "stat": rule[1], "above": rule[2], "threshold": rule[3],

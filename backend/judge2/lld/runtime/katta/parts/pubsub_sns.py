@@ -72,7 +72,7 @@ class PubSubSns:
                 (s.index, "lambda", s.push_target, s.policy) for s in topic.subs if s.store is None]
         return _ok({"Name": topic.name, "Fifo": topic.fifo,
                     "Subscriptions": [(i, how, to, None if policy is None else
-                                       {k: sorted(v) for k, v in policy.items()}) for i, how, to, policy in subs]})
+                                       {k: sorted(v) if isinstance(v, frozenset) else v.written for k, v in policy.items()}) for i, how, to, policy in subs]})
 
     def listing(self, topic, params, ctx):
         """That the account answers; the names are the file's."""

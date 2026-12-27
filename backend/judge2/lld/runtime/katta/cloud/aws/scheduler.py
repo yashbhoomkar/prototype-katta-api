@@ -1,6 +1,6 @@
 """boto3's EventBridge Scheduler client over the scheduler parts: read, list, pause (State DISABLED), enable and
-delete the schedules of a part's file. A schedule's time and target are the file's; code cannot create one or change
-them while the design runs.
+delete the schedules of a part's file, and create new ones (at, rate or cron). The time and target of a schedule that
+exists cannot be changed while the design runs.
 
 Behaviour follows the Amazon EventBridge Scheduler API Reference, read 2026-12-23.
 """
@@ -14,8 +14,6 @@ from .errors import ClientError
 _ARN = "arn:aws:scheduler:us-east-1:000000000000:schedule/default/"
 # Why: the days as AWS cron names them, in the order the file's numbers count (0 is Sunday)
 _DAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-_DECLARED = ("schedules are declared in the scheduler's file (.yaml); the simulated scheduler creates none while the "
-             "design runs")
 
 
 def _error(code, message, status=400):
@@ -101,8 +99,40 @@ def service(world):
         job(params, "delete")
         return {}
 
+    # Why the first scheduler part: a new name belongs to no part yet, and a design has one scheduler
     def create_schedule(client, params):
-        raise client._error("NotImplemented", f"CreateSchedule: {_DECLARED}", 501, "CreateSchedule")
+        owners = parts()
+        if not owners:
+            raise _error("ResourceNotFoundException", "there is no AWS scheduler part on the canvas", 404)
+        name, group = params["Name"], params.get("GroupName") or "default"
+        if group != "default" or find(name) is not None:
+            raise _error("ConflictException" if group == "default" else "ResourceNotFoundException",
+                         f"Schedule {name} already exists." if group == "default"
+                         else f"Schedule group {group} does not exist.", 409 if group == "default" else 404)
+        target, mode = params["Target"], params["FlexibleTimeWindow"]["Mode"]
+        to = target["Arn"].rsplit(":", 1)[-1]
+        if mode not in ("OFF", "FLEXIBLE") or not world.schedule_target(to):
+            raise _error("ValidationException", f"Target.Arn must name a function, queue or topic of the design, not "
+                                                f"{target['Arn']!r}" if mode in ("OFF", "FLEXIBLE")
+                         else "FlexibleTimeWindow.Mode is OFF or FLEXIBLE")
+        retry, dlq = target.get("RetryPolicy") or {}, (target.get("DeadLetterConfig") or {}).get("Arn")
+        if dlq is not None and not world.schedule_target(dlq.rsplit(":", 1)[-1], True):
+            raise _error("ValidationException", f"DeadLetterConfig.Arn must name a queue of the design, not {dlq!r}")
+        payload = target.get("Input")
+        try:
+            payload = {} if payload is None else json.loads(payload)
+        except ValueError:
+            pass   # Why kept as text: a queue target takes any text
+        call(owners[0], "aws.job.create", (), {
+            "job": name, "expression": params["ScheduleExpression"], "target": to, "payload": payload,
+            "timezone": params.get("ScheduleExpressionTimezone") or "UTC",
+            "delete_after": params.get("ActionAfterCompletion") == "DELETE",
+            # Why the file's defaults too: no retry unless asked, for a day, like a schedule written in the file
+            "attempts": retry.get("MaximumRetryAttempts", 0), "age_ms": retry.get("MaximumEventAgeInSeconds", 86_400) * 1000,
+            "dead_letter": None if dlq is None else dlq.rsplit(":", 1)[-1]})
+        if params.get("State") == "DISABLED":
+            call(owners[0], "aws.job.pause", (), {"job": name})
+        return {"ScheduleArn": _ARN + name}
 
     # Why only `default`: a schedule's group is not a setting of the file
     def get_schedule_group(client, params):

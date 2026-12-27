@@ -245,14 +245,14 @@ class Timeline:
                 key = (name, field)
                 found = self._targets.get(key)
                 if found is None:
-                    found = self._resolve_target(name, field == "dead_letter")
+                    found = self.resolve_target(name, field == "dead_letter")
                 if found is None:
                     want = "a queue" if field == "dead_letter" else "a function, queue or topic"
                     raise PartConfigError(f"schedule {schedule!r}: {field} {name!r} is not {want} on the canvas",
                                           config_line(spec.get("lines"), "schedules", schedule, field))
                 self._targets[key] = found
 
-    def _resolve_target(self, name, queue_only):
+    def resolve_target(self, name, queue_only):
         """("invoke" | "queue" | "topic", name) for a scheduler target. Why this order: a part with that name is meant
         first (a function), then a queue (by queue or part name), then a topic (by topic name, or a pub/sub part's only
         topic); a dead letter must be a queue (EventBridge's DLQ is an SQS queue [S186])."""
@@ -278,11 +278,18 @@ class Timeline:
                 found = ("http", name) if target is not None and target.kind == "server" else None
                 want = "a server on the canvas"
             else:
-                found = self._resolve_target(name, False)
+                found = self.resolve_target(name, False)
                 want = "a function, queue or topic on the canvas (a server is written \"name POST /path\")"
             if found is None:
                 raise PartConfigError(f"state {state!r}: Resource {name!r} is not {want}", part.target_line(state))
             self._targets[(name, method)] = found
+
+    # Why resolved on first use too: a schedule made from code names a target no file named at load
+    def _target_of(self, name, field):
+        found = self._targets.get((name, field))
+        if found is None:
+            found = self._targets[(name, field)] = self.resolve_target(name, field == "dead_letter")
+        return found
 
     # ---- the step loop ------------------------------------------------------------------------------------------
     def advance(self, ms):
@@ -440,13 +447,13 @@ class Timeline:
         source = world.part(scheduler)
         if item["kind"] == "dead_letter":
             with self._delivery((scheduler, source.copy, f"dead letter {item['schedule']}")) as trace:
-                ok, error = self._send_to(self._targets[(item["target"], "dead_letter")], item["payload"])
+                ok, error = self._send_to(self._target_of(item["target"], "dead_letter"), item["payload"])
                 trace.response = {"outcome": "ok" if ok else "error", "fire_id": item["fire_id"], "error": error}
             self._stats["dead_letters_sent"] += ok
             return
         self._stats["fires"] += 1
         with self._delivery((scheduler, source.copy, f"fire {item['schedule']}")) as trace:
-            ok, error = self._send_to(self._targets[(item["target"], "target")], item["payload"], item)
+            ok, error = self._send_to(self._target_of(item["target"], "target"), item["payload"], item)
             result = source.report_result(item["fire_id"], ok, error)
             trace.response = {"outcome": "ok" if ok else "error", "fire_id": item["fire_id"],
                               "duplicate": item["duplicate"], "scheduler": result, "error": error}

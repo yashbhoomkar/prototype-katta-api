@@ -24,7 +24,7 @@ import ipaddress
 import math
 from collections import deque
 
-from .base import NotWiredError, PartConfigError, ms_to_us
+from .base import NotWiredError, PartConfigError, config_line, ms_to_us
 from .front import Cfg, HttpPart, Probed, methods_of
 from .http_types import DEFAULT_CLIENT_IP, error_response
 from .registry import register
@@ -196,6 +196,10 @@ class WafPart(Probed, HttpPart):
         super().__init__(name, spec, env)
         self._added_us = ms_to_us(env.latency["added_ms"], "added_ms")
         self._mode, self._default, self._rules = parse_waf(spec.get("config"), spec.get("lines"))
+        # Why: Shield stops floods below HTTP by itself; it has no IP, path or rate rules, which are AWS WAF's
+        if self._rules and spec.get("component") == "aws.shield":
+            raise PartConfigError("AWS Shield takes no rules: put rate and path rules in an AWS WAF web ACL",
+                                  config_line(spec.get("lines"), "waf", "rules"))
         target = spec.get("target")
         if target is None and self._arrows is not None and len(self._arrows) == 1:
             target = next(iter(self._arrows))

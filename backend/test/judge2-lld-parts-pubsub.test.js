@@ -277,14 +277,14 @@ res
 // ---- the file -----------------------------------------------------------------------------------------------------
 
 // Why: a bad file names its line (24 9.5); a subscription's target is checked when the world links its parts.
-test('bad file: unknown target, fifo topic to a standard queue, numeric filter, unknown field, each with its line', async () => {
+test('bad file: unknown target, fifo topic to a standard queue, unknown filter operator, unknown field, each with its line', async () => {
   let v = await fileRefusal(parts('topics:\n  t:\n    subscriptions:\n      - to: nobody\n'))
   assert.deepStrictEqual([v.file, v.line, v.message], ['events.yaml', 4, "topic 't', subscription to 'nobody': no queue or function called 'nobody' on the canvas"])
   v = await fileRefusal(parts('topics:\n  t:\n    type: fifo\n    subscriptions:\n      - to: audit_q\n'))
   assert.deepStrictEqual([v.line, v.message], [5, "topic 't', subscription to 'audit_q': a fifo topic can only deliver to a fifo queue"])
-  v = await fileRefusal(parts('topics:\n  t:\n    subscriptions:\n      - to: audit_q\n        filter:\n          price: 5\n'))
+  v = await fileRefusal(parts('topics:\n  t:\n    subscriptions:\n      - to: audit_q\n        filter:\n          price: {cidr: "10.0.0.0/8"}\n'))
   assert.strictEqual(v.line, 6)
-  assert.match(v.message, /filter 'price' must be a text value or a list of text values; numeric matches, ranges, prefix, anything-but/)
+  assert.match(v.message, /filter 'price' takes text, numbers, \{prefix: \.\.\.\}/)
   v = await fileRefusal(parts('topics:\n  t:\n    subs: []\n'))
   assert.deepStrictEqual([v.line, v.message], [3, "topic 't': unknown setting 'subs'; known: subscriptions, type"])
   v = await fileRefusal(parts('topics:\n  t:\n    subscriptions:\n      - to: audit_q\n        dead_letter:\n          queue: nowhere\n'))

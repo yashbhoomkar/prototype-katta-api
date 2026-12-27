@@ -121,6 +121,9 @@ class SchedulerPart(Part, FireSource):
         self._deadline_ms = lat["attempt_deadline_s"] * 1000
         # Why the clock's own epoch: the calendar a cron reads is the world's (2026-01-01 at time zero), never the wall.
         self._epoch0 = env.clock.epoch_ms - env.clock.now_ms
+        # Why by component: EventBridge Scheduler starts the next run whether or not the last one finished; Cloud
+        # Scheduler and a CronJob that forbids it do not
+        self._overlaps = spec.get("component") == "aws.eventbridge-scheduler"
         settings = parse_schedules(spec.get("config"), spec.get("lines"), self._min_interval_s, env.clock.epoch_ms)
         self._states = [_State(s, i) for i, s in enumerate(settings.values())]
         self._heap = []          # (due_ms, kind, schedule index, seq, fire_id): the next fire and open deadlines
@@ -194,6 +197,8 @@ class SchedulerPart(Part, FireSource):
 
     def _next_fire(self, st, after_ms):
         """The first fire strictly after `after_ms` (sim ms), or None when the cron has no later date."""
+        if st.s.at_ms is not None:
+            return st.s.at_ms if st.s.at_ms > after_ms else None
         if st.s.every_ms is not None:
             return after_ms + st.s.every_ms
         local = (self._epoch0 + after_ms) // 60_000 + st.s.offset_min
@@ -222,12 +227,25 @@ class SchedulerPart(Part, FireSource):
         if st.paused:
             return
         st.last_ms = due
-        if st.busy:
+        if st.busy and not self._overlaps:
             st.counts["skipped"] += 1
             return
         st.runs += 1
         st.counts["fires"] += 1
         self._emit(st, due, 1, due, st.runs)
+        # Why gone at once: ActionAfterCompletion=DELETE frees the name; the run already produced goes on
+        if st.s.delete_after and st.next_ms is None:
+            self.deleted.add(st.s.name)
+
+    def add(self, settings):
+        """A schedule made while the design runs (EventBridge Scheduler's CreateSchedule). Why appended: every other
+        structure names a schedule by its index."""
+        st = _State(settings, len(self._states))
+        self._states.append(st)
+        self.deleted.discard(settings.name)
+        st.next_ms = self._next_fire(st, self._clock.now_ms)
+        self._push(st.next_ms, _FIRE, st.index, None)
+        return st
 
     def _emit(self, st, at_ms, attempt, scheduled_ms, run):
         """Produce one attempt (and its duplicate when duplicate_fire is on); its deadline opens when it is taken.

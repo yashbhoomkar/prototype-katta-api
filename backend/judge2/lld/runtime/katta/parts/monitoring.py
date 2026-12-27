@@ -31,6 +31,13 @@ def _stat(name):
     return lambda v: sorted(v)[(share * len(v) + 99) // 100 - 1]
 
 
+# Why: what these two services do not take from an app, in the words a reader sees
+_NO_APP_DATA = {"aws.cloudtrail": "CloudTrail records AWS API calls; it takes no metrics or logs from your code",
+                "aws.x-ray": "X-Ray holds traces; it takes no metrics or logs"}
+# Why: the operations that store app data (put_trace_segments is X-Ray's own and is not one)
+_APP_WRITES = frozenset({"put_metric", "put_batch", "log", "put_log_events"})
+
+
 @register("monitoring")
 class MonitoringPart(ManagedPart):
     def __init__(self, name, spec, env):
@@ -38,6 +45,11 @@ class MonitoringPart(ManagedPart):
         super().__init__(name, env, self._lat["call_ms"])
         lines = spec.get("lines")
         alarms = settings(spec, {"alarms"}).get("alarms") or {}
+        # Why by component: CloudTrail records AWS API calls and X-Ray holds traces; neither is the app's metric or log store
+        self._component = str(spec.get("component") or "")
+        self._no_app_data = _NO_APP_DATA.get(self._component)
+        if alarms and self._no_app_data:
+            raise PartConfigError(f"{self._no_app_data}; declare alarms on a CloudWatch part", config_line(lines, "alarms"))
         if not isinstance(alarms, dict):
             raise PartConfigError("alarms is a list of name: {metric, above or below, ...}", config_line(lines, "alarms"))
         self._alarms = {}          # name -> (metric, stat, above?, threshold, period ms)
@@ -70,13 +82,17 @@ class MonitoringPart(ManagedPart):
     def handle(self, request, ctx):
         ctx.operation = request.op
         self._open(ctx)
+        if self._no_app_data and request.op in _APP_WRITES:
+            raise refusal("UnknownOperationException", f"{self._no_app_data}; send metrics and logs to a CloudWatch part",
+                          request.op, 400)
         return getattr(self, "_do_" + request.op)(*request.args)
 
-    def _do_put_metric(self, metric, value):
+    def _do_put_metric(self, metric, value, dimensions=()):
         total = self._totals.setdefault(metric, [0, 0, 0])
         total[0], total[1], total[2] = total[0] + 1, total[1] + value, value
         self._stats["metrics"] += 1
-        self._history[metric].append((self._clock.now_ms, value))
+        # Why by dimensions too: each set of dimension values is a metric of its own, read back only by naming it
+        self._history[(metric, dimensions) if dimensions else metric].append((self._clock.now_ms, value))
         points = self._points.get(metric)
         if points is not None:
             now = self._clock.now_ms
