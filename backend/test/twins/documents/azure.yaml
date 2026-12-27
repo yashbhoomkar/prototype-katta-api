@@ -2,7 +2,7 @@
 # what decides a design, the documentation page (read in its source on GitHub), its own sentence, the day it was read, and one
 # check that runs our part (`check: none` with why). Not checked, because no source of the page could be opened: what only
 # learn.microsoft.com or its closed include files hold (PostgreSQL, MySQL, Managed Redis, Cassandra, AKS, Azure Monitor limits,
-# Key Vault limits, AI Search limits, Foundry quotas).
+# Key Vault limits, AI Search size limits, Foundry quotas, Databricks).
 facts:
 # ---- azure.dns -------------------------------------------------------------------------------------------
 - service: azure.dns
@@ -800,3 +800,428 @@ facts:
   read: 2026-12-27
   check:
     lld: {"kind": "identity", "number": "sign_ins_per_s", "value": 50}
+# ---- azure.batch -----------------------------------------------------------------------------------------
+- service: azure.batch
+  name: "a task that fails is queued and run again"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/batch/jobs-and-tasks.md
+  sentence: "Retrying a task means that if the task fails, it's requeued to run again."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "queue", "name": "jobs", "component": "azure.service-bus", "file": "queues:\n  jobs: {visibility_timeout_seconds: 10}\n"}
+      - {"kind": "worker", "name": "w", "component": "azure.batch", "file": "w.py", "source": {"part": "jobs", "queue": "jobs"}}
+      - {"kind": "queue", "name": "done", "component": "azure.queue-storage", "file": "queues:\n  done: {}\n"}
+    code: |
+      from katta import queue
+      def handle():
+          queue("jobs").send_message(MessageBody="render")
+
+      def read():
+          return [m["Body"] for m in queue("done").receive_message(WaitTimeSeconds=1).get("Messages", [])]
+    expect: ["render"]
+    files:
+      w.py: |
+        from katta import queue
+        TRIES = []
+        def on_message(msg):
+            if int(msg["Attributes"]["ApproximateReceiveCount"]) < 2:
+                raise RuntimeError("node lost")
+            queue("done").send_message(MessageBody=msg["Body"])
+    calls: [{"module": "app", "function": "handle"}, {"advance_ms": 60000}, {"module": "app", "function": "read"}]
+- service: azure.batch
+  name: "a task lives at most 180 days"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/batch/batch-quota-limit.md
+  sentence: "The maximum lifetime of a task, from when it's added to the job to when it completes, is 180 days."
+  read: 2026-12-27
+  check: none
+  why: "no judged design runs a task for days; Batch itself has no client library here"
+# ---- azure.data-factory ----------------------------------------------------------------------------------
+- service: azure.data-factory
+  name: "an activity is not retried unless set"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/data-factory/concepts-pipelines-activities.md
+  sentence: "retry | Maximum retry attempts | Integer | No. Default is 0"
+  read: 2026-12-27
+  check: none
+  why: "a data-pipeline part runs the reader's own code: there are no activities to retry"
+- service: azure.data-factory
+  name: "an activity times out after 12 hours unless set"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/data-factory/concepts-pipelines-activities.md
+  sentence: "No. Default time-out is 12 hours, minimum 10 minutes."
+  read: 2026-12-27
+  check: none
+  why: "no test runs that long"
+# ---- azure.stream-analytics ------------------------------------------------------------------------------
+- service: azure.stream-analytics
+  name: "an event later than the tolerance is dropped or has its time changed"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/stream-analytics/stream-analytics-time-handling.md
+  sentence: "If the event time is outside the tolerance window, you can configure the system to drop the event or adjust the event's time to be within the tolerance."
+  read: 2026-12-27
+  check: none
+  why: "a data-pipeline part has no event-time windows"
+# ---- azure.machine-learning ------------------------------------------------------------------------------
+- service: azure.machine-learning
+  name: "a request to an online endpoint is cut after 5 seconds unless set"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ml/azure-ai-ml/azure/ai/ml/entities/_deployment/deployment_settings.py
+  sentence: ":param request_timeout_ms: defaults to 5000"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "ml-model", "name": "m", "component": "azure.machine-learning", "file": "default_answer: \"long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer long answer \"\n"}
+    code: |
+      from katta import ml_model
+      def handle():
+          try:
+              ml_model("m").generate("hi")
+          except Exception as e:
+              return type(e).__name__
+          return "answered"
+    expect: "ReadTimeoutError"
+- service: azure.machine-learning
+  name: "one instance runs one request at a time unless set"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/ml/azure-ai-ml/azure/ai/ml/entities/_deployment/deployment_settings.py
+  sentence: ":param max_concurrent_requests_per_instance: defaults to 1"
+  read: 2026-12-27
+  check: none
+  why: "an ml-model part has no instances to count"
+# ---- azure.functions -------------------------------------------------------------------------------------
+- service: azure.functions
+  name: "an HTTP caller gets an answer within 230 seconds or none"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-functions/functions-scale.md
+  sentence: "Regardless of the function app timeout setting, 230 seconds is the maximum amount of time that an HTTP triggered function can take to respond to a request."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.application-gateway", "arrows": ["fn"], "file": "load_balancer:\n  timeout_seconds: 600\n  rules:\n    - forward_to: fn\n  target_groups:\n    fn: {}\n"}
+      - {"kind": "function", "name": "fn", "component": "azure.functions"}
+    code: |
+      from katta import http
+      def handle():
+          return http("lb", timeout=900).get("/x").status_code
+    expect: 504
+    files:
+      fn.py: |
+        import time
+        def handler(event, context):
+            for _ in range(5):
+                time.sleep(50)
+            return {"statusCode": 200, "body": "ok"}
+- service: azure.functions
+  name: "a run may take minutes with no setting (Flex Consumption: 30 by default)"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-functions/functions-scale.md
+  sentence: "| **[Flex Consumption plan](flex-consumption-plan.md)** | 30 | Unbounded<sup>2</sup> |"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.application-gateway", "arrows": ["fn"], "file": "load_balancer:\n  timeout_seconds: 600\n  rules:\n    - forward_to: fn\n  target_groups:\n    fn: {}\n"}
+      - {"kind": "function", "name": "fn", "component": "azure.functions"}
+    code: |
+      from katta import http
+      def handle():
+          return http("lb", timeout=900).get("/x").status_code
+    expect: 200
+    files:
+      fn.py: |
+        import time
+        def handler(event, context):
+            for _ in range(3):
+                time.sleep(50)
+            return {"statusCode": 200, "body": "ok"}
+- service: azure.functions
+  name: "a queue message is tried five times, then moved to the poison queue"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-functions/functions-bindings-storage-queue-trigger.md
+  sentence: "Azure Functions retries the function up to five times for a given queue message, including the first try."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "queue", "name": "jobs", "component": "azure.queue-storage", "file": "queues:\n  jobs: {visibility_timeout_seconds: 5}\n  jobs-poison: {}\n"}
+      - {"kind": "function", "name": "fn", "component": "azure.functions", "trigger": "queue"}
+    code: |
+      from katta import queue
+      def handle():
+          queue("jobs").send_message(MessageBody="bad")
+
+      def read():
+          return [m["Body"] for m in queue("jobs-poison").receive_message(WaitTimeSeconds=1).get("Messages", [])]
+    expect: ["bad"]
+    files:
+      fn.py: |
+        from katta.azure import functions as func
+        app = func.FunctionApp()
+
+        @app.queue_trigger(arg_name="msg", queue_name="jobs", connection="X")
+        def work(msg):
+            raise RuntimeError("no")
+    calls: [{"module": "app", "function": "handle"}, {"advance_ms": 120000}, {"module": "app", "function": "read"}]
+# ---- azure.logic-apps ------------------------------------------------------------------------------------
+- service: azure.logic-apps
+  name: "an action is sent again up to 4 times unless its retry policy is changed"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/logic-apps/error-exception-handling.md
+  sentence: "up to 4 retries at *exponentially increasing* intervals"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "workflow", "name": "flow", "component": "azure.logic-apps", "arrows": ["srv"], "file": "StartAt: Charge\nStates:\n  Charge: {Type: Task, Resource: \"srv POST /charge\", End: true}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import workflow
+      def handle():
+          workflow("flow").start_execution(name="o1", input="{}")
+
+      def count():
+          events = workflow("flow").get_execution_history(executionArn="o1")["events"]
+          return sum(e["type"] == "TaskFailed" for e in events)
+    expect: 5
+    files:
+      srv.py: |
+        from katta import APIRouter, HTTPException
+        router = APIRouter()
+        CALLS = []
+
+        @router.post("/charge")
+        def charge(body: dict):
+            raise HTTPException(status_code=500, detail="no")
+
+        @router.get("/calls")
+        def calls():
+            return 0
+    calls: [{"module": "app", "function": "handle"}, {"advance_ms": 600000}, {"module": "app", "function": "count"}]
+- service: azure.logic-apps
+  name: "only 408, 429 and 5xx answers are retried"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/logic-apps/error-exception-handling.md
+  sentence: "If the trigger or action's original request times out or fails, resulting in a 408, 429, or 5xx response"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "workflow", "name": "flow", "component": "azure.logic-apps", "arrows": ["srv"], "file": "StartAt: Charge\nStates:\n  Charge: {Type: Task, Resource: \"srv POST /charge\", End: true}\n"}
+      - {"kind": "server", "name": "srv"}
+    code: |
+      from katta import workflow
+      def handle():
+          workflow("flow").start_execution(name="o1", input="{}")
+
+      def count():
+          events = workflow("flow").get_execution_history(executionArn="o1")["events"]
+          return sum(e["type"] == "TaskFailed" for e in events)
+    expect: 1
+    files:
+      srv.py: |
+        from katta import APIRouter, HTTPException
+        router = APIRouter()
+        CALLS = []
+
+        @router.post("/charge")
+        def charge(body: dict):
+            raise HTTPException(status_code=409, detail="no")
+
+        @router.get("/calls")
+        def calls():
+            return 0
+    calls: [{"module": "app", "function": "handle"}, {"advance_ms": 600000}, {"module": "app", "function": "count"}]
+- service: azure.logic-apps
+  name: "a message may be 100 MB"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/logic-apps/logic-apps-limits-and-config.md
+  sentence: "| Message size | No | 100 MB | 100 MB |"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "workflow", "name": "flow", "component": "azure.logic-apps", "file": "StartAt: Done\nStates:\n  Done: {Type: Succeed}\n"}
+    code: |
+      import json
+      from katta import workflow
+      def handle():
+          workflow("flow").start_execution(name="big", input=json.dumps("x" * 1000000))
+          return "started"
+    expect: "started"
+- service: azure.logic-apps
+  name: "100,000 action executions in 5 minutes for one workflow"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/logic-apps/logic-apps-limits-and-config.md
+  sentence: "| Action - Executions per 5-minute rolling interval | Default: 100,000 executions"
+  read: 2026-12-27
+  check: none
+  why: "the workflow part counts starts, not actions"
+# ---- azure.virtual-machines ------------------------------------------------------------------------------
+- service: azure.virtual-machines
+  name: "a scale set holds at most 1,000 instances"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/azure-virtual-machine-scale-sets-limits.md
+  sentence: "| Maximum number of VMs in a scale set |1,000 |"
+  read: 2026-12-27
+  check: none
+  why: "the judges limit copies by cost, far below this"
+# ---- azure.app-service -----------------------------------------------------------------------------------
+- service: azure.app-service
+  name: "the largest tier scales out to 100 instances"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/azure-websites-limits.md
+  sentence: "30 dedicated for v2, v3, and v4.<sup>3</sup>|100 dedicated<sup>4</sup>|"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "server", "name": "srv", "component": "azure.app-service", "copies": 101}
+    refused: "at most 100 instances"
+    files:
+      srv.py: |
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            return 1
+# ---- azure.container-apps --------------------------------------------------------------------------------
+- service: azure.container-apps
+  name: "a request is cut after 240 seconds"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/container-apps/ingress-overview.md
+  sentence: "Request time out is 240 seconds"
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "load-balancer", "name": "lb", "component": "azure.application-gateway", "arrows": ["srv"], "file": "load_balancer:\n  timeout_seconds: 600\n  rules:\n    - forward_to: srv\n  target_groups:\n    srv: {}\n"}
+      - {"kind": "server", "name": "srv", "component": "azure.container-apps"}
+    code: |
+      from katta import http
+      def handle():
+          return http("lb", timeout=900).get("/x").status_code
+    expect: 504
+    files:
+      srv.py: |
+        import time
+        from katta import APIRouter
+        router = APIRouter()
+
+        @router.get("/x")
+        def x():
+            for _ in range(5):
+                time.sleep(50)
+            return 1
+- service: azure.container-apps
+  name: "it scales to at most 10 replicas unless set"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/container-apps/scale-app.md
+  sentence: "| Maximum number of replicas per revision | 10 | 1 | Maximum replicas configurable are 1,000. |"
+  read: 2026-12-27
+  check: none
+  why: "copies are set on the drawing; there is no autoscale setting"
+# ---- azure.container-instances ---------------------------------------------------------------------------
+- service: azure.container-instances
+  name: "100 container groups a region"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/container-instances-limits.md
+  sentence: "| Standard sku container groups per region per subscription | 100 |"
+  read: 2026-12-27
+  check: none
+  why: "a region quota; a design draws copies of one server"
+# ---- azure.sql-database ----------------------------------------------------------------------------------
+- service: azure.sql-database
+  name: "high availability is built in: most reconfigurations end within 60 seconds"
+  link: https://github.com/MicrosoftDocs/sql-docs/blob/main/azure-sql/database/troubleshoot-common-connectivity-issues.md
+  sentence: "Most of these reconfiguration events finish in less than 60 seconds."
+  read: 2026-12-27
+  check: none
+  why: "counted by the load judges as a built-in standby of 30 to 60 s (test/judge2-hld-standby and judge2-lld-services); this runner has no load test"
+- service: azure.sql-database
+  name: "past the worker limit new requests are refused"
+  link: https://github.com/MicrosoftDocs/sql-docs/blob/main/azure-sql/database/resource-limits-logical-server.md
+  sentence: "New requests are rejected when session or worker limits are reached, and clients receive an error message."
+  read: 2026-12-27
+  check: none
+  why: "the judge knows no service tier, so it has no worker limit"
+# ---- azure.sql-managed-instance --------------------------------------------------------------------------
+- service: azure.sql-managed-instance
+  name: "a General Purpose failover takes the instance away for up to 2 minutes"
+  link: https://github.com/MicrosoftDocs/sql-docs/blob/main/azure-sql/managed-instance/management-operations-overview.md
+  sentence: "your instance can be unavailable for up to 2 minutes."
+  read: 2026-12-27
+  check:
+    lld: {"kind": "sql-database", "number": "failover_s", "value": 120}
+- service: azure.sql-managed-instance
+  name: "General Purpose has no read-only replica"
+  link: https://github.com/MicrosoftDocs/sql-docs/blob/main/azure-sql/managed-instance/resource-limits.md
+  sentence: "| 0 | 0 | 1 (included in price) |"
+  read: 2026-12-27
+  check: none
+  why: "replicas are set on the drawing and no tier is chosen"
+# ---- azure.synapse-analytics -----------------------------------------------------------------------------
+- service: azure.synapse-analytics
+  name: "at most 128 queries run at once, the rest wait"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/sql-data-warehouse/sql-data-warehouse-service-capacity-limits.md
+  sentence: "Maximum concurrent queries |128"
+  read: 2026-12-27
+  check: none
+  why: "the warehouse part counts queries a second, not queries at once"
+- service: azure.synapse-analytics
+  name: "a dedicated pool reads uncommitted data unless snapshot isolation is turned on"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/sql/develop-transactions.md
+  sentence: "The isolation level of the transactional support is default to READ UNCOMMITTED."
+  read: 2026-12-27
+  check: none
+  why: "the warehouse part has no concurrent transactions"
+# ---- azure.files -----------------------------------------------------------------------------------------
+- service: azure.files
+  name: "an SSD share gives at most 102,400 operations a second"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/storage/files/storage-files-scale-targets.md
+  sentence: "| Maximum IOPS | 102,400 IOPS |"
+  read: 2026-12-27
+  check:
+    hld: {"kind": "file_storage", "limit": "reads_per_second", "value": 102400}
+- service: azure.files
+  name: "NFS shares do not work from Windows"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/storage/files/files-nfs-protocol.md
+  sentence: "NFS Azure file shares aren't supported for Windows."
+  read: 2026-12-27
+  check: none
+  why: "no operating system is chosen for a server"
+# ---- azure.netapp-files ----------------------------------------------------------------------------------
+- service: azure.netapp-files
+  name: "a volume's throughput grows with its size: Standard gives 16 MiB/s per TiB"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/azure-netapp-files/azure-netapp-files-service-levels.md
+  sentence: "The Standard service level provides up to 16 MiB/s of throughput per 1 TiB of capacity provisioned."
+  read: 2026-12-27
+  check: none
+  why: "a file part has no size or service level on the drawing"
+# ---- azure.managed-grafana -------------------------------------------------------------------------------
+- service: azure.managed-grafana
+  name: "it reads data sources: nothing is written to it"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/managed-grafana/overview.md
+  sentence: "It can access a wide variety of supported data sources, including your data stores in Azure and elsewhere."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "monitoring", "name": "graf", "component": "azure.managed-grafana"}
+    code: |
+      from katta import monitoring
+      def handle():
+          try:
+              monitoring("graf").log("x")
+          except Exception as e:
+              return type(e).__name__
+    expect: "ServiceHasNoSuchCall"
+- service: azure.managed-grafana
+  name: "Standard X1 holds 500 alert rules"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/azure-managed-grafana-limits.md
+  sentence: "| 500 per instance       | 1000 per instance"
+  read: 2026-12-27
+  check: none
+  why: "alarms of the judge are a few per design"
+# ---- azure.data-explorer ---------------------------------------------------------------------------------
+- service: azure.data-explorer
+  name: "a cluster has at most 1,000 instances"
+  link: https://github.com/MicrosoftDocs/azure-docs/blob/main/includes/data-explorer-limits.md
+  sentence: "| Instances per cluster | 1,000 |"
+  read: 2026-12-27
+  check: none
+  why: "no design draws near it; its ingestion and query limits have no source that could be opened"
+# ---- azure.ai-search -------------------------------------------------------------------------------------
+- service: azure.ai-search
+  name: "a query cannot skip more than 100,000 results"
+  link: https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/search/azure-search-documents/azure/search/documents/_operations/_patch.py
+  sentence: "The number of search results to skip. This value cannot be greater than 100,000."
+  read: 2026-12-27
+  check:
+    parts:
+      - {"kind": "search-engine", "name": "find", "component": "azure.ai-search", "file": "indexes:\n  hotels:\n    key: id\n    fields:\n      id: {type: keyword}\n      name: {type: text}\n"}
+    code: |
+      from katta.azure import SearchClient, HttpResponseError
+      def handle():
+          c = SearchClient("https://s.search.windows.net", "hotels", None)
+          list(c.search("*", skip=100000))
+          try:
+              list(c.search("*", skip=100001))
+          except HttpResponseError as e:
+              return e.status_code
+    expect: 400
