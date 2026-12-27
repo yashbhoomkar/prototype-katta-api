@@ -16,6 +16,7 @@ and verdict stays in JavaScript, which is the judge's own code and is shared wit
 Why a fresh World per call: 21 section 7.2 step 1, each test starts with empty stores, the clock at zero, fixed seeds.
 """
 
+import contextlib
 import copy
 import re
 
@@ -182,6 +183,12 @@ def run_test(req):
     """
     world = World(req["seed"], req.get("files", {}), limits=limits_from(req.get("limits")), parts=req.get("parts", ()),
                   latency=req.get("latency"), frontdoor=req.get("frontdoor"), meter=bool(req.get("meter")))
+    with contextlib.closing(world):  # Why closing: see World.close
+        return _run_in(world, req)
+
+
+def _run_in(world, req):
+    """run_test's answer from its built world. Why apart: the world is closed on every way out."""
     violations = world.part_errors + world.sandbox.check_all()
     out = {"ok": False, "violations": violations, "error": None, "steps": [], "bindings": {}, "stopped": None}
     if violations:
@@ -215,6 +222,7 @@ def run_test(req):
     race_req = {k: req[k] for k in ("seed", "files", "parts", "latency", "frontdoor", "max_single", "max_double", "limits")
                 if k in req}
     race_req.update(setup=_setup_calls(results), requests=requests)
+    world.close()  # Why already here: the schedules replay the setup in worlds of their own
     race = _race.run_race(race_req, after=after)
     for schedule in race.get("schedules", []):
         schedule["requests"] = [r["send"] for r in requests]

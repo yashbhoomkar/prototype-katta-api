@@ -1059,3 +1059,61 @@ def handle():
   assert.match(r[1][1], /wrap the right-hand side in parentheses/)
   assert.deepStrictEqual(r[2], ['ok', 2])
 })
+
+// ---- finished worlds ---------------------------------------------------------------------------------------------
+
+// Why: the collector does not count SQLite's memory, so finished worlds left to it piled their databases up until a
+// correct verdict ("Doesn't Scale") turned into "Memory Limit Exceeded". Every way a world ends must close them.
+test('a finished world closes its databases: run_test, its race schedules, run_world and a dropped session', async () => {
+  const runtime = await getPythonRuntime()
+  const request = {
+    seed: 1,
+    files: { 'app.py': 'from katta import sql\ndb = sql("links_db")\ndef handle():\n    return db.execute("SELECT 1").fetchone()[0]\n' },
+    parts: [links()],
+    latency: loadLatencyTable(),
+  }
+  const at_once = [{ module: 'app', function: 'handle' }, { module: 'app', function: 'handle' }]
+  const out = runtime.evalTrusted(`
+import json, sqlite3
+from katta import entry, race
+from katta.parts.sql import SqlPart
+
+def is_open(db):
+    try:
+        db.execute("SELECT 1")
+        return True
+    except sqlite3.ProgrammingError:
+        return False
+
+# Why a spy: the databases must be looked at after their worlds are gone
+made, init = [], SqlPart.__init__
+def spy(self, *args):
+    init(self, *args)
+    made.append(self._db)
+
+request = json.loads(${JSON.stringify(JSON.stringify(request))})
+left = lambda: [len(made), sum(map(is_open, made))]
+SqlPart.__init__ = spy
+try:
+    entry.run_test(json.dumps({**request, "steps": []}))
+    test_run = left()
+    raced = race.run_race({**request, "setup": [], "requests": ${JSON.stringify(at_once)}})
+    after_race = left()
+    entry.run_world(json.dumps({**request, "calls": [{"module": "app", "function": "handle"}]}))
+    world_run = left()
+    for n in range(entry.MAX_SESSIONS + 1):
+        entry.send_request(json.dumps({**request, "session": f"closing-{n}"}))
+    sessions = sum(map(is_open, made))
+    for sid in list(entry._SESSIONS):
+        entry._drop_session(sid)
+finally:
+    SqlPart.__init__ = init
+[test_run, raced["ok"], after_race, world_run, sessions, left()[1], entry.MAX_SESSIONS]
+`)
+  const [testRun, raced, afterRace, worldRun, sessions, atEnd, kept] = out
+  assert.strictEqual(raced, true)
+  assert.deepStrictEqual([testRun[1], afterRace[1], worldRun[1]], [0, 0, 0])
+  assert.ok(testRun[0] >= 1 && afterRace[0] > testRun[0] && worldRun[0] > afterRace[0], 'the spy saw each world')
+  // Why `kept`: the sessions still open are the only databases that may be
+  assert.deepStrictEqual([sessions, atEnd], [kept, 0])
+})
