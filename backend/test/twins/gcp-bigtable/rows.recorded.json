@@ -1,0 +1,14 @@
+{"recorded_with": "Google Bigtable emulator (google-cloud-cli:emulators) with google-cloud-bigtable 2.52", "cases": {
+  "write-read": [0, {"stats": {"n": [{"bytes": "1"}]}}, null, [{"bytes": "k"}, {"bytes": "1"}, 1], {"error": "KeyError"}],
+  "versions": [0, 0, 0, 0, {"stats": {"n": [{"bytes": "new"}, {"bytes": "old"}]}, "log": {"m": [{"bytes": "new"}, {"bytes": "old"}]}}, {"stats": {"n": [{"bytes": "new"}]}, "log": {"m": [{"bytes": "new"}]}}],
+  "same-timestamp": [0, 0, 1],
+  "scan-order": [1, ["a#1", "a#10", "a#2", "b#1", "c"], ["a#1", "a#10", "a#2"], ["a#1", "a#10", "a#2", "b#1"], ["a#1", "a#10"], []],
+  "row-set": [1, ["a#1", "a#10", "a#2", "c"], ["b#1"]],
+  "delete": [0, 0, 0, {"log": {"m": [{"bytes": "2"}]}}, 0, null, 0],
+  "conditional": [false, true, {"stats": {"owner": [{"bytes": "a"}]}}],
+  "increment": [[["stats", [["c", [{"bytes": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0007"}]]]]], {"stats": {"c": [{"bytes": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0007"}]}, "log": {"s": [{"bytes": "abcd"}]}}, 0, {"error": "Unknown"}],
+  "mutate-rows": [[0, 13, 0], ["a", "c"]],
+  "errors": [2, {"error": "NotFound"}, 3, 0, 0, {"stats": {"n": [{"bytes": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0005"}]}}],
+  "filters": [1, 0, {"log": {"m": [{"bytes": "zz"}]}}, {"stats": {"n": [{"bytes": "a#1"}]}}, ["a#1", "a#10", "a#2"], ["b#1"], [], {"stats": {"n": [{"bytes": ""}]}, "log": {"m": [{"bytes": ""}]}}, {"stats": {"n": [{"bytes": "a#1"}]}}, null, null, {"stats": {"n": [{"bytes": "a#1"}]}, "log": {"m": [{"bytes": "zz"}]}}],
+  "gc-on-read": [0, 0, {"stats": {"n": [{"bytes": "v"}]}, "log": {"m": [{"bytes": "ancient"}]}}]
+}}

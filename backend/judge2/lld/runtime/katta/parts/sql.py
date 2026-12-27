@@ -776,6 +776,13 @@ class SqlPart(Part, Failable, Stateful, Transactional):
     def sizes(self):
         return {t: self._db.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in self._tables}
 
+    # Why explicit: the database's functions point back at this part, so it is only cyclic garbage, and the collector
+    # does not see SQLite's memory: finished worlds piled up to the memory limit
+    def close(self):
+        self._db.close()
+        if self._native is not None:
+            self._native.close()
+
     def snapshot(self):
         """Every table's rows as stored (text for timestamps, 0/1 for booleans); bytes as {"$bytes": hex}."""
         tables = {}

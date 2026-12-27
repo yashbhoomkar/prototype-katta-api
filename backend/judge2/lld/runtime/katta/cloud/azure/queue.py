@@ -165,10 +165,11 @@ class QueueClient(Closing):
     # Why: checks the SDK and service make before anything is stored
     @options()
     def send_message(self, content, *, visibility_timeout=None, time_to_live=None, **kwargs):
+        # Why the service's 400 and not a ValueError: the SDK sends both values, the service refuses them
         if time_to_live is not None and time_to_live != -1 and time_to_live < 1:
-            raise ValueError("time_to_live must be a positive number of seconds, or -1")
+            raise self._error(400, "InvalidQueryParameterValue", "messagettl must be a positive number, or -1")
         if visibility_timeout and time_to_live not in (None, -1) and visibility_timeout >= time_to_live:
-            raise self._error(400, "OutOfRangeQueryParameterValue", "visibilitytimeout must be less than the time to "
+            raise self._error(400, "InvalidQueryParameterValue", "visibilitytimeout must be less than the time to "
                               "live")
         item = {"body": self._text(content), "props": {}, "group": None,
                 "delay_ms": None if visibility_timeout is None else visibility_timeout * 1000,
@@ -203,6 +204,9 @@ class QueueClient(Closing):
             had = token or 0
             n = size if max_messages is None else min(size, max_messages - had)
             got = self._receive(n, visibility_timeout) if n > 0 else []
+            # Why: the SDK stops at the first empty answer and gives no empty last page
+            if not got and had:
+                raise StopIteration
             total = had + len(got)
             return got, total if got and total != max_messages else None
         return ItemPaged(page)
@@ -210,6 +214,9 @@ class QueueClient(Closing):
     # Why: looking must not hide or count a message
     @options()
     def peek_messages(self, max_messages=None, **kwargs):
+        # Why a ValueError: the SDK checks the top of the range itself
+        if max_messages is not None and max_messages > _PAGE_MAX:
+            raise ValueError(f"Messages to peek must be between 1 and {_PAGE_MAX}")
         found = self._call("az.peek", {"n": 1 if max_messages is None else max_messages})
         return [from_record(r, self._content(r["body"]), self._when, receipt=False) for r in found]
 

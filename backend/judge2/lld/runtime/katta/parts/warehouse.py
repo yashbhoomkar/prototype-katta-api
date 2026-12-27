@@ -59,6 +59,10 @@ class WarehousePart(ManagedPart):
         self._runs, self._asked = {}, 0      # queries started by boto3 (warehouse_native.py)
         self._stats = {"queries": 0, "loads": 0, "rows_loaded": 0, "bytes_scanned": 0}
 
+    # Why passed on: the rows are in the SQL engine inside (SqlPart.close)
+    def close(self):
+        self._sql.close()
+
     def handle(self, request, ctx):
         ctx.operation = request.op
         self._open(ctx)

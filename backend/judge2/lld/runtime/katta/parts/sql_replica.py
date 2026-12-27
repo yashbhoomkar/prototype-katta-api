@@ -126,6 +126,13 @@ class SqlReplicaPart(Lagging, SqlPart):
         present, self._db = self._db, state
         return present
 
+    # Why the copies too: the standby's and the lag's are whole databases with the same cycle (SqlPart.close)
+    def close(self):
+        for copy in (self._shadow, *(kept[2] for kept in self._copies)):
+            if copy is not None:
+                copy.close()
+        super().close()
+
     # Why nothing: PostgreSQL has no expiry of rows
     def drop_expired(self, state):
         pass

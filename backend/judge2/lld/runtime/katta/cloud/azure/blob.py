@@ -152,7 +152,7 @@ class BlobProperties(_Model):
     _fields = ("name", "container", "snapshot", "version_id", "is_current_version", "blob_type", "metadata",
                "last_modified", "etag", "size", "content_range", "append_blob_committed_block_count",
                "is_append_blob_sealed", "page_blob_sequence_number", "server_encrypted", "copy", "content_settings",
-               "lease", "blob_tier", "creation_time", "deleted", "tag_count", "tags", "has_legal_hold")
+               "lease", "blob_tier", "archive_status", "creation_time", "deleted", "tag_count", "tags", "has_legal_hold")
 
 
 # Why: the SDK's model of a container, for code that reads its name, etag or lease
@@ -203,7 +203,9 @@ def _properties(facts, metadata=True, tags=False):
         last_modified=facts["last_modified"], etag=facts["etag"], size=facts["size"],
         append_blob_committed_block_count=facts["appends"], is_append_blob_sealed=facts["sealed"],
         page_blob_sequence_number=facts["sequence"], server_encrypted=True, copy=CopyProperties(**facts["copy"]),
-        content_settings=ContentSettings(facts["content_type"], **settings), blob_tier=facts["tier"],
+        content_settings=ContentSettings(facts["content_type"], **settings), # Why Hot: a block blob nobody tiered shows the account's default tier
+        blob_tier=facts["tier"] or ("Hot" if facts["type"] == "BlockBlob" else None),
+        archive_status=facts.get("archive_status"),
         lease=LeaseProperties(status="locked" if state in ("leased", "breaking") else "unlocked", state=state,
                               duration=duration),
         deleted=False, tag_count=len(facts["tags"]) or None, tags=facts["tags"] if tags else None)
@@ -222,6 +224,18 @@ def _bytes(data, encoding=None, length=None):
     else:
         raise TypeError(f"Unsupported data type: {type(data)}")
     return data if length is None else data[:length]
+
+
+# Why: a metadata name goes on the wire as a header and must be a C# identifier; the service refuses others
+def _metadata(metadata):
+    for name, value in (metadata or {}).items():
+        if not (isinstance(name, str) and name.isascii() and name.isidentifier()):
+            raise error(400, "InvalidMetadata", "The metadata specified is invalid. It has characters that are not "
+                                                "permitted.")
+        if not isinstance(value, str):
+            # Why this class: the SDK calls a string method on the value before it sends anything
+            raise AttributeError(f"{type(value).__name__!r} object has no attribute 'strip': metadata values are text")
+    return metadata
 
 
 # Why: every `lease=` takes the lease client or its id
@@ -629,7 +643,10 @@ class ContainerClient(_Client):
                 failed = True
                 done.append(HttpResponse(err.status_code, err.error_code))
         if failed and kwargs.get("raise_on_any_failure", True):
-            raise PartialBatchErrorException("There is a partial failure in the batch operation.", None, done)
+            partial = PartialBatchErrorException("There is a partial failure in the batch operation.", None, done)
+            # Why: the batch request itself was accepted
+            partial.status_code = 202
+            raise partial
         return iter(done)
 
     # Why: the common way to check a container and its lease
@@ -660,7 +677,9 @@ class ContainerClient(_Client):
             reply = self._call("list", _params(Prefix=prefix, MaxKeys=results_per_page, ContinuationToken=token,
                                                Delimiter=delimiter, StartFrom=start_from, EndBefore=end_before,
                                                Snapshots=("snapshots" in include) or None))
-            items = [make(x) if "prefix" in x else make(_properties(x, **show)) for x in reply["items"]]
+            # Why prefixes first: the SDK's walk gives each page's folders before its blobs
+            found = sorted(reply["items"], key=lambda x: "prefix" not in x) if delimiter else reply["items"]
+            items = [make(x) if "prefix" in x else make(_properties(x, **show)) for x in found]
             return items, reply["next"]
         return ItemPaged(fetch)
 
@@ -769,7 +788,7 @@ class BlobClient(_Client):
             cond["if_none_match"] = "*"
         content_type, settings = _settings(kw.get("content_settings"))
         body = _bytes(data, kw.get("encoding"), length)
-        reply = self._call("put", Body=body, ContentType=content_type, Metadata=metadata, Cond=cond,
+        reply = self._call("put", Body=body, ContentType=content_type, Metadata=_metadata(metadata), Cond=cond,
                            Settings=settings, Tags=kw.get("tags"), Tier=kw.get("standard_blob_tier"),
                            Type=None if kind == BlobType.BLOCKBLOB else kind.value,
                            Append=(kind == BlobType.APPENDBLOB and not overwrite) or None,
@@ -815,7 +834,7 @@ class BlobClient(_Client):
     @options(f"{_COND} {_CPK}")
     def set_blob_metadata(self, metadata=None, **kw):
         return _written(self._send(self.container_name, "update", {
-            "Key": self.blob_name, "Metadata": dict(metadata or {}), **_params(Cond=_conditions(kw))}))
+            "Key": self.blob_name, "Metadata": dict(_metadata(metadata) or {}), **_params(Cond=_conditions(kw))}))
 
     # Why: replaces all the headers: one left out is cleared
     @options(_COND)
@@ -839,6 +858,11 @@ class BlobClient(_Client):
     # Why: the batch tier calls go through each blob, and a leased one is written only with its lease
     def _tier(self, tier, lease=None):
         self._call("update", Tier=getattr(tier, "value", tier), Cond=_params(lease=_lease_id(lease)))
+
+    # Why a run-time call: archiving code moves single blobs, and an archived one cannot be read until rehydrated
+    @options("lease if_tags_match_condition version_id rehydrate_priority")
+    def set_standard_blob_tier(self, standard_blob_tier, **kw):
+        self._tier(standard_blob_tier, kw.get("lease"))
 
     # Why: keeps the current content under a name that later writes leave alone
     @options(f"{_COND} {_CPK}")
@@ -1186,7 +1210,7 @@ management(BlobServiceClient, "create_container delete_container list_containers
 management(ContainerClient, "create_container delete_container get_container_access_policy "
                             "set_container_access_policy set_container_metadata", _WHERE)
 management(BlobClient, "delete_immutability_policy set_immutability_policy set_legal_hold set_premium_page_blob_tier "
-                       "set_sequence_number set_standard_blob_tier", _WHERE)
+                       "set_sequence_number", _WHERE)
 
 
 def build(find, parts, call, new_id, credential):

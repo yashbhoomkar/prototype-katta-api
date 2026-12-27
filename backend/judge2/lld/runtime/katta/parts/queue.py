@@ -310,6 +310,9 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                     dlq.next_seq if dlq.s.fifo else None)
         if msg.extra is not None:
             moved.extra = Extra(dict(msg.extra.props), dead=(reason, description, state.s.name))
+        # Why kept on Service Bus: its delivery count goes with the message into the dead-letter queue (SQS counts anew)
+        if state.s.max_delivery and reason == "MaxDeliveryCountExceeded":
+            moved.receive_count = msg.receive_count
         dlq.store(moved, now, 0, keep_sent_ms=keep)
         self._stats["redriven"] += 1
 

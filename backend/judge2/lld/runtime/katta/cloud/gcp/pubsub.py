@@ -48,6 +48,10 @@ class AcknowledgeStatus(enum.Enum):
     OTHER = 5
 
 
+class MessageTooLargeError(ValueError):
+    """A message over the service's 10 MB, refused by the publisher before it is sent."""
+
+
 class PublishToPausedOrderingKeyException(RuntimeError):
     """A publish on an ordering key that failed earlier and was not resumed."""
 
@@ -403,6 +407,10 @@ class PublisherClient(_Names):
         if ordering_key and not self.publisher_options.enable_message_ordering:
             raise ValueError(_NO_ORDERING)
         _short(topic, "topics")
+        # Why here: the SDK refuses it in publish() itself, so no future exists
+        if len(data) + sum(len(k) + len(v) for k, v in attrs.items()) > 10_000_000:
+            raise MessageTooLargeError("The message being published would produce too large a publish request that "
+                                       "would exceed the maximum allowed size on the backend.")
         outbox = self._io[3]
         if (topic, ordering_key) in self._paused:
             future = Future()
@@ -729,4 +737,5 @@ def build(topics, subscriptions, outbox, sleep, when, loading):
         "publisher": common.namespace("publisher", {
             "futures": common.namespace("futures", {"Future": Future}),
             "exceptions": common.namespace("exceptions", {
-                "PublishToPausedOrderingKeyException": PublishToPausedOrderingKeyException})})})
+                "PublishToPausedOrderingKeyException": PublishToPausedOrderingKeyException,
+                "MessageTooLargeError": MessageTooLargeError})})})

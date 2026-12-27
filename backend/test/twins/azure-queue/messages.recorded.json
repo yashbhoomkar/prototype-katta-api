@@ -1,0 +1,22 @@
+{"recorded_with": "Azurite (mcr.microsoft.com/azure-storage/azurite) with azure-storage-queue 12.18", "cases": {
+  "send-receive-delete": [["a", true, true, null], ["a", 1, true, true], null, null, 0],
+  "empty-queue": [null, [], [], 0],
+  "hidden-then-back": [1, 1, null, 0, null, ["a", 2], {"error": "HttpResponseError", "status": 400, "code": "PopReceiptMismatch"}, null],
+  "delete-with-old-receipt": [1, 1, null, null, 0],
+  "delete-twice": [1, 1, null, {"error": "ResourceNotFoundError", "status": 404, "code": "MessageNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "MessageNotFound"}],
+  "delete-bad": [1, {"error": "HttpResponseError", "status": 400, "code": "PopReceiptMismatch"}, {"error": "ResourceNotFoundError", "status": 404, "code": "MessageNotFound"}, {"error": "ValueError"}, null, null],
+  "update": [1, 1, ["b", true, 1], {"error": "HttpResponseError", "status": 400, "code": "PopReceiptMismatch"}, ["b", 2]],
+  "update-keeps-content": [1, null, ["a"], 1, {"error": "HttpResponseError", "status": 413, "code": "RequestBodyTooLarge"}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}],
+  "peek": [1, [["a", null, 0, null], ["b", null, 0, null], ["c", null, 0, null]], 1, {"error": "ValueError"}, {"error": "HttpResponseError", "status": 400}],
+  "batches": [1, 3, ["3", "4"], 5],
+  "pages": [1, [["0", "1"], ["2"]]],
+  "batch-limits": [1, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}, {"error": "HttpResponseError", "status": 400}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}],
+  "delay": [1, null, [], 1, null, "later"],
+  "time-to-live": [1, null, null, "a", {"error": "HttpResponseError", "status": 400, "code": "InvalidQueryParameterValue"}, {"error": "HttpResponseError", "status": 400, "code": "InvalidQueryParameterValue"}, {"error": "HttpResponseError", "status": 400, "code": "OutOfRangeQueryParameterValue"}],
+  "size-limit": [true, {"error": "HttpResponseError", "status": 413, "code": "RequestBodyTooLarge"}, {"error": "HttpResponseError", "status": 413, "code": "RequestBodyTooLarge"}, true, ""],
+  "content-types": [{"error": "HttpResponseError", "status": 400}, {"error": "TypeError"}, {"error": "KeyError"}],
+  "clear": [1, null, null],
+  "missing-queue": [{"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}, {"error": "ResourceNotFoundError", "status": 404, "code": "QueueNotFound"}],
+  "create-existing": [{"error": "ResourceExistsError", "status": 204, "code": "QueueAlreadyExists"}],
+  "order": [1, ["0", "1", "2", "3"]]
+}}

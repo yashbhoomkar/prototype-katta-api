@@ -360,6 +360,12 @@ class SqlNative:
         finally:
             p._db = live
 
+    # Why: each read-only snapshot is a whole copy of the database (SqlPart.close)
+    def close(self):
+        for copy in self.snapshots.values():
+            copy.close()
+        self.snapshots.clear()
+
     def _round_trip(self, ctx):
         """The BeginTransaction of a read-only snapshot: one read's time, and no transaction for the meter to close."""
         p = self.p

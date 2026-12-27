@@ -1,0 +1,22 @@
+# Where our azure-cosmos client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-cosmos:
+  - case: bad-body
+    steps: [3]
+    kind: on_purpose
+    real: "the emulator takes an id of 1024 characters"
+    ours: "400: an id is at most 1023 bytes (service quotas)"
+  - case: patch
+    steps: [7]
+    kind: on_purpose
+    real: "the emulator answers 404 to a patch of /id"
+    ours: "400: /id cannot be patched (Partial document update)"
+  - case: params-and-partition
+    steps: [5]
+    kind: on_purpose
+    real: "the emulator answers an empty list to an @name with no parameter"
+    ours: "400: the query names a parameter that was not given"
+  - case: pages
+    steps: [1]
+    kind: on_purpose
+    real: "the emulator gives all four in one page"
+    ours: "pages of at most max_item_count, as the service promises"

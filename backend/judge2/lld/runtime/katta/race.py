@@ -80,6 +80,7 @@ The full linearizability check (against the behaviour model, model.py) is L9's. 
 schedule's outcome with the one-at-a-time orders (responses and final SQL rows), enough to show the alias race caught.
 """
 
+import contextlib
 import copy
 import types
 
@@ -642,7 +643,12 @@ class RaceSpec:
 
         Why `world` may be given: run_race builds one world to check the files and reuses it for the first schedule.
         """
-        world = world or self.fresh_world()
+        # Why closing: see World.close; only the plain rows, traces and counts below outlive a schedule
+        with contextlib.closing(world or self.fresh_world()) as world:
+            return self._run_in(world, steps)
+
+    def _run_in(self, world, steps):
+        """run_schedule in its world. Why apart: the world is closed on every way out."""
         world.run_calls(self.setup)
         runs = [_RequestRun(i, spec) for i, spec in enumerate(self.requests)]
         order = []
@@ -781,6 +787,7 @@ def run_race(req, after=None):
     world = spec.fresh_world()
     violations = world.part_errors + world.sandbox.check_all()
     if violations:
+        world.close()
         return _refused(None, violations)
     count = len(spec.requests)
     explicit = req.get("schedules")
@@ -791,6 +798,8 @@ def run_race(req, after=None):
     except RaceMemoryError as err:
         # Why a refusal, not a crash: the reader's own __hash__/__eq__ failed while its memory was saved or put back.
         return _refused(str(err))
+    finally:
+        world.close()  # Why: no schedule may have used it (refused, or none listed)
 
 
 def _run_schedules(req, spec, world, count, explicit):

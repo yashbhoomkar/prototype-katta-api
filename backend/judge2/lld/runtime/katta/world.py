@@ -933,6 +933,18 @@ class World:
             frame = frame.f_back
         return None
 
+    def close(self):
+        """Free a finished world's data; nothing may be asked of it afterwards (calling twice is fine).
+
+        Why not left to Python: parts, clients and reader modules point at each other, so a finished world waits for the
+        cycle collector, which does not count SQLite's memory; finished tests' databases then filled the memory limit.
+        """
+        for part in self._parts.values():
+            part.close()
+            # Why emptied: a part that is still in a cycle must not keep its stored data alive with it
+            part.__dict__.clear()
+        self._parts.clear()
+
     def run_calls(self, calls):
         """Run run_world's list of calls (clock steps, actions, requests); return (traces, action_results).
 

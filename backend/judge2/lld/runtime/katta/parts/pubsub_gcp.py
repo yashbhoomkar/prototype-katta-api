@@ -8,6 +8,7 @@ Rules from cloud.google.com/pubsub/docs (subscriber, ordering, dead-letter-topic
 """
 
 import base64
+import datetime
 import uuid
 
 from ..errors import ClientError
@@ -17,6 +18,12 @@ from .queue_store import IN_FLIGHT, VISIBLE, DELAYED, Extra, Msg
 _ACK_S, _ATTEMPTS, _DEADLINE_MAX_S = 10, 5, 600
 # Why these: the service's limits for one message's attributes and one publish request
 _ATTRS_MAX, _KEY_BYTES, _VALUE_BYTES, _BATCH_MAX = 100, 256, 1024, 1000
+
+
+# Why: the service writes the publish time of a dead-lettered message as RFC 3339 text
+def _rfc3339(epoch_ms):
+    at = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(milliseconds=epoch_ms)
+    return at.isoformat().replace("+00:00", "Z")
 
 
 class PubSubGcp:
@@ -140,7 +147,10 @@ class PubSubGcp:
             return
         props = dict(msg.extra.props if msg.extra else {"attributes": {}, "ordering_key": "", "binary": False})
         props["attributes"] = {**props["attributes"], "CloudPubSubDeadLetterSourceSubscription": sub.to,
-                               "CloudPubSubDeadLetterSourceDeliveryCount": str(msg.receive_count)}
+                               "CloudPubSubDeadLetterSourceDeliveryCount": str(msg.receive_count),
+                               "CloudPubSubDeadLetterSourceSubscriptionProject": "katta-project",
+                               "CloudPubSubDeadLetterSourceTopicPublishTime": _rfc3339(
+                                   props.get("publish_ms") or self.p._clock.epoch_ms)}
         matching = self._matching(props["attributes"])
         target = sub.dead_topic
         out = {"Message": msg.body, "MessageAttributes": matching, "Extra": props}
@@ -203,9 +213,12 @@ class PubSubGcp:
                  **(m.extra.props if m.extra else {"attributes": {}, "ordering_key": "", "binary": False,
                                                    "publish_ms": self.p._clock.epoch_ms})} for m in taken]
 
-    def _held(self, sub, ack_id):
+    def _held(self, sub, ack_id, ctx):
         """The message an ack id still stands for, or None (acknowledged, or delivered again since)."""
         pieces = str(ack_id).split(":")
+        # Why refused and not ignored: the service ignores an expired id, not one it never handed out
+        if len(pieces) != 3 or not pieces[1].isdigit():
+            raise self.fail(ctx, "InvalidArgument", "You have passed an invalid ack id to the service.")
         msg = sub.store.messages.get(int(pieces[1])) if len(pieces) == 3 and pieces[1].isdigit() else None
         return msg if msg is not None and msg.handle == ack_id else None
 
@@ -215,7 +228,7 @@ class PubSubGcp:
         _, sub = self.find(params["subscription"], ctx)
         done = 0
         for ack_id in params["ack_ids"]:
-            msg = self._held(sub, ack_id)
+            msg = self._held(sub, ack_id, ctx)
             if msg is not None:
                 ctx.causes = self.p._causes.get(msg.message_id)
                 sub.store.remove(msg)
@@ -230,7 +243,7 @@ class PubSubGcp:
         if not 0 <= seconds <= _DEADLINE_MAX_S:
             raise self.fail(ctx, "InvalidArgument", f"ack_deadline_seconds must be between 0 and {_DEADLINE_MAX_S}.")
         for ack_id in params["ack_ids"]:
-            msg = self._held(sub, ack_id)
+            msg = self._held(sub, ack_id, ctx)
             if msg is None or msg.state != IN_FLIGHT:
                 continue
             ctx.causes = self.p._causes.get(msg.message_id)

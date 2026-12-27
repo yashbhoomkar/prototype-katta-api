@@ -17,7 +17,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .common import ItemPaged, MatchConditions, epoch, management, options, refusal
-from .errors import HttpResponseError, error
+from .errors import HttpResponse, HttpResponseError, error
 
 # Why here: the text every management call of these clients ends with
 _WHERE = ("declare tables under `tables:` in {part}.yaml; access policies and service settings are settings of the "
@@ -97,6 +97,13 @@ class TableTransactionError(HttpResponseError):
         super().__init__(message, response, **kwargs)
         head = self.message.split(":", 1)[0]
         self.index = int(head) if head.isdigit() else 0
+
+
+# Why with a status and a code: code branches on them as for any other refusal of the service
+def _batch_bad(index, code, text):
+    failed = TableTransactionError(f"{index}:{text}\nErrorCode:{code}", HttpResponse(400, code))
+    failed.error_code = code
+    return failed
 
 
 # Why: a malformed filter or value is the service's 400
@@ -248,7 +255,8 @@ def parse_filter(text, parameters=None):
             words.append((opening or closing, None))
         elif param is not None:
             if param not in (parameters or {}):
-                raise KeyError(param)
+                # Why a 400 and not a KeyError: the SDK sends the name as it stands, and the service cannot read it
+                raise _bad(f"the filter names @{param} and no such parameter was given")
             words.append(("value", _literal(parameters[param])))
         elif number is not None:
             words.append(("value", Decimal(number.rstrip("L"))))
@@ -474,18 +482,19 @@ class TableClient(_Client):
             change = _change(mode, step[1], step[2] if len(step) == 3 else {})
             pk, rk = change["Key"]
             if changes and pk != changes[0]["Key"][0]:
-                raise TableTransactionError(f"{len(changes)}:All commands in a batch must operate on same entity "
-                                            "group.\nErrorCode:CommandsInBatchActOnDifferentPartitions")
+                # Why a ValueError: the SDK checks this before it sends anything
+                raise ValueError("Partition Keys must all be the same for a transaction batch.")
             if rk in seen:
-                raise TableTransactionError(f"{len(changes)}:The batch request contains multiple changes with same "
-                                            "row key.\nErrorCode:InvalidDuplicateRow")
+                raise _batch_bad(len(changes), "InvalidDuplicateRow", "The batch request contains multiple changes "
+                                                                      "with same row key.")
             seen.add(rk)
             changes.append(change)
         if len(changes) > _MAX_BATCH:
-            raise TableTransactionError("99:The batch request operation exceeds the maximum 100 changes per change "
-                                        "set.\nErrorCode:InvalidInput")
+            raise _batch_bad(99, "InvalidInput", "The batch request operation exceeds the maximum 100 changes per "
+                                                 "change set.")
+        # Why refused: an empty batch is not a request the service takes
         if not changes:
-            return []
+            raise _bad("the transaction has no operations")
         try:
             reply = self._call("batch", {"Changes": changes})
         except HttpResponseError as err:
@@ -511,6 +520,13 @@ class TableServiceClient(_Client):
     # Why: makes a client without a request
     @options()
     def get_table_client(self, table_name):
+        return self._table(None, table_name)
+
+    # Why it succeeds for a declared table: copied code calls it at every start, and the table is there
+    @options()
+    def create_table_if_not_exists(self, table_name, **kwargs):
+        if self._io[0](table_name) is None:
+            raise self._refuse("create_table_if_not_exists", _WHERE, (table_name,), {})
         return self._table(None, table_name)
 
     # Why: the one run-time way to ask which tables there are
@@ -557,7 +573,7 @@ class TableServiceClient(_Client):
 
 
 management(TableClient, "create_table delete_table get_table_access_policy set_table_access_policy", _WHERE)
-management(TableServiceClient, "create_table create_table_if_not_exists delete_table list_tables "
+management(TableServiceClient, "create_table delete_table list_tables "
                                "set_service_properties", _WHERE)
 
 

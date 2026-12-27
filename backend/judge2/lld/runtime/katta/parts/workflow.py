@@ -214,6 +214,10 @@ class WorkflowPart(ManagedPart):
         self._event(run, event, **facts)
         self._stats["succeeded" if status == "SUCCEEDED" else "failed"] += 1
 
+    # Why: the history says when a state was left, and code reading it counts finished steps by these
+    def _left(self, run):
+        self._event(run, f"{self.states[run['state']]['Type']}StateExited", state=run["state"])
+
     def _enter(self, run, state_name, now):
         """Walk the states from `state_name` until one has to wait: a Task (due now), a Wait, or the end."""
         while run["status"] == "RUNNING":
@@ -232,26 +236,33 @@ class WorkflowPart(ManagedPart):
                 run["due"] = now + state["Seconds"] * 1000
                 return None
             if kind == "Succeed":
+                self._left(run)
                 return self._end(run, "SUCCEEDED", "ExecutionSucceeded")
             if kind == "Fail":
                 run.update(error=state.get("Error"), cause=state.get("Cause"))
                 return self._end(run, "FAILED", "ExecutionFailed")
-            if "Result" in state:
-                self._put(run, state, copy.deepcopy(state["Result"]))
+            if not self._put(run, state, copy.deepcopy(state["Result"]) if "Result" in state else run["data"]):
+                return None
+            self._left(run)
             if state.get("End"):
                 return self._end(run, "SUCCEEDED", "ExecutionSucceeded")
             state_name = state["Next"]
         return None
 
     def _put(self, run, state, value):
-        """Place a state's result as its ResultPath says."""
+        """Place a state's result as its ResultPath says; False when the execution failed over it."""
         path = state.get("ResultPath", "$")
         if path == "$":
             run["data"] = value
         elif isinstance(run["data"], dict):
             run["data"] = {**run["data"], path[2:]: value}
         else:
-            run["data"] = {path[2:]: value}
+            # Why a failure: a key cannot be added to an input that is not an object
+            run.update(error="States.ResultPathMatchFailure",
+                       cause=f"unable to apply ResultPath {path!r} to input that is not an object")
+            self._end(run, "FAILED", "ExecutionFailed")
+            return False
+        return True
 
     # ---- what the world's timeline does (timeline.py) ----------------------------------------------------------
     def next_task_ms(self):
@@ -272,6 +283,7 @@ class WorkflowPart(ManagedPart):
                 continue
             state = self.states[run["state"]]
             if state["Type"] == "Wait":
+                self._left(run)
                 if state.get("End"):
                     self._end(run, "SUCCEEDED", "ExecutionSucceeded")
                     continue
@@ -299,7 +311,9 @@ class WorkflowPart(ManagedPart):
                 run.update(error="States.DataLimitExceeded", cause="the task's answer is too large")
                 return self._end(run, "FAILED", "ExecutionFailed")
             self._event(run, "TaskSucceeded", state=run["state"])
-            self._put(run, state, value)
+            if not self._put(run, state, value):
+                return None
+            self._left(run)
             if state.get("End"):
                 return self._end(run, "SUCCEEDED", "ExecutionSucceeded")
             return self._enter(run, state["Next"], now)
@@ -316,7 +330,9 @@ class WorkflowPart(ManagedPart):
         for catch in state.get("Catch") or ():
             if _matches(catch, error):
                 # Why through _put: the Catch's ResultPath keeps the input beside the error
-                self._put(run, catch, {"Error": error, "Cause": cause})
+                if not self._put(run, catch, {"Error": error, "Cause": cause}):
+                    return None
+                self._left(run)
                 return self._enter(run, catch["Next"], now)
         run.update(error=error, cause=cause)
         return self._end(run, "FAILED", "ExecutionFailed")

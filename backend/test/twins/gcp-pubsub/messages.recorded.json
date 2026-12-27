@@ -1,0 +1,16 @@
+{"recorded_with": "Google Pub/Sub emulator (google-cloud-cli:emulators) with google-cloud-pubsub 2.44", "cases": {
+  "publish-pull-ack": [2, ["a", "b"], null, []],
+  "message-fields": [true, [{"bytes": "x"}, [["kind", "k"], ["n", "1"]], "", true, true, 0, true]],
+  "fan-out": [1, ["a"], ["a"]],
+  "ack-deadline": [1, ["a"], [], null, ["a"], null, []],
+  "nack": [1, ["a"], null, ["a"], null, [], null],
+  "late-ack": [1, ["a"], null, null, []],
+  "ack-twice": [1, ["a"], null, null, {"error": "InvalidArgument"}, {"error": "InvalidArgument"}],
+  "max-messages": [3, 2, 1, {"error": "InvalidArgument"}],
+  "bad-publish": [{"error": "TypeError"}, {"error": "TypeError"}, {"error": "InvalidArgument"}, true, {"error": "MessageTooLargeError"}, {"error": "NotFound"}],
+  "missing-subscription": [{"error": "NotFound"}, {"error": "NotFound"}],
+  "filter": [1, 1, 1, ["a"], ["a", "b", "c"]],
+  "ordering": [3, [[{"bytes": "1"}, "k"], [{"bytes": "2"}, "k"], [{"bytes": "3"}, "k"]], null, [], {"error": "InvalidArgument"}, []],
+  "dead-letter": [1, [1], [{"bytes": "a"}], ["CloudPubSubDeadLetterSourceDeliveryCount", "CloudPubSubDeadLetterSourceSubscription", "CloudPubSubDeadLetterSourceSubscriptionProject", "CloudPubSubDeadLetterSourceTopicPublishTime"]],
+  "streaming": [3, ["a", "b", "c"], []]
+}}

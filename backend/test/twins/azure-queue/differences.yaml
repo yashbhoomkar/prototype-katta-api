@@ -1,0 +1,22 @@
+# Where our azure-queue client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+azure-queue:
+  - case: peek
+    steps: [4]
+    kind: on_purpose
+    real: "400; Azurite sends no error body"
+    ours: "400 OutOfRangeQueryParameterValue, the documented code"
+  - case: batch-limits
+    steps: [2]
+    kind: on_purpose
+    real: "400; Azurite sends no error body"
+    ours: "400 OutOfRangeQueryParameterValue, the documented code"
+  - case: content-types
+    steps: [0, 2]
+    kind: on_purpose
+    real: "a dict or an int goes on the wire and fails as the service's 400 or a KeyError inside the SDK"
+    ours: "TypeError naming the wrong content type"
+  - case: create-existing
+    steps: [0]
+    kind: on_purpose
+    real: "create_queue is a call of the program; an existing queue raises ResourceExistsError (204, QueueAlreadyExists)"
+    ours: "a management call: refused with ResourceExistsError, saying where queues are declared"

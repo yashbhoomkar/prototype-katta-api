@@ -1,0 +1,22 @@
+# Where our gcp-bigtable client differs from the recording, one entry per case. kind: bug, missing or on_purpose.
+gcp-bigtable:
+  - case: increment
+    steps: [3]
+    kind: on_purpose
+    real: "the emulator answers Unknown to an increment of text"
+    ours: "InvalidArgument: the cell is not an 8-byte counter"
+  - case: mutate-rows
+    steps: [0]
+    kind: on_purpose
+    real: "the emulator's status 13 for an unknown family"
+    ours: "status 3; both are a failed row"
+  - case: errors
+    steps: [0, 3]
+    kind: on_purpose
+    real: "the emulator answers status 2 to an unknown family and takes a 5000-byte row key"
+    ours: "status 3; a row key over 4 KB is refused (Bigtable quotas and limits)"
+  - case: gc-on-read
+    steps: [2]
+    kind: on_purpose
+    real: "the emulator has not collected yet"
+    ours: "a cell past its rule by more than a week is gone, the latest the service promises (Garbage collection)"

@@ -1,0 +1,17 @@
+{"recorded_with": "Google Firestore emulator (google-cloud-cli:emulators) with google-cloud-firestore 2.34", "cases": {
+  "set-get": [true, [true, "a", {"n": 1, "s": "x"}, 1, true], {"error": "KeyError"}, [false, null, "no"], null],
+  "create-update-delete": [1, {"error": "AlreadyExists"}, {"error": "NotFound"}, 1, {"tags": ["a"], "n": 1, "m": {"k": 2}}, true, true, false],
+  "merge": [1, 1, {"a": 1, "m": {"y": 2, "x": 9}}, 1, {"m": {"z": 3}}, 1, {"m": {"q": 1}}],
+  "sentinels": [1, 1, [6, ["a", "b"], 2, true], 1, ["at", "new", "t"], {"error": "ValueError"}],
+  "bad-data": [{"object": "WriteResult"}, {"error": "ValueError"}, {"error": "InvalidArgument"}, {"error": "ValueError"}, {"error": "ValueError"}, {"error": "AttributeError"}, {"object": "WriteResult"}, {"error": "ValueError"}, {"error": "InvalidArgument"}],
+  "add-ids": [[20, {"n": 1}], 20, "k", {"error": "AlreadyExists"}],
+  "where": [1, ["a"], ["a", "c"], ["b", "a"], ["b", "c", "e"], ["f"], ["b", "c"], ["a", "e"], ["a", "b"], ["a"], ["c"], ["a"], ["b", "d"], ["e"], {"error": "InvalidArgument"}, {"error": "ValueError"}],
+  "order-limit": [1, ["f", "b", "a", "c", "e"], ["e", "c", "a", "b", "f"], ["a", "c", "e", "b"], ["f", "b"], ["e"], {"error": "ValueError"}, ["c", "e"], [], ["a", "c"]],
+  "cursors": [1, ["a", "c", "e"], ["c"], ["f", "b", "a"], ["c", "e"], {"error": "ValueError"}],
+  "aggregates": [1, 6, 3, 15, 5.0, 0.0, 0.0],
+  "batch": [2, {"error": "AlreadyExists"}, false, 501],
+  "transaction": [1, 1, 2, {"error": "ReadAfterWriteError"}, 2, {"error": "ValueError"}, 2],
+  "preconditions": [1, 1, {"error": "FailedPrecondition"}, {"error": "FailedPrecondition"}, {"error": "NotFound"}, 2],
+  "subcollections": [1, false, [], ["1"], ["1"], "towns/a/shops/1"],
+  "get-all": [1, [["a", true], ["zz", false]], ["a", "b", "c", "d", "e", "f"], ["n"], [{"s": "x"}, {"s": "y"}]]
+}}
