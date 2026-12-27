@@ -43,7 +43,7 @@ const FAULT_PLANS = {
   },
   flush: {
     // Why all of them: a restart or a deploy empties every cache at once
-    target: ({ design }) => [...design.parts.values()].filter((p) => p.kind === 'cache').map((p) => p.name).sort().join(', ') || null,
+    target: ({ design }) => [...design.parts.values()].filter((p) => p.kind === 'cache' && !p.durable).map((p) => p.name).sort().join(', ') || null,
     none: 'the design has no cache',
     params: (part) => ({ part }),
     each: true,

@@ -119,6 +119,8 @@ class CachePart(KeyCommands, SetCommands, GeoCommands, BatchCommands, Part, Fail
     def __init__(self, name, spec, env):
         self.name = name
         self._clock = env.clock
+        # Why: MemoryDB writes every change to a log over several zones, so a restart or a deploy empties nothing
+        self._durable = spec.get("component") == "aws.memorydb"
         lat = env.latency
         self._op_us = ms_to_us(lat["op_ms"], "op_ms")
         self._timeout_ms = lat["timeout_ms"]
@@ -835,6 +837,8 @@ class CachePart(KeyCommands, SetCommands, GeoCommands, BatchCommands, Part, Fail
     # ---- Failable / Stateful ----------------------------------------------------------------------------------
     def flush(self):
         """Forget every key (the `flush` fault: the cache emptied at the peak); settings and counters stay."""
+        if self._durable:
+            return
         for key in self._data:
             self._signal(key)
         self._order.clear()

@@ -1022,3 +1022,495 @@ facts:
   read: 2026-12-26
   check: none
   why: a queue and a worker stand for it
+# ---- aws.sqs -----------------------------------------------------------------------------------------------------
+- service: aws.sqs
+  name: a message is at most 1 MiB
+  link: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html
+  sentence: "The maximum is 1,048,576 bytes (1 MiB)."
+  read: 2026-12-26
+  check: {lld: {number: message_max_kib, value: 1024}}
+- service: aws.sqs
+  name: a received message is hidden for 30 seconds by default, then comes again
+  link: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html
+  sentence: "The default visibility timeout for a queue is 30 seconds"
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: queue, name: jobs, component: aws.sqs, file: "queues:\n  jobs: {}\n"}
+    code: |
+      from katta.aws import boto3
+      import time
+      def handle():
+          q = boto3.client("sqs")
+          url = q.get_queue_url(QueueName="jobs")["QueueUrl"]
+          q.send_message(QueueUrl=url, MessageBody="a")
+          first = len(q.receive_message(QueueUrl=url).get("Messages", []))
+          time.sleep(29)
+          hidden = len(q.receive_message(QueueUrl=url).get("Messages", []))
+          time.sleep(2)
+          return [first, hidden, len(q.receive_message(QueueUrl=url).get("Messages", []))]
+    expect: [1, 0, 1]
+- service: aws.sqs
+  name: a standard queue may deliver a message twice, so consumers are idempotent
+  link: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html
+  sentence: "Design your applications to be idempotent"
+  read: 2026-12-26
+  check: none
+  why: "the duplicate is a test of the judge (L-G07), proven by the queue part's own tests"
+- service: aws.sqs
+  name: a FIFO queue keeps the order of one message group
+  link: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues.html
+  sentence: "The order in which messages are sent and received is strictly preserved"
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: queue, name: jobs, component: aws.sqs, file: "queues:\n  jobs.fifo:\n    type: fifo\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          q = boto3.client("sqs")
+          url = q.get_queue_url(QueueName="jobs.fifo")["QueueUrl"]
+          for i in range(3):
+              q.send_message(QueueUrl=url, MessageBody=str(i), MessageGroupId="g", MessageDeduplicationId=str(i))
+          return [m["Body"] for m in q.receive_message(QueueUrl=url, MaxNumberOfMessages=10).get("Messages", [])]
+    expect: ["0", "1", "2"]
+- service: aws.sqs
+  name: after maxReceiveCount receives a message moves to the dead-letter queue
+  link: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html
+  sentence: "The maxReceiveCount is the number of times a consumer can receive a message from a source queue before it is moved to a dead-letter queue."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: queue, name: jobs, component: aws.sqs, file: "queues:\n  jobs:\n    visibility_timeout_seconds: 1\n    dead_letter: {queue: dead, max_receive_count: 2}\n  dead: {}\n"}
+    code: |
+      from katta.aws import boto3
+      import time
+      def handle():
+          q = boto3.client("sqs")
+          url = q.get_queue_url(QueueName="jobs")["QueueUrl"]
+          q.send_message(QueueUrl=url, MessageBody="a")
+          seen = []
+          for _ in range(3):
+              seen.append(len(q.receive_message(QueueUrl=url).get("Messages", [])))
+              time.sleep(2)
+          dead = q.receive_message(QueueUrl=q.get_queue_url(QueueName="dead")["QueueUrl"]).get("Messages", [])
+          return [seen, len(dead)]
+    expect: [[1, 1, 0], 1]
+# ---- aws.s3 ------------------------------------------------------------------------------------------------------
+- service: aws.s3
+  name: reads after a write or delete are strongly consistent
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+  sentence: "Amazon S3 provides strong read-after-write consistency for PUT and DELETE requests of objects in your Amazon S3 bucket in all AWS Regions."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: object-storage, name: media, component: aws.s3, file: "buckets:\n  media: {}\n"}
+    code: |
+      from katta.aws import boto3
+      def handle():
+          s = boto3.client("s3")
+          s.put_object(Bucket="media", Key="a", Body=b"1")
+          s.put_object(Bucket="media", Key="a", Body=b"2")
+          return s.get_object(Bucket="media", Key="a")["Body"].read().decode()
+    expect: "2"
+- service: aws.s3
+  name: If-None-Match refuses to overwrite an object that exists
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html
+  sentence: "The If-None-Match header prevents overwrites of existing data by validating that there's not an object with the same key name already in your bucket."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: object-storage, name: media, component: aws.s3, file: "buckets:\n  media: {}\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          s = boto3.client("s3")
+          s.put_object(Bucket="media", Key="a", Body=b"1", IfNoneMatch="*")
+          try:
+              s.put_object(Bucket="media", Key="a", Body=b"2", IfNoneMatch="*")
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: "PreconditionFailed"
+- service: aws.s3
+  name: one PUT takes at most 5 GB, larger objects go in parts
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html
+  sentence: "With a single PUT operation, you can upload a single object up to 5 GB in size."
+  read: 2026-12-26
+  check: {hld: {limit: max_single_upload_mib, value: 5120}}
+- service: aws.s3
+  name: 3,500 writes a second for each prefix
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html
+  sentence: "Amazon S3 supports at least 3,500 PUT/COPY/POST/DELETE"
+  read: 2026-12-26
+  check: {hld: {limit: writes_per_second, value: 3500}}
+- service: aws.s3
+  name: event notifications are delivered at least once
+  link: https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html
+  sentence: "Amazon S3 event notifications are designed to be delivered at least once."
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - a new object starts no function or queue message here"
+# ---- aws.aurora --------------------------------------------------------------------------------------------------
+- service: aws.aurora
+  name: up to 15 replicas
+  link: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html
+  sentence: "An Aurora DB cluster can contain up to 15 Aurora Replicas."
+  read: 2026-12-26
+  check: {hld: {limit: max_read_replicas, value: 15}}
+- service: aws.aurora
+  name: one storage volume of up to 256 TiB
+  link: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html
+  sentence: "Aurora cluster volume can grow up to 256 tebibytes (TiB) for specific engine versions"
+  read: 2026-12-26
+  check: {hld: {limit: max_storage_tib, value: 256}}
+- service: aws.aurora
+  name: replicas read the writer's volume, so a write is not repeated on each
+  link: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html
+  sentence: "Aurora cluster volume"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - the engines charge each replica with the writes, as for PostgreSQL"
+# ---- aws.documentdb ----------------------------------------------------------------------------------------------
+- service: aws.documentdb
+  name: a document is at most 16 MiB
+  link: https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html
+  sentence: "Document size 16 MiB"
+  read: 2026-12-26
+  check: {hld: {limit: max_document_kb, value: 16384}}
+- service: aws.documentdb
+  name: up to 15 replicas, whose reads are eventually consistent
+  link: https://docs.aws.amazon.com/documentdb/latest/developerguide/how-it-works.html
+  sentence: "Reads from Amazon DocumentDB replicas are eventually consistent with minimal replica lag"
+  read: 2026-12-26
+  check: {lld: {kind: document-database, number: replicas_max, value: 15}}
+- service: aws.documentdb
+  name: it has no $vectorSearch operator of its own
+  link: https://docs.aws.amazon.com/documentdb/latest/developerguide/functional-differences.html
+  sentence: "Amazon DocumentDB does not support $vectorSearch as an independent operator."
+  read: 2026-12-26
+  check: none
+  why: "a design asks for vectors from a vector store here; the document part has no vector search for this service"
+# ---- aws.keyspaces -----------------------------------------------------------------------------------------------
+- service: aws.keyspaces
+  name: a row is at most 1 MB
+  link: https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html
+  sentence: "Max row size The maximum size of a row, excluding static column data."
+  read: 2026-12-26
+  check: {lld: {kind: wide-column-database, number: row_max_mb, value: 1}}
+- service: aws.keyspaces
+  name: writes are made at LOCAL_QUORUM, three copies
+  link: https://docs.aws.amazon.com/keyspaces/latest/devguide/consistency.html
+  sentence: "Writes are durably stored before they are acknowledged using the LOCAL_QUORUM consistency level."
+  read: 2026-12-26
+  check: none
+  why: "the copies are the service's own (services.yaml built_in_standby); proven by the standby tests"
+- service: aws.keyspaces
+  name: a logged batch takes at most 100 statements
+  link: https://docs.aws.amazon.com/keyspaces/latest/devguide/functional-differences.html
+  sentence: "Logged batch – supports up to 100 commands per batch."
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - the wide-column part is Cassandra, whose batch is limited by size"
+# ---- aws.neptune -------------------------------------------------------------------------------------------------
+- service: aws.neptune
+  name: it is queried with openCypher, Gremlin or SPARQL
+  link: https://docs.aws.amazon.com/neptune/latest/userguide/intro.html
+  sentence: "Neptune supports the popular property-graph query languages Apache TinkerPop Gremlin and Neo4j's openCypher"
+  read: 2026-12-26
+  check: none
+  why: "the graph part answers openCypher and Gremlin, proven against Neo4j (test/twins/neo4j)"
+- service: aws.neptune
+  name: a cluster volume grows to 128 TiB
+  link: https://docs.aws.amazon.com/neptune/latest/userguide/limits.html
+  sentence: "A Neptune cluster volume can grow to a maximum size of 128 tebibytes (TiB) in all supported regions."
+  read: 2026-12-26
+  check: {lld: {kind: graph-database, number: storage_max_tib, value: 128}}
+- service: aws.neptune
+  name: only encrypted connections are allowed
+  link: https://docs.aws.amazon.com/neptune/latest/userguide/limits.html
+  sentence: "Amazon Neptune only allows Secure Sockets Layer (SSL) connections through HTTPS to any instance or cluster endpoint."
+  read: 2026-12-26
+  check: none
+  why: "no transport is simulated"
+# ---- aws.timestream ----------------------------------------------------------------------------------------------
+- service: aws.timestream
+  name: a write takes at most 100 records
+  link: https://docs.aws.amazon.com/timestream/latest/developerguide/ts-limits.html
+  sentence: "100"
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: time-series-database, name: metrics, component: aws.timestream, file: "buckets:\n  cpu_table: {}\n"}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          w = boto3.client("timestream-write")
+          record = {"MeasureName": "v", "MeasureValue": "1", "Time": "1767225600000", "Dimensions": [{"Name": "h", "Value": "a"}]}
+          try:
+              w.write_records(DatabaseName="metrics", TableName="cpu_table", Records=[record] * 101)
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: "ValidationException"
+- service: aws.timestream
+  name: Timestream for InfluxDB is a managed InfluxDB
+  link: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+  sentence: "What is Timestream for InfluxDB?"
+  read: 2026-12-26
+  check: none
+  why: "the time-series part answers like InfluxDB 2 (test/twins/influxdb)"
+# ---- aws.memorydb ------------------------------------------------------------------------------------------------
+- service: aws.memorydb
+  name: it is durable, so a restart empties nothing
+  link: https://docs.aws.amazon.com/memorydb/latest/devguide/what-is-memorydb-for-redis.html
+  sentence: "Amazon MemoryDB is a durable, in-memory database service"
+  read: 2026-12-26
+  check:
+    parts: {m: [cache, {}, {component: aws.memorydb}]}
+    steps: [{part: m, op: SET, args: [k, v]}, {part: m, do: flush}, {part: m, op: GET, args: [k], pick: [""]}]
+    expect: ["ok", "ok", ["v"]]
+- service: aws.memorydb
+  name: a primary is strongly consistent
+  link: https://docs.aws.amazon.com/memorydb/latest/devguide/consistency.html
+  sentence: "In MemoryDB, primary nodes are strongly consistent."
+  read: 2026-12-26
+  check: none
+  why: "the cache part answers from one copy, so a read after a write is never old"
+- service: aws.memorydb
+  name: reads are microseconds and writes single-digit milliseconds
+  link: https://docs.aws.amazon.com/memorydb/latest/devguide/what-is-memorydb-for-redis.html
+  sentence: "microsecond read and single-digit millisecond write latency"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - writes cost the same as a cache write here, not a few milliseconds"
+# ---- aws.efs -----------------------------------------------------------------------------------------------------
+- service: aws.efs
+  name: close-to-open consistency, as NFS
+  link: https://docs.aws.amazon.com/efs/latest/ug/features.html
+  sentence: "Amazon EFS provides the close-to-open consistency semantics that applications expect from NFS."
+  read: 2026-12-26
+  check: none
+  why: "proven by the file part's own tests"
+- service: aws.efs
+  name: instances in several zones share the same file system
+  link: https://docs.aws.amazon.com/efs/latest/ug/how-it-works.html
+  sentence: "access the file system, so that many users can access and share a common data source."
+  read: 2026-12-26
+  check: none
+  why: "the zones of a managed file system are in the engine (lld zone tests)"
+- service: aws.efs
+  name: Elastic throughput reaches 500,000 write operations a second
+  link: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+  sentence: "Regional Elastic ~1 millisecond (ms) ~2.7 milliseconds (ms) 900,000–2,500,0003 500,0003"
+  read: 2026-12-26
+  check: {lld: {number: writes_per_s, value: 500000}}
+# ---- aws.fsx -----------------------------------------------------------------------------------------------------
+- service: aws.fsx
+  name: FSx for Windows File Server is reached over SMB
+  link: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/what-is.html
+  sentence: "industry-standard Server Message Block (SMB) protocol"
+  read: 2026-12-26
+  check: none
+  why: "the file part is a mounted folder; the protocol is not seen by code"
+- service: aws.fsx
+  name: FSx for Lustre gives sub-millisecond latency
+  link: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+  sentence: "sub-millisecond latencies"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - FSx is judged with the basic file system's times"
+- service: aws.fsx
+  name: FSx for Lustre gives up to millions of operations a second
+  link: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+  sentence: "up to millions of IOPS"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - no number of its own, the figures depend on the size bought"
+# ---- aws.athena --------------------------------------------------------------------------------------------------
+- service: aws.athena
+  name: it is serverless and runs a query you start and then poll
+  link: https://docs.aws.amazon.com/athena/latest/ug/what-is.html
+  sentence: "there is no infrastructure to set up or manage, and you pay only for the queries you run."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: data-warehouse, name: lake, component: aws.athena, file: "CREATE TABLE t (id int);"}
+    code: |
+      from katta.aws import boto3
+      import time
+      def handle():
+          a = boto3.client("athena")
+          qid = a.start_query_execution(QueryString="SELECT id FROM t", WorkGroup="lake")["QueryExecutionId"]
+          time.sleep(10)
+          return [a.get_query_execution(QueryExecutionId=qid)["QueryExecution"]["Status"]["State"]]
+    expect: ["SUCCEEDED"]
+- service: aws.athena
+  name: partitioning is how a query reads less and costs less
+  link: https://docs.aws.amazon.com/athena/latest/ug/performance-tuning.html
+  sentence: "Use partitioning and bucketing"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - the warehouse part has no partitions, so bytes scanned do not fall with them"
+- service: aws.athena
+  name: queries have a time limit
+  link: https://docs.aws.amazon.com/athena/latest/ug/service-limits.html
+  sentence: "DML query timeout"
+  read: 2026-12-26
+  check: none
+  why: "no simulated query runs that long"
+# ---- aws.cognito -------------------------------------------------------------------------------------------------
+- service: aws.cognito
+  name: an access token lasts 5 minutes to 1 day
+  link: https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html
+  sentence: "You can set the access token expiration to any value between 5 minutes and 1 day."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: identity, name: users, component: aws.cognito, file: "access_token_seconds: 60\n"}
+    refused: access_token_seconds
+- service: aws.cognito
+  name: a revoked token cannot call the pool
+  link: https://docs.aws.amazon.com/cognito/latest/developerguide/token-revocation.html
+  sentence: "Revoked tokens can't be used with any Amazon Cognito API calls that require a token."
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: identity, name: users, component: aws.cognito, file: ""}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          c = boto3.client("cognito-idp")
+          c.sign_up(ClientId="users", Username="ann", Password="Passw0rd!long")
+          t = c.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", ClientId="users", AuthParameters={"USERNAME": "ann", "PASSWORD": "Passw0rd!long"})["AuthenticationResult"]["AccessToken"]
+          c.global_sign_out(AccessToken=t)
+          try:
+              c.get_user(AccessToken=t)
+          except ClientError as e:
+              return e.response["Error"]["Code"]
+    expect: "NotAuthorizedException"
+- service: aws.cognito
+  name: tokens are signed, so a service can check them itself
+  link: https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html
+  sentence: "User pool tokens indicate validity with objects like the expiration time, issuer, and digital signature."
+  read: 2026-12-26
+  check: none
+  why: "proven by the identity and gateway twin tests (a pool token passes the gateway)"
+# ---- aws.x-ray ---------------------------------------------------------------------------------------------------
+- service: aws.x-ray
+  name: it holds traces, not your metrics
+  link: https://docs.aws.amazon.com/xray/latest/devguide/aws-xray.html
+  sentence: "AWS X-Ray receives traces from your application"
+  read: 2026-12-26
+  check:
+    parts:
+      - {kind: monitoring, name: traces, component: aws.x-ray, file: ""}
+    code: |
+      from katta.aws import boto3, ClientError
+      def handle():
+          x = boto3.client("xray").put_trace_segments(TraceSegmentDocuments=['{"id": "1", "name": "a", "trace_id": "1-x", "start_time": 1}'])
+          try:
+              boto3.client("cloudwatch").put_metric_data(Namespace="traces", MetricData=[{"MetricName": "errors", "Value": 1}])
+          except ClientError as e:
+              return [len(x["UnprocessedTraceSegments"]), "X-Ray holds traces" in str(e)]
+    expect: [0, true]
+- service: aws.x-ray
+  name: 2,600 segments a second per Region
+  link: https://docs.aws.amazon.com/general/latest/gr/xray.html
+  sentence: "Segments per second Each supported Region: 2,600"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - segments are counted as metric calls, not against their own quota"
+- service: aws.x-ray
+  name: by default it samples the first request each second and five percent of the rest
+  link: https://docs.aws.amazon.com/xray/latest/devguide/xray-console-sampling.html
+  sentence: "By default, the SDK records the first request each second, and five percent of any additional requests."
+  read: 2026-12-26
+  check: none
+  why: "no sampling is simulated, so a test may find every trace"
+# ---- aws.ec2 -----------------------------------------------------------------------------------------------------
+- service: aws.ec2
+  name: a Spot Instance gets two minutes of warning
+  link: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html
+  sentence: "A Spot Instance interruption notice is a warning that is issued two minutes before Amazon EC2 stops or terminates your Spot Instance."
+  read: 2026-12-26
+  check: none
+  why: "no interruption of a kind of purchase is simulated"
+- service: aws.ec2
+  name: simple scaling waits 300 seconds between changes by default
+  link: https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-scaling-cooldowns.html
+  sentence: "By default, this cooldown period is set to 300 seconds (5 minutes)."
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - a server part does not scale by itself in a test"
+- service: aws.ec2
+  name: T instances have a baseline and burst above it
+  link: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances.html
+  sentence: "The T instance family provides a baseline CPU performance with the ability to burst above the baseline at any time for as long as required."
+  read: 2026-12-26
+  check: none
+  why: "one fixed server size is judged"
+# ---- aws.ecs -----------------------------------------------------------------------------------------------------
+- service: aws.ecs
+  name: a stopped container gets SIGTERM first
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-lifecycle-explanation.html
+  sentence: "This is SIGTERM by default."
+  read: 2026-12-26
+  check: none
+  why: "no shutdown signal reaches reader code"
+- service: aws.ecs
+  name: a rolling deploy is bounded by a minimum and a maximum percent
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-ecs.html
+  sentence: "The minimumHealthyPercent represents the lower limit on the number of tasks that should be running and healthy"
+  read: 2026-12-26
+  check: none
+  why: "no deployment is simulated"
+- service: aws.ecs
+  name: a service scales its desired count by a policy
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html
+  sentence: "Automatic scaling is the ability to increase or decrease the desired number of tasks in your Amazon ECS service automatically."
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - a server part does not scale by itself in a test"
+# ---- aws.eks -----------------------------------------------------------------------------------------------------
+- service: aws.eks
+  name: AWS runs the Kubernetes control plane
+  link: https://docs.aws.amazon.com/eks/latest/userguide/what-is-eks.html
+  sentence: "AWS manages the Kubernetes control plane when you create a cluster with EKS."
+  read: 2026-12-26
+  check: none
+  why: "no cluster is simulated; the node is judged as servers"
+- service: aws.eks
+  name: a version has 14 months of standard support
+  link: https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
+  sentence: "A minor version is under standard support in Amazon EKS for the first 14 months"
+  read: 2026-12-26
+  check: none
+  why: "an upgrade calendar is not part of a design run"
+- service: aws.eks
+  name: nodes scale with Karpenter or the Cluster Autoscaler
+  link: https://docs.aws.amazon.com/eks/latest/userguide/autoscaling.html
+  sentence: "Scale cluster compute with Karpenter and Cluster Autoscaler"
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - no pod or node scaling, and no cluster fee in the price"
+# ---- aws.fargate -------------------------------------------------------------------------------------------------
+- service: aws.fargate
+  name: a task definition states its CPU and memory
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html
+  sentence: "require that you specify CPU and memory at the task level."
+  read: 2026-12-26
+  check: none
+  why: "one fixed server size is judged"
+- service: aws.fargate
+  name: Fargate Spot tasks are interrupted with a two-minute warning
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html
+  sentence: "When AWS needs the capacity back, your tasks are interrupted with a two-minute warning."
+  read: 2026-12-26
+  check: none
+  why: "no interruption of a kind of purchase is simulated"
+- service: aws.fargate
+  name: Fargate Spot is cheaper than Fargate
+  link: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html
+  sentence: "run interruption tolerant Amazon ECS tasks at a rate that's discounted compared to the Fargate price."
+  read: 2026-12-26
+  check: none
+  why: "a difference kept - Fargate is priced as an EC2 instance"

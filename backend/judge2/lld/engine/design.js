@@ -104,6 +104,8 @@ function engineDesign(specs) {
       replaceS: model.replaceS ?? null,
       // Why apart from failoverS: it applies only when a shard has no drawn unit left (state.js stateAt)
       standby: serviceOf(spec)?.standby ?? null,
+      // Why: a durable in-memory store (MemoryDB) is never emptied by the flush fault
+      durable: spec.component === 'aws.memorydb',
     })
   }
   const balancer = specs.find((s) => s.kind === 'load-balancer')
