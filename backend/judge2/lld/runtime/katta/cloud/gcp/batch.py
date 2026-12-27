@@ -5,12 +5,41 @@ runs neither. So the job code of the docs builds, create_job says what to use in
 in a project with no jobs. Nothing here calls a part.
 """
 
+import re
+
 from . import common, errors
 
 # Why one text: what to draw instead is the whole use of the message
 _NO_JOBS = ("Batch jobs are not simulated: they run a container or a script on machines made for them. Give the work to "
             "a worker part that reads a queue or a subscription (publish one message per task with pubsub_v1 or "
             "tasks_v2), and put the job's code in its on_message")
+
+
+# Why these: Batch's documented job limits and maxRetryCount range; jobs.create refuses past them
+_TASKS_MAX, _PARALLEL_MAX, _RETRIES_MAX = 100_000, 5_000, 10
+# Why: the documented form of a job id (at most 63, lowercase letters, digits and '-', not '-' at an end)
+_JOB_ID = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def _value(message, name):
+    """A field of a job's message, given as a message or a dict."""
+    return message.get(name) if isinstance(message, dict) else getattr(message, name, None)
+
+
+def _check(job, job_id):
+    """Raises what Batch raises for a job it would not accept. Why before "not simulated": a job Google refuses must
+    not look like one that only this judge cannot run."""
+    if job_id and not _JOB_ID.fullmatch(job_id):
+        raise errors.InvalidArgument(f"job_id {job_id!r}: at most 63 lowercase letters, digits and '-', starting with "
+                                     "a letter and not ending with '-'")
+    for group in _value(job, "task_groups") or ():
+        for name, most in (("task_count", _TASKS_MAX), ("parallelism", _PARALLEL_MAX)):
+            n = _value(group, name)
+            if n is not None and not 0 <= n <= most:
+                raise errors.InvalidArgument(f"task_groups.{name} must be at most {most}")
+        retries = _value(_value(group, "task_spec"), "max_retry_count")
+        if retries is not None and not 0 <= retries <= _RETRIES_MAX:
+            raise errors.InvalidArgument(f"task_spec.max_retry_count must be from 0 to {_RETRIES_MAX}")
 
 
 class _Spec:
@@ -96,6 +125,7 @@ def build(world):
 
         def create_job(self, request=None, *, parent=None, job=None, job_id=None, retry=None,
                        timeout=None, metadata=()):
+            _check(field(request, "job", job), field(request, "job_id", job_id))
             raise errors.MethodNotImplemented(_NO_JOBS)
 
         def get_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
