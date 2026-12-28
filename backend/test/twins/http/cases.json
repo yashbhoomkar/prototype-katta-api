@@ -1,0 +1,11 @@
+[
+ {"name": "answers-and-errors", "steps": ["c.get('/items/5', params={'q': 'a b'}).json()", "c.get('/items/x').status_code", "c.post('/orders', json={'cents': 1}).status_code", "c.post('/orders', json={}).status_code", "c.get('/status/404').json()", "[c.get('/status/409').status_code, c.get('/status/409').headers['content-type']]", "c.get('/nothing').status_code", "c.get('/nothing').json()", "[c.put('/items/5').status_code, c.put('/items/5').headers['allow']]", "c.head('/items/5').status_code"]},
+ {"name": "unhandled-error", "steps": ["c.get('/boom').status_code", "http('api').get('/boom').text", "'secret' in http('api').get('/boom').text"]},
+ {"name": "raise-for-status", "steps": ["c.get('/items/5').raise_for_status().status_code", "c.get('/status/404').raise_for_status()", "c.get('/boom').raise_for_status()", "c.get('/go/303').raise_for_status()"]},
+ {"name": "redirects-are-off-by-default", "steps": ["[c.get('/go/302').status_code, c.get('/go/302').is_redirect, c.get('/go/302').headers['location']]", "c.post('/go/303', json={}).status_code"]},
+ {"name": "redirect-methods", "steps": ["c.post('/go/303', json={'a': 1}, follow_redirects=True).json()", "c.post('/go/301', json={'a': 1}, follow_redirects=True).json()", "c.post('/go/302', json={'a': 1}, follow_redirects=True).json()", "c.post('/go/307', json={'a': 1}, follow_redirects=True).json()", "c.put('/go/301', json={'a': 1}, follow_redirects=True).json()", "c.put('/go/302', json={'a': 1}, follow_redirects=True).json()", "c.put('/go/308', json={'a': 1}, follow_redirects=True).json()", "len(c.get('/go/302', follow_redirects=True).history)", "c.get('/loop', follow_redirects=True)"]},
+ {"name": "authorization-across-hosts", "steps": ["c.get('/go/302', headers={'Authorization': 'Bearer t'}, follow_redirects=True).json()['auth']", "c.get('/go/302', params={'to': OTHER + '/echo'}, headers={'Authorization': 'Bearer t'}, follow_redirects=True).json()['auth']"]},
+ {"name": "cookies", "steps": ["c.get('/echo').json()['cookie']", "c.get('/login').headers['set-cookie']", "c.get('/echo').json()['cookie']", "dict(c.cookies)", "http('api').get('/echo').json()['cookie']"]},
+ {"name": "retry-after", "steps": ["[c.get('/limited').status_code, c.get('/limited').headers['retry-after']]", "c.get('/unavailable').status_code"]},
+ {"name": "no-such-host", "steps": ["http('nowhere').get('/')"]}
+]

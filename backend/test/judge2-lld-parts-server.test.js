@@ -35,8 +35,8 @@ def app(sim, copies=2, name="app"):
 
 // Why: Starlette's rules are the contract (24 14.2): the FIRST registered route that matches wins (so a templated
 // route registered before a literal one shadows it), a known path with the wrong method is 405 with Allow, an unknown
-// path is the judge's 404 body, and HEAD is answered by the GET route without a body.
-test('routing: first match wins, 405 with Allow, 404 body, HEAD from GET, path params', async () => {
+// path is the judge's 404 body, and HEAD on a GET route is 405 without a body, as FastAPI answers it (twin test/twins/http).
+test('routing: first match wins, 405 with Allow, 404 body, HEAD is no GET, path params', async () => {
   const out = await front(APP + `
 s = Sim(); app(s)
 [s.send("app", "GET", "/links/abc"), s.send("app", "GET", "/links/special"), s.send("app", "PUT", "/links/abc"),
@@ -46,7 +46,7 @@ s = Sim(); app(s)
   assert.deepStrictEqual(out[1][2], { code: 'special' })
   assert.deepStrictEqual(out[2], [405, { allow: 'DELETE, GET', 'content-type': 'application/json' }, { error: 'method_not_allowed' }])
   assert.deepStrictEqual(out[3], [404, { 'content-type': 'application/json' }, { error: 'not_found' }])
-  assert.deepStrictEqual(out[4], [200, { 'content-type': 'application/json' }, null])
+  assert.deepStrictEqual(out[4], [405, { allow: 'DELETE, GET', 'content-type': 'application/json' }, null])
 })
 
 // Why: FastAPI's conversions decide what the caller sees (24 14.2, Decision C1): a dict is JSON 200, a Response passes

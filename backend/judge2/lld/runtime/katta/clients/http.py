@@ -204,6 +204,27 @@ class Client:
         self.headers = Headers(headers)
         self.follow_redirects = follow_redirects
         self.base_url = f"http://{host}"
+        # Why per host: httpx keeps a client's cookies and sends each back only to the host that set it
+        self._jar = {}
+
+    @property
+    def cookies(self):
+        """The cookies held for the client's own host, name to value (httpx's Client.cookies)."""
+        return self._jar.setdefault(self._host, {})
+
+    # Why only name, value, Max-Age=0 and Secure: what decides whether the next request carries it (these URLs are
+    # http, so a Secure cookie is never sent back)
+    def _keep_cookie(self, host, header):
+        pair, *flags = [p.strip() for p in header.split(";")]
+        name, eq, value = pair.partition("=")
+        if not eq or not name:
+            return
+        flags = {f.lower() for f in flags}
+        jar = self._jar.setdefault(host, {})
+        if "max-age=0" in flags or "secure" in flags:
+            jar.pop(name, None)
+        else:
+            jar[name] = value
 
     # Why one method per verb with httpx's keyword sets: `client.get(url, json=...)` is a TypeError in httpx too.
     def get(self, url, *, params=None, headers=None, follow_redirects=_UNSET, timeout=_UNSET):
@@ -281,7 +302,13 @@ class Client:
         history = []
         host, path, query = self._split(url, params)
         while True:
-            resp = self._send(method, host, path, query, hdrs, body, t_ms, history)
+            sent = hdrs
+            if self._jar.get(host) and "cookie" not in hdrs:
+                sent = hdrs.copy()
+                sent["Cookie"] = "; ".join(f"{k}={v}" for k, v in self._jar[host].items())
+            resp = self._send(method, host, path, query, sent, body, t_ms, history)
+            if "set-cookie" in resp.headers:
+                self._keep_cookie(host, resp.headers["set-cookie"])
             if not (follow and resp.is_redirect):
                 return resp
             if len(history) >= MAX_REDIRECTS:
@@ -289,12 +316,14 @@ class Client:
             history.append(resp)
             new_method = _redirect_method(resp.status_code, method)
             if new_method != method:
-                # Why the body goes: httpx drops it (and its headers) when a redirect switches the method to GET.
+                # Why the body goes: httpx drops it when a redirect switches the method to GET (Content-Type stays)
                 method, body = new_method, b""
-                hdrs = hdrs.copy()
-                if "content-type" in hdrs:
-                    del hdrs["content-type"]
+            before = host
             host, path, query = self._split(resp.headers["location"], None, host)
+            # Why: httpx never carries the Authorization header over to another host
+            if host != before and "authorization" in hdrs:
+                hdrs = hdrs.copy()
+                del hdrs["authorization"]
 
     def _split(self, url, params, host=None):
         """(host, path, query) of a path or an absolute URL. Why an absolute URL may name another part: httpx sends

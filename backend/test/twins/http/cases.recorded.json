@@ -1,0 +1,11 @@
+{"recorded_with": "FastAPI 0.168.5, uvicorn 0.58.0, httpx 0.29.0", "cases": {
+  "answers-and-errors": [{"id": 5, "q": "a b"}, 422, 201, 422, {"detail": {"code": 404}}, [409, "application/json"], 404, {"detail": "Not Found"}, [405, "GET"], 405],
+  "unhandled-error": [500, "Internal Server Error", false],
+  "raise-for-status": [200, {"error": "HTTPStatusError"}, {"error": "HTTPStatusError"}, {"error": "HTTPStatusError"}],
+  "redirects-are-off-by-default": [[302, true, "/echo"], 303],
+  "redirect-methods": [{"method": "GET", "auth": null, "type": "application/json", "cookie": null}, {"method": "GET", "auth": null, "type": "application/json", "cookie": null}, {"method": "GET", "auth": null, "type": "application/json", "cookie": null}, {"method": "POST", "auth": null, "type": "application/json", "cookie": null}, {"method": "PUT", "auth": null, "type": "application/json", "cookie": null}, {"method": "GET", "auth": null, "type": "application/json", "cookie": null}, {"method": "PUT", "auth": null, "type": "application/json", "cookie": null}, 1, {"error": "TooManyRedirects"}],
+  "authorization-across-hosts": ["Bearer t", null],
+  "cookies": [null, "session=abc; Path=/", "session=abc", {"session": "abc"}, null],
+  "retry-after": [[429, "7"], 503],
+  "no-such-host": [{"error": "ConnectError"}]
+}}

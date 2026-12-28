@@ -1,0 +1,11 @@
+# Where our server part differs from FastAPI under uvicorn. kind: bug, missing or on_purpose.
+- case: answers-and-errors
+  steps: [4, 7]
+  kind: on_purpose
+  real: "an error body is {\"detail\": ...}: HTTPException's detail wrapped, {\"detail\": \"Not Found\"} for an unknown path"
+  ours: "the detail itself is the body and an unknown path is {\"error\": \"not_found\"}: the problems describe their error bodies as {\"error\": code} (24-FORMATS 14.3)"
+- case: unhandled-error
+  steps: [1]
+  kind: on_purpose
+  real: "the body is the text Internal Server Error"
+  ours: "{\"error\": \"internal\"}, the same 500"

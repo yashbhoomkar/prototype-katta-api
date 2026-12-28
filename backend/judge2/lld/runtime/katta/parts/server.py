@@ -23,7 +23,7 @@ from .http_types import (ConnectionClosed, ConnectRefused, HTTPException, HttpRe
                          exception_response, to_response)
 from .registry import register
 
-# Why these methods: the decorators of the subset (24 section 14.2); HEAD is answered by GET routes, as Starlette does.
+# Why these methods: the decorators of the subset (24 section 14.2); HEAD has no route of its own: FastAPI answers it 405.
 ROUTE_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 # Why Starlette's default convertor: `{code}` matches one path segment, never a '/'.
 _PARAM = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -117,11 +117,10 @@ class ServerPart(HttpPart):
 
     def _find(self, method, path):
         """(route, path params) for the request, or (None, allowed methods). Starlette's order: the earliest route
-        whose path AND method match; HEAD is served by a GET route."""
-        want = "GET" if method == "HEAD" else method
+        whose path AND method match. Why HEAD is not a GET: FastAPI's routes take only the methods they name, so it is 405."""
         best, params, allowed = None, None, set()
         for r in self._static.get(path, ()):
-            if r.method == want and (best is None or r.order < best.order):
+            if r.method == method and (best is None or r.order < best.order):
                 best, params = r, {}
             allowed.add(r.method)
         for r in self._templated:
@@ -130,10 +129,10 @@ class ServerPart(HttpPart):
             m = r.regex.match(path)
             if m:
                 allowed.add(r.method)
-                if r.method == want:
+                if r.method == method:
                     best, params = r, m.groupdict()
                     break
-        if best is None and want == "GET" and path == HEALTH_PATH and not allowed:
+        if best is None and method == "GET" and path == HEALTH_PATH and not allowed:
             best, params = Route(0, "GET", HEALTH_PATH, None, _default_health, 200), {}
         if best is not None:
             return best, params
@@ -229,7 +228,7 @@ class ServerPart(HttpPart):
             ctx.detail = {**(ctx.detail or {}), "error": record}
             resp = error_response(500, "internal")
         if req.method == "HEAD":
-            # Why: a HEAD answer is the GET answer's status and headers without the body (Starlette does this).
+            # Why: an answer to HEAD never carries a body on the wire
             return Response(None, resp.status_code, resp.headers)
         return resp
 

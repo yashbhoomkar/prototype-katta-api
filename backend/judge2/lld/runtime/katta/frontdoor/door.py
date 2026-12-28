@@ -34,13 +34,12 @@ class FrontDoor:
 
     def match(self, method, path):
         """(route, path values) for a request, or (None, the methods the path allows)."""
-        want = "GET" if method == "HEAD" else method
         allowed = set()
         for r in self.spec.routes:
             m = r.regex.match(path)
             if m is None:
                 continue
-            if r.method == want:
+            if r.method == method:
                 return r, m.groupdict()
             allowed.add(r.method)
         return None, allowed
