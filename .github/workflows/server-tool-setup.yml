@@ -1,0 +1,49 @@
+name: Set up the server deploy tool
+
+# Why this exists: installs tk-deploy (repo context, server/) on the VPS with the key the deploys already use, so the owner does
+# not have to log in. Safe to run again. It is deleted once the tool works.
+on:
+  push:
+    # only this branch: it must never run with a normal deploy
+    branches: [claude/server-tool-setup]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # the same pinned action and server settings as deploy.yml
+      - uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
+          port: 22
+          command_timeout: 8m
+          script_stop: false # the script sets -eu itself
+          script: |
+            set -eu
+            # the same check as the deploys: this must be the API server
+            id techkatta >/dev/null 2>&1 || { echo 'not the API server'; exit 1; }
+            command -v git >/dev/null || { echo 'git is missing'; exit 1; }
+            K=/root/.ssh/tk_deploy
+            D=/var/lib/tk-deploy/context
+            sudo -n install -d -m 700 /root/.ssh
+            # made on the server, so the private half never leaves it
+            sudo -n test -f $K || sudo -n ssh-keygen -q -t ed25519 -N '' -C tk-deploy -f $K
+            echo 'PUBLIC KEY (safe to share):'
+            sudo -n cat $K.pub
+            S="ssh -i $K -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            # until the owner adds the key to GitHub there is nothing more to do
+            if ! sudo -n env GIT_SSH_COMMAND="$S" git ls-remote git@github.com:Tech-Katta-Org/context.git main >/dev/null 2>&1; then
+              echo 'KEY NOT ADDED TO GITHUB YET'; exit 0
+            fi
+            sudo -n install -d -m 755 /var/lib/tk-deploy
+            sudo -n test -d $D/.git || sudo -n env GIT_SSH_COMMAND="$S" git clone --quiet --branch main git@github.com:Tech-Katta-Org/context.git $D
+            # output hidden: this log is public
+            sudo -n bash $D/server/install.sh >/dev/null 2>&1 || { echo 'INSTALL FAILED'; exit 1; }
+            echo 'INSTALLED'
