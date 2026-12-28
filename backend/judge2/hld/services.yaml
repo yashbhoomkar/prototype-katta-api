@@ -1078,7 +1078,7 @@ services:
     limits:
       - name: push_per_second
         value: 16666
-        unit: "pushes/s per namespace"
+        unit: "push messages/s per account"
         scope: account
         estimate: false
         basis: "1 million a minute under even load."
