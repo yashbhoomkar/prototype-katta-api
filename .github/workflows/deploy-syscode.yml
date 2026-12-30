@@ -108,7 +108,8 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID || '1084375438071-8ssv8q2lmh8odjb1vsms7va7bpcjmjn8.apps.googleusercontent.com' }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           # fixed, not variables: this API belongs to the prototype frontend and must not follow settings meant for the prototype API
-          FRONTEND_ORIGIN: https://prototype.katta.cc
+          # its own domain, and the old address until readers have moved (owner, 2026-12-30)
+          FRONTEND_ORIGIN: https://syscode.katta.cc,https://prototype.katta.cc
           # only gates articles, which are public for now; personal data always needs Google sign-in
           SIGNIN_REQUIRED: '0'
           # its own database, so this API's users and their data are not mixed with another API's

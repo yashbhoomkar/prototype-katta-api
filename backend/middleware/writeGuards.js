@@ -11,6 +11,9 @@ const noStore = (req, res, next) => {
   next()
 }
 
+// clientOrigin is one address or a list of them; empty ones (unset, or only slashes) are dropped, so they can never match
+const originsOf = (clientOrigin) => [clientOrigin ?? []].flat().map((one) => one.replace(/\/+$/, '')).filter(Boolean)
+
 // the cookie is SameSite=Lax, which is not a full CSRF defence for writes, so a write must also come from our own frontend
 // fails closed: with no clientOrigin configured nothing can match, so writes are refused rather than left open
 // it runs before requireAuth: it is a header compare, so a forged cross-site request costs no session or user lookup
@@ -18,11 +21,11 @@ const noStore = (req, res, next) => {
 // a browser's Origin header never ends in a slash, but an env value easily does ("https://x.cc/"), which would then refuse the real
 // frontend on every write; so the configured value is trimmed of trailing slashes once, here (the header itself is compared exactly)
 const createRequireOrigin = (clientOrigin) => {
-  const allowed = clientOrigin ? clientOrigin.replace(/\/+$/, '') : ''
+  const allowed = originsOf(clientOrigin)
   return (req, res, next) => {
     if (isRead(req.method)) return next()
-    // an empty allowed value (unset, or only slashes) never equals a header, and a missing Origin is undefined, so both fail closed
-    if (!allowed || req.get('Origin') !== allowed) return res.status(403).json({ error: 'bad_origin' })
+    // an unset value gives an empty list, and a missing Origin is undefined, so both fail closed
+    if (!allowed.includes(req.get('Origin'))) return res.status(403).json({ error: 'bad_origin' })
     next()
   }
 }
@@ -41,4 +44,4 @@ const createWriteLimiter = ({ limit = 120, windowMs = 60 * 1000, now = Date.now 
   }
 }
 
-module.exports = { noStore, createRequireOrigin, createWriteLimiter }
+module.exports = { originsOf, noStore, createRequireOrigin, createWriteLimiter }
