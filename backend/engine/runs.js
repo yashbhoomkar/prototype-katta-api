@@ -8,11 +8,14 @@ const JUDGE_TIMEOUT_MS = 330 * 1000
 // the judge's largest honest answer is far below this; a cap so a fault there can't fill this process
 const MAX_ANSWER = 2 * 1024 * 1024
 
-// one POST /judge; rejects on anything but a 200 with JSON
+// a check only reads the drawing
+const CHECK_TIMEOUT_MS = 10 * 1000
+
+// one POST to the judge; rejects on anything but a 200 with JSON
 // http and not fetch: fetch gives up on an answer after 300 seconds by itself
-const askJudge = ({ url, key }) => (submission) => new Promise((resolve, reject) => {
+const askJudge = ({ url, key, path = '/judge', timeoutMs = JUDGE_TIMEOUT_MS }) => (submission) => new Promise((resolve, reject) => {
   const body = JSON.stringify(submission)
-  const req = http.request(new URL('/judge', url), {
+  const req = http.request(new URL(path, url), {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: `Bearer ${key}` },
   }, (res) => {
     const parts = []
@@ -32,7 +35,7 @@ const askJudge = ({ url, key }) => (submission) => new Promise((resolve, reject)
       }
     })
   })
-  req.setTimeout(JUDGE_TIMEOUT_MS, () => req.destroy(new Error('judge did not answer in time')))
+  req.setTimeout(timeoutMs, () => req.destroy(new Error('judge did not answer in time')))
   req.on('error', reject)
   req.end(body)
 })
@@ -40,7 +43,8 @@ const askJudge = ({ url, key }) => (submission) => new Promise((resolve, reject)
 // maxWaiting: with about a minute per run, nobody should wait much longer than ten
 // goneMs: a waiting run nobody has asked about for this long is dropped, its reader closed the page (a hidden tab asks once a minute)
 // keepMs: how long a finished result can still be fetched
-const createRuns = ({ judge, maxWaiting = 10, goneMs = 150 * 1000, keepMs = 15 * 60 * 1000, now = Date.now, log = console.error }) => {
+// check: what the judge says about a drawing without running it, so it takes no place in the queue
+const createRuns = ({ judge, check = async () => ({ problems: [] }), maxWaiting = 10, goneMs = 150 * 1000, keepMs = 15 * 60 * 1000, now = Date.now, log = console.error }) => {
   const runs = new Map()
   const waiting = []
   let busy = false
@@ -78,6 +82,7 @@ const createRuns = ({ judge, maxWaiting = 10, goneMs = 150 * 1000, keepMs = 15 *
   }
 
   return {
+    check,
     // the new run's id, or null when too many wait
     add(submission) {
       tidy()
@@ -101,4 +106,4 @@ const createRuns = ({ judge, maxWaiting = 10, goneMs = 150 * 1000, keepMs = 15 *
   }
 }
 
-module.exports = { createRuns, askJudge }
+module.exports = { createRuns, askJudge, CHECK_TIMEOUT_MS }
