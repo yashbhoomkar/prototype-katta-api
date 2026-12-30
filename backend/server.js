@@ -32,6 +32,7 @@ const { LldSubmission, LldPassed } = require('./judge2/lld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
 const { createContests } = require('./contest')
+const { createEngine } = require('./engine')
 const { loadContests, contestPool, judgedIn } = require('./contest/files')
 const { ContestDraw, ContestEntry, ContestSubmit } = require('./contest/model')
 const { resolveContests, normaliseOrigins, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
@@ -177,6 +178,7 @@ const start = async () => {
 
   // dependencies are passed in (not imported) so tests can inject a fake verifier
   const app = createApp({
+    engineRuns: createEngine(process.env),
     store,
     problemStore,
     siteStore,
