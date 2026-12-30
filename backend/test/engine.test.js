@@ -39,6 +39,28 @@ test('code, a wrong shape and a stranger site are refused', async (t) => {
   assert.equal((await fetch(`${url}/v1/engine/runs/nope`)).status, 404)
 })
 
+test('a quick run says so to the judge and has a limit of its own', async (t) => {
+  const sent = []
+  const url = await site(t, createRuns({ judge: async (submission) => { sent.push(submission.settings); return RESULT } }), { runLimit: 1, quickLimit: 2 })
+  const all = []
+  for (const quick of [true, true, true, false, 'yes']) all.push((await post(url, { ...BODY, quick })).status)
+  assert.deepEqual(all, [202, 202, 429, 202, 429])
+  await later()
+  assert.deepEqual(sent, [{ quick: true }, { quick: true }, {}])
+})
+
+test('a check asks the judge at once, also while a run goes on', async (t) => {
+  const check = (url, body = BODY, origin = ORIGIN) => fetch(`${url}/v1/engine/check`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body) })
+  const runs = createRuns({ judge: () => new Promise(() => {}), check: async ({ problem }) => ({ problems: [`Api line 2: ${problem}`] }) })
+  const url = await site(t, runs, { checkLimit: 4 })
+  await post(url)
+  assert.deepEqual(await (await check(url)).json(), { problems: ['Api line 2: short-links'] })
+  assert.equal((await check(url, { ...BODY, drawing: 'x' })).status, 400)
+  assert.equal((await check(url, BODY, 'https://evil.example')).status, 403)
+  const silent = await site(t, createRuns({ judge: async () => RESULT, check: async () => { throw new Error('gone') } }))
+  assert.equal((await check(silent)).status, 503)
+})
+
 test('one address gets only so many runs', async (t) => {
   const url = await site(t, createRuns({ judge: async () => RESULT }), { runLimit: 2 })
   assert.deepEqual([(await post(url)).status, (await post(url)).status, (await post(url)).status], [202, 202, 429])
