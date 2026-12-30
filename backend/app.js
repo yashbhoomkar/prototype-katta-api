@@ -17,6 +17,7 @@ const { createRunnerReachability } = require('./services/runnerClient')
 const { createHldSubmitRoutes } = require('./judge2/hld/submit')
 const { createLldSubmitRoutes } = require('./judge2/lld/submit')
 const { createContestRoutes } = require('./contest')
+const { createEngineRoutes } = require('./engine')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
@@ -32,7 +33,8 @@ const { createContestRoutes } = require('./contest')
 // problemStats is { readAll, readOne } of services/finalStats.js, the submission counters behind the acceptance column; an option so apps built without a database (older tests) still serve problems
 // testUser is the fixed test account (services/testUser.js) that signed-in-only routes run as when the deployment has AUTH_DISABLED=renovate; null (the default, and what production and the prototype get) keeps Google sign-in required
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, solutionStore, judgeSockets, hldSubmit, lldSubmit, contests, hldPrices, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
+// engineRuns is the queue of the new judge (engine/runs.js); without it there is no /v1/engine
+const createApp = ({ engineRuns, engineLimits, store, problemStore, siteStore, componentStore, solutionStore, judgeSockets, hldSubmit, lldSubmit, contests, hldPrices, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -96,6 +98,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, solutionSto
   if (lldSubmit && lldSubmit.compileRoutes) v1.use('/', lldSubmit.compileRoutes({ optionalAuth: createOptionalAuth(sessionSecret, secureCookie, testUser) }))
   // contests: public pages that also know a signed-in reader, plus writes behind the same guards as /me
   if (contests) v1.use('/contests', createContestRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, createOptionalAuth(sessionSecret, secureCookie, testUser), contests.controller, contests.submit))
+  // the new judge: takes a drawing and answers with an id, because a run takes longer than one request may
+  if (engineRuns) v1.use('/engine', createEngineRoutes({ runs: engineRuns, clientOrigin, ...engineLimits }))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
   v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie, testUser) : null))
   // problems are public: the site is free, so reading never needs sign-in; only a problem's solution needs it
