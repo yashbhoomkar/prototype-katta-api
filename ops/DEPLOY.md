@@ -139,7 +139,7 @@ The owner sets three things:
 1. A proxied (orange cloud) DNS record for `syscode-api.katta.cc` pointing at the server.
 2. A Cloudflare Origin certificate made from the "syscode-api CSR" notice of a run (base64 of the request), committed as
    `ops/syscode-api-origin.pem`. Until then Nginx uses a self-signed stand-in.
-3. `https://prototype.katta.cc` as an authorised JavaScript origin of the Google client.
+3. `https://syscode.katta.cc` and `https://prototype.katta.cc` as authorised JavaScript origins of the Google client.
 
 ## syscode judge runner
 

@@ -188,6 +188,14 @@ test('server.js exits at startup when FRONTEND_ORIGIN is not a valid origin', ()
   }
 })
 
+// Intent: a list of addresses is read one by one, and one bad entry stops the start instead of locking out that address's readers
+test('normaliseOrigins reads a comma-separated list and rejects it when any entry is unusable', () => {
+  const { normaliseOrigins } = require('../config')
+  assert.deepStrictEqual(normaliseOrigins('https://x.cc'), ['https://x.cc'])
+  assert.deepStrictEqual(normaliseOrigins('https://X.cc/, https://y.cc'), ['https://x.cc', 'https://y.cc'])
+  for (const bad of ['https://x.cc,', 'https://x.cc,nonsense']) assert.throws(() => normaliseOrigins(bad), /not a valid origin/)
+})
+
 // Intent: every spelling of the same origin must collapse to the exact form a browser sends, and unusable values must throw
 test('normaliseOrigin collapses equivalent spellings and rejects unusable values', () => {
   const { normaliseOrigin } = require('../config')

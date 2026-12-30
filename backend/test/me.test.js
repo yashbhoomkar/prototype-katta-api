@@ -259,6 +259,28 @@ test('a clientOrigin with trailing slashes still accepts the exact Origin, and a
   assert.strictEqual((await put('http://evil.example')).status, 403)
 })
 
+// Intent: syscode is served at two addresses; both must read and write, each answer must name the caller's own address, and no other may pass
+test('several clientOrigins are each accepted and named back, and any other stays refused', async () => {
+  const second = 'https://second.example'
+  const url = await serve({ clientOrigin: [ORIGIN, `${second}/`] })
+  const cookie = await signIn(url)
+  const put = (origin) => fetch(`${url}/v1/me/progress/articles/caching`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: origin },
+    body: JSON.stringify({ status: 'read' }),
+  })
+  for (const origin of [ORIGIN, second]) {
+    const res = await put(origin)
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(res.headers.get('access-control-allow-origin'), origin)
+  }
+  for (const origin of ['http://evil.example', `${ORIGIN},${second}`, 'https://second.example.evil.example']) {
+    const res = await put(origin)
+    assert.strictEqual(res.status, 403)
+    assert.strictEqual(res.headers.get('access-control-allow-origin'), null)
+  }
+})
+
 // Intent: the CORS layer must expose Retry-After, or a cross-origin frontend can't read the backoff hint on a 429
 test('a 429 for an allowed Origin exposes Retry-After to the browser', async () => {
   const url = await serve({ meWriteLimit: 1 })

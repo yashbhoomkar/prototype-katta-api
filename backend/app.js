@@ -4,6 +4,7 @@ const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const logger = require('./middleware/logger')
 const { createRequireAuth, createOptionalAuth, sessionCookieOptions } = require('./middleware/requireAuth')
+const { originsOf } = require('./middleware/writeGuards')
 const createArticleRoutes = require('./routes/articles')
 const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
@@ -42,7 +43,9 @@ const createApp = ({ store, problemStore, siteStore, componentStore, solutionSto
 
   // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
   // strip trailing slashes once so a 'https://x.cc/' env value matches the browser's 'https://x.cc' in both the CORS header and the Origin guard
-  const origin = clientOrigin ? clientOrigin.replace(/\/+$/, '') : clientOrigin
+  // one address is always named, as before; with several the answer names the caller's own, if it is one of them
+  const origins = originsOf(clientOrigin)
+  const origin = origins.length > 1 ? origins : origins[0]
   // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
   // limiter's backoff hint on a 429 and would have to guess how long to wait
   app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))

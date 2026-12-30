@@ -34,7 +34,7 @@ const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigr
 const { createContests } = require('./contest')
 const { loadContests, contestPool, judgedIn } = require('./contest/files')
 const { ContestDraw, ContestEntry, ContestSubmit } = require('./contest/model')
-const { resolveContests, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
+const { resolveContests, normaliseOrigins, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
 const { ensureTestUser } = require('./services/testUser')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -51,7 +51,7 @@ for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI', 'FRONTE
 // fails the start (naming the variable, never its value) instead of silently refusing every sign-in and write
 let frontendOrigin
 try {
-  frontendOrigin = normaliseOrigin(process.env.FRONTEND_ORIGIN)
+  frontendOrigin = normaliseOrigins(process.env.FRONTEND_ORIGIN)
 } catch (err) {
   console.error(err.message)
   process.exit(1)

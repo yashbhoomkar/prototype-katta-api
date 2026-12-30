@@ -20,6 +20,10 @@ const normaliseOrigin = (value) => {
   return origin
 }
 
+// several addresses may share one API (syscode moved to its own domain while the old address stays, owner 2026-12-30): FRONTEND_ORIGIN then
+// lists them with commas; every one must be valid, so a typo in the second is not found only by the readers who use it
+const normaliseOrigins = (value) => value.split(',').map((one) => normaliseOrigin(one.trim()))
+
 // TRUST_PROXY comes from the environment as text, but Express reads a number as "this many proxies in front" and a string as an address list
 // or a name like 'loopback'; so digits become a number, 'false' turns trust off, and anything else is passed on as is (Express rejects a bad
 // value at startup, which stops the deploy instead of silently trusting the wrong thing); unset means 'loopback', nginx on the same host
@@ -42,4 +46,4 @@ const resolveAuthDisabled = (env) => env.AUTH_DISABLED === AUTH_DISABLED_VALUE
 // contests stay hidden until the owner's go (36-CONTEST-PLAN.md): only the exact value '1' builds them, so a typo or 'true' leaves them off
 const resolveContests = (env) => env.CONTESTS === '1'
 
-module.exports = { resolveContests, TERMS_VERSION, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE }
+module.exports = { resolveContests, TERMS_VERSION, normaliseOrigin, normaliseOrigins, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE }
