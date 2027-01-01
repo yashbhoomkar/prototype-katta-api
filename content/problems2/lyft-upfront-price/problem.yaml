@@ -1,17 +1,18 @@
 # Problem 33, lyft-upfront-price, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 33 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: lyft-upfront-price
 title: Design the Lyft upfront price
 difficulty: medium
 
 # Why only the story here: the callers and the endpoints come next, never hints about the design.
 story: |
-  **Lyft** shows the price before you ride. That price is promised for 5 minutes, even if the area gets more
-  expensive.
+  **Lyft** shows the price before you ride. Each area has a fee that comes on top of the ride, and the fee can
+  change at any time. A price that was shown is called a quote. It is promised for 5 minutes, even if the area
+  gets more expensive.
 
-  Design the service that keeps the area fees and the promised prices.
+  Design the service that keeps the area fees and the quotes.
 
   (The numbers and the design here are our own estimates, not the company's.)
 
@@ -44,7 +45,7 @@ endpoints:
         fields:
           cents:
             type: integer
-            description: The fee, 0 to 5000
+            description: The new fee in cents, 0 to 5000
     response:
       status: 200
       body:
@@ -56,7 +57,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_fee
-        when: cents is below 0 or above 5000
+        when: cents is below 0 or above 5000; the old fee stays
     examples:
       - name: a request that succeeds
         request:
@@ -89,7 +90,7 @@ endpoints:
             description: Where the ride starts
           ride_cents:
             type: integer
-            description: The price of the ride without the fee
+            description: The price of the ride in cents, without the fee
     response:
       status: 201
       body:
@@ -142,7 +143,7 @@ endpoints:
         fields:
           ride_id:
             type: string
-            description: The ride
+            description: The ride that is paid; the app chooses this id
     response:
       status: 200
       body:
@@ -213,7 +214,10 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - A quote keeps its price, also when the fee of the area changes. A new quote has the newest fee.
-  - A quote ends 300 seconds after it was made.
-  - One quote pays for one ride. Sending the same ride_id again gives the same answer, also after the 300 seconds.
-  - Quotes are kept for one day.
+  - A new quote has the newest fee; an older one keeps its price.
+  - Every price shown is a new quote, which can be used at once.
+  - An unused quote ends 300 seconds after it was made.
+  - One quote pays for one ride.
+  - The same ride_id again gets the same answer, also after the 300 seconds.
+  - Nobody can guess another rider's quote_id.
+  - Quotes are kept for at least one day.
