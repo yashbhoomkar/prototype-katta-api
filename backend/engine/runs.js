@@ -41,10 +41,11 @@ const askJudge = ({ url, key, path = '/judge', timeoutMs = JUDGE_TIMEOUT_MS }) =
 })
 
 // maxWaiting: with about a minute per run, nobody should wait much longer than ten
+// maxPassed: a quick run takes seconds and a full one minutes, so quick ones go first; but no run is passed more often than this
 // goneMs: a waiting run nobody has asked about for this long is dropped, its reader closed the page (a hidden tab asks once a minute)
 // keepMs: how long a finished result can still be fetched
 // check: what the judge says about a drawing without running it, so it takes no place in the queue
-const createRuns = ({ judge, check = async () => ({ problems: [] }), maxWaiting = 10, goneMs = 150 * 1000, keepMs = 15 * 60 * 1000, now = Date.now, log = console.error }) => {
+const createRuns = ({ judge, check = async () => ({ problems: [] }), maxWaiting = 10, maxPassed = 2, goneMs = 150 * 1000, keepMs = 15 * 60 * 1000, now = Date.now, log = console.error }) => {
   const runs = new Map()
   const waiting = []
   let busy = false
@@ -57,6 +58,15 @@ const createRuns = ({ judge, check = async () => ({ problems: [] }), maxWaiting 
         runs.delete(id)
       }
     }
+  }
+
+  // the list stays in the order of play, so `ahead` is always true; a quick run never passes another quick one
+  const line = (run) => {
+    const isQuick = (one) => one.submission.settings?.quick === true
+    let at = waiting.length
+    if (isQuick(run)) while (at > 0 && !isQuick(waiting[at - 1]) && waiting[at - 1].passed < maxPassed) at -= 1
+    for (const one of waiting.slice(at)) one.passed += 1
+    waiting.splice(at, 0, run)
   }
 
   const next = async () => {
@@ -87,9 +97,9 @@ const createRuns = ({ judge, check = async () => ({ problems: [] }), maxWaiting 
     add(submission) {
       tidy()
       if (waiting.length >= maxWaiting) return null
-      const run = { id: randomUUID(), state: 'waiting', submission, seenAt: now() }
+      const run = { id: randomUUID(), state: 'waiting', submission, passed: 0, seenAt: now() }
       runs.set(run.id, run)
-      waiting.push(run)
+      line(run)
       next()
       return run.id
     },
