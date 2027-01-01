@@ -76,6 +76,8 @@ jobs:
       # content/problems2/*/problem.yaml is read by the page and both judges; this fails the build on a broken description
       # (schema errors, shares not summing to 1, examples that break their own shapes) before it can reach main
       - run: npm run check:problems
+      # the solution shown to readers is checked against the description's text, so it runs also when only words changed
+      - run: npm run check:solutions
       # the LLD judge's problem files (23-LLD-JUDGE-PLAN.md section 8): every content/problems2/*/ folder with an lld/
       # folder has its tests, settings and designs checked against its problem.yaml, so a broken test row fails the build
       # here instead of giving readers a wrong verdict; --all picks up a new problem without editing this file
@@ -135,8 +137,9 @@ jobs:
     name: Does the LLD judge need its self-check?
     runs-on: ubuntu-latest
     outputs:
-      judge: ${{ steps.look.outputs.judge }}
-      words: ${{ steps.look.outputs.words }}
+      # the second step speaks only when it found words alone; else the first one's careful answer stands
+      judge: ${{ steps.same.outputs.judge || steps.look.outputs.judge }}
+      words: ${{ steps.same.outputs.words || steps.look.outputs.words }}
     steps:
       # two commits: the merge of the pull request and the base it is compared with
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -150,12 +153,32 @@ jobs:
           SAFE='^(ops/|docs/|README\.md$|content/articles/|content/contests/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|contest|test)/)'
           judge=true
           words=false
+          maybe=false
           if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
             printf '%s\n' "$files" | grep -qvE "$SAFE" || judge=false
-            # only sentences of descriptions changed: neither judge reads them, so the quick check of the files is enough (owner, 2027-01-01)
-            if printf '%s\n' "$files" | xargs python3 .github/scripts/only-words.py HEAD^1; then judge=false; words=true; fi
+            # only sentences of descriptions changed? The next steps ask what the judges make of them
+            if printf '%s\n' "$files" | xargs python3 .github/scripts/only-words.py HEAD^1; then maybe=true; printf '%s\n' "$files" > "$RUNNER_TEMP/words"; fi
           fi
-          printf 'judge=%s\nwords=%s\n' "$judge" "$words" | tee -a "$GITHUB_OUTPUT"
+          printf 'judge=%s\nwords=%s\nmaybe=%s\n' "$judge" "$words" "$maybe" | tee -a "$GITHUB_OUTPUT"
+      # Node and the packages only for a change of words, so every other pull request does not wait for them
+      - if: steps.look.outputs.maybe == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # no dev packages: the comparison needs none, and the in-memory database is a large download
+      - if: steps.look.outputs.maybe == 'true'
+        working-directory: backend
+        run: npm ci --omit=dev
+      # the LLD judge makes tests from some sentences (a limit in a `when`, a time in a rule): the quick check of the files
+      # is enough only when both judges make the same of the old and the new words (owner, 2027-01-01)
+      - id: same
+        if: steps.look.outputs.maybe == 'true'
+        run: |
+          if xargs node backend/scripts/same-judging.js HEAD^1 < "$RUNNER_TEMP/words"; then
+            printf 'judge=false\nwords=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
 
   # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
   # test, through Pyodide in Node and through the runner's worker, which must agree.

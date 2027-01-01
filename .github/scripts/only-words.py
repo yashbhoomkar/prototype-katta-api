@@ -1,7 +1,8 @@
 """python3 only-words.py <base commit> <file> ...: exit 0 when each file is a problem's description in which only words for the reader changed.
 
-Why: a sentence can't change what a judge does, but the full check of both judges took about 45 minutes for it. Fields, types, limits, status codes,
-error codes, examples, targets and traffic are read by the judges: a change of one of them still runs everything.
+Why: the full check of both judges takes about 45 minutes, too long for a better sentence. Fields, types, limits, status codes, error codes,
+examples, targets and traffic are read by the judges: a change of one of them still runs everything. The LLD judge also makes tests from some
+sentences, so CI asks backend/scripts/same-judging.js after this one.
 """
 import re
 import subprocess
@@ -14,11 +15,12 @@ PROBLEM = re.compile(r"content/problems2/[a-z0-9-]+/problem\.yaml")
 WORDS = {"story", "description", "when", "rules", "note", "work_per_request", "version"}
 
 
-def bare(value, inside=""):
-    """The same without the words. Under `fields` and `path_params` the keys are names of the API, where "description" or "note" is a field."""
+def bare(value, names=False):
+    """The same without the words. `names`: the keys here are names of the API, where "description" or "note" is a field.
+    An example is data all the way down (any key in it may be one of those words), so all of it is kept."""
     if isinstance(value, dict):
-        names = inside in ("fields", "path_params", "query", "body", "path")
-        return {key: bare(one, "" if names else key) for key, one in value.items() if names or key not in WORDS}
+        return {key: one if not names and key == "examples" else bare(one, not names and key in ("fields", "path_params", "query"))
+                for key, one in value.items() if names or key not in WORDS}
     if isinstance(value, list):
         return [bare(one) for one in value]
     return value
