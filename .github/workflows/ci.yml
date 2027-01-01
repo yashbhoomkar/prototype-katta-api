@@ -44,7 +44,9 @@ jobs:
 
   test:
     name: Test backend
-    needs: cpp-compiler
+    needs: [changes, cpp-compiler]
+    # also after a failed look: in doubt everything runs
+    if: ${{ !cancelled() && needs.cpp-compiler.result == 'success' }}
     runs-on: ubuntu-latest
     # every command runs in backend/, where package.json lives
     defaults:
@@ -67,8 +69,10 @@ jobs:
           path: backend/.cpp-toolchain
           key: cpp-${{ runner.os }}-${{ hashFiles('backend/judge2/lld/cpp/toolchain.js') }}
       - run: npm run cpp:install
+        if: needs.changes.outputs.words != 'true'
       # node:test with an in-memory MongoDB; also validates every article in content/
       - run: npm test
+        if: needs.changes.outputs.words != 'true'
       # content/problems2/*/problem.yaml is read by the page and both judges; this fails the build on a broken description
       # (schema errors, shares not summing to 1, examples that break their own shapes) before it can reach main
       - run: npm run check:problems
@@ -80,6 +84,7 @@ jobs:
       # wrong drawing must fail its must_fail tests, and every problem-specific test must catch its witness; this fails the build when an
       # engine number, a test or a drawing changes that
       - run: npm run judge2:hld:calibrate
+        if: needs.changes.outputs.words != 'true'
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
 
@@ -87,7 +92,8 @@ jobs:
   # The unit runs from the paths of the server, installed the way deploy-syscode.yml does it, and is then attacked
   cpp-walls:
     name: Attack the C++ compile service
-    needs: cpp-compiler
+    needs: [changes, cpp-compiler]
+    if: ${{ !cancelled() && needs.cpp-compiler.result == 'success' && needs.changes.outputs.words != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -130,6 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       judge: ${{ steps.look.outputs.judge }}
+      words: ${{ steps.look.outputs.words }}
     steps:
       # two commits: the merge of the pull request and the base it is compared with
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -142,10 +149,13 @@ jobs:
         run: |
           SAFE='^(ops/|docs/|README\.md$|content/articles/|content/contests/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|contest|test)/)'
           judge=true
+          words=false
           if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
             printf '%s\n' "$files" | grep -qvE "$SAFE" || judge=false
+            # only sentences of descriptions changed: neither judge reads them, so the quick check of the files is enough (owner, 2027-01-01)
+            if printf '%s\n' "$files" | xargs python3 .github/scripts/only-words.py HEAD^1; then judge=false; words=true; fi
           fi
-          echo "judge=$judge" | tee -a "$GITHUB_OUTPUT"
+          printf 'judge=%s\nwords=%s\n' "$judge" "$words" | tee -a "$GITHUB_OUTPUT"
 
   # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
   # test, through Pyodide in Node and through the runner's worker, which must agree.
