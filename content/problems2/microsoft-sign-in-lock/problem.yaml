@@ -160,7 +160,7 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - The 5th wrong try since an account's last right one locks it 900 seconds.
+  - The 5th wrong try since an account's last right one locks it 15 minutes.
   - The 20th wrong try from an address within 3600 seconds blocks it 3600 seconds.
   - Both already answer the wait.
   - After a lock or block, its count starts at 0.
