@@ -84,6 +84,22 @@ test('runs go one at a time, in order, and a full queue refuses', async () => {
   assert.equal(runs.look(a).state, 'done')
 })
 
+// Why: a quick run of seconds waited minutes behind full ones, which nearly every solver complained about
+test('a quick run goes before the full ones, and no full one is passed more than twice', async () => {
+  const open = []
+  const runs = createRuns({ judge: (s) => new Promise((resolve) => open.push([s.name, resolve])) })
+  const full = (name) => ({ name, settings: {} })
+  const quick = (name) => ({ name, settings: { quick: true } })
+  const ids = [full('running'), full('f1'), full('f2'), quick('q1'), quick('q2'), quick('q3')].map((one) => runs.add(one))
+  // q3 may not pass f1 and f2 again; `ahead` is what the reader sees
+  assert.deepEqual(ids.slice(1).map((id) => runs.look(id).ahead), [3, 4, 1, 2, 5])
+  for (let i = 0; i < ids.length; i++) {
+    open[i][1](RESULT)
+    await later()
+  }
+  assert.deepEqual(open.map(([name]) => name), ['running', 'q1', 'q2', 'f1', 'f2', 'q3'])
+})
+
 test('a waiting run whose reader left is dropped, a finished one is forgotten later', async () => {
   let time = 0
   const open = []

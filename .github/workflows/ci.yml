@@ -44,7 +44,9 @@ jobs:
 
   test:
     name: Test backend
-    needs: cpp-compiler
+    needs: [changes, cpp-compiler]
+    # also after a failed look: in doubt everything runs
+    if: ${{ !cancelled() && needs.cpp-compiler.result == 'success' }}
     runs-on: ubuntu-latest
     # every command runs in backend/, where package.json lives
     defaults:
@@ -67,11 +69,15 @@ jobs:
           path: backend/.cpp-toolchain
           key: cpp-${{ runner.os }}-${{ hashFiles('backend/judge2/lld/cpp/toolchain.js') }}
       - run: npm run cpp:install
+        if: needs.changes.outputs.words != 'true'
       # node:test with an in-memory MongoDB; also validates every article in content/
       - run: npm test
+        if: needs.changes.outputs.words != 'true'
       # content/problems2/*/problem.yaml is read by the page and both judges; this fails the build on a broken description
       # (schema errors, shares not summing to 1, examples that break their own shapes) before it can reach main
       - run: npm run check:problems
+      # the solution shown to readers is checked against the description's text, so it runs also when only words changed
+      - run: npm run check:solutions
       # the LLD judge's problem files (23-LLD-JUDGE-PLAN.md section 8): every content/problems2/*/ folder with an lld/
       # folder has its tests, settings and designs checked against its problem.yaml, so a broken test row fails the build
       # here instead of giving readers a wrong verdict; --all picks up a new problem without editing this file
@@ -80,6 +86,7 @@ jobs:
       # wrong drawing must fail its must_fail tests, and every problem-specific test must catch its witness; this fails the build when an
       # engine number, a test or a drawing changes that
       - run: npm run judge2:hld:calibrate
+        if: needs.changes.outputs.words != 'true'
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
 
@@ -87,7 +94,8 @@ jobs:
   # The unit runs from the paths of the server, installed the way deploy-syscode.yml does it, and is then attacked
   cpp-walls:
     name: Attack the C++ compile service
-    needs: cpp-compiler
+    needs: [changes, cpp-compiler]
+    if: ${{ !cancelled() && needs.cpp-compiler.result == 'success' && needs.changes.outputs.words != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -129,7 +137,9 @@ jobs:
     name: Does the LLD judge need its self-check?
     runs-on: ubuntu-latest
     outputs:
-      judge: ${{ steps.look.outputs.judge }}
+      # the second step speaks only when it found words alone; else the first one's careful answer stands
+      judge: ${{ steps.same.outputs.judge || steps.look.outputs.judge }}
+      words: ${{ steps.same.outputs.words || steps.look.outputs.words }}
     steps:
       # two commits: the merge of the pull request and the base it is compared with
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -142,10 +152,33 @@ jobs:
         run: |
           SAFE='^(ops/|docs/|README\.md$|content/articles/|content/contests/|\.github/workflows/deploy[^/]*\.yml$|backend/(app|server|config)\.js$|backend/(controllers|middleware|models|repositories|routes|services|gates|contest|test)/)'
           judge=true
+          words=false
+          maybe=false
           if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
             printf '%s\n' "$files" | grep -qvE "$SAFE" || judge=false
+            # only sentences of descriptions changed? The next steps ask what the judges make of them
+            if printf '%s\n' "$files" | xargs python3 .github/scripts/only-words.py HEAD^1; then maybe=true; printf '%s\n' "$files" > "$RUNNER_TEMP/words"; fi
           fi
-          echo "judge=$judge" | tee -a "$GITHUB_OUTPUT"
+          printf 'judge=%s\nwords=%s\nmaybe=%s\n' "$judge" "$words" "$maybe" | tee -a "$GITHUB_OUTPUT"
+      # Node and the packages only for a change of words, so every other pull request does not wait for them
+      - if: steps.look.outputs.maybe == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # no dev packages: the comparison needs none, and the in-memory database is a large download
+      - if: steps.look.outputs.maybe == 'true'
+        working-directory: backend
+        run: npm ci --omit=dev
+      # the LLD judge makes tests from some sentences (a limit in a `when`, a time in a rule): the quick check of the files
+      # is enough only when both judges make the same of the old and the new words (owner, 2027-01-01)
+      - id: same
+        if: steps.look.outputs.maybe == 'true'
+        run: |
+          if xargs node backend/scripts/same-judging.js HEAD^1 < "$RUNNER_TEMP/words"; then
+            printf 'judge=false\nwords=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
 
   # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
   # test, through Pyodide in Node and through the runner's worker, which must agree.
