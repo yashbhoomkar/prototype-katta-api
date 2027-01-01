@@ -6,7 +6,8 @@
 
 # Why 2: the LLD judge needs three things the reader must also see: what "newest" means, that every post has its own id
 # and that a text comes back as sent. Raised on every change, so a judge records which description it judged against.
-version: 3
+# Why 4: how long a post stays and that it shows once are said in words; before, "never lost" met "only the newest 20".
+version: 4
 slug: news-feed
 title: Design a news feed
 # Why medium: the old statement's level.
@@ -19,7 +20,7 @@ story: |
   follow posts. (The numbers and the design here are our own estimates, not Uber's.)
 
   Design the **feed read** and the **post write**. Opening the app reads one feed; a post goes into the feed it belongs
-  to. One thing this problem leaves out is **fan-out**: here one post is one write to one user's feed.
+  to. One thing this problem leaves out is **fan-out**, one post for many feeds: here a post goes into one user's feed.
 
 # Why these ids: saved canvases already carry them.
 callers:
@@ -112,11 +113,11 @@ endpoints:
     # Why false: a retried post is a second post by design; the old statement makes no retry promise.
     safe_to_retry: false
     rules:
-      - A feed keeps only the newest 20 posts.
+      - "A feed keeps only the newest 20 posts: a post stays in it until 20 newer ones push it out."
       # Why: "newest first" needs an order that a caller can see; two posts sent at the same moment may come either way.
       - "Newest means last accepted: a post sent after another one was answered comes before it in the feed."
       # Why: the id names one post, so two posts never share one, even two with the same words.
-      - Every accepted post gets its own id, also when the same text is sent again.
+      - Every accepted post gets its own id, also when the same text is sent again, and shows once in the feed.
       # Why: the reader must not guess whether spaces or other scripts may be changed.
       - A post's text comes back in the feed exactly as it was sent.
       - An accepted post is never lost, also when a machine or zone is lost or a cache is emptied.
