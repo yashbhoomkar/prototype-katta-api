@@ -214,11 +214,10 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - "A new quote has the newest fee: once a change of the fee is answered, every price asked for after that has it."
-  - A quote keeps its price, also when the fee of the area changes.
-  - Every request for a price makes a quote of its own, also when two riders ask for the same ride.
-  - A ride can pay with a quote as soon as the quote is answered. An unused quote ends 300 seconds after it was made.
-  - One quote pays for one ride, also when two rides send it at the same moment.
-  - The ride that paid gets the same answer when it sends its ride_id again, also after the 300 seconds.
-  - Whoever knows a quote_id can pay with it, so nobody may be able to guess the quote_id of another rider.
-  - A quote is kept for at least one day.
+  - A new quote has the newest fee; an older one keeps its price.
+  - Every price shown is a new quote, which can be used at once.
+  - An unused quote ends 300 seconds after it was made.
+  - One quote pays for one ride.
+  - The same ride_id again gets the same answer, also after the 300 seconds.
+  - Nobody can guess another rider's quote_id.
+  - Quotes are kept for at least one day.
