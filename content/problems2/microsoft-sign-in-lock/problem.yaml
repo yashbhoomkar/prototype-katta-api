@@ -119,7 +119,8 @@ endpoints:
             unlocked: true
     safe_to_retry: true
     rules:
-      - The account's lock ends and its count of wrong tries starts at 0. It also succeeds when the account is not locked. A block on an address stays.
+      - Opening ends any lock and forgets wrong tries.
+      - Opening ends no address block.
     work_per_request:
       - Open the lock and forget the wrong tries.
 
@@ -159,10 +160,12 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - A wrong try counts for its account and for its address.
-  - The 5th wrong try in a row on an account locks it for 15 minutes. In a row means since its last right try, however long ago and from any address. The answer to the 5th already has wait_seconds 900. When the lock ends, the count starts at 0.
-  - The 20th wrong try from one address within 3600 seconds, on any accounts, blocks the address for 3600 seconds. The answer to the 20th already has wait_seconds 3600. When the block ends, the count starts at 0.
-  - A right try sets the account's count back to 0, but not the address's.
-  - allowed is true only when ok is true, the account is not locked and the address is not blocked.
-  - While the account is locked or the address is blocked, a try is answered but changes no count, no lock and no block, even if the password is right. With both a lock and a block, wait_seconds is the longer one.
-  - Tries at the same moment count as if they came one after the other.
+  - The 5th wrong try since an account's last right one locks it 900 seconds.
+  - The 20th wrong try from an address within 3600 seconds blocks it 3600 seconds.
+  - Both already answer the wait.
+  - After a lock or block, its count starts at 0.
+  - A right try sets the account's count to 0, not the address's.
+  - allowed needs ok true and no lock or block.
+  - Tries while locked or blocked change no count, lock or block.
+  - With both, the longer wait.
+  - Tries at the same moment all count.
