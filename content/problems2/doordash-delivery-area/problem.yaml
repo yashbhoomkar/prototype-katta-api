@@ -163,7 +163,7 @@ caps:
 rules:
   - A square is written "x_y", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.
   - A new area replaces the old one completely. An empty list removes the area.
-  - A square of both the old and the new area shows the restaurant all the time, also while the area changes.
+  - A square in both the old and the new area shows the restaurant all the time.
   - Of two changes at the same moment one whole area wins, never a mix.
   - A change shows within 60 seconds.
   - A failed change leaves the old area.
