@@ -127,7 +127,7 @@ endpoints:
         when: there is no group with this id
       - status: 400
         code: unknown_person
-        when: paid_by or a name in shared_by is not in the group; nothing changes and a new bill_key is still unused
+        when: paid_by or a name in shared_by is not in the group; nothing changes
     examples:
       - name: a request that succeeds
         request:
@@ -146,7 +146,8 @@ endpoints:
     safe_to_retry: true
     rules:
       - A used bill_key changes nothing and gets the same 201 and bill_id, even with another amount or other names of the group.
-      - A bill_key, cents or shared_by outside its limits gets 422; nothing changes and a new bill_key is still unused.
+      - A bill_key, cents or shared_by outside its limits is refused with status 422.
+      - A refused bill changes nothing, and its new bill_key is still unused.
     work_per_request:
       - Check the names.
       - Split the bill and save it with the new balances in one step.
