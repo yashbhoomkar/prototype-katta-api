@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 4
+version: 5
 slug: paste-bin
 title: Design a paste bin
 # Why easy: it is the same level as the problem it replaces (content/problems/paste-bin.json).
@@ -172,5 +172,7 @@ caps:
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
   - A paste never changes after it is created, and its id always opens the same text.
+  # Why: a cheap read of a store is a moment old. Without a time in the text, nobody knew whether that is allowed.
+  - A new paste may need up to a second before it opens.
   # Why a day: the old statement lets an opened paste be up to a day old; since nothing changes, an old copy is never wrong.
   - A cache may keep a paste for at most one day.
