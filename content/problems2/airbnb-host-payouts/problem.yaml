@@ -1,16 +1,17 @@
 # Problem 47, airbnb-host-payouts, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 47 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: airbnb-host-payouts
 title: Design Airbnb host payouts
 difficulty: hard
 
 # Why only the story here: the callers and the endpoints come next, never hints about the design.
 story: |
-  Every night each **Airbnb** host gets one payment for the day, the stays minus the fees.
+  Every night each **Airbnb** host gets one payment for the day: what the stays earned, minus what was given back.
 
-  Design the service behind it. The booking side reports earnings and refunds, a night job closes the day, and hosts look.
+  Design the service behind it. During the day the booking service reports each amount as an entry, a refund as a negative one.
+  At night a job closes the day: from then on no new entry joins it, and the sum becomes the payout that the host sees.
 
   (The numbers and the design here are our own estimates, not the company's.)
 
@@ -206,9 +207,10 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - An entry_key counts once for one host and day.
-  - A repeat of a counted entry has the same day and answers 201 again, also after the close.
-  - After the close, a new entry answers 409 day_closed and is not counted.
-  - One payout for each host and day, equal to the sum of its entries.
-  - A payout is ready at most 60 seconds after the day was closed. Until then the answer is 404 not_found.
+  - A repeat of a counted entry has the same day and cents. It answers 201, also after the close.
+  - After the close, a new entry answers 409 day_closed and doesn't count.
+  - "One payout per host and day: the sum of its 201 entries, even if 0 or less."
+  - A payout is ready within 60 seconds of the close; until then 404.
   - A payout, once shown, never changes.
-  - Closing a closed day again answers 202 and changes nothing.
+  - Closing again answers 202 and changes nothing.
+  - Nothing answered is lost, even if a machine or zone is.
