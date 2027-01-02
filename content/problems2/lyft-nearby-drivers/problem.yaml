@@ -1,7 +1,8 @@
 # Problem 36, lyft-nearby-drivers, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 36 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: a silent driver stays, no report is lost with a machine, and how ids are sorted are now rules.
+version: 3
 slug: lyft-nearby-drivers
 title: Design Lyft nearby drivers
 difficulty: hard
@@ -97,7 +98,7 @@ endpoints:
         fields:
           driver_ids:
             type: list
-            description: Sorted by driver_id
+            description: Sorted by driver_id, compared as text, so d-10 comes before d-9
             items:
               type: string
               description: A free driver
@@ -159,7 +160,8 @@ caps:
 rules:
   - A square is written "x_y", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.
   - The answer covers the square and the 8 around it, those whose x and y differ by at most 1.
-  - A driver is in one square only, the one of the last report.
+  - A driver is in one square only, the one of the last report, however long ago that was.
+  - No answered report is lost, even if a machine or a zone is.
   - Only drivers whose last report said free are in the answer.
   - A move, or a change of free, shows within 5 seconds.
   - At most 100 drivers are answered; when there are more, any 100 of them.
