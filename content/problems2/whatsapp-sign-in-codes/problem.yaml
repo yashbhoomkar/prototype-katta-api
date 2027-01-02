@@ -70,7 +70,7 @@ endpoints:
             wait_seconds: 30
     safe_to_retry: false
     rules:
-      - A code is 6 digits chosen at random and belongs to its request_id only. Older codes of the phone keep working.
+      - A code is 6 random digits and belongs to its request_id only. Older codes of the phone keep working.
       - wait_seconds is always 30 and is not enforced by the service.
       - Only the text tells the code, no other answer does.
       - A refused request is not one of the 3.
