@@ -198,5 +198,5 @@ caps:
 # Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
   # Why: a cheap read of a store is a moment old. Without a time in the text, nobody knew whether that is allowed.
-  - A new link may need up to a second before it opens.
+  - A new link may need up to a second before it opens, but it can be revoked at once.
   - An ended or revoked link answers 410, not 404, for at least 30 days after it was made.
