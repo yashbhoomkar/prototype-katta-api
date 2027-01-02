@@ -1,7 +1,7 @@
 # Problem 54, datadog-cpu, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 54 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: datadog-cpu
 title: Design Datadog CPU graphs
 difficulty: medium
@@ -239,6 +239,7 @@ caps:
 rules:
   - '"at" counts seconds from 0. An hour is 3,600 seconds and a day 86,400. Hours and days are numbers that start at 0.'
   - Readings of one machine with the same "at" count as one, also when sent twice. The one saved last holds.
+  - A reading that was answered is never lost. The next look at the hours or the busy periods already counts it.
   - A late reading counts in the hour and day of its "at".
   - A range includes both its ends. Hours without readings are left out. A machine without readings has an empty list.
   - A busy period is 3 or more readings in a row above 90 percent. In a row means next to each other in the order of "at" among the readings received; a missing reading does not end a period.
