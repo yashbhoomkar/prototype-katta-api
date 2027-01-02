@@ -1,7 +1,7 @@
 # Problem 25, walmart-cart, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 25 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 1
 slug: walmart-cart
 title: Design the Walmart cart
 difficulty: easy
@@ -144,7 +144,7 @@ endpoints:
         fields:
           items:
             type: list
-            description: The products in the cart, sorted by product_id as text
+            description: The products in the cart, sorted by product_id
             items:
               type: object
               fields:
