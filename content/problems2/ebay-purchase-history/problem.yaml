@@ -1,7 +1,7 @@
 # Problem 31, ebay-purchase-history, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 31 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: ebay-purchase-history
 title: Design eBay purchase history
 difficulty: easy
@@ -81,7 +81,7 @@ endpoints:
             order_id: o-1
     safe_to_retry: true
     rules:
-      - A repeat with the same order_id for this customer answers 201 and changes nothing, also when it names another time or seller.
+      - A repeat with the same order_id for this customer answers 201 and changes nothing, however late it comes, also with another time or seller.
     work_per_request:
       - Check the time.
       - Save the order so that it survives the loss of any one machine or zone.
@@ -123,7 +123,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_page
-        when: after is neither start nor a next that a page gave
+        when: after is not start and can't be the next of any page
     examples:
       - name: a request that succeeds
         request:
@@ -183,3 +183,4 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - Pages never repeat or skip an order, even when a new one arrives between two pages.
+  - An order is kept for good.
