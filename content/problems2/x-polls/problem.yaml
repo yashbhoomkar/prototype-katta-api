@@ -1,7 +1,7 @@
 # Problem 61, x-polls, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 61 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: x-polls
 title: Design X polls
 difficulty: medium
@@ -51,7 +51,7 @@ endpoints:
             type: integer
             min: 1
             max: 1440
-            description: For how long votes are taken, 1 to 1440 minutes
+            description: For how long votes are taken after the poll was opened, 1 to 1440 minutes
     response:
       status: 201
       body:
@@ -59,7 +59,7 @@ endpoints:
         fields:
           poll_id:
             type: string
-            description: The new poll
+            description: The new poll; people can vote in it and see its result at once
     errors:
       - status: 400
         code: invalid_options
@@ -114,7 +114,7 @@ endpoints:
     errors:
       - status: 400
         code: invalid_option
-        when: option is not one of the options of the poll
+        when: option is not one of the options of the poll; the person can still vote
       - status: 404
         code: not_found
         when: there is no poll with this poll_id
@@ -174,7 +174,7 @@ endpoints:
             max_items: 10
           total:
             type: integer
-            description: All votes
+            description: All votes, which is the sum of the counts
     errors:
       - status: 404
         code: not_found
@@ -232,6 +232,7 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - One person has one vote in each poll, and the first one stays. A person may vote in any number of polls.
-  - The result lists the options in the order of the poll.
+  - The result lists every option in the order of the poll, also one that nobody chose.
   - A vote is checked in this order, and the first that applies answers it, not_found, invalid_option, closed, already_voted.
-  - While the poll is open the result may be 5 seconds old. From 30 seconds after the close it is exact.
+  - While the poll is open the result may be 5 seconds old. From 30 seconds after the close it is exact, and it stays so.
+  - A poll and a vote that were answered are never lost, also when a machine or zone is.
