@@ -22,7 +22,7 @@ callers:
     description: Sends a comment.
   - id: viewer
     name: Viewer's app
-    description: Asks for new comments every two seconds.
+    description: Asks for new comments every two seconds, and again at once after a full answer.
 
 # Why in full: main.py is built from these, and the LLD judge checks every answer against them.
 endpoints:
@@ -185,6 +185,6 @@ caps:
 rules:
   - A viewer who keeps asking sees every comment once.
   - All viewers see the same order, and it never changes.
-  - A comment shows within 3 seconds.
+  - A viewer who has all earlier comments sees a new one within 3 seconds.
   - An answer has at most 20 comments. next can be used at any time later to ask for what is new, so it is never end.
   - No comment that was answered with 201 is lost, even if a machine or zone is.

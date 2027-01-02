@@ -209,7 +209,7 @@ data:
       record_bytes: 3000
       initial_records: 1000000000
       growth_per_day: 1400000
-      note: Its owner, text and day. The starting count is 2 years of mail.
+      note: Its owner, text and day. The starting count is 2 years of mail; most people have about 2,000 mails.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
