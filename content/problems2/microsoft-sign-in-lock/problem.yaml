@@ -1,7 +1,7 @@
 # Problem 74, microsoft-sign-in-lock, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 74 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 3
+version: 4
 slug: microsoft-sign-in-lock
 title: Design the Microsoft sign-in lock
 difficulty: medium
@@ -169,3 +169,5 @@ rules:
   - Tries while locked or blocked change no count, lock or block.
   - With both, the longer wait.
   - Tries at the same moment all count.
+  # Why a rule: the note of the traffic names the attack, and a reader may take a note for background only.
+  - The design also carries an attack of 50,000 requests a second.
