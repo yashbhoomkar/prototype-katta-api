@@ -1,7 +1,7 @@
 # Problem 84, cash-app-invites, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 84 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: cash-app-invites
 title: Design Cash App invites
 difficulty: medium
@@ -241,8 +241,8 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - A friend joins with one code only.
-  - Both rewards are given together, once.
-  - The reward is 500 cents for each of the two.
-  - '"friends" is the number of rewarded friends.'
+  - Both rewards are given together or not at all, and only once. Each of the two gets 500 cents.
   - A person is rewarded for at most 20 friends. A later friend's first payment answers false and gives neither of the two anything.
   - A person gets 500 cents once as a friend, and 500 cents for each rewarded friend.
+  - '"friends" is the number of rewarded friends.'
+  - Two people may send the same payment_id; these are two payments.
