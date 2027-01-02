@@ -1,7 +1,7 @@
 # Problem 27, playstation-order, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 27 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: playstation-order
 title: Design PlayStation order placing
 difficulty: medium
@@ -9,7 +9,7 @@ difficulty: medium
 # Why only the story here: the callers and the endpoints come next, never hints about the design.
 story: |
   A new **PlayStation** goes on sale. A fan presses "Place order" on a weak train connection, and the app sends the
-  order again when no answer comes back.
+  order again when no answer comes back. However often that happens, one press of the button makes one order.
 
   Design the service behind the button. It takes orders and shows them.
 
@@ -49,7 +49,7 @@ endpoints:
               description: A product
           request_key:
             type: string
-            description: Made by the app for one press of the button, the same when it is sent again
+            description: Made by the app for one press of the button; the same when the order is sent again
     response:
       status: 201
       body:
@@ -64,7 +64,7 @@ endpoints:
     errors:
       - status: 400
         code: empty_order
-        when: product_ids is empty; nothing is saved and the request_key is still unused
+        when: product_ids is empty, whatever the request_key; nothing is saved and a new request_key is still unused
       - status: 409
         code: key_reused
         when: the request_key made an order with another customer, store or list of products
@@ -177,5 +177,6 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - One request_key makes one order, however often it is sent.
-  - An accepted order is never lost.
+  - One request_key makes one order, however often and however late it is sent again.
+  - An accepted order is never lost and never changes.
+  - Nobody can guess another fan's order_id.
