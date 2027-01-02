@@ -1,7 +1,8 @@
 # Problem 48, spotify-renewals, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 48 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: that the day a cancel answers stays, and that nothing answered is lost, are now rules.
+version: 3
 slug: spotify-renewals
 title: Design Spotify Premium renewals
 difficulty: hard
@@ -152,7 +153,7 @@ endpoints:
             ends_on: 2027-01-10
     safe_to_retry: true
     rules:
-      - Cancelling again gives the same answer.
+      - Cancelling again gives the same answer, and paid_until stays the ends_on of the answer.
     work_per_request:
       - Save that the member is not renewed any more.
   - title: Show the membership
@@ -235,6 +236,7 @@ caps:
 rules:
   - A cancelled member keeps the paid days and is not renewed.
   - A second join of the same customer is refused, also with the same day.
+  - No membership, cancelling or run that was answered is lost, even if a machine or a zone is.
   - The latest day that starts_on or a run takes is 2100-12-31. A later one is invalid_day.
   - A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month, once, even if the run starts twice. The run is answered at once and the work is done within 60 seconds.
   - One month later is the same day of the next month as starts_on, or the last day of that month if it is shorter. From 31 January that is 28 February, and then 31 March.
