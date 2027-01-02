@@ -5,7 +5,7 @@
 # The old statement had no HTTP paths, so the three paths are new. Claude's choice, owner to confirm.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 2
+version: 3
 slug: chat-message-store
 title: Design a chat message store
 # Why hard: the level the owner's statement for this problem gives it.
@@ -67,7 +67,7 @@ endpoints:
     # Why true: the same sender and client id give the same message again.
     safe_to_retry: true
     rules:
-      - A retry, with the same sender and client_msg_id, gets the first message again, not a second one.
+      - A retry has the same sender and client_msg_id. It gets the first message again; its time and place stay.
       - The app uses a new client_msg_id for every new message. Two senders may pick the same one.
     work_per_request:
       - Keep the message once, even when the app sends it again.
@@ -110,8 +110,10 @@ endpoints:
         response: { status: 200, body: { chat_id: chat-9, messages: [] } }
     safe_to_retry: true
     rules:
-      - After sending, you see your own message at once when the chat reloads.
+      - You see your own message as soon as the chat reloads.
+      - Messages sent one after another show in that order, also within one second.
       - A chat lists only its own messages.
+      - A chat nobody wrote in has an empty list.
     work_per_request:
       - Find the latest 20 messages of this chat.
 
@@ -201,5 +203,5 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - An acknowledged message is never lost, even if a machine or zone is.
-  - Sending and opening a chat keep working when one storage node or a whole zone is lost.
+  - No acknowledged message is lost, even if a machine or zone is.
+  - Sending and opening keep working if a storage node or zone is lost.

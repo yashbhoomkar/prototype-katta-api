@@ -2,7 +2,8 @@
 # Made by backend/scripts/problem-gen from problem 76 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
 # Why 3: how many ids a list usually has.
-version: 3
+# Why 4: the same short rules as the page; what a late report and a failure may not do, and an id asked twice, are said.
+version: 4
 slug: teams-online-dot
 title: Design the Microsoft Teams online dot
 difficulty: medium
@@ -119,6 +120,7 @@ endpoints:
     rules:
       - A report shows in the very next answer.
       - A person who never reported is offline, not an error.
+      - An id that is asked twice is answered twice.
     work_per_request:
       - Check the number of ids.
       - Read when each of these people was last there.
@@ -160,6 +162,10 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - The app reports every 20 seconds.
-  - A person is online, a green dot, if the last report arrived less than 60 seconds ago. Otherwise the dot is grey.
-  - last_seen is never in the future and never goes back.
+  - A person is online, a green dot, if the last report arrived less than 60 seconds ago.
+  - Otherwise the dot is grey.
   - Several apps of one person count for the same dot.
+  - last_seen is never in the future and never goes back, even if a slow report ends after a newer one.
+  # Why a rule: it was tested before, and the page did not say it. A store that forgets is no small matter here: the
+  # person would read as one who never reported.
+  - The design keeps working if one part or zone fails, and forgets no last report.
