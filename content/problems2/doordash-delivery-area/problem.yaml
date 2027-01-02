@@ -1,7 +1,7 @@
 # Problem 37, doordash-delivery-area, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 37 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: doordash-delivery-area
 title: Design the DoorDash delivery area
 difficulty: medium
@@ -102,7 +102,7 @@ endpoints:
         fields:
           restaurant_ids:
             type: list
-            description: Sorted by restaurant_id
+            description: Sorted by restaurant_id as text, so r-10 comes before r-2
             items:
               type: string
               description: A restaurant
@@ -163,6 +163,8 @@ caps:
 rules:
   - A square is written "x_y", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.
   - A new area replaces the old one completely. An empty list removes the area.
+  - A square in both the old and the new area shows the restaurant all the time.
   - Of two changes at the same moment one whole area wins, never a mix.
-  - A change shows within 60 seconds. A failed change leaves the old area.
+  - A change shows within 60 seconds.
+  - A failed change leaves the old area.
   - A square that no restaurant delivers to has an empty list.
