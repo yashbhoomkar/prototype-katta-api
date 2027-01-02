@@ -1,7 +1,7 @@
 # Problem 39, strava-run, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 39 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: strava-run
 title: Design Strava run distance
 difficulty: medium
@@ -244,7 +244,13 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Each part counts once, in any order. A part sent again has the same part_no and metres and gets the same answer.
-  - The distance of a run is the sum of all parts received for it, also parts numbered above part_count.
+  - Each part counts once, in any order.
+  - A part sent again has the same part_no and metres and gets the same answer.
+  - The distance is the sum of all parts received, also those numbered above part_count.
+  - A look counts every part that was already answered.
   - A run may finish as soon as parts 1 to part_count are there. With part_count 0 no part is needed.
-  - After the finish the distance never changes, and every part is answered with finished. Finishing again gives the same answer.
+  - A finish that is refused changes nothing, and the run goes on.
+  - After the finish the distance never changes, and every part is answered with finished, also one that was sent before.
+  - Finishing again gives the same answer, whatever its part_count.
+  - A started run, a saved part and a final distance are never lost, even if a machine or zone is.
+  - Nobody can guess the run_id of another run.
