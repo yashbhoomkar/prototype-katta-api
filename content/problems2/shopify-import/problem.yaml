@@ -1,7 +1,7 @@
 # Problem 78, shopify-import, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 78 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: shopify-import
 title: Design Shopify product import
 difficulty: medium
@@ -68,7 +68,7 @@ endpoints:
     errors:
       - status: 400
         code: empty_list
-        when: rows has no entry
+        when: rows has no entry, whatever the import_key; nothing is saved and a new import_key is still unused
     examples:
       - name: a request that succeeds
         request:
@@ -84,7 +84,7 @@ endpoints:
             import_id: i1
     safe_to_retry: true
     rules:
-      - An import_key that was used before answers the same import_id and imports nothing again.
+      - A used import_key gives the same import_id and imports nothing again, even with other rows.
     work_per_request:
       - Save the list so that it survives the loss of any one machine or zone.
       - Answer at once and import the rows afterwards.
@@ -114,7 +114,7 @@ endpoints:
             description: running or finished
           done:
             type: integer
-            description: Rows imported so far
+            description: Rows imported so far; a product that is in two rows counts twice
           failed:
             type: integer
             description: Bad rows so far
@@ -160,7 +160,7 @@ endpoints:
         fields:
           errors:
             type: list
-            description: The bad rows found so far, sorted by row
+            description: All bad rows found so far, sorted by row; there can be thousands
             items:
               type: object
               fields:
@@ -267,9 +267,15 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - Rows are numbered from 1. A row whose cents is below 0 is bad, with the reason invalid_cents. A bad row is not imported and does not stop the others.
-  - The status is running until every row is imported or counted as failed, then finished, with done + failed = total.
-  - An import of up to 1,000 rows is finished within 60 seconds after it was accepted. Larger ones take minutes.
-  - A product shows as soon as its row is imported, which can be before the import is finished.
-  - A later import changes a product that is there. In one list the later row of a product counts. Of two imports that run at the same time either may count.
-  - After a crash an import goes on. No product is there twice and no row is counted twice.
+  - Rows are numbered from 1.
+  - A row with cents below 0 is bad, with the reason invalid_cents. A price of 0 is good.
+  - A bad row is not imported and does not stop the others.
+  - The status is running until every row is imported or failed, then finished.
+  - When an import is finished, done + failed = total.
+  - A list of up to 1,000 rows finishes within 60 seconds after it was accepted, even beside other imports. Larger ones take minutes.
+  - A product shows as soon as its row is imported, which can be before the import finishes.
+  - A later import changes a product that is already there.
+  - In one list, the later good row of a product counts.
+  - Of two imports that run at the same time, either may count.
+  - After a crash an import goes on. No product is there twice, no row counted twice.
+  - An accepted list is not lost, even if a machine or zone is.
