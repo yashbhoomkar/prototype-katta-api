@@ -1,7 +1,7 @@
 # Problem 53, amazon-warehouses, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 53 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: amazon-warehouses
 title: Design Amazon warehouse picking
 difficulty: hard
@@ -79,7 +79,7 @@ endpoints:
             count: 10
     safe_to_retry: true
     rules:
-      - The count replaces the old free count.
+      - The count replaces the old free count, whatever was reserved before.
     work_per_request:
       - Check the count.
       - Save it so that it survives the loss of any one machine or zone.
@@ -186,7 +186,7 @@ endpoints:
             released: true
     safe_to_retry: true
     rules:
-      - Releasing again gives the same answer and adds nothing.
+      - The pieces are added to the free count of their warehouse, once. Releasing again gives the same answer and adds nothing.
     work_per_request:
       - Find the reservation.
       - Give its pieces back once and save that.
@@ -268,10 +268,12 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - All products of a reservation come from one warehouse, all of them or none. The free count never goes below zero.
-  - If several warehouses have everything, the one whose warehouse_id is first in ABC order is taken.
-  - An order_key reserves once. Sending it again changes nothing and answers the same reservation_id and warehouse_id, also after a release.
-  - A refused reservation is not remembered, so its order_key may be used again.
-  - An empty needs, more than 20 products, a product twice or a count below 1 gets 422.
-  - An order_key that is not 1 to 64 characters gets 422.
+  - All products of a reservation come from one warehouse, all of them or none.
+  - The free count never goes below zero.
+  - If several warehouses have everything, the one whose warehouse_id is first in ABC order is taken, so w-10 before w-2.
+  - An order_key reserves once. Sending it again takes nothing and gets the same reservation_id and warehouse_id, also after a release.
+  - A refused reservation is not remembered. The same order_key may be sent again and can then succeed.
+  - "Status 422 refuses needs that are empty or have more than 20 products, a product twice, or a count outside 1 to 1000."
+  - Status 422 also refuses an order_key that is not 1 to 64 characters.
   - All counts and answers show every change that was already answered.
+  - No answered change is lost, even if a machine or zone is.
