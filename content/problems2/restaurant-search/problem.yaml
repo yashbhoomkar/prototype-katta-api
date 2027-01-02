@@ -8,7 +8,8 @@
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: the page now says that all matches are listed, that two words must be the whole dish, and what a blank dish is.
 # Why 3: the page now says where words are split, and says the one minute and the failing copy once.
-version: 3
+# Why 4: the same short rules as the page, and the most restaurants an area has.
+version: 4
 slug: restaurant-search
 title: Design a restaurant search
 # Why medium: the level of the problem it replaces.
@@ -76,8 +77,12 @@ endpoints:
         response: { status: 400, body: { error: empty_query } }
     safe_to_retry: true
     rules:
-      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (words are split at spaces; thai and pad find pad thai, th does not; green curry does not find thai green curry)."
-      - "A whole dish comes before a word of a dish, then the soonest delivery, then the name, then the id. A restaurant is shown once."
+      - A match is open, delivers to the area, has the dish and shows once.
+      - "One word matches a whole space-separated word: thai finds pad thai, th does not."
+      - "Several words must be the whole dish: green curry misses thai green curry."
+      - "Order: whole-dish match, soonest delivery, name, id."
+      # Why a most: one answer carries every match, so a reader must know how long it can get.
+      - Every match is listed. An area has at most 1,000 restaurants.
       - A search that finds nothing answers an empty list.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
@@ -118,8 +123,10 @@ endpoints:
     # Why true: listing again replaces everything, so sending it twice gives the same result.
     safe_to_retry: true
     rules:
-      - Listing again replaces everything the restaurant had listed; a closed restaurant stays closed.
-      - A restaurant listed for the first time is open. Capitals and extra spaces in a dish name do not matter either, so a dish sent twice is one dish; a blank one is not a dish. A listing with both mistakes may answer either code.
+      - New restaurants are open.
+      - Listing again replaces everything, but closed stays closed.
+      - Capitals and extra spaces are ignored. Repeated dishes count once, blank ones never.
+      - "Two mistakes in a listing: either error."
     work_per_request:
       - Keep the listing.
       - Afterwards, make the search show it.
@@ -154,7 +161,7 @@ endpoints:
         response: { status: 200, body: { restaurant_id: r7, dishes: 2, is_open: false } }
     safe_to_retry: true
     rules:
-      - Closing a closed restaurant, or opening an open one, is not an error.
+      - Closing or opening twice is fine.
     work_per_request:
       - Keep whether the restaurant is open.
       - Afterwards, make the search show it.
@@ -207,6 +214,6 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - Every change to a listing, and every opening or closing, is searchable within a minute.
-  - A listing that was accepted is never lost, even if a whole zone is lost.
-  - The design keeps working when any one part fails and when a whole zone is lost.
+  - Every change is searchable within a minute.
+  - No accepted change is lost.
+  - The design keeps working if one part or zone fails.
