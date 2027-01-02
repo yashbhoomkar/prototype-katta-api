@@ -82,7 +82,8 @@ endpoints:
     path: /renewals/run
     called_by:
       - timer
-    traffic_share: 0.01
+    # Why so small: the timer asks once a day; at 1 % the page told of 30 runs a second (a solver, 2027-01-02)
+    traffic_share: 0.000002
     target:
       p99_ms: 200
     request:
@@ -161,7 +162,7 @@ endpoints:
     path: /members/{member_id}
     called_by:
       - customer
-    traffic_share: 0.92
+    traffic_share: 0.929998
     target:
       p99_ms: 100
     request:
