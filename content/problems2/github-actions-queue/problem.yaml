@@ -1,7 +1,7 @@
 # Problem 51, github-actions-queue, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 51 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: github-actions-queue
 title: Design the GitHub Actions job queue
 difficulty: hard
@@ -66,7 +66,8 @@ endpoints:
             job_id: j7Kq2x
     safe_to_retry: true
     rules:
-      - "The same job_key in the same pool is the same job: it answers the job_id it got before, also after the job is done, and nothing is added."
+      - "The same job_key in the same pool is the same job, however late it is sent again: it answers the job_id it got before, also after the job is done, and nothing is added."
+      - Two pools may have jobs with the same job_key; they are two jobs.
     work_per_request:
       - Look for the job_key in the pool.
       - Save the job so that it survives the loss of any one machine or zone.
@@ -126,6 +127,7 @@ endpoints:
     safe_to_retry: false
     rules:
       - The job handed out is the one that was added first among those that are not done and not held. A job stays held for hold_seconds from the take.
+      - A runner that asks again while it holds a job gets the next one.
     work_per_request:
       - Find the oldest free job of the pool.
       - Mark it held so that no other runner gets it.
@@ -176,7 +178,7 @@ endpoints:
 # Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
 traffic:
   peak_rps: 3000
-  note: 3,000 requests a second, when a large team pushes.
+  note: 3,000 requests a second over all pools, when large teams push.
 
 # Why: the judges check that the data after this time still fits the stores. Our estimate.
 data:
@@ -192,7 +194,7 @@ data:
 key_skew:
   top_fraction: 0.01
   top_share: 0.2
-  note: A few large teams have most of the jobs.
+  note: A few large teams have most of the jobs. The busiest pool gets 3 % of all requests, 90 a second.
 
 # Why: the limits that the failure tests compare against.
 targets:
