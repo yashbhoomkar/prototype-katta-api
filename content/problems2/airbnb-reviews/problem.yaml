@@ -1,7 +1,7 @@
 # Problem 57, airbnb-reviews, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 57 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: airbnb-reviews
 title: Design Airbnb reviews
 difficulty: medium
@@ -38,10 +38,10 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
         guest_id:
           type: string
-          description: The guest who writes
+          description: The guest who writes. The id can be any text.
       body:
         type: object
         fields:
@@ -99,7 +99,7 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
     response:
       status: 200
       body:
@@ -139,7 +139,7 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
       query:
         after:
           type: string
@@ -186,7 +186,9 @@ endpoints:
             next: end
     safe_to_retry: true
     rules:
-      - The newest review comes first, 20 on a page.
+      - The newest review comes first, 20 on a page. The newest is the one that was written last.
+      - The next page goes on after the last review of the page before, also when new reviews came in between.
+      - Every text comes back exactly as it was sent.
       - next is end on the last page, also when that page is full.
       - A home without reviews answers an empty list and next end.
     work_per_request:
