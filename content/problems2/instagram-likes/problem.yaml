@@ -1,7 +1,8 @@
 # Problem 58, instagram-likes, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 58 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: that no like is lost, and what must survive, stand with the rules.
+version: 3
 slug: instagram-likes
 title: Design Instagram likes
 difficulty: medium
@@ -189,4 +190,5 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - One person is one like.
+  - One person is one like, however often the app sends it.
+  - No like is lost. The design must keep working when any one part fails, and when a whole zone is lost.

@@ -7,7 +7,8 @@
 # Why 2: the responses name the photo `image_id` (was `id`), the same name as in the view's path, so the judge's
 # example check (L-G01) can upload a photo and then view it; a judge records which description it judged against.
 # Why 3: the rules about kept copies are each said once.
-version: 3
+# Why 4: a photo never changes, so a kept copy needs no end; that a new photo can be viewed at once is said.
+version: 4
 slug: image-serving
 title: Design image upload and serving
 # Why medium: the old statement's level.
@@ -68,8 +69,8 @@ endpoints:
     safe_to_retry: true
     rules:
       - The photo comes back exactly as it was uploaded, even a large one.
-      - A photo never changes, so any copy kept for speed may hold it for at most 1 day.
-      - A view may be that old. If such a copy cannot answer, the photo must still view.
+      - A photo can be viewed as soon as its upload was answered.
+      - A photo never changes, so a copy of it may be kept for speed. If such a copy cannot answer, the photo must still view.
     # Why words only: the HLD judge turns these into counts in its own file.
     work_per_request:
       - Get the photo by its name.
