@@ -1,7 +1,7 @@
 # Problem 83, gmail-search, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 83 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: gmail-search
 title: Design Gmail search
 difficulty: hard
@@ -190,7 +190,7 @@ endpoints:
     rules:
       - A word is a run of letters and digits. A mail matches when each word that is asked for is one of the words of its text; capitals do not count.
       - Only mails of the owner are found, with sent_on between the days from and to, both days counted.
-      - Newest first means the latest sent_on first; mails of one day come in falling order of mail_id.
+      - Newest first means the latest sent_on first; mails of one day come in falling order of mail_id, compared as text (m-9 before m-10).
       - next is end on the last page, also when that page is full.
     work_per_request:
       - Find the mails that hold the words.
@@ -209,7 +209,7 @@ data:
       record_bytes: 3000
       initial_records: 1000000000
       growth_per_day: 1400000
-      note: Its owner, text and day. The starting count is 2 years of mail.
+      note: Its owner, text and day. The starting count is 2 years of mail; most people have about 2,000 mails.
 
 # Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
 key_skew:
@@ -234,3 +234,5 @@ caps:
 rules:
   - A new or changed mail is found by its new text within 30 seconds.
   - After 30 seconds a deleted mail is never shown, and replaced text no longer finds a mail.
+  - When a mail is saved or deleted several times, the last one counts.
+  - No saved mail is lost, even if a machine or zone is.
