@@ -226,3 +226,5 @@ rules:
   - At most 3 codes for one phone in 10 minutes.
   - GET /sms/{phone} stands for the phone in the tests. It is not part of the real product.
   - "No SMS provider is needed: saving the code is enough, and GET /sms/{phone} shows it."
+  # Why a rule: the note of the traffic names the attack, and a reader may take a note for background only.
+  - The design also carries an attack of 10,000 requests a second.
