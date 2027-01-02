@@ -1,7 +1,7 @@
 # Problem 35, uber-driver-location, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 35 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 1
+version: 2
 slug: uber-driver-location
 title: Design Uber driver location
 difficulty: medium
@@ -9,8 +9,9 @@ difficulty: medium
 # Why only the story here: the callers and the endpoints come next, never hints about the design.
 story: |
   Each **Uber** driver's phone sends its place every 4 seconds. The passenger watches the car come closer.
+  In a tunnel messages wait in the phone, so some arrive late, twice or in another order.
 
-  Design the service between them. It takes in the places of the drivers and shows where one driver is.
+  Design the service between them. It takes in the places of the drivers and shows where a driver is now.
 
   (The numbers and the design here are our own estimates, not the company's.)
 
@@ -53,7 +54,7 @@ endpoints:
             description: Degrees east, -180 to 180
           sent_at:
             type: integer
-            description: The time on the phone when it sent this, in seconds
+            description: The time on the phone's clock when it sent this, in seconds
     response:
       status: 200
       body:
@@ -61,11 +62,11 @@ endpoints:
         fields:
           saved:
             type: boolean
-            description: Always true, also when a newer place was already there
+            description: Always true, also when the message changed nothing
     errors:
       - status: 400
         code: invalid_place
-        when: lat is not -90 to 90, or lng is not -180 to 180
+        when: lat is not -90 to 90, or lng is not -180 to 180; nothing is saved then
     examples:
       - name: a request that succeeds
         request:
@@ -103,10 +104,10 @@ endpoints:
         fields:
           lat:
             type: number
-            description: Degrees north
+            description: Degrees north, the number that was sent
           lng:
             type: number
-            description: Degrees east
+            description: Degrees east, the number that was sent
           sent_at:
             type: integer
             description: The sent_at of this place
@@ -167,7 +168,8 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - The newest sent_at wins, also when the messages arrive in another order.
-  - A message whose sent_at is not higher than that of the saved place leaves the saved place as it is.
+  - The newest sent_at wins, whatever order the messages arrive in.
+  - A message whose sent_at is not higher than that of the saved place changes nothing.
   - A place counts for 2 minutes from the moment it came in. After that the driver is not found, and the next message is saved whatever its sent_at.
-  - A lost place is fine, the next one comes soon.
+  - A phone's clock may be wrong. sent_at only says which message is newer; the 2 minutes run on the clock of the service.
+  - When a part of the design fails, a saved place may be lost, because the next one comes soon.
