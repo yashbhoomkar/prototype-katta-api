@@ -1,7 +1,7 @@
 # Problem 43, splitwise-bills, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 43 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: splitwise-bills
 title: Design Splitwise bills
 difficulty: medium
@@ -127,7 +127,7 @@ endpoints:
         when: there is no group with this id
       - status: 400
         code: unknown_person
-        when: paid_by or a name in shared_by is not in the group; nothing changes
+        when: paid_by or a name in shared_by is not in the group; nothing changes and a new bill_key is still unused
     examples:
       - name: a request that succeeds
         request:
@@ -145,8 +145,8 @@ endpoints:
             bill_id: x-1
     safe_to_retry: true
     rules:
-      - A bill_key that this group already counted changes nothing and gets the same 201 answer with the same bill_id.
-      - A bill_key, cents or shared_by outside its limits is refused with status 422.
+      - A used bill_key changes nothing and gets the same 201 and bill_id, even with another amount or other names of the group.
+      - A bill_key, cents or shared_by outside its limits gets 422; nothing changes and a new bill_key is still unused.
     work_per_request:
       - Check the names.
       - Split the bill and save it with the new balances in one step.
@@ -241,8 +241,15 @@ caps:
 
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
-  - A bill is split into equal parts among shared_by. Cents that do not divide go one each to the first people in shared_by. A name written twice in shared_by counts once.
-  - A person's balance is what they paid minus their parts, over all bills of the group. All balances of a group add up to zero.
+  - The people in shared_by split a bill equally.
+  - Leftover cents go one each to the first people in shared_by.
+  - A name twice in shared_by counts once.
+  - Only who stands in shared_by has a part, so the payer may have none.
+  - A balance is all a person paid minus all their parts.
+  - The balances of a group always add up to zero.
   - A person without bills has 0 cents.
-  - One bill_key counts once in its group, also when it arrives twice at the same moment. Another group may use the same bill_key.
-  - A balance shows every bill that was already answered.
+  - One bill_key counts once in its group, however often and however late it is sent, also twice at the same moment.
+  - Other groups may use the same bill_key.
+  - Balances show every bill that was already answered.
+  - Groups and answered bills are never lost, even if a machine or zone is.
+  - Nobody can guess the group_id of another group.
