@@ -1,8 +1,7 @@
 # Problem 41, uber-driver-earnings, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 41 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-# Why 3: the day and week examples show the one trip that the first example records.
-version: 3
+version: 4
 slug: uber-driver-earnings
 title: Design Uber driver earnings
 difficulty: medium
@@ -83,7 +82,9 @@ endpoints:
             trip_id: t-1
     safe_to_retry: true
     rules:
-      - "A trip is paid once: a repeat with the same trip_id for this driver answers 201 and adds nothing, also when it names another amount or day."
+      - "A trip is paid once: a repeated trip_id for one driver answers 201 and adds nothing, however late."
+      - A repeat with another amount or day adds nothing either.
+      - A trip counts for the day it names, also when reported weeks later.
     work_per_request:
       - Check the amount and the day.
       - Save the earning so that it survives the loss of any one machine or zone.
@@ -226,3 +227,5 @@ caps:
 # Why: rules of the whole problem. An endpoint's own rules stand with it, so each rule is said once.
 rules:
   - A new earning shows within 10 seconds.
+  - No answered earning is lost, also when a machine or zone is.
+  - An id has only letters, digits, - and _.
