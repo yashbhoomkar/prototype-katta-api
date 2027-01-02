@@ -1,7 +1,7 @@
 # Problem 28, apple-store-numbers, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 28 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: apple-store-numbers
 title: Design Apple Store visit numbers
 difficulty: medium
@@ -83,7 +83,8 @@ endpoints:
             number: 1
     safe_to_retry: true
     rules:
-      - A visit_id that already has a number for this store and day gets the same number again, also with status 201.
+      - A visit_id that already has a number for this store and day gets the same number again, also with status 201,
+        however late it asks again and also when it asks twice at the same moment.
     work_per_request:
       - Check the day.
       - Give the visit its number.
@@ -176,3 +177,5 @@ rules:
   - The first number of a day is 1, and each new visit gets the next one, so no number is skipped.
   - No number is given twice in one store on one day, also when many visits ask at the same moment.
   - A visit that asks after another was answered has a higher number.
+  - The visit of a number is found as soon as the number was given.
+  - A number that was given is never lost, even if a machine or a zone is.
