@@ -38,10 +38,10 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
         guest_id:
           type: string
-          description: The guest who writes
+          description: The guest who writes. The id can be any text.
       body:
         type: object
         fields:
@@ -99,7 +99,7 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
     response:
       status: 200
       body:
@@ -139,7 +139,7 @@ endpoints:
       path_params:
         home_id:
           type: string
-          description: The home
+          description: The home. Its id can be any text.
       query:
         after:
           type: string
