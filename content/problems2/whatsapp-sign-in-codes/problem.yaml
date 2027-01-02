@@ -1,7 +1,7 @@
 # Problem 67, whatsapp-sign-in-codes, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 67 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: whatsapp-sign-in-codes
 title: Design WhatsApp sign-in codes
 difficulty: easy
@@ -70,8 +70,10 @@ endpoints:
             wait_seconds: 30
     safe_to_retry: false
     rules:
-      - A code is 6 digits and belongs to its request_id only. Older codes of the phone keep working.
+      - A code is 6 random digits and belongs to its request_id only. Older codes of the phone keep working.
       - wait_seconds is always 30 and is not enforced by the service.
+      - Only the text tells the code, no other answer does.
+      - A refused request is not one of the 3.
     work_per_request:
       - Check the phone and its limit of 3 codes.
       - Save the code so that it survives the loss of any one machine or zone.
