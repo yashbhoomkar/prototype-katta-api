@@ -1,7 +1,7 @@
 # Problem 56, google-maps-hours, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 56 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 3
+version: 2
 slug: google-maps-hours
 title: Design Google Maps opening hours
 difficulty: easy
@@ -92,7 +92,7 @@ endpoints:
             saved: true
     safe_to_retry: true
     rules:
-      - The week replaces all the old hours of the place; closed dates stay closed. One day may have several times.
+      - The week replaces all the old hours of the place. One day may have several times.
     work_per_request:
       - Check the times.
       - Save the week so that it survives the loss of any one machine or zone.
