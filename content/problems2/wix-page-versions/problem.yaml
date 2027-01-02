@@ -1,7 +1,7 @@
 # Problem 29, wix-page-versions, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 29 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+version: 3
 slug: wix-page-versions
 title: Design Wix page versions
 difficulty: medium
@@ -9,6 +9,7 @@ difficulty: medium
 # Why only the story here: the callers and the endpoints come next, never hints about the design.
 story: |
   A shop owner edits a **Wix** page as a draft, publishes it, and sometimes wants yesterday's page back.
+  Two people may edit the same page: nobody's work may disappear without a word.
 
   Design the service behind it. Editors save the draft, publish it and bring an old version back. Customers see the
   published page.
@@ -64,7 +65,7 @@ endpoints:
     errors:
       - status: 409
         code: draft_changed
-        when: based_on is not the version of the draft as it is now; nothing is saved
+        when: based_on is not the version of the draft as it is now, and this is not the same save sent again; nothing is saved
     examples:
       - name: a request that succeeds
         request:
@@ -132,7 +133,7 @@ endpoints:
             page_version: 1
     safe_to_retry: false
     rules:
-      - Every publish makes a new page version and keeps the older ones. The draft stays as it is.
+      - Every publish makes a new page version, also of a draft that was published before. The draft stays as it is.
     work_per_request:
       - Check the version of the draft.
       - Keep the page as a new version and make it the live one in one step.
@@ -207,7 +208,7 @@ endpoints:
             description: The version that is shown
           blocks:
             type: list
-            description: The blocks of that version
+            description: The blocks of that version, letter by letter as they were saved
             items:
               type: string
               description: One block
@@ -269,6 +270,8 @@ caps:
 # Why: every behaviour that a test relies on is written where the reader can see it.
 rules:
   - Two editors never overwrite each other without knowing it.
-  - Customers see a whole page of one version, never a part of a new one.
+  - Customers see a whole page of one version, never a part of a new one and never a draft.
   - A publish or a restore shows within 60 seconds.
-  - The versions of the draft and of the page are numbers that count up from 1 for each site.
+  - The versions of the draft and of the page are numbers of their own, and each counts up from 1 for each site.
+  - Every page version is kept and can be brought back, however old it is.
+  - A saved draft and a page version are never lost, also when a machine or zone is.
