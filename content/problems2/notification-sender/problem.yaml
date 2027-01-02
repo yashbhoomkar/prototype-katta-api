@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 3
+version: 4
 slug: notification-sender
 title: Design a notification sender
 # Why medium: the level of the problem it replaces.
@@ -69,7 +69,9 @@ endpoints:
     # Why true: the idempotency key makes a repeated send the same notification.
     safe_to_retry: true
     rules:
-      - A send repeated with the same idempotency key is the same notification and one push.
+      - The same idempotency_key is one notification and one push, also a day later.
+      - Another key is another notification, even with the same user and text.
+      - A repeated send may answer sent or failed.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
     work_per_request:
       - Accept the send and answer at once with the notification's id.
@@ -102,7 +104,7 @@ endpoints:
         response: { status: 200, body: { id: n7Qp2x, status: sent } }
     safe_to_retry: true
     rules:
-      - An id nobody sent reads queued, the same as a notification still waiting, not an error.
+      - An unknown id reads queued, not an error.
     work_per_request:
       - One lookup of the notification by its id.
 
@@ -156,7 +158,10 @@ caps:
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
-  - Every accepted send is delivered within 3 minutes, even after a minute of 12,000 sends a second, and none is lost.
-  - The push service can time out or refuse a push; the notification is tried again, and recorded as failed if it never gets through.
-  - A user gets one push per notification, even if it is handed out for delivery twice.
+  - Every accepted send is delivered within 3 minutes, even after a minute of 12,000 sends a second.
+  - No accepted send is lost.
+  - A push that times out or is refused is tried again.
+  - One that never gets through is recorded as failed and not pushed later.
+  - One push per notification, even if handed out for delivery twice.
+  - A recorded result stays.
   - The design keeps working when any one part fails.
