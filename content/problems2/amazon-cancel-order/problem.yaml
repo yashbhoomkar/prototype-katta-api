@@ -1,7 +1,8 @@
 # Problem 32, amazon-cancel-order, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 32 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: that nothing answered is lost is now a rule, not only a hint in the work of each address.
+version: 3
 slug: amazon-cancel-order
 title: Design the Amazon cancel button
 difficulty: medium
@@ -226,3 +227,4 @@ rules:
   - An order is started or cancelled, never both. The first one wins and stays.
   - Repeating the winning call gives the same answer.
   - A change is seen by the next look at the order.
+  - No order, start or cancel that was answered is lost, even if a machine or a zone is.

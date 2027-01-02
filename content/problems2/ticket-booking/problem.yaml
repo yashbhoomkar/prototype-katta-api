@@ -7,7 +7,8 @@
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
 # Why 2: the page now says what the LLD tests rely on: seat order, what an id may hold, more than one seat per fan, no
 # seat list to load, and that a booking never ends.
-version: 3
+# Why 4: that a booking opens at once is now said, so nobody may read an old copy for it.
+version: 4
 slug: ticket-booking
 title: Design a ticket booking service
 # Why medium: the old statement's level.
@@ -155,7 +156,7 @@ endpoints:
         response: { status: 404, body: { error: not_found } }
     safe_to_retry: true
     rules:
-      - A booking id opens the booking.
+      - A booking id opens the booking from the moment it was given.
     work_per_request:
       - One lookup of the booking by its id.
 
