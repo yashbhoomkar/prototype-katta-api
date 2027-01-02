@@ -1,7 +1,8 @@
 # Problem 63, reddit-threads, as the reader sees it. The page, main.py and both judges read this one description.
 # Made by backend/scripts/problem-gen from problem 63 of the context repo; from here on this file is the truth.
 # Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
-version: 2
+# Why 3: what a repeat does to a deleted comment, what "the order they were saved" means, and that no comment is lost are now rules.
+version: 3
 slug: reddit-threads
 title: Design Reddit comment threads
 difficulty: hard
@@ -81,7 +82,7 @@ endpoints:
             comment_id: c1
     safe_to_retry: true
     rules:
-      - A repeat of a comment_key on the same post makes no second comment and answers with the same comment_id.
+      - A repeat of a comment_key on the same post makes no second comment, brings no deleted text back and answers with the same comment_id.
       - A deleted comment can still be answered.
     work_per_request:
       - Check the parent and the level.
@@ -175,6 +176,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - Comments with the same parent come oldest first, in the order they were saved.
+      - A comment sent after another one was answered comes after it. Two of the same moment may come in any order, but always in the same one.
       - A comment's answers come right after it, before the next comment with the same parent.
       - A post nobody has commented on has an empty list.
       - The list shows every change that was already answered.
@@ -219,3 +221,4 @@ caps:
 rules:
   - At most 8 levels.
   - A deleted comment has empty text, but its answers stay.
+  - No comment and no delete that was answered is lost, even if a machine or a zone is.
